@@ -79,7 +79,7 @@ public class LocalTxQuantumFrameEmitTest {
                 "phy { technical service trace { implementation: \"com.servpp.service.technical.InvocationTraceService\"; config logger = \"spp.test\"; } }");
         for (String scenario : java.util.List.of("Plain", "Moving", "Reading")) {
             String java = java(domain, scenario);
-            assertTrue(scenario + java, java.contains("$sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO"));
+            assertTrue(scenario + java, java.contains("$sppIntercept(new Object[]{"));
             assertTrue(scenario + java, java.contains("com.servpp.service.ngr.LocalTx "));
             assertFalse(scenario + java, java.contains("ScenarioTx.run("));
         }

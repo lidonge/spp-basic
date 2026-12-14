@@ -126,7 +126,9 @@ public final class TxEmit {
     static String scenarioBody(SppService self) {
         StringBuilder java = new StringBuilder();
         if (!self.technicalBindings.isEmpty())
-            java.append("        $sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO, new Object[]{").append(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "))).append("}, () -> {\n");
+            java.append("        $sppIntercept(new Object[]{").append(self.getParameterNamesJava())
+                    .append("}, $sppSource -> { $sppScenarioBody(").append(self.getParameterNamesJava()).append("); return null; });\n    }\n\n")
+                    .append("    private void $sppScenarioBody(").append(self.getParameterSignatureJava()).append(") {\n");
         if (self instanceof SppScenario scene && scene.isUsesSystemResult()) {
             String type = self.serviceBody.getLocalVar("ResultInfo").getType().getPackageName() + ".ResultInfo";
             java.append("        final ").append(type).append(" ResultInfo = new ").append(type).append("();\n").append("        com.servpp.service.transaction.ScenarioResults.initialize(ResultInfo);\n");
@@ -138,8 +140,6 @@ public final class TxEmit {
         TxEmit.appendScenarioBlock(self, java, self.serviceBody.getSppServiceCallList(), 8);
         if (self instanceof SppScenario scene && scene.isUsesSystemResult())
             java.append("        com.servpp.service.transaction.ScenarioResults.complete(ResultInfo);\n");
-        if (!self.technicalBindings.isEmpty())
-            java.append("        return null;\n        });\n");
         return java.toString();
     }
 
@@ -1045,7 +1045,7 @@ public final class TxEmit {
     static boolean plainUpdate(SppService self, SppServiceCall call, String mode) {
         var callee = call.getCallee();
         return callee.hasLocalTxBody() && "ATOMIC_UPDATE".equals(kind(callee))
-                && mode.equals(callee.getTransactionModeName()) && callee.getTechnicalBindings().isEmpty()
+                && mode.equals(callee.getTransactionModeName())
                 && (callee.localServiceBinding == null || plainProvider(callee, mode))
                 && call.getBoundReadKeys().isEmpty() && call.getUniquePredicatePaths().isEmpty()
                 && call.getResultTarget() == null && (!managed(callee) || call.getSharedPlayerBindings().isEmpty());
@@ -1282,7 +1282,7 @@ public final class TxEmit {
     static boolean plainProvider(SppService delegate, String mode) {
         if (!delegate.localTxDelegate()) return false;
         var provider = delegate.getLocalServiceProvider();
-        return mode.equals(provider.getTransactionModeName()) && provider.getTechnicalBindings().isEmpty()
+        return mode.equals(provider.getTransactionModeName())
                 && provider.localServiceBinding == null && getScheduleInterface(provider).isEmpty()
                 && !QuantumEmit.hasQuantumConstraints(provider) && QuantumEmit.hostedPushGroup(provider) == null;
     }
@@ -1413,11 +1413,7 @@ public final class TxEmit {
         var position = self.sourceOf(call);
         String invocation;
         if (plainRead(self, call) || !callee.hasLocalTxBody()) invocation = restore + scenarioInvocation(self, call);
-        else if (!callee.getTechnicalBindings().isEmpty()) {
-            // Through the interface (technical frame); another resource is checked / opened first so the write joins it.
-            invocation = (bodyTx.equals(tx) ? "" : bodyTx + "; ") + (call.getSharedPlayerBindings().isEmpty() ? "" : restore)
-                    + scenarioInvocation(self, call);
-        } else {
+        else {
             if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + bodyTx + (args.isEmpty() ? "" : ", " + args) + ");";
             else {
                 // A role passed to a parameter of its player: the update runs on the projected role arguments,

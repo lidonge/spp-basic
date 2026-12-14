@@ -66,7 +66,7 @@ public class TechnicalCoordinationTest {
     }
 
     @Test public void afterReceivesCurrentFactsInsteadOfTheBeforeSnapshot() {
-        var plan = new TechnicalFrame(new TechnicalService[]{new SelectFields()}, new TechnicalService[]{new OutputFacts()}, NONE);
+        var plan = new TestHooks(new TechnicalService[]{new SelectFields()}, new TechnicalService[]{new OutputFacts()}, NONE);
         RepositoryParticipantSnapshots.execute(() -> {
             var value = new Facts(); value.setName("before"); RepositoryParticipantSnapshots.remember(value);
             plan.invoke("change",GeneratedServiceKind.ATOMIC_UPDATE,new Object[]{value},() -> { value.setName("after"); return value; });
@@ -121,10 +121,10 @@ public class TechnicalCoordinationTest {
         assertEquals(0,count(source));
     }
     private static final TechnicalService[] NONE = new TechnicalService[0];
-    private TechnicalFrame plan(TechnicalInvocation.Phase phase,Class<? extends TechnicalService> type) {
+    private TestHooks plan(TechnicalInvocation.Phase phase,Class<? extends TechnicalService> type) {
         try {
             var hook = new TechnicalService[]{ TechnicalFrame.configured(type.getConstructor().newInstance(),Map.of()) };
-            return new TechnicalFrame(phase == TechnicalInvocation.Phase.BEFORE ? hook : NONE,
+            return new TestHooks(phase == TechnicalInvocation.Phase.BEFORE ? hook : NONE,
                     phase == TechnicalInvocation.Phase.AFTER ? hook : NONE, phase == TechnicalInvocation.Phase.FAILURE ? hook : NONE);
         } catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
     }

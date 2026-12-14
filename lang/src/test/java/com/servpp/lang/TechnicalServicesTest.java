@@ -37,10 +37,11 @@ public class TechnicalServicesTest {
         for (String name : List.of("Compute", "FindBuyer", "Preview")) {
             var service = (SppService)domain.getSppClass(name);
             assertNotNull(name, service); assertEquals(3, service.getTechnicalBindings().size());
-            assertTrue(service.getTechnicalFrameMembers().contains("new com.servpp.service.technical.TechnicalFrame("));
+            assertTrue(service.getTechnicalFrameMembers().contains("$sppTechnical_0.handle(frame.before("));
+            assertFalse(service.getTechnicalFrameMembers().contains("TechnicalService[]"));
             assertTrue(service.getTechnicalFrameMembers().contains("new com.servpp.service.technical.InvocationTraceService()"));
         }
-        assertTrue(((SppService)domain.getSppClass("Preview")).getScenarioBodyJava().contains("$sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO"));
+        assertTrue(((SppService)domain.getSppClass("Preview")).getScenarioBodyJava().contains("$sppIntercept(new Object[]{"));
     }
     @Test public void sceneAndExplicitMatchingDoNotIncludeOtherServices() throws Exception {
         var domain = compile("technical services { trace; } intercept scenarios { before: trace; } intercept compute { after: trace; }",

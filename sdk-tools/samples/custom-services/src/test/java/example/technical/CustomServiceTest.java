@@ -9,6 +9,22 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class CustomServiceTest {
+    @Test public void typedAndExecuteEntriesEachRunOneSetOfHooks() {
+        var twice = new SimpleTwice();
+        var facts = new Facts().amount(2);
+        CallCounter.reset();
+        com.servpp.service.runtime.GeneratedServiceEntry.inTestScenario(() -> {
+            twice.twice(facts);
+            twice.execute(new example.generated.ledger.model.TwiceRequest().facts(facts));
+            assertThrows(ClassCastException.class, () -> twice.execute(facts));
+            return null;
+        });
+        assertEquals(Integer.valueOf(8), facts.getAmount());
+        assertEquals(3, CallCounter.count("ledger.twice", Phase.BEFORE));
+        assertEquals(2, CallCounter.count("ledger.twice", Phase.AFTER));
+        assertEquals(1, CallCounter.count("ledger.twice", Phase.FAILURE));
+    }
+
     @Test public void generatedScenarioUsesOnlyExplicitCustomBindings()throws Exception {
         var container=DefaultServiceContainer.getInstance();container.clear();CallCounter.reset();
         try {

@@ -2,6 +2,7 @@ package com.servpp.lang;
 
 import com.servpp.lang.models.*;
 import java.nio.file.*;
+import com.servpp.lang.models.app.TechnicalServices;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -21,7 +22,7 @@ public class LocalTxDelegateBatchEmitTest {
         } finally { Files.deleteIfExists(file); }
     }
 
-    @Test public void delegatedQuantumUpdateRunsBeforeTheBatchInsideTheQuantumFrame() throws Exception {
+    private SppProject project() throws Exception {
         var project = new SppProject();
         parse(project, "domain provider; Entity Till { String code; quantum decimal funds; } Entity Pot { String code; quantum decimal funds; } "
                 + "Contract Slip { decimal amount; } quantum update pay(Slip slip, Till till, Pot pot) { till.funds -> pot.funds : slip.amount; }", ".spp");
@@ -35,6 +36,42 @@ public class LocalTxDelegateBatchEmitTest {
                 + "tables roles { table SOURCES(Source) { primarykey(Source.code); } table SINKS(Sink) { primarykey(Sink.code); } } "
                 + "bind pay to provider.pay { participant 0 facts(amount); participant 1 facts(code) identity(code); participant 2 facts(code) identity(code); } "
                 + "scope { local { persist source update keys (code) stamp; persist sink update keys (code) note; } }", ".app");
+        return project;
+    }
+
+    @Test public void delegateAndProviderEachRequireQuantumOptInAndKeepTheSameBlock() throws Exception {
+        for (boolean allow : new boolean[]{false, true}) {
+            var project = project();
+            for (String name : java.util.List.of("provider", "client")) {
+                String match = name.equals("provider") ? "services" : "pay";
+                parse(project, "domain " + name + "; technical services { trace; } intercept " + match + " { before: trace; }", ".app");
+                parse(project, "domain " + name + "; phy { technical service trace { implementation: \"example.Observer\"; } }", ".phy");
+            }
+            DomainDeploymentValidator.validate(project);
+            for (String name : java.util.List.of("provider", "client")) {
+                var domain = project.getDomain(name);
+                var errors = ScopedValue.where(TechnicalServices.ALLOW_QUANTUM_INTERCEPT, allow).call(domain::validateAppDeclarations);
+                String message = errors.toString();
+                if (!allow) {
+                    assertTrue(message, message.contains("[SPP_QUANTUM_INTERCEPT] " + name + ".pay matched intercept "
+                            + (name.equals("provider") ? "services" : "pay")));
+                    assertTrue(message, message.contains("--allow-quantum-intercept"));
+                } else {
+                    assertFalse(message, message.contains("SPP_QUANTUM_INTERCEPT"));
+                    var pay = (SppService)domain.getSppClass("Pay");
+                    assertTrue(pay.getTechnicalAtomicBodyEntry().contains("$sppWrite($sppTx"));
+                    assertTrue(pay.getTechnicalFrameMembers().contains("arguments, evidence, true"));
+                }
+            }
+            if (allow) {
+                var body = ((SppService)project.getDomain("client").getSppClass("Settle")).getScenarioBodyJava();
+                assertTrue(body, body.contains("pay.$body(") && body.contains(".call(pay, "));
+            }
+        }
+    }
+
+    @Test public void delegatedQuantumUpdateRunsBeforeTheBatchInsideTheQuantumFrame() throws Exception {
+        var project = project();
         var errors = new java.util.ArrayList<>(DomainDeploymentValidator.validate(project));
         var client = project.getDomain("client");
         errors.addAll(client.validateAppDeclarations());

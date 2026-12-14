@@ -22,6 +22,8 @@ public class JdbcObjectRepository implements ObjectRepository {
     /** The repository the shared state belongs to (participant revisions name it), and the connection of a bound view. */
     private final JdbcObjectRepository root;
     private final java.sql.Connection bound;
+    private enum ReadRoute { DEFAULT, PRIMARY, REPLICA }
+    private final ReadRoute route;
 
     public JdbcObjectRepository useNativeUpdateExecutor(NativeUpdateExecutor executor) {
         nativeUpdates = Objects.requireNonNull(executor);
@@ -85,17 +87,23 @@ public class JdbcObjectRepository implements ObjectRepository {
         this.storedFacts = new StoredFacts(tables::get, fact -> objectMapper.convertValue(fact, Object.class), this::referencing);
         this.root = this;
         this.bound = null;
+        this.route = ReadRoute.DEFAULT;
     }
 
     /** A view of {@code root} whose reads and writes run on {@code connection} (the caller's {@code LocalTx}). */
-    private JdbcObjectRepository(JdbcObjectRepository root, java.sql.Connection connection) {
+    private JdbcObjectRepository(JdbcObjectRepository root, java.sql.Connection connection, ReadRoute route) {
         this.store = root.store; this.objectMapper = root.objectMapper; this.tables = root.tables; this.storedFacts = root.storedFacts;
         this.appDdlCatalog = root.appDdlCatalog; this.quantumFacts = root.quantumFacts; this.roleRelationships = root.roleRelationships;
         this.nativeUpdates = root.nativeUpdates; this.referencing = root.referencing;
-        this.root = root; this.bound = java.util.Objects.requireNonNull(connection);
+        this.root = root; this.bound = connection; this.route = route;
     }
 
-    @Override public ObjectRepository on(java.sql.Connection connection) { return new JdbcObjectRepository(root, connection); }
+    @Override public ObjectRepository on(java.sql.Connection connection) { return new JdbcObjectRepository(root, Objects.requireNonNull(connection), ReadRoute.DEFAULT); }
+
+    @Override public ObjectRepository readView(java.sql.Connection borrowed) {
+        return borrowed == null ? new JdbcObjectRepository(root, bound, ReadRoute.PRIMARY)
+                : new JdbcObjectRepository(root, borrowed, ReadRoute.REPLICA);
+    }
 
     /**
      * SAGA stage compensation (A-453): the object's rows as they are now, under the row lock: its table row (by primary
@@ -592,10 +600,15 @@ public class JdbcObjectRepository implements ObjectRepository {
                 .orElseThrow(() -> new IllegalStateException(objectType + " not found: " + objectId));
     }
 
+    private List<ObjectSnapshot> currentRows(String type) {
+        if (route == ReadRoute.DEFAULT) return store.findCurrentByType(type);
+        return onOpen(connection -> store.findCurrentByType(connection, type), "Cannot read " + type);
+    }
+
     @Override
     public <T> List<T> findAll(String objectType, Class<T> type) {
         if (mapped(objectType)) return physicalValues(objectType, List.of(), List.of(), type, false, null);
-        return store.findCurrentByType(objectType).stream()
+        return currentRows(objectType).stream()
                 .filter(snapshot -> snapshot.objectType().equals(objectType))
                 .map(snapshot -> read(snapshot, type))
                 .toList();
@@ -607,7 +620,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             return List.of();
         }
         if (mapped(objectType)) return physicalValues(objectType, List.of(keyPath), java.util.Collections.singletonList(keyValue), type, false, null);
-        return store.findCurrentByType(objectType).stream()
+        return currentRows(objectType).stream()
                 .filter(snapshot -> snapshot.objectType().equals(objectType))
                 .map(snapshot -> read(snapshot, type))
                 .filter(value -> Objects.equals(readPath(completeQueryFacts(objectType, value, List.of(keyPath)), keyPath), keyValue))
@@ -627,7 +640,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             return findBy(objectType, keyPaths.get(0), keyValues.get(0), type);
         }
         if (mapped(objectType)) return physicalValues(objectType, keyPaths, keyValues, type, false, null);
-        return store.findCurrentByType(objectType).stream()
+        return currentRows(objectType).stream()
                 .filter(snapshot -> snapshot.objectType().equals(objectType))
                 .map(snapshot -> read(snapshot, type))
                 .filter(value -> pathsMatch(completeQueryFacts(objectType, value, keyPaths), keyPaths, keyValues))
@@ -727,10 +740,10 @@ public class JdbcObjectRepository implements ObjectRepository {
         List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
                 : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
-        if (quantumFacts != null && quantumFacts.attributes().containsKey(type))
+        if (route == ReadRoute.PRIMARY || quantumFacts != null && quantumFacts.attributes().containsKey(type))
             return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
         if (table.sharedReadCache() != null) return sharedRow(table, keys, locked);
-        if (!table.readCached())
+        if (route == ReadRoute.REPLICA || !table.readCached())
             return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
         // APP key readCache: invocation. A row read by key is kept for the rest of the scenario invocation.
         if (!locked) {
@@ -744,7 +757,8 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     /**
      * APP key readCache: caffeine|valkey. A read without a lock of a table the open transaction has not written is
-     * answered by the shared cache; a miss reads the database and stores the row under the epoch of the lookup.
+     * answered by the shared cache. Only the original repository fills a miss under the lookup epoch.
+     * A replica can still be behind the commit that advanced that epoch.
      */
     private Optional<TableOps.Row> sharedRow(TableOps table, List<String> keys, boolean locked) {
         var cache = SharedReadCaches.bind(table);
@@ -754,7 +768,8 @@ public class JdbcObjectRepository implements ObjectRepository {
         var found = SharedReadCaches.lookup(cache, table.name(), keys);
         if (found.row() != null) return Optional.of(found.row());
         var row = reading(connection -> table.rowsByKey(connection, keys, false)).stream().findFirst();
-        if (row.isPresent()) SharedReadCaches.put(cache, table.name(), found.epoch(), keys, row.get());
+        if (route == ReadRoute.DEFAULT && row.isPresent())
+            SharedReadCaches.put(cache, table.name(), found.epoch(), keys, row.get());
         return row;
     }
 

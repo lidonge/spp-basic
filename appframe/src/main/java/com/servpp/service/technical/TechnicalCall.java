@@ -19,19 +19,36 @@ public final class TechnicalCall {
     private final ScenarioCommitEvidence.Scope evidence;
     private List<Participant> participants;
     private TechnicalInvocation.Phase phase;
+    private final boolean observerOnly;
+    private boolean selecting;
+    private ReadSource source;
     private boolean completed;
     private Object result;
     private BusinessChecks.Result businessResult;
 
     TechnicalCall(Object[] arguments, ScenarioCommitEvidence.Scope evidence) {
+        this(arguments, evidence, false);
+    }
+    TechnicalCall(Object[] arguments, ScenarioCommitEvidence.Scope evidence, boolean observerOnly) {
+        this.observerOnly = observerOnly;
         this.arguments = arguments == null ? new Object[0] : arguments.clone();
         this.evidence = evidence;
     }
     void phase(TechnicalInvocation.Phase phase) { this.phase = phase; participants = null; }
-    boolean completed() { return completed; }
     Object returnedValue() { return result; }
     void returned(Object result) { this.result = result; }
     BusinessChecks.Result completedBusinessResult() { return businessResult; }
+
+    void selecting(boolean value) { selecting = value; }
+    ReadSource source() { return source; }
+
+    /** Only the declared query selector may choose, once, before execution. */
+    public void useReadSource(ReadSource source) {
+        requireBefore();
+        if (!selecting) throw new IllegalStateException("QUERY_SELECTOR_REQUIRED");
+        if (this.source != null || completed) throw new IllegalStateException("QUERY_SOURCE_CONFLICT");
+        this.source = Objects.requireNonNull(source);
+    }
 
     /** A before service may supply a replay result, including null, without executing the body. */
     public void complete(Object response) {
@@ -39,6 +56,7 @@ public final class TechnicalCall {
     }
     public void complete(Object response, BusinessChecks.Result businessResult) {
         requireBefore();
+        if (selecting || source != null) throw new IllegalStateException("QUERY_SELECTOR_CANNOT_COMPLETE");
         if (completed) throw new IllegalStateException("TECHNICAL_RESULT_ALREADY_COMPLETED");
         this.businessResult = Objects.requireNonNull(businessResult);
         completed = true; result = response;
@@ -50,6 +68,7 @@ public final class TechnicalCall {
     public String resultType() { return result == null ? "" : result.getClass().getName(); }
     public boolean hasCommittedStage() { return evidence != null && evidence.hasCommittedStage(); }
     private void requireBefore() {
+        if (observerOnly) throw new IllegalStateException("QUANTUM_OBSERVATION_ONLY");
         if (phase != TechnicalInvocation.Phase.BEFORE) throw new IllegalStateException("TECHNICAL_BEFORE_REQUIRED");
     }
 

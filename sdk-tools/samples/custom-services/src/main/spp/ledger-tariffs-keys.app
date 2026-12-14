@@ -2,7 +2,7 @@ domain ledger;
 
 tables entities {
     table QUOTES(Quote) { primarykey(Quote.quoteType, Quote.currency); }
-    table FEES(Fee) { primarykey(Fee.tier); }
+    table FEES(Fee) { primarykey(Fee.tier); readCache: invocation; }
     table LEVIES(Levy) { primarykey(Levy.tier, Levy.region); }
     table TICKETS(Ticket) { primarykey(Ticket.code); index(Ticket.channel); }
 }

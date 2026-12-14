@@ -4,7 +4,13 @@ technical services {
     invocationTrace;
 }
 
-intercept services {
+intercept scenarios {
+    before: invocationTrace;
+    after: invocationTrace;
+    failure: invocationTrace;
+}
+
+intercept findBuyer, rejectPetReservation, insertPetReservationAgreement {
     before: invocationTrace;
     after: invocationTrace;
     failure: invocationTrace;

@@ -166,12 +166,16 @@ public final class RepoEmit {
                 .append(self.getParameterNamesJava()).append(" });\n");
         var rules = self.scopeItem.getQueryBindings();
         var parameters = self.serviceBody.getSppLocalVarList();
+        boolean intercepted = !self.getTechnicalBindings().isEmpty();
+        if (intercepted) j.append("        try (var $lease = com.servpp.service.technical.ReadSource.open($sppSource, $sppQueryRepository)) {\n");
         for (int i = 0; i < rules.size(); i++) {
             var rule = rules.get(i);
-            j.append("        $sppQuery").append(i).append(".fill($sppQueryRepository, $sppQueryParameters, ")
+            j.append("        $sppQuery").append(i).append(".fill(")
+                    .append(intercepted ? "$lease.repository()" : "$sppQueryRepository").append(", $sppQueryParameters, ")
                     .append(parameters.get(rule.argumentIndex()).getName()).append(", ")
                     .append(rule.collection()).append(", ").append(modelType(rule.rowClass())).append(".class);").append(i < rules.size() - 1 ? "\n" : "");
         }
+        if (intercepted) j.append("\n        }");
         return j.toString();
     }
 
@@ -264,7 +268,8 @@ public final class RepoEmit {
         if (!self.hasRepositoryHydrationRules()) return "";
         String arguments = self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "));
         return "        if ($sppReads == null) throw new IllegalStateException(\"PERSISTENCE_REPOSITORY_REQUIRED\");\n"
-                + "        $sppReads.hydrate($SPP_READS, new Object[]{" + arguments + "});";
+                + "        $sppReads.hydrate(" + (self.getTechnicalBindings().isEmpty() || self.getServiceType() != IConstance.ServiceType.query
+                        ? "" : "$sppSource, ") + "$SPP_READS, new Object[]{" + arguments + "});";
     }
 
     static String repositoryReadPlans(SppService self) {

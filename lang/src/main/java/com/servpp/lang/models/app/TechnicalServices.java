@@ -16,6 +16,17 @@ public final class TechnicalServices {
     public Map<String, Implementation> implementations() { return implementations; }
     public List<Hook> hooks() { return hooks; }
 
+    /** Maven can opt in for one compilation without changing a parallel project's defaults. */
+    public static final ScopedValue<Boolean> ALLOW_QUANTUM_INTERCEPT = ScopedValue.newInstance();
+
+    public static boolean quantumBoundary(SppService service) {
+        if (service.getServiceType() != com.servpp.lang.general.IConstance.ServiceType.update) return false;
+        var seen = new HashSet<SppService>();
+        for (var target = service; target != null && seen.add(target); target = target.getLocalServiceProvider())
+            if (target.isDeclaredQuantumService() || target.isQuantumService()) return true;
+        return false;
+    }
+
     public List<String> validate(SppDomain domain) {
         var errors = new ArrayList<String>();
         for (String name : names) {
@@ -26,7 +37,7 @@ public final class TechnicalServices {
             if (!item.getValue().className().matches("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)+"))
                 errors.add("Invalid technical implementation class " + item.getValue().className());
         }
-        var services = domain.getMapsOfClass().values().stream().filter(unit -> unit instanceof SppService)
+        var services = domain.getMapsOfClass().values().stream().filter(unit -> unit instanceof SppService service && service.getFuncName() != null)
                 .map(unit -> (SppService)unit).toList();
         for (var hook : hooks) {
             if (RecordInterceptions.isRecordPhase(hook.phase())) continue; // validated with the entity declarations
@@ -35,7 +46,7 @@ public final class TechnicalServices {
             for (String target : hook.targets()) {
                 if (target.equals("services") || target.equals("scenarios")) {
                     if (hook.targets().size() != 1) errors.add("Global interception target must appear alone.");
-                } else if (services.stream().noneMatch(service -> service.getFuncName().equals(target)))
+                } else if (services.stream().noneMatch(service -> target.equals(service.getFuncName())))
                     errors.add("Unknown interception service " + target);
             }
         }
@@ -46,6 +57,17 @@ public final class TechnicalServices {
                 if (!seen.add(hook.phase() + ":" + name)) errors.add("Duplicate interception " + service.getFuncName() + " " + hook.phase() + " " + name);
                 var implementation = implementations.get(name);
                 if (implementation != null) bindings.add(new Binding(hook.phase(), name, implementation));
+            }
+            if (!bindings.isEmpty() && quantumBoundary(service)
+                    && !ALLOW_QUANTUM_INTERCEPT.orElse(Boolean.getBoolean("spp.allowQuantumIntercept"))) {
+                for (var hook : hooks) {
+                    if (RecordInterceptions.isRecordPhase(hook.phase()) || !matches(hook, service)) continue;
+                    errors.add("[SPP_QUANTUM_INTERCEPT] " + domain.getName() + "." + service.getFuncName()
+                            + " matched intercept " + String.join(", ", hook.targets()) + " " + hook.phase()
+                            + " " + hook.services() + ". Observation requires --allow-quantum-intercept"
+                            + " or -Dspp.allowQuantumIntercept=true.");
+                    break;
+                }
             }
             service.setTechnicalBindings(List.copyOf(bindings));
         }

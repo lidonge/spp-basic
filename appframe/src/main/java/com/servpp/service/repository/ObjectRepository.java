@@ -18,6 +18,12 @@ public interface ObjectRepository {
     /** This repository with its reads and writes on {@code connection}, the caller's transaction (NGR LocalTx). */
     default ObjectRepository on(java.sql.Connection connection) { return this; }
 
+    /** Invocation-local reads. A null connection requests the original resource, including any open transaction. */
+    default ObjectRepository readView(java.sql.Connection borrowed) {
+        if (borrowed == null) return this;
+        throw new UnsupportedOperationException("QUERY_SOURCE_UNSUPPORTED");
+    }
+
     /** The JDBC connection of the business transaction in progress on this repository's resource, if any. */
     default java.util.Optional<java.sql.Connection> transactionConnection() { return java.util.Optional.empty(); }
 

@@ -28,7 +28,7 @@ import com.servpp.lang.models.app.TechnicalServices;
 /**
  * NGR seam (docs/ngr/extension-points.md). S5: b*p interception (bound technical services), trace, idempotency, scope metadata, response headers.
  * Interception is generated, not assembled: each APP-bound technical service is constructed directly in the service
- * class, the three hook lists are constants, and a service without a binding gets none of this code.
+ * class, each hook is a direct call, and a service without a binding gets none of this code.
  */
 public final class InterceptEmit {
     private InterceptEmit() { }
@@ -190,20 +190,65 @@ public final class InterceptEmit {
                     .append(" = com.servpp.service.technical.TechnicalFrame.configured(new ")
                     .append(binding.implementation().className()).append("(), java.util.Map.ofEntries(").append(config).append("));\n");
         }
-        fields.append("    private static final com.servpp.service.technical.TechnicalFrame $sppTechnical = new com.servpp.service.technical.TechnicalFrame(")
-                .append(phase(bindings, names, "before")).append(", ").append(phase(bindings, names, "after")).append(", ")
-                .append(phase(bindings, names, "failure")).append(");\n");
-        return fields.toString();
+        boolean quantum = TechnicalServices.quantumBoundary(service);
+        boolean query = "ATOMIC_QUERY".equals(service.getGeneratedServiceKindLiteral())
+                && (service.hasRepositoryHydrationRules() || service.scopeItem != null && service.scopeItem.hasQueryBindings());
+        var before = new StringBuilder();
+        var after = new StringBuilder();
+        var failure = new StringBuilder();
+        var selectors = new ArrayList<String>();
+        for (var binding : bindings) {
+            String hook = "$sppTechnical_" + names.indexOf(binding.name());
+            boolean first = binding.phase().equals("before");
+            String selector = "$select_" + names.indexOf(binding.name());
+            String previous = selectors.isEmpty() ? "false" : String.join(" || ", selectors);
+            String check = "com.servpp.service.technical.TechnicalFrame.validate(" + hook + ", " + quantum + ", "
+                    + (query && first) + ", " + previous + ");";
+            if (first) {
+                fields.append("    private static final boolean ").append(selector).append(" = ").append(check).append("\n");
+                selectors.add(selector);
+                String invoke = hook + ".handle(frame.before(" + selector + "));";
+                before.append("                    ").append(quantum
+                        ? "try { " + invoke + " } catch (RuntimeException | Error e) { frame.afterFailed(false, e); }"
+                        : invoke).append("\n");
+            } else {
+                fields.append("    static { ").append(check).append(" }\n");
+                if (binding.phase().equals("after"))
+                    after.append("                    try { ").append(hook).append(".handle(after); } catch (RuntimeException | Error e) { frame.afterFailed(")
+                            .append(hook).append(".critical(), e); }\n");
+                else
+                    failure.append("                    try { ").append(hook).append(".handle(failed); } catch (RuntimeException | Error e) { if (e != original) original.addSuppressed(e); }\n");
+            }
+        }
+        return fields + """
+                    private Object $sppIntercept(Object[] arguments, java.util.function.Function<com.servpp.service.technical.ReadSource, Object> body) {
+                        try (var evidence = com.servpp.service.transaction.ScenarioCommitEvidence.begin();
+                             var frame = new com.servpp.service.technical.TechnicalFrame(getName(), GeneratedServiceKind.%s, arguments, evidence, %s)) {
+                            return com.servpp.service.technical.UpdateFieldPlans.invoke(() -> {
+                                try {
+                %s                    Object result = %s;
+                %s                    return result;
+                                } catch (RuntimeException | Error original) {
+                %s                    throw original;
+                                }
+                            });
+                        }
+                    }
+                """.formatted(service.getGeneratedServiceKindLiteral(), quantum, before,
+                (quantum ? "" : "frame.replayed() ? frame.replay() : ") + "body.apply(frame.enterBody())",
+                after.isEmpty() ? "" : "                    var after = frame.after(result);\n" + after,
+                failure.isEmpty() ? "" : "                    var failed = frame.failure(original);\n" + failure);
     }
 
-    private static String phase(List<TechnicalServices.Binding> bindings, List<String> names, String phase) {
-        return "new com.servpp.service.technical.TechnicalService[]{" + bindings.stream()
-                .filter(binding -> binding.phase().equalsIgnoreCase(phase)).map(binding -> "$sppTechnical_" + names.indexOf(binding.name()))
-                .collect(Collectors.joining(", ")) + "}";
+    /** execute enters once and calls the private implementation, just like the typed entry. */
+    public static String executeCall(SppService service) {
+        if (service.getTechnicalBindings().isEmpty()) return service.getFuncName() + "(";
+        if (service instanceof SppScenario) return "$sppScenarioBody(";
+        return "$sppInvoke($sppSource" + (service.getParameterNamesJava().isEmpty() ? "" : ", ");
     }
 
     public static String scenarioOpen(SppService service) {
-        return service.getTechnicalBindings().isEmpty() ? "{" : "$sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO, params, () -> {";
+        return service.getTechnicalBindings().isEmpty() ? "{" : "$sppIntercept(params, $sppSource -> {";
     }
     public static String scenarioClose(SppService service) { return service.getTechnicalBindings().isEmpty() ? "" : ")"; }
 
@@ -235,8 +280,22 @@ public final class InterceptEmit {
             if (!writes && !"ATOMIC_UPDATE".equals(service.getGeneratedServiceKindLiteral())) return "";
             return "        com.servpp.service.technical.UpdateFieldPlans.invoke(() -> { " + call + "; return null; });\n    }\n\n" + body;
         }
-        return "        $sppTechnical.invoke(getName(), GeneratedServiceKind." + service.getGeneratedServiceKindLiteral() + ", new Object[]{" + names
-                + "}, () -> { " + call + "; return null; });\n    }\n\n" + body;
+        String args = names.isBlank() ? "" : ", " + names;
+        String params = signature.isBlank() ? "" : ", " + signature;
+        if (writes) {
+            // LocalTx and delegate providers enter through $body, keeping their caller's undo/quantum boundary.
+            call = call.replace("$body(", "$sppWrite(");
+            body = "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + params + ") {\n"
+                    + "        $sppIntercept(new Object[]{" + names + "}, $sppSource -> { $sppWrite($sppTx" + args + "); return null; });\n    }\n\n"
+                    + body.replace("public void $body(", "private void $sppWrite(");
+        } else {
+            call = "$sppBody_" + func + "($sppSource" + args + ")";
+            body = "    private void $sppBody_" + func + "(com.servpp.service.technical.ReadSource $sppSource" + params + ") {\n";
+        }
+        return "        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();\n"
+                + "        $sppIntercept(new Object[]{" + names + "}, $sppSource -> { $sppInvoke($sppSource" + args + "); return null; });\n    }\n\n"
+                + "    private void $sppInvoke(com.servpp.service.technical.ReadSource $sppSource" + params + ") {\n"
+                + "        " + call + ";\n    }\n\n" + body;
     }
     /**
      * The APP scope snapshot rules of a LocalTx-bodied update, written by its $body (NGR; formerly a participant
@@ -304,7 +363,8 @@ public final class InterceptEmit {
 
     public static String atomicExecuteEntry(SppService service) {
         if (service.getTechnicalBindings().isEmpty()) return "";
-        return "        return $sppTechnical.invoke(getName(), GeneratedServiceKind." + service.getGeneratedServiceKindLiteral()
-                + ", params, () -> $sppExecute(params));\n    }\n\n    private Object $sppExecute(Object... params) {\n";
+        return "        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();\n"
+                + "        return $sppIntercept(params, $sppSource -> $sppExecute($sppSource, params));\n    }\n\n"
+                + "    private Object $sppExecute(com.servpp.service.technical.ReadSource $sppSource, Object... params) {\n";
     }
 }

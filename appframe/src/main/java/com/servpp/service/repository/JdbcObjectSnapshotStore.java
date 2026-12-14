@@ -446,20 +446,20 @@ public class JdbcObjectSnapshotStore {
     /** Type-scoped current facts; unlike findByType, never redirects to transaction history. */
     public List<ObjectSnapshot> findCurrentByType(String objectType) {
         try {
-            return JdbcTransactionScope.execute(dataSource, connection -> {
-                try (PreparedStatement statement = connection.prepareStatement(selectByTypeSql)) {
-                    statement.setString(1, objectType);
-                    try (ResultSet resultSet = statement.executeQuery()) {
-                        List<ObjectSnapshot> snapshots = new ArrayList<>();
-                        while (resultSet.next()) {
-                            snapshots.add(readSnapshot(resultSet));
-                        }
-                        return snapshots;
-                    }
-                }
-            });
+            return JdbcTransactionScope.execute(dataSource, connection -> findCurrentByType(connection, objectType));
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot query object snapshots for " + objectType, e);
+        }
+    }
+
+    List<ObjectSnapshot> findCurrentByType(Connection connection, String objectType) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(selectByTypeSql)) {
+            statement.setString(1, objectType);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<ObjectSnapshot> snapshots = new ArrayList<>();
+                while (resultSet.next()) snapshots.add(readSnapshot(resultSet));
+                return snapshots;
+            }
         }
     }
 

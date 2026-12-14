@@ -63,7 +63,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
             {{#responseSuffix}}{{name}}{{responseSuffix}} ret;{{/responseSuffix}}
             try {
                 {{#responseSuffix}}ret = {{/responseSuffix}}SagaExecutionContext.execute(getName(), () -> {
-                    {{funcName}}({{requestArgumentsJava}});
+                    {{technicalExecuteCall}}{{requestArgumentsJava}});
                     {{#responseSuffix}}{{name}}{{responseSuffix}} result = new {{name}}{{responseSuffix}}(); return result;{{/responseSuffix}}
                     {{^responseSuffix}}return null;{{/responseSuffix}}
                 });
@@ -88,7 +88,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
         return com.servpp.service.runtime.ServiceInvocationScope.execute(arg, action);
         }, () -> new {{name}}{{responseSuffix}}());{{/requestSuffix}}
         {{^requestSuffix}}return com.servpp.service.runtime.BusinessChecks.executeScenario(() -> {
-            SagaExecutionContext.execute(getName(), () -> { {{funcName}}({{directArgumentCallJava}}); return null; });
+            SagaExecutionContext.execute(getName(), () -> { {{technicalExecuteCall}}{{directArgumentCallJava}}); return null; });
             return null;
         }, () -> null);{{/requestSuffix}}
         }{{technicalScenarioClose}});

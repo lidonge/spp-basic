@@ -178,8 +178,8 @@ snapshot payload" check (needs APP queryService reference-only mode).
 
 ## 6. S5 notes (interception)
 
-* Interception is emitted by `InterceptEmit`: bound technical services are `new`-ed in the generated class, hooks are constant
-  arrays in a `TechnicalFrame`; unbound services emit nothing, except an unbound ATOMIC_UPDATE service, which keeps the
+* Interception is emitted by `InterceptEmit`: bound technical services are `new`-ed in the generated class, hooks are direct
+  calls in APP order. `TechnicalFrame` holds per-call event state. Unbound services emit nothing, except an unbound ATOMIC_UPDATE service, which keeps the
   per-invocation `UpdateFieldPlans.invoke` fence (an outer service's field plan never applies to it), in every domain.
 * The `partialUpdate` warning (`SPP_OPTIONAL_ENHANCEMENT_UNAVAILABLE ... partialUpdate`) now shows whenever the system
   service is enabled: the runtime `SystemTechnicalServiceProvider` ServiceLoader hook is gone, so no provider can attach at runtime.

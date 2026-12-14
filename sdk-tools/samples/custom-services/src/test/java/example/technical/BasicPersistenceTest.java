@@ -17,11 +17,14 @@ import static org.junit.Assert.*;
 public class BasicPersistenceTest {
     @Test public void generatedFullUpdatePersistsNullWithoutOfficialTracking() throws Exception {
         try (var fixture = new Fixture()) {
+            CallCounter.reset();
             fixture.create();
+            assertEquals(1, CallCounter.count("ledger.insertEntry", com.servpp.service.technical.TechnicalInvocation.Phase.AFTER));
             var revision = new LinkedHashMap<String,Object>();
             revision.put("note", null);
             revision.put("amount", 14);
             fixture.call("reviseRecord", Map.of("entry", Map.of("code", "A"), "revision", revision));
+            assertEquals(1, CallCounter.count("ledger.updateEntry", com.servpp.service.technical.TechnicalInvocation.Phase.AFTER));
             var entry = fixture.read();
             assertEquals(14, entry.path("amount").asInt());
             assertTrue(entry.path("note").isNull());

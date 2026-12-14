@@ -1,88 +1,82 @@
 package com.servpp.service.technical;
 
 import com.servpp.service.runtime.*;
-import java.util.function.Supplier;
+import com.servpp.service.technical.TechnicalInvocation.Phase;
+import com.servpp.service.technical.TechnicalService.Capability;
+import com.servpp.service.transaction.ScenarioCommitEvidence;
+import com.servpp.service.transaction.TransactionOutcomes;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/**
- * Frame around one business service invocation. The generated service class owns one static final instance whose
- * hooks are the technical services APP bound to that service, constructed directly in the generated code; a service
- * with no binding has no frame at all.
- */
-public final class TechnicalFrame {
+/** Event state for one invocation. Only generated code knows the services, order and business body. */
+public final class TechnicalFrame implements AutoCloseable {
     private static final Logger DIAGNOSTICS = Logger.getLogger("spp.technical.interceptors");
-    private final TechnicalService[] before, after, failure;
-    private final ThreadLocal<Boolean> active = new ThreadLocal<>();
-    public TechnicalFrame(TechnicalService[] before, TechnicalService[] after, TechnicalService[] failure) {
-        this.before = before; this.after = after; this.failure = failure;
+    private final String name;
+    private final GeneratedServiceKind kind;
+    private final InvocationContext.Header header = InvocationContext.current();
+    private final long start = System.nanoTime();
+    private final TechnicalCall call;
+
+    public TechnicalFrame(String name, GeneratedServiceKind kind, Object[] arguments,
+                          ScenarioCommitEvidence.Scope evidence, boolean quantum) {
+        this.name = name;
+        this.kind = kind;
+        call = new TechnicalCall(arguments, evidence, quantum);
     }
-    /** Generated static initialiser: applies the APP configuration (placeholders resolved) to a directly built service. */
+
     public static <T extends TechnicalService> T configured(T service, java.util.Map<String,String> configuration) {
         var resolved = new java.util.LinkedHashMap<String,String>();
         configuration.forEach((name, value) -> resolved.put(name, PhysicalRuntimeCatalog.resolveConfigValue(value)));
         service.configure(java.util.Map.copyOf(resolved));
         return service;
     }
-    private TechnicalService[] hooksFor(TechnicalInvocation.Phase phase) {
-        return switch (phase) { case BEFORE -> before; case AFTER -> after; case FAILURE -> failure; };
+
+    /** Called in the generated static initializer, once per binding. */
+    public static boolean validate(TechnicalService hook, boolean quantum, boolean queryBefore, boolean hasSelector) {
+        var capabilities = hook.capabilities();
+        if (quantum && (!capabilities.contains(Capability.QUANTUM_OBSERVER) || hook.critical()))
+            throw new IllegalStateException("QUANTUM_OBSERVER_REQUIRED");
+        boolean selector = capabilities.contains(Capability.SELECT_READ_SOURCE);
+        if (selector && !queryBefore) throw new IllegalStateException("QUERY_BEFORE_REQUIRED");
+        if (selector && hasSelector) throw new IllegalStateException("QUERY_SELECTOR_CONFLICT");
+        return selector;
     }
-    public Object invoke(String name, GeneratedServiceKind kind, Object[] arguments, Supplier<Object> action) {
-        if (Boolean.TRUE.equals(active.get())) return action.get();
-        active.set(true);
-        try (var evidence = com.servpp.service.transaction.ScenarioCommitEvidence.begin()) {
-            return UpdateFieldPlans.invoke(() -> invokeFrame(name,kind,arguments,action,evidence));
-        } finally { active.remove(); }
+
+    public TechnicalInvocation before(boolean selector) {
+        call.phase(Phase.BEFORE);
+        call.selecting(selector);
+        return new TechnicalInvocation(name, Phase.BEFORE, kind, header, 0, new BusinessChecks.Result(true, ""), null, call);
     }
-    private Object invokeFrame(String name, GeneratedServiceKind kind, Object[] arguments, Supplier<Object> action,
-                               com.servpp.service.transaction.ScenarioCommitEvidence.Scope evidence) {
-        var header = InvocationContext.current();
-        var call = new TechnicalCall(arguments,evidence);
-        long start = System.nanoTime();
-        try {
-            try {
-                call.phase(TechnicalInvocation.Phase.BEFORE);
-                run(new TechnicalInvocation(name, TechnicalInvocation.Phase.BEFORE, kind, header, 0,
-                        new BusinessChecks.Result(true, ""), null, call));
-                Object result;
-                if (call.completed()) {
-                    if (kind == GeneratedServiceKind.ATOMIC_CHECK) BusinessChecks.restoreCheckResult(call.completedBusinessResult());
-                    else BusinessChecks.restoreScenarioResult(call.completedBusinessResult());
-                    result = call.returnedValue();
-                } else result = action.get();
-                call.returned(result);
-                call.phase(TechnicalInvocation.Phase.AFTER);
-                run(new TechnicalInvocation(name, TechnicalInvocation.Phase.AFTER, kind, header,
-                        System.nanoTime() - start, kind == GeneratedServiceKind.ATOMIC_CHECK
-                            ? BusinessChecks.currentCheckResult() : BusinessChecks.scenarioResult(), null, call));
-                return result;
-            } catch (RuntimeException | Error original) {
-                call.phase(TechnicalInvocation.Phase.FAILURE);
-                run(new TechnicalInvocation(name, TechnicalInvocation.Phase.FAILURE, kind, header,
-                        System.nanoTime() - start, BusinessChecks.scenarioResult(), original, call));
-                throw original;
-            }
-        } finally { call.phase(null); }
+
+    public boolean replayed() { return call.replayed(); }
+    public Object replay() {
+        if (kind == GeneratedServiceKind.ATOMIC_CHECK) BusinessChecks.restoreCheckResult(call.completedBusinessResult());
+        else BusinessChecks.restoreScenarioResult(call.completedBusinessResult());
+        return call.returnedValue();
     }
-    private void run(TechnicalInvocation event) {
-        for (var service : hooksFor(event.phase())) {
-            try { service.handle(event); }
-            catch (RuntimeException | Error failure) {
-                if (event.phase() == TechnicalInvocation.Phase.BEFORE) throw failure;
-                if (event.phase() == TechnicalInvocation.Phase.AFTER && service.critical()) {
-                    if (event.call().hasCommittedStage())
-                        com.servpp.service.transaction.TransactionOutcomes.record(failure,
-                                com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
-                    throw failure;
-                }
-                if (event.failure() != null) {
-                    if (failure != event.failure()) event.failure().addSuppressed(failure);
-                } else {
-                    // Observer failure cannot turn already committed business into a new failed transaction.
-                    try { DIAGNOSTICS.log(Level.WARNING, "Technical after hook failed for " + event.serviceName(), failure); }
-                    catch (RuntimeException | Error ignored) { /* Diagnostics must not replace the business outcome. */ }
-                }
-            }
+    public ReadSource enterBody() {
+        call.phase(null);
+        return call.source();
+    }
+    public TechnicalInvocation after(Object result) {
+        call.returned(result);
+        call.phase(Phase.AFTER);
+        return new TechnicalInvocation(name, Phase.AFTER, kind, header, System.nanoTime() - start,
+                kind == GeneratedServiceKind.ATOMIC_CHECK ? BusinessChecks.currentCheckResult() : BusinessChecks.scenarioResult(), null, call);
+    }
+    public TechnicalInvocation failure(Throwable original) {
+        call.phase(Phase.FAILURE);
+        return new TechnicalInvocation(name, Phase.FAILURE, kind, header, System.nanoTime() - start,
+                BusinessChecks.scenarioResult(), original, call);
+    }
+    public void afterFailed(boolean critical, Throwable failure) {
+        if (critical) {
+            if (call.hasCommittedStage()) TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
+            if (failure instanceof Error error) throw error;
+            throw (RuntimeException) failure;
         }
+        try { DIAGNOSTICS.log(Level.WARNING, "Technical after hook failed for " + name, failure); }
+        catch (RuntimeException | Error ignored) { /* Diagnostics must not replace the business outcome. */ }
     }
+    @Override public void close() { call.phase(null); }
 }

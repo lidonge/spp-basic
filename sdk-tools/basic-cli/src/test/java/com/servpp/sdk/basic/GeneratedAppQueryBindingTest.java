@@ -2,6 +2,9 @@ package com.servpp.sdk.basic;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
+import com.servpp.service.technical.ReadSource;
+import com.servpp.service.technical.TechnicalInvocation;
+import com.servpp.service.technical.TechnicalService;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
 import com.servpp.service.server.DefaultServiceContainer;
@@ -24,7 +27,18 @@ import static org.junit.Assert.*;
 public class GeneratedAppQueryBindingTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
-    @Test public void mybatisStatementsFillAListAndASingleRow() throws Exception {
+    public static final class Replica implements TechnicalService {
+        static final DriverManagerJdbcDataSource source = new DriverManagerJdbcDataSource("org.h2.Driver",
+                "jdbc:h2:mem:standby_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null);
+        @Override public java.util.Set<Capability> capabilities() { return java.util.Set.of(Capability.SELECT_READ_SOURCE); }
+        @Override public void handle(TechnicalInvocation event) { event.call().useReadSource(ReadSource.of(source)); }
+    }
+
+    @Test public void mybatisStatementsFillAListAndASingleRow() throws Exception { mybatis(false); }
+
+    @Test public void interceptedListUsesReplicaAndScalarUsesPrimary() throws Exception { mybatis(true); }
+
+    private void mybatis(boolean split) throws Exception {
         var input = temporary.newFolder().toPath();
         var mapper = input.resolve("stats.xml");
         Files.writeString(mapper, """
@@ -80,6 +94,25 @@ public class GeneratedAppQueryBindingTest {
                     }
                 } }
                 """.formatted(url));
+        if (split) {
+            Files.writeString(input.resolve("reads.app"), """
+                    domain stats;
+                    technical services { replica; primaryRead; }
+                    intercept marketStats { before: replica; }
+                    intercept marketTotal { before: primaryRead; }
+                    """);
+            Files.writeString(input.resolve("reads.phy"), """
+                    domain stats;
+                    phy {
+                        technical service replica { implementation: "com.servpp.sdk.basic.GeneratedAppQueryBindingTest.Replica"; }
+                        technical service primaryRead { implementation: "com.servpp.service.technical.PrimaryRead"; }
+                    }
+                    """);
+            try (var connection = Replica.source.getConnection(); var statement = connection.createStatement()) {
+                statement.executeUpdate("create table TRADES (market varchar, qty int, bizDate varchar)");
+                statement.executeUpdate("insert into TRADES values ('B',30,'2026-12-02'), ('A',4,'2026-12-02')");
+            }
+        }
         var output = temporary.getRoot().toPath().resolve("out");
         Main.run(new String[]{"generate", "--source", input.toString(), "--output", output.toString()});
         var classes = temporary.newFolder().toPath();
@@ -120,7 +153,7 @@ public class GeneratedAppQueryBindingTest {
             listType.getMethod("setFilter", filterClass).invoke(request, filter);
             listType.getMethod("setStats", List.class).invoke(request, new ArrayList<>());
             runtime.executeGeneratedService("readStats", request);
-            assertEquals(List.of("B:20:1", "A:12:2", "C:1:1"), stats((List<?>) listType.getMethod("getStats").invoke(request)));
+            assertEquals(split ? List.of("B:30:1", "A:4:1") : List.of("B:20:1", "A:12:2", "C:1:1"), stats((List<?>) listType.getMethod("getStats").invoke(request)));
 
             // optional filter, date range and pagination are mapper SQL
             set(filter, "setFromDay", String.class, "2026-12-02");
@@ -129,7 +162,7 @@ public class GeneratedAppQueryBindingTest {
             set(filter, "setOffset", Integer.class, 1);
             listType.getMethod("setStats", List.class).invoke(request, new ArrayList<>());
             runtime.executeGeneratedService("readStats", request);
-            assertEquals(List.of("A:7:1"), stats((List<?>) listType.getMethod("getStats").invoke(request)));
+            assertEquals(List.of(split ? "A:4:1" : "A:7:1"), stats((List<?>) listType.getMethod("getStats").invoke(request)));
 
             // a single row
             set(filter, "setMarket", String.class, "A");
