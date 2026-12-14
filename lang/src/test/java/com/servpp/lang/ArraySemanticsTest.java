@@ -89,13 +89,16 @@ public class ArraySemanticsTest {
         String incomplete = "push group Book services record; schedule round after record;";
         var diagnostics = new java.util.ArrayList<com.servpp.lang.lint.RepairDiagnostic>();
         try (var observer = com.servpp.lang.lint.CompilerDiagnostics.observe(diagnostics::add)) {
-            var warningsOnly = compile(source, incomplete).validateBusinessCalculations();
-            assertTrue(warningsOnly.toString(), warningsOnly.isEmpty());
+            // Completeness (S-1205-4) is an error without strict; placement advice stays a warning.
+            var nonStrict = compile(source, incomplete).validateBusinessCalculations();
+            for (String code : List.of("PUSH_GROUP_STRUCTURE_HOME", "PUSH_GROUP_SCHEDULE_HOME"))
+                assertTrue(nonStrict.toString(), nonStrict.stream().anyMatch(e -> e.contains(code)
+                        && e.contains("APP `push group Book`") && e.contains("under PHY")));
+            assertTrue(nonStrict.toString(), nonStrict.stream().noneMatch(e -> e.contains("PUSH_GROUP_QUANTUM_CONTROL")));
         }
         var expected = List.of("PUSH_GROUP_QUANTUM_CONTROL", "PUSH_GROUP_STRUCTURE_HOME", "PUSH_GROUP_SCHEDULE_HOME");
-        for (String code : expected) {
-            assertTrue(diagnostics.toString(), diagnostics.stream().anyMatch(d -> d.code().equals(code) && d.severity().equals("warning")));
-        }
+        assertTrue(diagnostics.toString(), diagnostics.stream().anyMatch(d -> d.code().equals("PUSH_GROUP_QUANTUM_CONTROL")
+                && d.severity().equals("warning")));
         var errors = compile(source, incomplete + " check pushdown strict;").validateBusinessCalculations();
         for (String code : expected) assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains(code)));
         assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("balances")));
