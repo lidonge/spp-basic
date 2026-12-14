@@ -103,9 +103,13 @@ final class ReviewValues {
             for (int i = 0; i < local.getChildCount(); i++) {
                 if (!(local.getChild(i) instanceof org.antlr.v4.runtime.tree.TerminalNode id)
                         || id.getSymbol().getType() != SppParser.Identifier || id == local.getChild(0)) continue;
+                // for (T x : xs): the loop assigns x before every pass
+                boolean forEach = local.getParent() instanceof CalculationStatementContext loop && loop.getChildCount() > 3
+                        && loop.getChild(2) == local && loop.getChild(3).getText().equals(":");
                 boolean initialised = i + 1 < local.getChildCount() && local.getChild(i + 1).getText().equals("=");
                 String name = id.getText();
                 pending.remove(name);
+                if (forEach) continue;
                 if (initialised) {
                     var value = (ExpressionContext) local.getChild(i + 2);
                     checkUnassigned(source, value, fresh, pending);

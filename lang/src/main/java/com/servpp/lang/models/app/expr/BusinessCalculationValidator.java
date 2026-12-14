@@ -760,6 +760,11 @@ public final class BusinessCalculationValidator {
                     ? conditional.getWhenTrue().getReturnType() : conditional.getWhenFalse().getReturnType());
             return a == Kind.NULL ? b : a;
         }
+        if (value instanceof CalculationFunction done && done.useQualifiedReference && done.qualifiedReference == null
+                && done.lowered != null) {
+            // an element value or element field lowered earlier (days[i].iso): typed again as the lowered expression
+            return type(done.lowered);
+        }
         if (value instanceof CalculationFunction math && math.qualifiedReference != null) {
             var reference = math.qualifiedReference;
             math.useQualifiedReference = reference.boundMemberField != null || resolve(reference.getValue()) != null
@@ -1359,6 +1364,16 @@ public final class BusinessCalculationValidator {
         var receiver = function.getArguments().get(0);
         Kind kind = type(receiver);
         if (kind == Kind.UNKNOWN) return Kind.UNKNOWN;
+        if (receiver instanceof ArrayExpression bracket && bracket.member == null
+                && bracket.getReturnType() instanceof SppClass element && element.getField(member) != null) {
+            // rows[i].name or rows[cond].name over participants: an ordinary element field, not an enum value
+            var access = new ArrayExpression(receiver, null, member, null);
+            Kind accessKind = type(access);
+            function.lowered = access;
+            function.useQualifiedReference = true;
+            function.setReturnType(access.getReturnType());
+            return accessKind;
+        }
         if (kind != Kind.ENUM || dimensions(receiver) != 0 || !(receiver.getReturnType() instanceof SppEnum enumeration)
                 || enumeration.valueField(member) == null) {
             error("." + member + " is not a field of the receiver; it is a value of an enum with values (Enum Period(int " + member

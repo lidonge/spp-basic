@@ -112,7 +112,7 @@ public final class BusinessCalculationCompiler {
         }
         if (ctx.calculationAssignment() != null && ctx.calculationAssignment().objectLiteral() != null)
             return appendLiteral(ctx.calculationAssignment(), domain);
-        if (ctx.calculationAssignment() != null) { return assignment(ctx.calculationAssignment(), domain); }
+        if (ctx.calculationAssignment() != null) { return assignmentStatement(ctx.calculationAssignment(), domain); }
         if (ctx.calculationLocal() != null) { return local(ctx.calculationLocal(), domain); }
         return new CalculationControl(keyword.equals("break") ? CalculationControl.Kind.BREAK
                 : keyword.equals("continue") ? CalculationControl.Kind.CONTINUE : CalculationControl.Kind.EMPTY);
@@ -256,8 +256,9 @@ public final class BusinessCalculationCompiler {
             if (!seen.add(fieldName))
                 throw new IllegalArgumentException(sourceLocation(field.getStart()) + " Field " + fieldName + " appears twice in the object literal.");
             block.literalFields.add(fieldName);
-            var assign = mappedAssignment(name + "." + fieldName, expression(field.expression(), domain), sourceLocation(field.getStart()));
-            block.body.add(assign);
+            String fieldLocation = sourceLocation(field.getStart());
+            block.body.add(assignBranches(field.expression(), domain,
+                    branch -> mappedAssignment(name + "." + fieldName, expression(branch, domain), fieldLocation)));
         }
         AssignOperation append = new AssignOperation();
         append.setAssoc("+");
@@ -270,7 +271,44 @@ public final class BusinessCalculationCompiler {
         block.body.add(add);
         return block;
     }
-    private static AssignExpression assignment(SppParser.CalculationAssignmentContext ctx, com.servpp.lang.models.SppDomain domain) {
+    private static boolean isBlank(SppParser.ExpressionContext e) { return unparenthesized(e).getText().equals("BLANK"); }
+
+    /** A ternary with BLANK as a branch (at any depth of nesting): BLANK takes its meaning from the field it is written to. */
+    private static boolean blankTernary(SppParser.ExpressionContext e) {
+        return unparenthesized(e) instanceof SppParser.QuestionExprContext q
+                && (isBlank(q.expression(1)) || isBlank(q.expression(2)) || blankTernary(q.expression(1)) || blankTernary(q.expression(2)));
+    }
+
+    /**
+     * {@code target = c ? a : BLANK} is {@code if (c) target = a; else target = BLANK;}: the assignment is written once
+     * per branch, so each branch is checked and rendered like an ordinary assignment to the target field.
+     */
+    private static IJavaStatement assignBranches(SppParser.ExpressionContext rhs, SppDomain domain,
+                                                 java.util.function.Function<SppParser.ExpressionContext, IJavaStatement> assign) {
+        var value = unparenthesized(rhs);
+        if (!(value instanceof SppParser.QuestionExprContext q) || !blankTernary(value)) return assign.apply(value);
+        var rule = new CalculationRule(expression(q.expression(0), domain),
+                List.of(assignBranches(q.expression(1), domain, assign)), List.of(assignBranches(q.expression(2), domain, assign)));
+        domain.recordSource(rule, q.getStart());
+        return rule;
+    }
+
+    private static AssignExpression assignment(SppParser.CalculationAssignmentContext ctx, SppDomain domain) {
+        return assignment(ctx, ctx.expression(), domain);
+    }
+
+    private static IJavaStatement assignmentStatement(SppParser.CalculationAssignmentContext ctx, SppDomain domain) {
+        if (ctx.expression() != null && ctx.getChild(1).getText().equals("=") && blankTernary(ctx.expression()))
+            return assignBranches(ctx.expression(), domain, branch -> {
+                var result = assignment(ctx, branch, domain);
+                domain.recordSource(result, branch.getStart());
+                return result;
+            });
+        return assignment(ctx, ctx.expression(), domain);
+    }
+
+    private static AssignExpression assignment(SppParser.CalculationAssignmentContext ctx, SppParser.ExpressionContext rhs,
+                                               com.servpp.lang.models.SppDomain domain) {
         if (ctx.objectLiteral() != null)
             throw new IllegalArgumentException(sourceLocation(ctx.getStart()) + " xs += {...} is a statement of its own, not a loop update.");
         AssignOperation operator = new AssignOperation();
@@ -281,7 +319,7 @@ public final class BusinessCalculationCompiler {
         AssignExpression result = new AssignExpression(); result.setOperation(operator);
         result.sourceLocation = sourceLocation(ctx.getStart());
         result.setLeft(reference(ctx.qualifiedName().getText()));
-        if (ctx.expression() != null) { result.setRight(expression(ctx.expression(), domain)); }
+        if (rhs != null) { result.setRight(expression(rhs, domain)); }
         else { Literal one = new Literal(); one.setValue("1"); result.setRight(one); }
         return result;
     }
@@ -712,6 +750,11 @@ public final class BusinessCalculationCompiler {
                 if (source instanceof ArrayExpression terminal && terminal.member != null && java.util.Set.of("first", "last").contains(terminal.member)
                         && !com.servpp.lang.models.app.expr.BusinessCalculationValidator.COLLECTION_MEMBERS.contains(name))
                     return new ArrayExpression(new ArrayExpression(terminal.source, null, name, null), null, terminal.member, null);
+                // days[i].iso where days is an array of an enum with values: the value lookup of the element (the
+                // validator falls back to the element field when the elements are participants with a field of that name)
+                if (domain != null && domain.isEnumValueField(name) && source instanceof ArrayExpression bracket
+                        && bracket.member == null && bracket.condition != null)
+                    return new CalculationFunction(ENUM_VALUE + name, List.of(source));
                 return new ArrayExpression(source, null, name, null);
             }
         }
