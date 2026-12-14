@@ -1,5 +1,9 @@
 # S++ basic SDK
 
+S++ is a language for business software in any industry: you write the business rules, and the compiler generates the rest. This repository is S++ Community, the open-source edition (Apache-2.0): the full compiler, single process, no account needed to write, compile, test and run.
+
+Website: [servpp.com](https://servpp.com/) · [Live demos](https://servpp.com/demos/) · [Read the book](https://servpp.com/book/) · [Get started](https://servpp.com/get-started/)
+
 ## Start here
 
 - [S++ tutorial](docs/tutorial/spp-tutorial.md): check, generate, build and run your first scenario.
