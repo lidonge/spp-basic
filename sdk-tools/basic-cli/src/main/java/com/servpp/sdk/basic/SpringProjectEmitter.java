@@ -42,6 +42,9 @@ final class SpringProjectEmitter {
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
     private boolean providerFakes;
+    private final boolean skipUnsupportedTests = Boolean.getBoolean("spp.spring.skipUnsupportedTests") || "true".equals(System.getenv("SPP_SPRING_SKIP_UNSUPPORTED_TESTS"));
+    private final List<String> skippedTests = new java.util.ArrayList<>();
+    private final Set<String> sqlIdentifiers = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private final Map<String, SpringDomainEmitter> emitters = new LinkedHashMap<>();
     private final Map<String, Map<String, Object>> requestPolicies = new TreeMap<>();
     private final Map<String, List<String>> applications = new TreeMap<>();
@@ -138,6 +141,12 @@ final class SpringProjectEmitter {
         }
     }
 
+    boolean skipUnsupportedTest(String location, CompilationException failure) {
+        if (!skipUnsupportedTests || !"SPRING_TARGET_UNSUPPORTED".equals(failure.code())) return false;
+        skippedTests.add(location + ": " + failure.getMessage());
+        return true;
+    }
+
     void reportUnsupported(String location, CompilationException failure) throws CompilationException {
         if (diagnostics == null || !Set.of("SPRING_TARGET_UNSUPPORTED", "SPRING_TARGET_ENTERPRISE_REQUIRED")
                 .contains(failure.code())) throw failure;
@@ -189,7 +198,10 @@ final class SpringProjectEmitter {
         for (var domain : domains.values())
             emitters.put(domain.getName(), new SpringDomainEmitter(this, domain, basePackage));
         // Resolve all player tables before lowering calls, including players declared after their consumers.
-        for (var emitter : emitters.values()) emitter.prepareTables(physicalTables);
+        for (var emitter : emitters.values()) {
+            emitter.prepareTables(physicalTables);
+            emitter.collectIdentifiers(sqlIdentifiers);
+        }
         for (var domain : domains.values()) {
             var emitter = emitters.get(domain.getName());
             try {
@@ -255,6 +267,7 @@ final class SpringProjectEmitter {
             if (invocationTrace) testHelper(basePackage, "InvocationTrace");
         }
         report.put("testCount", emitTests(tests, emitters));
+        if (!skippedTests.isEmpty()) report.put("skippedTests", skippedTests);
         if (!requestPolicies.isEmpty()) {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
             resource("spp-request-policies.json", json.writerWithDefaultPrettyPrinter().writeValueAsString(requestPolicies));
@@ -500,6 +513,10 @@ final class SpringProjectEmitter {
 
     boolean hasProviderFakes() {
         return providerFakes;
+    }
+
+    Set<String> sqlIdentifiers() {
+        return sqlIdentifiers;
     }
 
     SpringDomainEmitter providerDomain(String name) {

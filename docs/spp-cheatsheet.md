@@ -1,6 +1,7 @@
 # S++ 语法速查表 (authoritative syntax cheat sheet)
 
 The 26.12 changes for A-464 cover nullable numeric fields and explicit enum fallbacks.
+Date literals, enums with values, `s.isBlank`, set literals, `.empty`, filter `.length` and `.sum` are available.
 Earlier examples were checked on 2026-12-13 on `ngr/main` at `392a7070` with `fix/decimal-unset-reads-zero`
 (inside a minimal domain; `Account` etc. stand for your own types). **Anything not on this sheet is unverified: do not guess; grep `docs/`
 or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
@@ -178,7 +179,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
   calls then run for real (a `fake other.query returns { .. }` still wins for the call it names), and `expect Entity "key".field == v` reads entities of any domain.
   A domain not deployed in the test's application is refused (`is outside the test domain`).
 - A played role (`play R by Entity { .. }`) takes codes only for the enum fields it maps; unmapped uncoded enums of the player stay with the player.
-- A same-domain played role may use the built-in `update<Role>` (insert and delete stay refused): the mapped facts are written back to the player's own row in the same transaction, other player facts are kept. Errors: the play must map the player's primary key; a scenario may not also update or delete that player (two writes to one row). Mapped enums need codes. Cross-domain plays stay read-only; Spring/TS have no APP plays.
+- A same-domain played role may use the built-in `update<Role>` (insert and delete stay refused): the mapped facts are written back to the player's own row in the same transaction, other player facts are kept. Errors: the play must map the player's primary key; a scenario may not also update or delete that player (two writes to one row). Mapped enums need codes. Spring and TypeScript support APP role plays within a local application.
 
 ## 6. Service call rules (compiler-enforced)
 

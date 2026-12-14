@@ -88,6 +88,43 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void omitsOnlyUnsupportedTestsWhenTheCliPropertyIsEnabled() throws Exception {
+        Path source = temporary.newFolder("scoped").toPath();
+        for (String name : List.of("scoped.spp", "scoped.app", "scoped.phy", "scoped.spptest")) {
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/scoped-calls/" + name)) {
+                Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
+            }
+        }
+        // Same domain, two scenarios absent from this deployment.
+        try (var input = getClass().getResourceAsStream("/spring-mybatis/app-queries/scoped.spptest")) {
+            Files.copy(Objects.requireNonNull(input), source.resolve("queries.spptest"));
+        }
+        Path output = temporary.getRoot().toPath().resolve("partial");
+        String[] args = {"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()};
+        String key = "spp.spring.skipUnsupportedTests";
+        String previous = System.clearProperty(key);
+        try {
+            if (!"true".equals(System.getenv("SPP_SPRING_SKIP_UNSUPPORTED_TESTS"))) {
+                var failure = assertThrows(CompilationException.class, () -> Main.run(args));
+                assertEquals("SPRING_TARGET_UNSUPPORTED", failure.code());
+            }
+            System.setProperty(key, "true");
+            var project = (com.fasterxml.jackson.databind.JsonNode) Main.run(args).get("project");
+            assertEquals(5, project.path("testCount").asInt());
+            var skipped = project.path("skippedTests");
+            assertEquals(2, skipped.size());
+            assertTrue(skipped.get(0).asText().contains("queries.spptest"));
+            assertTrue(skipped.get(0).asText().contains("byRepository"));
+            assertTrue(skipped.get(1).asText().contains("bySql"));
+            try (var files = Files.walk(output.resolve("src/test/java"))) {
+                assertEquals(5, files.filter(file -> file.toString().endsWith("Test.java")).count());
+            }
+        } finally {
+            if (previous == null) System.clearProperty(key);
+            else System.setProperty(key, previous);
+        }
+    }
+
     @Test public void emitsLocalAppQueries() throws Exception {
         Path source = temporary.newFolder("app-queries").toPath();
         Files.createDirectory(source.resolve("mappers"));
