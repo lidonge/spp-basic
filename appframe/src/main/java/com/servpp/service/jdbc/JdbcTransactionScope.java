@@ -161,7 +161,9 @@ public final class JdbcTransactionScope {
         finally {
             scope.remove(dataSource);
             if (scope.isEmpty()) CURRENT.remove();
-            // The external owner will decide commit; durable work can be replayed afterwards.
+            // The external owner will decide commit; durable work can be replayed afterwards. Its shared read caches
+            // are invalidated now, before that commit (the commit is not ours to see).
+            com.servpp.service.repository.SharedReadCaches.committed(connection);
             AFTER_COMMIT.get().remove(connection);
             if (AFTER_COMMIT.get().isEmpty()) AFTER_COMMIT.remove();
         }

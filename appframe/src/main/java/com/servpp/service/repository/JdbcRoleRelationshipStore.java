@@ -52,6 +52,7 @@ public final class JdbcRoleRelationshipStore {
         var present = links.keySet().stream().map(AppDdlCatalog.Performer::slot).collect(java.util.stream.Collectors.toSet());
         if (!role.variants().isEmpty() && role.variants().stream().noneMatch(branch -> new HashSet<>(branch).equals(present)))
             throw new IllegalStateException("ROLE_PERFORMER_VARIANT_INVALID: " + type + " " + present);
+        SharedReadCaches.written(connection, role.table());   // inline performer links are columns of the role row
         // A complete replacement prevents inactive alternatives from surviving a change of performer.
         if (!role.variants().isEmpty()) {
             if (!role.performerTable().isBlank()) delete(connection,type,identity);

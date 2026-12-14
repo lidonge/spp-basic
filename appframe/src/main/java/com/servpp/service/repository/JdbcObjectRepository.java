@@ -727,7 +727,10 @@ public class JdbcObjectRepository implements ObjectRepository {
         List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
                 : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
-        if (!table.readCached() || quantumFacts != null && quantumFacts.attributes().containsKey(type))
+        if (quantumFacts != null && quantumFacts.attributes().containsKey(type))
+            return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
+        if (table.sharedReadCache() != null) return sharedRow(table, keys, locked);
+        if (!table.readCached())
             return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
         // APP key readCache: invocation. A row read by key is kept for the rest of the scenario invocation.
         if (!locked) {
@@ -736,6 +739,22 @@ public class JdbcObjectRepository implements ObjectRepository {
         }
         var row = reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
         if (row.isPresent()) ReadIdentityCache.put(table.name(), keys, row.get());
+        return row;
+    }
+
+    /**
+     * APP key readCache: caffeine|valkey. A read without a lock of a table the open transaction has not written is
+     * answered by the shared cache; a miss reads the database and stores the row under the epoch of the lookup.
+     */
+    private Optional<TableOps.Row> sharedRow(TableOps table, List<String> keys, boolean locked) {
+        var cache = SharedReadCaches.bind(table);
+        var open = transactionConnection();
+        if (locked || open.isPresent() && SharedReadCaches.dirty(open.get(), table.name()))
+            return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
+        var found = SharedReadCaches.lookup(cache, table.name(), keys);
+        if (found.row() != null) return Optional.of(found.row());
+        var row = reading(connection -> table.rowsByKey(connection, keys, false)).stream().findFirst();
+        if (row.isPresent()) SharedReadCaches.put(cache, table.name(), found.epoch(), keys, row.get());
         return row;
     }
 

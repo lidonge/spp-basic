@@ -302,6 +302,7 @@ public final class LocalTx implements AutoCloseable {
         // Only commits inside a declared business transaction are request-stage evidence.
         if (DeclaredTransactionContext.currentMode() != null) ScenarioCommitEvidence.committed();
         ExampleJdbcFaults.afterCommit(connection);
+        com.servpp.service.repository.SharedReadCaches.committed(connection);   // APP key readCache: shared caches of the written tables
         handUp();
     }
 
@@ -333,6 +334,7 @@ public final class LocalTx implements AutoCloseable {
             outcome = Outcome.UNKNOWN;
             try {
                 com.servpp.service.repository.ReadIdentityCache.invalidateAll();
+                com.servpp.service.repository.SharedReadCaches.discard(connection);
                 connection.rollback();
                 if (!commitAttempted) outcome = Outcome.ROLLED_BACK;
             } catch (SQLException | RuntimeException | Error rollbackFailure) {

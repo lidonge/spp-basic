@@ -354,7 +354,7 @@ roleIdentityDefine : 'identity' 'independent' ';';
 /** Per-table concurrency control: {@code concurrency: snapshot;} keeps the snapshot image; the default is a version column. */
 concurrencyDefine : {getCurrentToken().getText().equals("concurrency")}? Identifier ':' value=(Identifier | 'snapshot') ';';
 
-/** Per-table read cache (A-450): {@code readCache: invocation;} reuses rows read by primary key within one invocation. Default: off. */
+/** Per-table read cache (A-450, A-213): {@code readCache: invocation;} reuses rows read by primary key within one invocation; {@code caffeine} / {@code valkey} name a shared cache. Default: off. */
 readCacheDefine : {getCurrentToken().getText().equals("readCache")}? Identifier ':' value=Identifier ';';
 
 performerStorageDefine : 'performers' ('inline' | 'in' Identifier) ';';

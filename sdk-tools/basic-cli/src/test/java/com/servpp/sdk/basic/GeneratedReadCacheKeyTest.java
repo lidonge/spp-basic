@@ -66,7 +66,23 @@ public class GeneratedReadCacheKeyTest {
         assertFalse(on.entrySet().stream().filter(e -> e.getKey().endsWith("ShelfTable.java")).findFirst().orElseThrow().getValue().contains("readCached"));
     }
 
+    @Test public void sharedCacheKeyEmitsTheProviderOfThatTableOnly() throws Exception {
+        var off = generate("");
+        for (var provider : List.of("caffeine", "valkey")) {
+            var on = generate("readCache: " + provider + ";");
+            var changed = differing(off, on);
+            assertEquals(changed.toString(), 2, changed.size());
+            var table = on.entrySet().stream().filter(e -> e.getKey().endsWith("ProductTable.java")).findFirst().orElseThrow().getValue();
+            assertTrue(table.contains("public String sharedReadCache() { return \"" + provider + "\"; }"));
+            assertFalse("a shared cache is not the invocation cache", table.contains("readCached"));
+            assertTrue(on.entrySet().stream().filter(e -> e.getKey().endsWith(".properties")).anyMatch(e -> e.getValue().contains("readCache=" + provider)));
+            assertFalse(on.entrySet().stream().filter(e -> e.getKey().endsWith("ShelfTable.java")).findFirst().orElseThrow().getValue().contains("ReadCache"));
+        }
+    }
+
     @Test public void keyIsRefusedOnSnapshotConcurrencyAndUnknownModes() {
+        assertThrows(Throwable.class, () -> generate("concurrency: snapshot; readCache: caffeine;"));
+        assertThrows(Throwable.class, () -> generate("readCache: memcached;"));
         assertThrows(Throwable.class, () -> generate("concurrency: snapshot; readCache: invocation;"));
         assertThrows(Throwable.class, () -> generate("readCache: forever;"));
         assertThrows(Throwable.class, () -> generate("readCache: invocation; readCache: invocation;"));
