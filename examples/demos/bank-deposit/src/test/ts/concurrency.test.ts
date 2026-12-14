@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { expect, vi } from "vitest";
 import { at, bankCase, equalFact, type Facts } from "./bank-test";
 import { accountInputs, deposit, opening, reversal } from "./inputs";
@@ -169,7 +170,7 @@ for (const [name, changeReceipt] of [
     const changeFee = (fee: string) =>
       bank.test.db
         .updateTable("CASH_DEPOSITS")
-        .set({ FEE: fee })
+        .set({ FEE: fee, spp_version: sql<string>`spp_version + 1` })
         .where("DEPOSITNUMBER", "=", String(number))
         .executeTakeFirstOrThrow();
     let intervening: Facts | undefined;

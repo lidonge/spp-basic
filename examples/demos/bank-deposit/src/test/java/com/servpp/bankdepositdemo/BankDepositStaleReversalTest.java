@@ -20,7 +20,7 @@ public class BankDepositStaleReversalTest {
                 var attempt=worker.submit(()->demo.execute("reverseCash",request));
                 assertTrue("Reversal reached its prepared boundary",gate.awaitReached(20_000));
                 com.fasterxml.jackson.databind.JsonNode later=null;
-                if (changedReceipt) changeStoredReceiptFee(demo,paid.path("cashDepositAgreement").path("depositNumber").asText(),1);
+                if (changedReceipt) changeStoredReceiptFee(paid.path("cashDepositAgreement").path("depositNumber").asText(),1);
                 else {
                     later=demo.call("depositCash",deposit(5));
                     assertEquals("SUCCEEDED",later.path("cashDepositAgreement").path("resultInfo").path("status").asText());
@@ -46,7 +46,7 @@ public class BankDepositStaleReversalTest {
                         assertEquals("RECONCILIATION_REQUIRED",response.path("cashFailureRecord").path("handlingState").asText());
                         return;
                     }
-                    changeStoredReceiptFee(demo,paid.path("cashDepositAgreement").path("depositNumber").asText(),0);
+                    changeStoredReceiptFee(paid.path("cashDepositAgreement").path("depositNumber").asText(),0);
                 }
                 var retried=demo.call("reverseCash",reversal(paid.path("cashDepositAgreement"),20261007,false));
                 assertEquals("SUCCEEDED",retried.path("cashReversalAgreement").path("resultInfo").path("status").asText());
@@ -58,20 +58,9 @@ public class BankDepositStaleReversalTest {
             } finally { gate.close();worker.shutdownNow();assertTrue(worker.awaitTermination(5,TimeUnit.SECONDS)); }
         }
     }
-    private void changeStoredReceiptFee(BankDepositTestSupport demo,String number,int fee) throws Exception {
+    private void changeStoredReceiptFee(String number,int fee) throws Exception {
         String url=System.getProperty("spp.bankdeposit.datasource-url");
-        var store=new com.servpp.service.repository.JdbcObjectSnapshotStore(
-            new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver",url,null,null),
-            value->demo.mapper.valueToTree(value).toString(),"bankdeposit_cash_record");
-        int changed=0;
-        for (var row:store.findAll()) {
-            if (!row.objectType().equals("CashDepositAgreement")) continue;
-            var payload=(com.fasterxml.jackson.databind.node.ObjectNode)demo.mapper.readTree(row.payloadJson());
-            if (!number.equals(payload.path("depositNumber").asText())) continue;
-            payload.put("fee",fee);store.save(row.objectType(),row.objectId(),payload);changed++;
-        }
-        assertEquals(1,changed);
-        try(var connection=java.sql.DriverManager.getConnection(url);var statement=connection.prepareStatement("UPDATE CASH_DEPOSITS SET fee=? WHERE depositNumber=?")) {
+        try(var connection=java.sql.DriverManager.getConnection(url);var statement=connection.prepareStatement("UPDATE CASH_DEPOSITS SET fee=?, spp_version=spp_version+1 WHERE depositNumber=?")) {
             statement.setInt(1,fee);statement.setString(2,number);assertEquals(1,statement.executeUpdate());
         }
     }

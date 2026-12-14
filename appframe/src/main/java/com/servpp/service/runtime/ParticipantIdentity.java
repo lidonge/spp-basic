@@ -27,7 +27,7 @@ public final class ParticipantIdentity {
         // nothing confirmed in this scope: the walk could record nothing
         if (scope.isEmpty()) return Map.of();
         var result = new LinkedHashMap<String,Boolean>();
-        walk(root,null,(path,value) -> { Boolean state = scope.get(value); if(state!=null || scope.containsKey(value)) result.put(Path.text(path),state); },
+        walk(root,null,(path,value) -> { Boolean state = scope.get(value); if(state!=null) result.put(Path.text(path),state); },
                 Collections.newSetFromMap(new IdentityHashMap<>(64)));
         return Map.copyOf(result);
     }
@@ -64,12 +64,14 @@ public final class ParticipantIdentity {
     /** Classes the walk never enters: JDK types, numbers and enums; decided once per class. */
     private static final ClassValue<Boolean> LEAF = new ClassValue<>() {
         @Override protected Boolean computeValue(Class<?> type) {
+            // Containers carry confirmation of their own, including JDK lists.
+            if (type.isArray() || Iterable.class.isAssignableFrom(type)) return false;
             return type.getName().startsWith("java.") || Number.class.isAssignableFrom(type) || Enum.class.isAssignableFrom(type)
                     || WireMappedEnum.class.isAssignableFrom(type);
         }
     };
     private static void walk(Object value,Path path,BiConsumer<Path,Object> visitor,Set<Object> visited) {
-        if(value==null || !visited.add(value)) return;
+        if (value == null || LEAF.get(value.getClass()) || !visited.add(value)) return;
         if(value instanceof Iterable<?> values) {
             visitor.accept(path,value);
             int index=0; for(Object item:values) walk(item,new Path(path,null,index++),visitor,visited); return;
@@ -78,7 +80,6 @@ public final class ParticipantIdentity {
             visitor.accept(path,value);
             int index=0; for(Object item:com.servpp.service.ngr.ModelFacts.arrayItems(value)) walk(item,new Path(path,null,index++),visitor,visited); return;
         }
-        if(LEAF.get(value.getClass())) return;
         visitor.accept(path,value);
         if(value instanceof com.servpp.service.ngr.SppModel model)
             model.sppEach((name,fact) -> walk(fact,new Path(path,name,-1),visitor,visited));

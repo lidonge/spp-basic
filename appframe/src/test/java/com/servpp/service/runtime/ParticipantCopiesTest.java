@@ -2,6 +2,7 @@ package com.servpp.service.runtime;
 
 import java.math.BigDecimal;
 import java.util.List;
+import com.servpp.service.repository.RepositoryParticipantSnapshots;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -9,6 +10,25 @@ public class ParticipantCopiesTest {
     public static class Value extends com.servpp.service.ngr.TestModel {
         public BigDecimal amount;
         public List<Value> children;
+    }
+    @Test public void copyingPreservesNestedIdentityAndExplicitRejection() {
+        ParticipantIdentity.execute(() -> {
+            Value original = new Value();
+            Value child = new Value();
+            original.children = List.of(child);
+            ParticipantIdentity.confirmFacts(original);
+            ParticipantIdentity.confirm(child, false);
+            RepositoryParticipantSnapshots.attachIdentity(child, "Value", "row-1");
+            RoleIdentityContext.attachPerformers(original, "Value", child);
+
+            Value copy = ParticipantCopies.copy(original);
+            assertNotSame(original.children, copy.children);
+            assertTrue(ParticipantIdentity.isIdentified(copy.children));
+            assertEquals(Boolean.FALSE, ParticipantIdentity.snapshot(copy).get("children[0]"));
+            Value copiedChild = copy.children.get(0);
+            assertSame(copiedChild, RoleIdentityContext.performers(copy, "Value").orElseThrow().get(0));
+            assertEquals("row-1", RepositoryParticipantSnapshots.objectIdentity(copiedChild, "Value").orElseThrow());
+        });
     }
     @Test public void nestedParticipantsAndPhysicalNumbersAreIndependent() {
         Value child=new Value();child.amount=new BigDecimal("12345678901234567890.12345678901234567890");

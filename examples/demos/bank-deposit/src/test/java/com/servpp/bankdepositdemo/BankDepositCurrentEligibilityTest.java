@@ -3,9 +3,6 @@ package com.servpp.bankdepositdemo;
 import org.junit.Test;
 import java.sql.DriverManager;
 import java.util.Map;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.servpp.service.repository.JdbcObjectSnapshotStore;
-import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import static org.junit.Assert.*;
 import static com.servpp.bankdepositdemo.BankDepositTransactionTest.*;
 
@@ -14,16 +11,6 @@ public class BankDepositCurrentEligibilityTest {
         try (var demo=new BankDepositTestSupport()) {
             open(demo);var paid=demo.call("depositCash",deposit(100));
             String url=System.getProperty("spp.bankdeposit.datasource-url");
-            var snapshots=new JdbcObjectSnapshotStore(new DriverManagerJdbcDataSource("org.h2.Driver",url,null,null),
-                    value->demo.mapper.valueToTree(value).toString(),"bankdeposit_cash_record");
-            int changed=0;
-            for (var row:snapshots.findAll()) if (row.objectType().equals("AccountEligibility")) {
-                var payload=(ObjectNode)demo.mapper.readTree(row.payloadJson());
-                if (payload.path("accountNumber").asText().equals("ACCOUNT-001")) {
-                    payload.put("status","FROZEN");snapshots.save(row.objectType(),row.objectId(),payload);changed++;
-                }
-            }
-            assertEquals(1,changed);
             try(var connection=DriverManager.getConnection(url);var statement=connection.createStatement()) {
                 assertEquals(1,statement.executeUpdate("UPDATE ACCOUNT_ELIGIBILITY SET status='FROZEN' WHERE accountNumber='ACCOUNT-001'"));
             }
