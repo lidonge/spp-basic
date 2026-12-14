@@ -154,7 +154,7 @@ Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
 ## 7. Phase 2: functional tests per rejection code, collections, the services phase 1 skipped
 
 Still no new S++ or `.spptest` syntax: everything below emits the existing `test ... scenario` and `unit test ... for`
-forms. Run on epyc 2026-12-13 against the NGR runner (`ngr/main` c1cfe616); suites and reports in
+forms. Run 2026-12-13 against the NGR runner (`ngr/main` c1cfe616); suites and reports in
 `sdk-tools/testgen/pilot/phase2/` (petstore `petshop`, bank-deposit `bankdeposit`). Mutation analysis was not rerun in
 phase 2 (about 3 h per domain); the phase 1 figures in section 5 are for the phase 1 suite.
 
