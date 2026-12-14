@@ -39,10 +39,14 @@ public class AppRepositoryPredicateTest {
     private static final String QUERY = "atomic query scan(Cursor start, String[] offices, Entry[] rows);";
 
     private SppDomain compile(String spp, String app, List<RepairDiagnostic> diagnostics) throws IOException {
+        return compile(TABLE, spp, app, diagnostics);
+    }
+
+    private SppDomain compile(String table, String spp, String app, List<RepairDiagnostic> diagnostics) throws IOException {
         var dir = temporary.newFolder().toPath();
         var project = new SppProject();
         var sppFile = Files.writeString(dir.resolve("records.spp"), TYPES + spp);
-        var appFile = Files.writeString(dir.resolve("records.app"), TABLE + "scope { local {\n" + app + "\n} }");
+        var appFile = Files.writeString(dir.resolve("records.app"), table + "scope { local {\n" + app + "\n} }");
         new SppCompiler(sppFile.toFile(), project).compile();
         try (var observation = CompilerDiagnostics.observe(diagnostics::add)) {
             new AppCompiler(appFile.toFile(), project).compile();
@@ -99,6 +103,24 @@ public class AppRepositoryPredicateTest {
         var write = service.getScopeItem().getPersistenceRules().getFirst();
         assertEquals("Entry", write.objectType());
         assertEquals(0, write.argumentIndex());
+    }
+
+    /**
+     * Only the declared indexes exist (no per-column index is derived from a composite one), so a query is accepted
+     * only when its columns lead a declared index; a non-leading column of a composite index is a compile error
+     * (never a silently unindexed query).
+     */
+    @Test public void aQueryMustLeadADeclaredIndexNotMerelyUseItsColumn() throws Exception {
+        var table = TABLE.replace("index byActive(Entry.active);", "index byItemMemo(Entry.itemCode, Entry.memo);");
+        var cases = Map.of("itemCode == start.itemCode", "", "itemCode == start.itemCode and memo == start.groupCode", "",
+                "memo == start.itemCode", "QUERY_NOT_INDEXED", "itemCode == start.itemCode and sequence == start.sequence", "QUERY_NOT_INDEXED");
+        for (var item : cases.entrySet()) {
+            var diagnostics = new ArrayList<RepairDiagnostic>();
+            compile(table, QUERY, "repository rows where (" + item.getKey() + ") scan;", diagnostics);
+            var codes = diagnostics.stream().map(RepairDiagnostic::code).toList();
+            if (item.getValue().isEmpty()) assertTrue(item.getKey() + " " + codes, diagnostics.isEmpty());
+            else assertTrue(item.getKey() + " " + codes, codes.contains(item.getValue()) || codes.contains("QUERY_RANGE_ORDER"));
+        }
     }
 
     @Test public void rejectsInvalidQueryDeclarationsWithLocations() throws Exception {
