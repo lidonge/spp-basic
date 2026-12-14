@@ -39,6 +39,9 @@ public interface QuantumSettlementService {
      */
     default Optional<CommittedValue> read(LogicalQuantumKey key) { throw unsupported("read"); }
 
+    /** Positive committed existence for idempotent opening. A settlement service may already know the position. */
+    default boolean isProvisioned(LogicalQuantumKey key) { return read(key).isPresent(); }
+
     /** A committed value and what it reflects (spaces agreeing / replicas for QService). */
     record CommittedValue(LogicalQuantumKey key, BigDecimal value, String reflects) { }
 
