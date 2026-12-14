@@ -31,6 +31,17 @@ public class LocalTxBodyBackendCheckTest {
 
     @Test public void localWithoutBackends() throws Exception { compile(""); }
 
+    @Test public void emitsTheSameBackendCapabilitiesItChecks() throws Exception {
+        var phy = new Properties();
+        phy.load(new java.io.StringReader("backends=localJdbc\nbackend.localJdbc.config.supportedTransactions=at, saga\n"
+                + "backend.localJdbc.config.idempotencyTable=my_requests\nbackend.localJdbc.config.datasourceUrl=jdbc:h2:mem:bindings\n"));
+        var code = new LocalWiringCompiler(phy, new Properties(), new Properties())
+                .members(new com.servpp.lang.emit.native_.AppWiringEmit.JdbcSources(), java.util.List.of(), "example");
+        assertTrue(code, code.contains("java.util.List.of(\"at\", \"saga\"), \"my_requests\", \"saga_log\")"));
+        assertTrue(code, code.contains("BACKEND_0.idempotencyTable()"));
+        assertTrue(code, code.contains("BACKEND_0.sagaLogTable()"));
+    }
+
     @Test public void rejectsUnsupportedTransactionBeforeInstallation() {
         var error = assertThrows(IllegalStateException.class, () ->
                 compile("backends=localJdbc\nbackend.localJdbc.config.supportedTransactions=xa\n"));

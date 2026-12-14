@@ -8,7 +8,10 @@ import com.servpp.service.extension.QuantumStoreAdapterFactory;
 import com.servpp.service.quantum.settlement.QuantumDefinition;
 import com.servpp.service.runtime.AppDdlCatalog;
 import com.servpp.service.runtime.PhysicalRuntimeCatalog;
+import com.servpp.service.runtime.PhysicalRuntimeCatalog.PhysicalBackend;
 import com.servpp.service.runtime.PhysicalRuntimeCatalog.QuantumStore;
+import com.servpp.service.idempotency.JdbcBusinessIdempotencyStore;
+import com.servpp.service.transaction.JdbcSagaLogStore;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,11 +48,20 @@ final class LocalWiringCompiler {
                         service.getTransactionResourceIdLiteral());
             }
         }
+        if (!phy.backends().isEmpty())
+            out.append("    public record BackendBinding(String name, String adapter, String quantumStore, "
+                    + "java.util.List<String> supportedTransactions, String idempotencyTable, String sagaLogTable) { }\n");
+        int backendNumber = 0;
         for (var backend : phy.backends()) {
             var config = backend.configuration();
             if ("seata".equals(backend.adapterName()) || !"native".equalsIgnoreCase(config.getOrDefault("coordinator", "native"))
                     || "SEATA_SAGA".equalsIgnoreCase(config.get("sagaImplementation")))
                 throw new IllegalStateException("Physical backend " + backend.name() + " requires Enterprise (spp-distributed)");
+            out.append("    public static final BackendBinding BACKEND_").append(backendNumber++).append(" = new BackendBinding(")
+                    .append(emit(backend.name())).append(", ").append(emit(backend.adapterName())).append(", ")
+                    .append(emit(backend.quantumStoreName())).append(", ").append(emit(transactions(backend))).append(", ")
+                    .append(emit(config.getOrDefault("idempotencyTable", JdbcBusinessIdempotencyStore.DEFAULT_TABLE_NAME))).append(", ")
+                    .append(emit(config.getOrDefault("sagaLogTable", JdbcSagaLogStore.DEFAULT_TABLE_NAME))).append(");\n");
         }
         var framework = phy.backends().stream().filter(b -> LOCAL.contains(b.adapterName())).findFirst()
                 .or(() -> phy.backends().stream().filter(b -> "true".equalsIgnoreCase(b.configuration().get("frameworkStores"))).findFirst());
@@ -57,10 +69,11 @@ final class LocalWiringCompiler {
             var config = backend.configuration();
             if (!config.containsKey("datasourceUrl")) return;
             var source = "sources." + sources.add(backend.name(), config, true);
+            var binding = "BACKEND_" + phy.backends().indexOf(backend);
             body.append("        physical.setIdempotencyStore(new com.servpp.service.idempotency.JdbcBusinessIdempotencyStore(")
-                    .append(source).append(", ").append(emit(config.get("idempotencyTable"))).append("));\n")
+                    .append(source).append(", ").append(binding).append(".idempotencyTable()));\n")
                     .append("        physical.setSagaLogStore(new com.servpp.service.transaction.JdbcSagaLogStore(")
-                    .append(source).append(", ").append(emit(config.get("sagaLogTable"))).append("));\n");
+                    .append(source).append(", ").append(binding).append(".sagaLogTable()));\n");
         });
         var attributes = new LinkedHashSet<String>();
         int number = 0;
@@ -119,9 +132,15 @@ final class LocalWiringCompiler {
             throw new IllegalStateException("Service " + service + " runs on the local JDBC transaction (LocalTx) but "
                     + kind + " " + target + " is bound to physical backend " + backend.name() + " adapter " + backend.adapterName()
                     + "; only the localJdbc backend is supported for it.");
-        String supported = backend.configuration().get("supportedTransactions");
-        if (supported != null && java.util.Arrays.stream(supported.split(",")).map(String::trim).noneMatch(kind::equals))
+        if (!transactions(backend).contains(kind))
             throw new IllegalStateException("Physical backend " + backend.name() + " does not support " + kind + " " + target);
+    }
+
+    private static List<String> transactions(PhysicalBackend backend) {
+        String configured = fixed(backend.configuration(), "supportedTransactions", "");
+        if (configured.isEmpty()) return LOCAL.contains(backend.adapterName())
+                ? List.of("at", "tcc", "quantum", "saga") : List.of();
+        return java.util.Arrays.stream(configured.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
     }
 
     private static boolean ownsRequest(SppService service, QuantumStore store) {
