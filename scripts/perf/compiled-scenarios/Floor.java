@@ -25,13 +25,10 @@ abstract class Floor {
 
     static Floor create(String wl, String db) throws Exception {
         HikariConfig cfg = new HikariConfig();
-        if ("pg".equals(db)) {
-            cfg.setJdbcUrl(System.getProperty("pgurl", "jdbc:postgresql://127.0.0.1:55432/carddemo"));
-            cfg.setUsername("perfcs");
-            cfg.setPassword("perfcs");
-        } else {
-            cfg.setJdbcUrl("jdbc:h2:mem:floor;DB_CLOSE_DELAY=-1");
-        }
+        if (!"pg".equals(db)) throw new IllegalArgumentException("only PostgreSQL is supported (db=pg)");
+        cfg.setJdbcUrl(System.getProperty("pgurl", "jdbc:postgresql://127.0.0.1:55432/carddemo"));
+        cfg.setUsername("perfcs");
+        cfg.setPassword("perfcs");
         cfg.setMaximumPoolSize(Integer.getInteger("pool", 80));
         cfg.setAutoCommit(false);
         pool = new HikariDataSource(cfg);
