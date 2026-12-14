@@ -24,6 +24,7 @@ header responseContext {
 
 tables entities {
     table PERSON_REGISTRY(Person) {
+        readCache: invocation;
         primarykey(Person.customerNumber);
         auto Person.customerNumber prefix "CUSTOMER";
     }
