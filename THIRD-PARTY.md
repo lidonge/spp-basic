@@ -44,6 +44,16 @@ Version 5.1.0 is the latest CosId release; it is built for Java 21 and later, an
 `org.jspecify:jspecify` (Apache-2.0) and `org.slf4j:slf4j-api` (MIT). The module is not part of `appframe`:
 applications that do not use it do not receive CosId.
 
+## Optional module `appframe-cache`
+
+The optional `appframe-cache` module (APP key `readCache: caffeine` and `readCache: valkey`) depends on
+[Caffeine](https://github.com/ben-manes/caffeine) (`com.github.ben-manes.caffeine:caffeine`, 3.2.3, Apache License 2.0)
+and on [Lettuce](https://github.com/redis/lettuce) (`io.lettuce:lettuce-core`, 6.8.1.RELEASE, Apache License 2.0) with
+its runtime dependencies (Netty, Apache-2.0, and Project Reactor, Apache-2.0). Lettuce speaks to
+[Valkey](https://valkey.io) (BSD 3-Clause License), which is a separate server the application operator runs; no Valkey
+code is distributed here. All are resolved from Maven Central. The module is not part of `appframe`: applications that do
+not use it do not receive them.
+
 ## Native testing and source maps
 
 The Maven class-file step uses OW2 ASM (`org.ow2.asm:asm` and `asm-tree`,

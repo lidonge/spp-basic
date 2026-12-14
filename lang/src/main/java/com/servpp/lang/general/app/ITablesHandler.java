@@ -104,7 +104,8 @@ public interface ITablesHandler extends IApplicationHandler {
     @Override default void exitReadCacheDefine(AppParser.ReadCacheDefineContext ctx) {
         AppTable table = getLastAppTable();
         String mode = ctx.value.getText();
-        if (!mode.equals("invocation")) logSppError(ctx, "Table readCache must be invocation.");
+        if (!mode.equals("invocation") && !mode.equals("caffeine") && !mode.equals("valkey"))
+            logSppError(ctx, "Table readCache must be invocation, caffeine or valkey.");
         else if (table.getReadCache() != null) logSppError(ctx, "Duplicate readCache declaration.");
         else if (!table.isVersioned()) logSppError(ctx, "readCache needs the default version-column concurrency, not concurrency: snapshot.");
         else table.setReadCache(mode);

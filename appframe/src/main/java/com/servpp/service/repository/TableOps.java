@@ -237,6 +237,9 @@ public abstract class TableOps {
     /** APP key {@code readCache: invocation}: rows read by primary key may be reused within one invocation (default: never). */
     public boolean readCached() { return false; }
 
+    /** APP key {@code readCache: caffeine|valkey}: the shared cache provider that serves this table (default: none). */
+    public String sharedReadCache() { return null; }
+
     public final List<Row> rowsByKey(Connection connection, List<?> keyValues, boolean locked) {
         var parameters = new ArrayList<Object>(keyValues.size());
         for (int i = 0; i < keyValues.size(); i++) parameters.add(columnValue(keys()[i], RowValues.query(keyValues.get(i))));
@@ -538,6 +541,7 @@ public abstract class TableOps {
 
     public final long updateChanged(Connection connection, String objectId, Object value, Set<String> paths, Long expectedVersion) {
         ReadIdentityCache.invalidate(name());
+        SharedReadCaches.written(connection, this);
         boolean versioned = versioned() && expectedVersion != null;
         var assignments = new ArrayList<NativeUpdate.Value>();
         for (int i = 0; i < columns().length; i++) {
@@ -575,6 +579,7 @@ public abstract class TableOps {
      */
     public final boolean updateVersioned(Connection connection, String objectId, Object value, Long expectedVersion) {
         ReadIdentityCache.invalidate(name());
+        SharedReadCaches.written(connection, this);
         try {
             List<Object> keyValues = primaryKeyValues(objectId, value);
             if (keyValues.isEmpty()) return true;
@@ -627,6 +632,7 @@ public abstract class TableOps {
 
     public final void delete(Connection connection, String objectId, Object original) {
         ReadIdentityCache.invalidate(name());
+        SharedReadCaches.written(connection, this);
         List<Object> keyValues = primaryKeyValues(objectId, original);
         if (keyValues.size() != keys().length || keyValues.isEmpty()) throw new IllegalStateException("PERSISTENCE_DELETE_NATIVE_KEY_MISSING");
         try (PreparedStatement statement = connection.prepareStatement("delete from " + identifier(name()) + " where " + wherePrimaryKeys())) {
@@ -668,6 +674,7 @@ public abstract class TableOps {
 
     private void save(Connection connection, String objectId, Object value, boolean replace, Map<String, Object> lockedColumns) {
         ReadIdentityCache.invalidate(name());
+        SharedReadCaches.written(connection, this);
         try {
             List<Object> primaryKeyValues = new ArrayList<>();
             List<String> decoded = decodeObjectId(objectId);
@@ -778,6 +785,7 @@ public abstract class TableOps {
 
     public final void adjustPlatformColumn(Connection connection, String objectId, Object value, String columnName, BigDecimal delta) {
         ReadIdentityCache.invalidate(name());
+        SharedReadCaches.written(connection, this);
         if (!(value != null || objectId != null && !objectId.isBlank()) || columnName == null || delta == null
                 || BigDecimal.ZERO.compareTo(delta) == 0) return;
         int column = index(columnName);
@@ -800,6 +808,7 @@ public abstract class TableOps {
 
     public final void writePlatformColumn(Connection connection, String objectId, Object value, String columnName, Object columnValue) {
         ReadIdentityCache.invalidate(name());
+        SharedReadCaches.written(connection, this);
         if (!(value != null || objectId != null && !objectId.isBlank()) || columnName == null) return;
         int column = index(columnName);
         if (column < 0 || objectBacked()[column]) return;

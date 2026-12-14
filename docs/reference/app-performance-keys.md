@@ -152,24 +152,55 @@ same update, and an inserted snapshot is not read back.
 Targets: native (this key); Spring keeps its revision column `SPP_REVISION`; the TypeScript target uses `spp_version`
 and, for `concurrency: snapshot` tables, PostgreSQL's own `xmin`, which every writer advances.
 
-## Read identity cache of APP-mapped tables (`readCache`)
+## Row caches of APP-mapped tables (`readCache`)
 
-Default (owner decision A-450): off. Every read of a row by primary key is one statement, as before. The key is an explicit
-per-table setting; nothing is cached on a table that does not name it, and with the key omitted the generator output is
-byte-identical to the output without the feature.
+Default (owner decisions A-450, A-213): off. Every read of a row by primary key is one statement, as before. The key is an
+explicit per-table setting; nothing is cached on a table that does not name it, and with the key omitted the generator
+output is byte-identical to the output without the feature. The value names which cache serves the table:
+
+| Value | Cache | Scope |
+| --- | --- | --- |
+| `invocation` | built in | the rows one scenario invocation has read |
+| `caffeine` | [Caffeine](https://github.com/ben-manes/caffeine) (Apache-2.0), in this process | all invocations of the process |
+| `valkey` | [Valkey](https://valkey.io) (BSD-3-Clause; any Redis-compatible server) through the Lettuce client (Apache-2.0) | all invocations of all processes that use the same server |
 
 ```app
 tables entities {
     table CASH_SETTLEMENT_ACCOUNTS(CashSettlementAccount) {
-        readCache: invocation;          // optional; default is no cache
+        readCache: invocation;          // optional; default is no cache. Or caffeine, or valkey
         primarykey(CashSettlementAccount.accountNumber);
     }
 }
 ```
 
+APP only binds the implementation to the table. Sizes, time-to-live, hosts and credentials are the component's own
+native configuration, which the adapter loads when it starts (A-400):
+
+| Component | Native configuration | Default |
+| --- | --- | --- |
+| Caffeine | `caffeine.spec` system property, else the file named by `caffeine.config`, else `caffeine.properties` on the classpath; one key `spec` in Caffeine's `CaffeineSpec` syntax | `maximumSize=10000,expireAfterWrite=10m` |
+| Valkey | the file named by `valkey.config`, else `valkey.properties` on the classpath (system properties `valkey.uri`, `valkey.ttl`, `valkey.prefix` override single keys): `uri` (a Lettuce `RedisURI`; `rediss://` for TLS, credentials in the URI), `ttl` (ISO-8601), `prefix`. Memory limit and eviction are the server's own settings | `redis://localhost:6379`, `PT10M`, `spp:rc:` |
+
+The adapters are the optional module `appframe-cache` (`com.servpp:appframe-cache`; it brings Caffeine and Lettuce). It must
+be on the classpath of an application whose APP names `caffeine` or `valkey`; without it the first write or read of such a
+table fails with `PERSISTENCE_SHARED_CACHE_PROVIDER_MISSING`.
+
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
 | --- | --- | --- | --- | --- | --- |
-| `readCache` (per table) | `invocation`; omitted = off | Within one scenario invocation, a repeated read of the same row by primary key without a lock returns the row already loaded instead of another database round trip. The scope is the invocation (all its transactions), released when it ends. Each read still builds its own participant object from the cached row, so one service never sees another service's edits. | The default version-column concurrency (`concurrency: snapshot` is refused). A primary key. Only the invocation's own thread reads the cache; a worker of a `parallel` group never does. A read outside any scenario invocation is never cached. | A write the invocation makes to the table (insert, update, delete, platform column) drops that table's cached rows; a locked read (`for update`) always goes to the database and refreshes the row; the rollback of a boundary or savepoint and a SAGA restore drop everything. Other invocations have their own scope and never see these rows. A row changed by another transaction after the first read is not seen again by the same invocation (reads of cached rows are repeatable within it); writes still check the row version, so such a change is a `PERSISTENCE_VERSION_CONFLICT` at the write, as without the key. **Quantum positions are never cached**: a table that holds quantum facts is not served from the cache, and quantum values are read through the quantum ledger as before. | APP (branch `feat/app-read-cache`) |
+| `readCache` (per table) | `invocation`; omitted = off | Within one scenario invocation, a repeated read of the same row by primary key without a lock returns the row already loaded instead of another database round trip. The scope is the invocation (all its transactions), released when it ends. Each read still builds its own participant object from the cached row, so one service never sees another service's edits. | The default version-column concurrency (`concurrency: snapshot` is refused). A primary key. Only the invocation's own thread reads the cache; a worker of a `parallel` group never does. A read outside any scenario invocation is never cached. | A write the invocation makes to the table (insert, update, delete, platform column) drops that table's cached rows; a locked read (`for update`) always goes to the database and refreshes the row; the rollback of a boundary or savepoint and a SAGA restore drop everything. Other invocations have their own scope and never see these rows. A row changed by another transaction after the first read is not seen again by the same invocation (reads of cached rows are repeatable within it); writes still check the row version, so such a change is a `PERSISTENCE_VERSION_CONFLICT` at the write, as without the key. **Quantum positions are never cached**: a table that holds quantum facts is not served from the cache, and quantum values are read through the quantum ledger as before. | APP (ngr/main) |
+| `readCache` (per table) | `caffeine` or `valkey`; omitted = off | A read of a row by primary key without a lock is answered by the shared cache; a miss reads the database and stores the row. Rows are shared by every invocation and every transaction, inside and outside a scenario. Each read still builds its own participant object from the cached row. | The default version-column concurrency (`concurrency: snapshot` is refused). A primary key. READ COMMITTED isolation (the default of PostgreSQL and H2). The `appframe-cache` module on the classpath. Every writer of the table is an S++ application that goes through this repository; a row changed by other means (SQL by hand, another system) is seen only after the time-to-live. | **Invalidation by write set.** Each write the repository makes to the table (insert, update, delete, platform column, role links stored in the role row, SAGA restore) records the table as written by that transaction; when the transaction commits, exactly the tables it wrote are invalidated, once each; a rollback invalidates nothing and leaves the cache as it was. The invalidation is not a delete of keys but a new epoch of the table: a row read before the commit can never be found after it, even if its store races with the invalidation. **Own writes:** until it commits, a transaction does not read a table it has written from the cache (it sees its own writes) and does not fill it. A locked read (`for update`) never uses the cache. **Window:** between the database commit and the invalidation a concurrent reader may still get the previous value (microseconds in one process); a transaction owned by the caller (`JdbcTransactionScope.withConnection`) invalidates when the S++ work in it ends, which is before the caller commits, so the caller must call `JdbcTransactionScope.afterCallerCommit(connection)` right after its own commit (it invalidates the same tables again; twice is harmless; after a rollback call `afterCallerRollback`). Without that call a reader that fills the cache between the end of the work and the commit leaves the old row in the cache until the time-to-live ends (see the example below). **Failure:** a cache that cannot be reached is a miss and is logged; a failed invalidation is logged at ERROR and the stale rows live until the time-to-live ends. **Reads:** a cached row is the committed state at the time it was stored; within one transaction two reads of the same row may differ if another transaction commits in between (the version check at the write still refuses a stale update). **Caffeine** is per process: a write by another process cannot invalidate it, so more than one process on the same database needs `valkey` or accepts the time-to-live as the bound. **Valkey** survives restarts of the application, and its epoch counter is safe against eviction or a flush (a lost counter restarts above every earlier one). **Quantum positions are never cached.** Only reads by primary key are cached; other queries always read the database. | APP (branch `feat/app-cache`) |
+
+Caller-owned transactions (the application, not S++, opens and commits the JDBC transaction):
+
+```java
+connection.setAutoCommit(false);
+JdbcTransactionScope.withConnection(dataSource, connection, c -> { /* S++ work that writes */ return null; });
+connection.commit();
+JdbcTransactionScope.afterCallerCommit(connection);   // required for readCache: caffeine|valkey to see the new rows at once
+```
+
+Follow-up, not part of this key: the AgreeCache `consistency agreed` mode (A-213 amendment: a cluster-wide agreed version
+switch on top of Caffeine) is a separate piece of work.
 
 ## Runtime behaviour on main (no key)
 

@@ -145,6 +145,20 @@ public final class JdbcTransactionScope {
         }
     }
 
+    /**
+     * A caller that owns the transaction passed to {@link #withConnection} calls this right after its own commit: the
+     * tables the S++ work wrote are invalidated in their shared read caches again, now that the new rows are the
+     * committed ones (APP key {@code readCache: caffeine|valkey}). Harmless when called twice or when nothing was written.
+     */
+    public static void afterCallerCommit(Connection connection) {
+        com.servpp.service.repository.SharedReadCaches.callerCommitted(connection);
+    }
+
+    /** The caller rolled back its own transaction: forgets what the S++ work wrote in it. */
+    public static void afterCallerRollback(Connection connection) {
+        com.servpp.service.repository.SharedReadCaches.callerRolledBack(connection);
+    }
+
     /** Join a caller-owned transaction without committing, rolling back or closing its connection. */
     public static <T> T withConnection(DataSource dataSource, Connection connection, JdbcWork<T> work) throws SQLException {
         requireNestedResource(connection);
@@ -161,7 +175,9 @@ public final class JdbcTransactionScope {
         finally {
             scope.remove(dataSource);
             if (scope.isEmpty()) CURRENT.remove();
-            // The external owner will decide commit; durable work can be replayed afterwards.
+            // The external owner will decide commit; durable work can be replayed afterwards. Its shared read caches
+            // are invalidated now, before that commit (the commit is not ours to see).
+            com.servpp.service.repository.SharedReadCaches.endOfCallerWork(connection);
             AFTER_COMMIT.get().remove(connection);
             if (AFTER_COMMIT.get().isEmpty()) AFTER_COMMIT.remove();
         }

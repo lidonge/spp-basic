@@ -48,7 +48,8 @@ public final class TestRepository extends JdbcObjectRepository {
 
     private static final class CatalogTable extends TableOps {
         private final AppDdlCatalog.Table table;
-        @Override public boolean readCached() { return table.readCache(); }
+        @Override public boolean readCached() { return table.invocationCache(); }
+        @Override public String sharedReadCache() { return table.sharedCache(); }
         private final AppDdlCatalog catalog;
         private final String[] columns, types, normalized, keys, platformKeys;
         private final boolean[] objectBacked, json;

@@ -133,7 +133,7 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                     indexNames.stream().filter(index -> parseBoolean(properties,
                             "table." + normalizedName + ".index." + index + ".unique", false)).toList(),
                     !primaryKeys.isEmpty() && concurrencyVersioned(properties, normalizedName),
-                    readCache(properties, normalizedName) && !primaryKeys.isEmpty() && concurrencyVersioned(properties, normalizedName)));
+                    cacheMode(properties, normalizedName, primaryKeys)));
         }
         Map<String,RoleStorage> roles = new LinkedHashMap<>();
         for (Table table : tables) {
@@ -179,12 +179,19 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
         throw new IllegalStateException("APP DDL table " + table + " concurrency must be version or snapshot, but was " + value);
     }
 
-    /** APP key {@code readCache} of a table: {@code invocation} reuses rows read by key within one invocation; absent (default) reads every time. */
-    private static boolean readCache(Properties properties, String table) {
+    private static String cacheMode(Properties properties, String table, List<String> primaryKeys) {
+        String mode = readCache(properties, table);
+        return !primaryKeys.isEmpty() && concurrencyVersioned(properties, table) ? mode : "";
+    }
+
+    /**
+     * APP key {@code readCache} of a table: {@code invocation} reuses rows read by key within one invocation;
+     * {@code caffeine} and {@code valkey} name the shared cache that serves the table; absent (default) reads every time.
+     */
+    private static String readCache(Properties properties, String table) {
         String value = properties.getProperty("table." + table + ".readCache", "").trim();
-        if (value.isEmpty()) return false;
-        if (value.equals("invocation")) return true;
-        throw new IllegalStateException("APP DDL table " + table + " readCache must be invocation, but was " + value);
+        if (value.isEmpty() || value.equals(Table.INVOCATION_CACHE) || Table.SHARED_CACHES.contains(value)) return value;
+        throw new IllegalStateException("APP DDL table " + table + " readCache must be invocation, caffeine or valkey, but was " + value);
     }
 
     private static void safeRoleStorageIdentifier(String value) {
@@ -312,9 +319,16 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                         List<String> objectBackedPrimaryKeys, List<String> platformPrimaryKeys,
                         List<String> objectBackedIndexPaths, List<String> platformIndexPaths,
                         List<String> platformColumns, List<String> excludedFacts, String queryService, List<String> snapshotFacts,
-                        List<String> uniqueIndexNames, boolean versioned, boolean readCache) {
+                        List<String> uniqueIndexNames, boolean versioned, String readCache) {
         /** Name of the platform column that carries the row version of a {@code versioned} table (APP default, A-370). */
         public static final String VERSION_COLUMN = "spp_version";
+        public static final String INVOCATION_CACHE = "invocation";
+        /** Shared cache providers an APP table may name ({@code readCache: caffeine|valkey}). */
+        public static final java.util.Set<String> SHARED_CACHES = java.util.Set.of("caffeine", "valkey");
+        /** Whether rows read by key are kept for one scenario invocation (APP key {@code readCache: invocation}). */
+        public boolean invocationCache() { return INVOCATION_CACHE.equals(readCache); }
+        /** The shared cache provider of the table ({@code caffeine} or {@code valkey}), or null. */
+        public String sharedCache() { return SHARED_CACHES.contains(readCache) ? readCache : null; }
         public Table(String name, String category, String businessType,
                      List<String> primaryKeys, List<String> indexes, List<String> indexNames,
                      List<String> businessCredentialColumns, Map<String,List<String>> indexPathsByName,
@@ -324,7 +338,7 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                      List<String> uniqueIndexNames, boolean versioned) {
             this(name,category,businessType,primaryKeys,indexes,indexNames,businessCredentialColumns,indexPathsByName,
                     columns,objectBackedPrimaryKeys,platformPrimaryKeys,objectBackedIndexPaths,platformIndexPaths,
-                    platformColumns,excludedFacts,queryService,snapshotFacts,uniqueIndexNames,versioned,false);
+                    platformColumns,excludedFacts,queryService,snapshotFacts,uniqueIndexNames,versioned,"");
         }
         public Table(String name, String category, String businessType,
                      List<String> primaryKeys, List<String> indexes, List<String> indexNames,
