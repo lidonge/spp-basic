@@ -116,6 +116,15 @@ public final class AppWiringEmit {
             else out.append("throw new IllegalStateException(").append(literal("SPP_APP_WIRING: " + String.join("; ", problems))).append(");\n");
         }
         out.append("            default -> throw new IllegalStateException(\"APP_APPLICATION_NOT_DECLARED: \" + name);\n        };\n    }\n\n");
+        out.append("    @Override public com.servpp.service.runtime.GeneratedExamples examples(String name) {\n        switch (name) {\n");
+        for (var application : applications) {
+            if (failed.containsKey(application.name())) continue;
+            if (application.domains().stream().map(project.getSppDomainMap()::get)
+                    .anyMatch(domain -> !domain.getRuleBlock().getExampleServiceNames().isEmpty()))
+                out.append("            case ").append(literal(application.name())).append(": return ")
+                        .append(className(application.name())).append(".examples();\n");
+        }
+        out.append("            default: throw new IllegalArgumentException(\"No APP examples are declared.\");\n        }\n    }\n\n");
         var names = new java.util.TreeSet<String>();
         for (var services : deployed.values()) for (var service : services) names.add(service.getDeploymentServiceName());
         out.append("    private static final java.util.Set<String> SOURCE_SERVICES = java.util.Set.of(")
@@ -296,6 +305,8 @@ public final class AppWiringEmit {
         for (var node : order) out.append("            case ").append(literal(node.service.getDeploymentServiceName())).append(" -> ").append(node.requestClass()).append(".class;\n");
         out.append("            default -> null;\n        };\n    }\n\n");
 
+        appendExamples(out, domains, nodes);
+
         // 4. Start-up services.
         out.append("    /** Runs the APP start-up services (their participants are created here, typed). */\n");
         out.append("    public void startup() throws Exception {\n");
@@ -303,15 +314,8 @@ public final class AppWiringEmit {
             for (String start : unit.domain().getRuleBlock().getWebStartupNames()) {
                 var node = nodes.get(unit.domain().getName() + "." + serviceNameOf(unit, start));
                 if (node == null) { problems.add("SPP_APP_WIRING: start-up service " + start + " of " + unit.domain().getName() + " was not generated"); continue; }
-                out.append("        {\n            var request = new ").append(node.requestClass()).append("();\n");
-                for (var participant : node.service.getServiceBody().getSppLocalVarList()) {
-                    String wire = participant.getParticipantWireName();
-                    out.append("            request.set").append(cap(wire)).append('(');
-                    if (participant.getArrayDimension() > 0 || participant.isParticipantCollection()) out.append("new java.util.ArrayList<>()");
-                    else out.append("new ").append(node.service.getBasePackage()).append('.').append(node.domain).append(".model.")
-                            .append(participant.getType().getName()).append("()");
-                    out.append(");\n");
-                }
+                out.append("        {\n");
+                appendEmptyRequest(out, node);
                 out.append("            com.servpp.service.runtime.DatabaseInitializationContext.execute(() -> com.servpp.service.runtime.HttpRouteServer.enter(")
                         .append(node.field()).append(", request));\n        }\n");
             }
@@ -334,6 +338,76 @@ public final class AppWiringEmit {
         out.append("        System.out.println(\"SPP web: http://\" + prop(\"spp.web.host\", \"127.0.0.1\") + \":\" + server.port());\n");
         out.append("    }\n}\n");
         return new Emitted(className, out.toString(), problems);
+    }
+
+    private static void appendEmptyRequest(StringBuilder out, Node node) {
+        out.append("            var request = new ").append(node.requestClass()).append("();\n");
+        for (var participant : node.service.getServiceBody().getSppLocalVarList()) {
+            String wire = participant.getParticipantWireName();
+            out.append("            request.set").append(cap(wire)).append('(');
+            if (participant.getArrayDimension() > 0 || participant.isParticipantCollection()) out.append("new java.util.ArrayList<>()");
+            else out.append("new ").append(node.service.getBasePackage()).append('.').append(node.domain).append(".model.")
+                    .append(participant.getType().getName()).append("()");
+            out.append(");\n");
+        }
+    }
+
+    private static final String EXAMPLES = "com.servpp.service.runtime.GeneratedExamples";
+
+    private static void appendExamples(StringBuilder out, List<DomainServices> domains, Map<String, Node> nodes) {
+        var entries = new ArrayList<String>();
+        for (var unit : domains) {
+            var rules = unit.domain().getRuleBlock();
+            for (String name : rules.getExampleServiceNames()) {
+                var restart = rules.getExampleRestarts().get(name);
+                var fault = rules.getExampleFaults().get(name);
+                var barrier = rules.getExampleBarriers().get(name);
+                var jdbc = rules.getExampleJdbcFaults().get(name);
+                var entry = new StringBuilder("new " + EXAMPLES + ".Example(");
+                appendStage(entry, unit, nodes, name);
+                if (restart == null) entry.append(", null");
+                else {
+                    entry.append(", new ").append(EXAMPLES).append(".Restart(");
+                    appendStage(entry, unit, nodes, restart.serviceName());
+                    String key = literal(restart.datasourceProperty());
+                    entry.append(", ").append(key).append(", dir -> prop(").append(key)
+                            .append(", \"jdbc:h2:file:\" + dir.resolve(\"storage\").toAbsolutePath() + \";DB_CLOSE_DELAY=-1\"), ")
+                            .append("() -> new com.servpp.service.jdbc.DriverManagerJdbcDataSource(null, prop(")
+                            .append(key).append(", null), null, null))");
+                }
+                entry.append(fault == null ? ", null, null, 1, null" : ", " + literal(fault.serviceName()) + ", "
+                        + literal(fault.timing()) + ", " + fault.times() + ", "
+                        + (fault.afterServiceName() == null ? "null" : literal(fault.afterServiceName())));
+                entry.append(barrier == null ? ", null, 0" : ", " + literal(barrier.serviceName()) + ", " + barrier.parties());
+                entry.append(jdbc == null ? ", null, null" : ", " + literal(jdbc.serviceName()) + ", " + literal(jdbc.point()));
+                entries.add(entry.append(")").toString());
+            }
+        }
+        if (entries.isEmpty()) return;
+        out.append("    static ").append(EXAMPLES).append(" examples() {\n        return new ").append(EXAMPLES)
+                .append("(() -> new com.servpp.service.jdbc.DriverManagerJdbcDataSource(\"org.h2.Driver\", ")
+                .append("\"jdbc:h2:mem:spp_examples_\" + java.util.UUID.randomUUID() + \";DB_CLOSE_DELAY=-1\", null, null),\n")
+                .append("            java.util.List.of(").append(String.join(",\n            ", entries)).append("));\n    }\n\n");
+    }
+
+    private static void appendStage(StringBuilder out, DomainServices unit, Map<String, Node> nodes, String name) {
+        var node = nodes.get(unit.domain().getName() + "." + serviceNameOf(unit, name));
+        if (node == null) throw new IllegalStateException("APP example service was not generated: " + name);
+        String service = node.service.getDeploymentServiceName();
+        out.append("new ").append(EXAMPLES).append(".Stage(").append(literal(service)).append(", () -> {\n");
+        appendEmptyRequest(out, node);
+        var scope = node.service.getScopeItem();
+        if (scope != null && scope.getScopeDefine() != null && scope.getScopeDefine().getIn() != null) {
+            var header = scope.getScopeDefine().getIn();
+            out.append("            var header = new ").append(node.service.getBasePackage()).append('.').append(node.domain)
+                    .append(".model.").append(cap(header.getName())).append("();\n");
+            String key = header.getPreferredUniqueIdempotencyFieldName();
+            if (key != null && !key.isBlank())
+                out.append("            header.set").append(cap(key)).append("(").append(literal(service + ":"))
+                        .append(" + java.util.UUID.randomUUID());\n");
+            out.append("            request.setAppHeader(header);\n");
+        }
+        out.append("            return request;\n        })");
     }
 
     /** Typed catalogs of the domains: reply presenters registered from emitted constants. */

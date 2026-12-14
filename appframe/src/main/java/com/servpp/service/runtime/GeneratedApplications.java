@@ -17,6 +17,8 @@ public interface GeneratedApplications {
     /** Constructs the application with its generated JDBC bindings and the host's technical handles. */
     GeneratedApplication bootLocal(String name, LocalGeneratedServiceRuntime runtime);
 
+    GeneratedExamples examples(String name);
+
     /** Constructs application {@code name}; every service is built and wired by the generated code. */
     GeneratedApplication boot(String name, ServiceWiring wiring);
 
