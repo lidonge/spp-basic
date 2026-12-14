@@ -26,17 +26,24 @@ import static com.servpp.generator.deploy.JavaConstant.emit;
 final class LocalWiringCompiler {
     private static final Set<String> LOCAL = Set.of("localJdbc", "local-jdbc");
     private static final Set<String> JOURNAL = Set.of("jdbcQuantum", "jdbc-quantum");
+    private static final Set<String> TRANSACTIONS = Set.of("at", "xa", "tcc", "quantum", "saga");
     private final PhysicalRuntimeCatalog phy;
     private final AppDdlCatalog ddl;
     private final IdentityEmitter identities;
     private final boolean perDomainStores;
+    private final boolean hasGenerationExtension;
 
     LocalWiringCompiler(Properties physical, Properties ddl, Properties roles) {
         this(physical, ddl, roles, false);
     }
 
     LocalWiringCompiler(Properties physical, Properties ddl, Properties roles, boolean perDomainStores) {
+        this(physical, ddl, roles, perDomainStores, false);
+    }
+
+    LocalWiringCompiler(Properties physical, Properties ddl, Properties roles, boolean perDomainStores, boolean hasGenerationExtension) {
         this.perDomainStores = perDomainStores;
+        this.hasGenerationExtension = hasGenerationExtension;
         phy = PhysicalRuntimeCatalog.fromProperties(physical);
         this.ddl = AppDdlCatalog.fromProperties(ddl);
         identities = new IdentityEmitter(this.ddl, roles);
@@ -50,8 +57,10 @@ final class LocalWiringCompiler {
         for (var service : services) {
             if (service.hasLocalTxBody() && Boolean.parseBoolean(service.getPhysicalBindingRequiredLiteral())) {
                 String mode = service.getTransactionModeName();
-                checkLocal(phy, service.getDeploymentServiceName(), "LOCAL".equals(mode) ? "at" : mode.toLowerCase(Locale.ROOT),
-                        service.getTransactionResourceIdLiteral());
+                String name = service.getDeploymentServiceName();
+                String target = "SAGA".equals(mode) && !"ATOMIC_UPDATE".equals(service.getGeneratedServiceKindLiteral())
+                        ? name : service.getTransactionResourceIdLiteral();
+                checkLocal(phy, name, "LOCAL".equals(mode) ? "at" : mode.toLowerCase(Locale.ROOT), target);
             }
         }
         if (!phy.backends().isEmpty())
@@ -60,9 +69,10 @@ final class LocalWiringCompiler {
         int backendNumber = 0;
         for (var backend : phy.backends()) {
             var config = backend.configuration();
-            if ("seata".equals(backend.adapterName()) || !"native".equalsIgnoreCase(config.getOrDefault("coordinator", "native"))
-                    || "SEATA_SAGA".equalsIgnoreCase(config.get("sagaImplementation")))
-                throw new IllegalStateException("Physical backend " + backend.name() + " requires Enterprise (spp-distributed)");
+            if (!hasGenerationExtension && ("seata".equals(backend.adapterName())
+                    || !"native".equalsIgnoreCase(config.getOrDefault("coordinator", "native"))
+                    || "SEATA_SAGA".equalsIgnoreCase(config.get("sagaImplementation"))))
+                throw new IllegalStateException("Physical backend " + backend.name() + " requires Enterprise (spp-distributed) at generation time");
             out.append("    public static final BackendBinding BACKEND_").append(backendNumber++).append(" = new BackendBinding(")
                     .append(emit(backend.name())).append(", ").append(emit(backend.adapterName())).append(", ")
                     .append(emit(backend.quantumStoreName())).append(", ").append(emit(transactions(backend))).append(", ")
@@ -113,9 +123,12 @@ final class LocalWiringCompiler {
                 var factory = QuantumStoreAdapterFactory.find(store.adapterName());
                 // Basic can generate the QService deploy payload without the client. It cannot run that PHY locally.
                 if (factory.isEmpty()) {
+                    String message = "Local QService client for " + store.name() + " was unavailable at generation time. "
+                            + "Add qservice-client to the spp-maven-plugin dependencies and regenerate to enable local startup.";
+                    new org.apache.maven.plugin.logging.SystemStreamLog().warn(message);
                     return out.append("    private static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime host, DataSources sources) {\n")
-                            .append("        throw com.servpp.service.extension.DistributedExtensions.required(")
-                            .append(emit("Local QService client for " + store.name())).append(");\n    }\n").toString();
+                            .append("        throw new UnsupportedOperationException(")
+                            .append(emit(message)).append(");\n    }\n").toString();
                 }
                 remoteStore(store, factory.get(), body);
                 ledger = "factory.factLedger(access).orElseThrow()";
@@ -147,9 +160,14 @@ final class LocalWiringCompiler {
 
     private static List<String> transactions(PhysicalBackend backend) {
         String configured = fixed(backend.configuration(), "supportedTransactions", "");
-        if (configured.isEmpty()) return LOCAL.contains(backend.adapterName())
+        if (!backend.configuration().containsKey("supportedTransactions")) return LOCAL.contains(backend.adapterName())
                 ? List.of("at", "tcc", "quantum", "saga") : List.of();
-        return java.util.Arrays.stream(configured.split(",")).map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
+        var items = java.util.Arrays.stream(configured.split(",", -1)).map(String::trim).distinct().toList();
+        var invalid = items.stream().filter(item -> !TRANSACTIONS.contains(item))
+                .map(item -> item.isEmpty() ? "<blank>" : item).toList();
+        if (!invalid.isEmpty()) throw new IllegalStateException("Physical backend " + backend.name()
+                + " config supportedTransactions has unsupported values: " + String.join(", ", invalid));
+        return items;
     }
 
     private static boolean ownsRequest(SppService service, QuantumStore store) {

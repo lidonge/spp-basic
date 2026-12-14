@@ -82,8 +82,19 @@ public class QuantumBindingTest {
         var code = new LocalWiringCompiler(phy, new Properties(), new Properties())
                 .members(new AppWiringEmit.JdbcSources(), List.of(), "example");
         assertTrue(code, code.contains("QUANTUM_SERVICE_ADAPTER"));
-        assertTrue(code, code.contains("throw com.servpp.service.extension.DistributedExtensions.required"));
+        assertTrue(code, code.contains("Add qservice-client to the spp-maven-plugin dependencies and regenerate"));
+        assertTrue(code, code.contains("throw new UnsupportedOperationException"));
         assertFalse(code.contains("JdbcQuantumJournalStore"));
+    }
+
+    @Test public void journalMissingItsJdbcUrlFailsDuringGeneration() {
+        var phy = new Properties();
+        phy.setProperty("quantumStores", "orders");
+        phy.setProperty("quantumStore.orders.adapter", "jdbcQuantum");
+        var compiler = new LocalWiringCompiler(phy, new Properties(), new Properties());
+        var error = assertThrows(IllegalStateException.class,
+                () -> compiler.members(new AppWiringEmit.JdbcSources(), List.of(), "example"));
+        assertTrue(error.getMessage(), error.getMessage().contains("journal_orders requires datasourceUrl"));
     }
 
     public static final class Client implements QuantumStoreAdapterFactory {

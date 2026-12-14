@@ -172,7 +172,10 @@ public final class AppWiringEmit {
         private final Set<String> used = new LinkedHashSet<>(Set.of("injected"));
 
         public String add(String name, Map<String, String> config, boolean share) {
-            var key = java.util.Arrays.asList(config.get("driverClassName"), config.get("datasourceUrl"),
+            String url = config.get("datasourceUrl");
+            if (url == null || url.isBlank())
+                throw new IllegalStateException("JDBC source " + name + " requires datasourceUrl in PHY");
+            var key = java.util.Arrays.asList(config.get("driverClassName"), url,
                     config.getOrDefault("username", config.get("user")), config.get("password"), config.get("schema"));
             if (share && shared.containsKey(key)) return shared.get(key);
             String field = unique(camel(name), used);
@@ -524,7 +527,7 @@ public final class AppWiringEmit {
         String requestClass() { return service.getBasePackage() + "." + domain + ".model." + service.getName() + service.getRequestSuffix(); }
     }
 
-    /** A Java expression for a PHY value; {@code ${key:default}} placeholders become system-property reads. */
+    /** A Java expression for a PHY value. An unset {@code ${key}} expands to an empty string, as in the PHY catalog. */
     public static String physicalValue(String value) {
         return expr(value, "com.servpp.service.runtime.PhyValue.prop");
     }
@@ -546,7 +549,7 @@ public final class AppWiringEmit {
         return parts.size() == 1 ? parts.get(0) : "(" + String.join(" + ", parts) + ")";
     }
     static String literal(String value) {
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
+        return com.servpp.lang.models.app.TechnicalServices.quote(value);
     }
     private static String unique(String base, Set<String> used) {
         String name = base.isEmpty() ? "source" : base, candidate = name;

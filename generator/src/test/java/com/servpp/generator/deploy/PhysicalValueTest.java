@@ -9,6 +9,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PhysicalValueTest {
+    @org.junit.Rule public final org.junit.rules.TemporaryFolder temp = new org.junit.rules.TemporaryFolder();
+
+    @Test public void emittedStringEscapesControlCharactersAndEmptyPlaceholderDefault() throws Exception {
+        String key = "spp.test.missing." + java.util.UUID.randomUUID();
+        String value = "row\r\n\t${" + key + "}data";
+        var root = temp.getRoot().toPath();
+        var source = root.resolve("Text.java");
+        java.nio.file.Files.writeString(source, "public class Text { public static String value() { return "
+                + JavaConstant.emit(value) + "; }}");
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, source.toString()));
+        try (var loader = new java.net.URLClassLoader(new java.net.URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
+            assertEquals("row\r\n\tdata", loader.loadClass("Text").getMethod("value").invoke(null));
+        }
+    }
+
     @Test public void compilerPreservesPlaceholdersAndEmitsIndividualLookups() {
         String key = "test.phy-value";
         String previous = System.getProperty(key);

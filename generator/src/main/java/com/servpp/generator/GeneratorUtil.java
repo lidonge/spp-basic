@@ -124,7 +124,7 @@ public class GeneratorUtil {
             // Deployment logic is compile-time: contract violations are generation errors, results become constants.
             java.nio.file.Path catalogRoot = new File(javaOutputDirectory.getParentFile(), "resources/META-INF/spp").toPath();
             for (var resolved : com.servpp.generator.deploy.DeploymentCompiler.resolve(catalogRoot,
-                    multipleDomains ? null : project.getSppDomainMap().keySet().iterator().next())) {
+                    multipleDomains ? null : project.getSppDomainMap().keySet().iterator().next(), !generatorHooks.isEmpty())) {
                 deploymentMembers.put(resolved.name(), resolved);
                 for (var domain : resolved.physicalByDomain().entrySet()) {
                     File target = catalogRoot.resolve("applications/" + resolved.name() + "/" + domain.getKey() + ".physical.properties").toFile();

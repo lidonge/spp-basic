@@ -6,6 +6,45 @@ import java.nio.charset.StandardCharsets;
 import org.junit.Test;
 
 public class RoleKeysTest {
+    @org.junit.Rule public final org.junit.rules.TemporaryFolder temp = new org.junit.rules.TemporaryFolder();
+
+    public static final class Payment extends com.servpp.service.ngr.TestModel {
+        public String accountId;
+        public String status;
+        public String due;
+    }
+
+    @Test public void identityFallbackFindsTheFirstArgumentWithACompleteKey() throws Exception {
+        var ddl = new java.util.Properties();
+        ddl.setProperty("tables", "PAYMENT");
+        ddl.setProperty("table.PAYMENT.category", "entities");
+        ddl.setProperty("table.PAYMENT.businessType", "Payment");
+        ddl.setProperty("table.PAYMENT.indexNames", "byAccount,byDue");
+        ddl.setProperty("table.PAYMENT.index.byAccount.paths", "Payment.accountId");
+        ddl.setProperty("table.PAYMENT.index.byDue.paths", "Payment.status,Payment.due");
+        var catalog = com.servpp.service.runtime.AppDdlCatalog.fromProperties(ddl);
+        var root = temp.getRoot().toPath();
+        var source = root.resolve("Keys.java");
+        java.nio.file.Files.writeString(source, "public class Keys { "
+                + new IdentityEmitter(catalog, new java.util.Properties()).methods()
+                + "public static Object resolve(Object[] args) { return identity(\"Payment\", args).orElseThrow(); }}");
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, source.toString()));
+        try (var loader = new java.net.URLClassLoader(new java.net.URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
+            var method = loader.loadClass("Keys").getMethod("resolve", Object[].class);
+            var incomplete = new Payment();
+            incomplete.accountId = " ";
+            incomplete.status = "OPEN";
+            var chosen = new Payment();
+            chosen.status = "PAID";
+            chosen.due = "2026-12-14";
+            var later = new Payment();
+            later.accountId = "later";
+            var key = (com.servpp.service.repository.RepositoryHydratingServiceProxy.RoleIdentity)
+                    method.invoke(null, (Object) new Object[]{null, incomplete, "unrelated", chosen, later});
+            assertEquals(java.util.List.of("PAID", "2026-12-14"), key.keyValues());
+        }
+    }
+
     @Test public void identityFallbackFollowsDeclaredIndexOrder() {
         var ddl = new java.util.Properties();
         ddl.setProperty("tables", "PAYMENT");

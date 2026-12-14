@@ -130,7 +130,6 @@ public class GeneratedExampleRunnerTest {
         Path output = root.resolve("output.txt");
         var command = new java.util.ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin/java").toString());
-        command.add("-Dspp.runtime.jdbc.driver=must.not.be.loaded");
         command.add("-Dexample.fail=" + fail);
         command.add("-Dspp.examples.evidenceDirectory=" + root.resolve("evidence")); command.add("-cp");
         command.add(root + java.io.File.pathSeparator + System.getProperty("java.class.path"));
@@ -161,6 +160,17 @@ public class GeneratedExampleRunnerTest {
         var result = run(false, "missing");
         assertNotEquals(result.output(), 0, result.code());
         assertTrue(result.output(), result.output().contains("Undeclared APP examples"));
+    }
+
+    @Test public void rejectsLegacyJdbcOverrideBeforeLoadingApplication() {
+        String key = "spp.runtime.jdbc.driver";
+        String previous = System.setProperty(key, "must.not.be.loaded");
+        try {
+            var error = assertThrows(IllegalArgumentException.class, () -> GeneratedExampleRunner.main(new String[0]));
+            assertTrue(error.getMessage(), error.getMessage().contains("Remove the legacy -D" + key));
+        } finally {
+            if (previous == null) System.clearProperty(key); else System.setProperty(key, previous);
+        }
     }
     private Result restart(boolean failSetup, boolean failResume) throws Exception {
         Path root = Files.createTempDirectory("spp-restart-catalog");

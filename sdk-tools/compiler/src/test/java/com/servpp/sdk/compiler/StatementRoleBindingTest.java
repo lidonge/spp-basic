@@ -31,7 +31,14 @@ public class StatementRoleBindingTest {
                 domain catalog;
                 tables entities { table STOCK(Stock) { primarykey(Stock.sku); } }
                 scope { local {} }
-                phy { repository records { adapter jdbcObjectRepository; config default = true; } }
+                phy {
+                    repository records {
+                        adapter jdbcObjectRepository;
+                        config default = true;
+                        config datasourceUrl = "jdbc:h2:mem:spp-statement-binding";
+                        config driverClassName = "org.h2.Driver";
+                    }
+                }
                 """);
         var java = root.resolve("java");
         GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), java.toFile(), "generated");

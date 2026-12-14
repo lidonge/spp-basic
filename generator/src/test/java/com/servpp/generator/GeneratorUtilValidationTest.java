@@ -202,7 +202,12 @@ public class GeneratorUtilValidationTest {
                 domain commerce;
 
                 phy{
-                    repository records { adapter objectSnapshot; config default = true; }
+                    repository records {
+                        adapter objectSnapshot;
+                        config default = true;
+                        config datasourceUrl = "jdbc:h2:mem:spp-commerce-quantum;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                    }
                     quantumStore globalQuantum{
                         adapter jdbcQuantum;
                         config datasourceUrl = "jdbc:h2:mem:spp-commerce-quantum;DB_CLOSE_DELAY=-1";
@@ -1559,7 +1564,12 @@ public class GeneratorUtilValidationTest {
                 domain commerce;
 
                 phy{
-                    repository records { adapter objectSnapshot; config default = true; }
+                    repository records {
+                        adapter objectSnapshot;
+                        config default = true;
+                        config datasourceUrl = "jdbc:h2:mem:spp-commerce-migration";
+                        config driverClassName = "org.h2.Driver";
+                    }
                 }
                 """);
 

@@ -40,11 +40,11 @@ final class IdentityEmitter {
         for (var entry : roles.entrySet()) {
             String type = entry.getKey();
             out.append("    private static ").append(KEY).append(" key").append(index++).append("(Object[] args) {\n")
-                    .append("        Object value = ").append(VALUES).append("argument(args, ").append(emit(type)).append(");\n")
                     .append("        ").append(KEY).append(" key;\n");
             var plans = entry.getValue();
             if (!plans.isEmpty()) {
-                out.append("        Object[] p = ").append(VALUES).append("performers(value, ").append(emit(type)).append(", args);\n");
+                out.append("        Object value = ").append(VALUES).append("argument(args, ").append(emit(type)).append(");\n")
+                        .append("        Object[] p = ").append(VALUES).append("performers(value, ").append(emit(type)).append(", args);\n");
                 for (var plan : plans) {
                     if (!plan.complete() || !plan.performerKeyComplete() || plan.performerKeyPaths().isEmpty()) continue;
                     out.append("        if (p != null && p.length == ").append(plan.performerCount());
@@ -66,7 +66,9 @@ final class IdentityEmitter {
             }
             var table = tables.get(type);
             if (table != null) {
-                out.append("        if (value == null) return null;\n");
+                out.append("        for (Object candidate : args) {\n")
+                        .append("            if (candidate == null || !").append(emit(type))
+                        .append(".equals(candidate.getClass().getSimpleName())) continue;\n");
                 var candidates = new ArrayList<List<String>>();
                 if (!table.primaryKeys().isEmpty()) {
                     var take = plans.stream().filter(RoleParticipantPlan::complete)
@@ -81,8 +83,9 @@ final class IdentityEmitter {
                 for (var candidate : candidates.stream().distinct().toList()) {
                     var paths = keys.normalizeRepositoryPaths(candidate, type);
                     if (!paths.isEmpty()) appendKey(out, type, "\"APP_DDL_OBJECT_KEY\"", paths,
-                            keys.repositoryColumns(table, paths), paths.stream().map(path -> read("value", path)).toList());
+                            keys.repositoryColumns(table, paths), paths.stream().map(path -> read("candidate", path)).toList());
                 }
+                out.append("        }\n");
             }
             out.append("        return null;\n    }\n");
         }

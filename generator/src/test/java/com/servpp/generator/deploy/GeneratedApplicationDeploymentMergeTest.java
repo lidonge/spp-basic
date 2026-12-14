@@ -5,6 +5,8 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class GeneratedApplicationDeploymentMergeTest {
+    @org.junit.Rule public final org.junit.rules.TemporaryFolder temp = new org.junit.rules.TemporaryFolder();
+
     @Test public void colocatedDomainsMergeDistinctRoutesAndDeduplicateSharedTargets() {
         var target = new Properties();
         target.setProperty("domainRoutes", "customer");
@@ -25,12 +27,21 @@ public class GeneratedApplicationDeploymentMergeTest {
         assertEquals("APP_SHARED_RESOURCE_CONFIGURATION_CONFLICT: domainRoute.customer.endpoint", failure.getMessage());
     }
 
-    @Test public void routesAndRpcTokensRequireEnterpriseDuringCompilation() {
+    @Test public void routesAndRpcTokensRequireAnExtensionDuringCompilation() throws Exception {
+        var root = temp.getRoot().toPath();
+        var domain = java.nio.file.Files.createDirectories(root.resolve("domains/orders"));
+        java.nio.file.Files.writeString(root.resolve("applications.properties"),
+                "application.count=1\napplication.0.domains=orders\napplication.0.name=shop\n");
         for (String key : java.util.List.of("domainRoutes", "config.domainRpcToken")) {
-            var physical = new Properties();
-            physical.setProperty(key, "declared");
-            var failure = assertThrows(IllegalStateException.class, () -> DeploymentCompiler.requireLocal("orders", physical));
-            assertTrue(failure.getMessage().contains("orders requires Enterprise"));
+            var physical = key + "=declared\n";
+            java.nio.file.Files.writeString(root.resolve("physical.properties"), physical);
+            java.nio.file.Files.writeString(domain.resolve("physical.properties"), physical);
+            for (String implicitDomain : new String[]{"orders", null}) {
+                var failure = assertThrows(IllegalStateException.class, () -> DeploymentCompiler.resolve(root, implicitDomain, false));
+                assertTrue(failure.getMessage().contains("orders requires Enterprise"));
+                var resolved = DeploymentCompiler.resolve(root, implicitDomain, true).getFirst();
+                assertEquals("declared", resolved.physical().getProperty(key));
+            }
         }
     }
 }

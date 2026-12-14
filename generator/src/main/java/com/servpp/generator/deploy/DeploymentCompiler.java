@@ -1,5 +1,6 @@
 package com.servpp.generator.deploy;
 
+import com.servpp.generator.extension.GeneratorArtifactHook;
 import com.servpp.lang.emit.native_.AppWiringEmit;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,10 +28,12 @@ public final class DeploymentCompiler {
 
     /** The resolved deployment of one application: the Java member source for {@code <App>Application} and the resolved PHY catalogs. */
     public record Resolved(String name, String members, Map<String, Properties> physicalByDomain,
-                           Properties physical, Properties ddl, Properties roles, boolean perDomainStores) implements AppWiringEmit.Deployment {
+                           Properties physical, Properties ddl, Properties roles, boolean perDomainStores,
+                           boolean hasGenerationExtension) implements AppWiringEmit.Deployment {
         @Override public String members(AppWiringEmit.JdbcSources sources, List<AppWiringEmit.DomainServices> domains,
                                         String basePackage) {
-            return members + new LocalWiringCompiler(physical, ddl, roles, perDomainStores).members(sources, domains, basePackage);
+            return members + new LocalWiringCompiler(physical, ddl, roles, perDomainStores, hasGenerationExtension)
+                    .members(sources, domains, basePackage);
         }
     }
 
@@ -38,12 +41,16 @@ public final class DeploymentCompiler {
      * Resolves every application of {@code catalogRoot} ({@code META-INF/spp} below the generated resources). Includes implicit single-domain applications.
      */
     public static List<Resolved> resolve(Path catalogRoot, String implicitDomain) throws IOException {
+        return resolve(catalogRoot, implicitDomain, !GeneratorArtifactHook.all().isEmpty());
+    }
+
+    public static List<Resolved> resolve(Path catalogRoot, String implicitDomain, boolean hasGenerationExtension) throws IOException {
         Path applicationsFile = catalogRoot.resolve("applications.properties");
         if (implicitDomain != null) {
             var physical = load(catalogRoot.resolve("physical.properties"));
-            requireLocal(implicitDomain, physical);
+            if (!hasGenerationExtension) requireLocal(implicitDomain, physical);
             return List.of(new Resolved(implicitDomain, "", Map.of(), physical, load(catalogRoot.resolve("app-ddl.properties")),
-                    load(catalogRoot.resolve("role-participants.properties")), false));
+                    load(catalogRoot.resolve("role-participants.properties")), false, hasGenerationExtension));
         }
         Properties applications = load(applicationsFile);
         var result = new ArrayList<Resolved>();
@@ -52,7 +59,7 @@ public final class DeploymentCompiler {
             List<String> domains = List.of(applications.getProperty(prefix + "domains").split(","));
             var domainPhysical = new LinkedHashMap<String, Properties>();
             for (String domain : domains) domainPhysical.put(domain, load(catalogRoot.resolve("domains/" + domain + "/physical.properties")));
-            domainPhysical.forEach(DeploymentCompiler::requireLocal);
+            if (!hasGenerationExtension) domainPhysical.forEach(DeploymentCompiler::requireLocal);
             DeploymentContracts.validate(applications, prefix, domainPhysical);
             boolean perDomainStores = extensionCoordinated(applications, prefix, domainPhysical);
             if (DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical) && !perDomainStores)
@@ -74,7 +81,8 @@ public final class DeploymentCompiler {
             }
             String name = applications.getProperty(prefix + "name");
             result.add(new Resolved(name, members(applications, prefix, domains, resolved, perDomainStores,
-                    DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical)), resolved, physical, ddl, roles, perDomainStores));
+                    DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical)), resolved, physical, ddl, roles,
+                    perDomainStores, hasGenerationExtension));
         }
         return result;
     }
@@ -285,11 +293,11 @@ public final class DeploymentCompiler {
         owner.putAll(configuration);
     }
 
-    static void requireLocal(String domain, Properties physical) {
+    private static void requireLocal(String domain, Properties physical) {
         if (!physical.getProperty("domainRoutes", "").isBlank())
-            throw new IllegalStateException("APP domainRoute of domain " + domain + " requires Enterprise (spp-distributed)");
+            throw new IllegalStateException("PHY domainRoute of domain " + domain + " requires Enterprise (spp-distributed) at generation time");
         if (!physical.getProperty("config.domainRpcToken", "").isBlank())
-            throw new IllegalStateException("PHY domainRpcToken of domain " + domain + " requires Enterprise (spp-distributed)");
+            throw new IllegalStateException("PHY domainRpcToken of domain " + domain + " requires Enterprise (spp-distributed) at generation time");
     }
 
     private static void appendIndexed(Properties target, Properties source, String section) {

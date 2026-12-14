@@ -14,6 +14,11 @@ public final class GeneratedExampleRunner {
     private GeneratedExampleRunner() {}
 
     public static void main(String[] args) throws Exception {
+        for (String property : System.getProperties().stringPropertyNames()) {
+            if (property.startsWith("spp.runtime.jdbc."))
+                throw new IllegalArgumentException("The APP example runner uses its generated test database. Remove the legacy -D"
+                        + property + " option.");
+        }
         var applications = GeneratedApplications.load();
         String deployment = applications.applicationOf(null);
         var examples = applications.examples(deployment);
