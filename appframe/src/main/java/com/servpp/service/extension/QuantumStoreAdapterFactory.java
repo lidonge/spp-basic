@@ -47,6 +47,22 @@ public interface QuantumStoreAdapterFactory {
                 .filter(factory -> factory.supports(adapterName)).findFirst();
     }
 
+    /** A single remote store with all definitions resolved by the generator. No host catalog or JDBC access. */
+    record RemoteContext(PhysicalRuntimeCatalog.QuantumStore store, Map<String, QuantumDefinition> definitions,
+                         long timeoutMillis, String reversalMode) implements Context {
+        public RemoteContext {
+            if (timeoutMillis <= 0) throw new IllegalArgumentException("QService timeoutMillis must be positive");
+        }
+
+        @Override public PhysicalRuntimeCatalog catalog() { throw new UnsupportedOperationException("No runtime catalog"); }
+        @Override public DataSource dataSource(PhysicalRuntimeCatalog.QuantumStore target) {
+            throw new UnsupportedOperationException("Remote store has no local JDBC source");
+        }
+        @Override public QuantumDefinition settlementDefinition(PhysicalRuntimeCatalog.QuantumDefinition definition) {
+            return definitions.get(definition.attributeId());
+        }
+    }
+
     /** What the runtime offers a factory while it installs a store. */
     interface Context {
         PhysicalRuntimeCatalog catalog();

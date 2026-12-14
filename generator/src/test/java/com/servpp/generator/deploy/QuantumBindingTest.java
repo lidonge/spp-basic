@@ -1,6 +1,12 @@
 package com.servpp.generator.deploy;
 
 import com.servpp.service.runtime.PhysicalRuntimeCatalog;
+import com.servpp.lang.emit.native_.AppWiringEmit;
+import com.servpp.service.extension.QuantumStoreAdapterFactory;
+import com.servpp.service.transaction.QuantumAccessAdapter;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -27,5 +33,51 @@ public class QuantumBindingTest {
     @Test public void severalJournalsNeedAnExplicitBinding() {
         var failure = assertThrows(IllegalStateException.class, () -> select("jdbcQuantum", "jdbcQuantum"));
         assertTrue(failure.getMessage().contains("APP_QUANTUM_STORE_BINDING_REQUIRED"));
+    }
+
+    @Test public void remoteProfileWithoutClientGeneratesAnExplicitLocalFailure() {
+        var phy = new Properties();
+        phy.setProperty("quantumStores", "remote");
+        phy.setProperty("quantumStore.remote.adapter", "quantumService");
+        var code = new LocalWiringCompiler(phy, new Properties(), new Properties())
+                .members(new AppWiringEmit.JdbcSources(), List.of(), "example");
+        assertTrue(code, code.contains("QUANTUM_SERVICE_ADAPTER"));
+        assertTrue(code, code.contains("throw com.servpp.service.extension.DistributedExtensions.required"));
+        assertFalse(code.contains("JdbcQuantumJournalStore"));
+    }
+
+    public static final class Client implements QuantumStoreAdapterFactory {
+        @Override public boolean supports(String adapter) { return "quantumService".equals(adapter); }
+        @Override public Optional<QuantumAccessAdapter> install(Context context) {
+            assertEquals("remote", context.store().name());
+            assertEquals("5", context.definitions().get("Product.qty").maxValue());
+            assertEquals(5000L, context.timeoutMillis());
+            return Optional.of(new com.servpp.service.extension.MissingQuantumStoreAdapter("test"));
+        }
+    }
+
+    @Test public void generatedRemoteFactoryReceivesCompiledDefinitions() throws Exception {
+        var store = new PhysicalRuntimeCatalog.QuantumStore("remote", List.of("Product.qty"), "quantumService",
+                Map.of("serviceProtocol", "LOGICAL_QSERVICE"),
+                List.of(new PhysicalRuntimeCatalog.QuantumDefinition("Product.qty", "INT", "0", "5", 0)));
+        var code = new StringBuilder();
+        LocalWiringCompiler.remoteStore(store, new Client(), code);
+        assertFalse(code.toString().contains(".find("));
+        var root = java.nio.file.Files.createTempDirectory("remote-binding");
+        var source = root.resolve("Remote.java");
+        java.nio.file.Files.writeString(source, "public class Remote { public static void run("
+                + "com.servpp.service.runtime.LocalPhysicalRuntime physical) { " + code + " } }");
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, source.toString()));
+        var dataSource = new org.h2.jdbcx.JdbcDataSource();
+        dataSource.setURL("jdbc:h2:mem:remote_" + java.util.UUID.randomUUID());
+        var physical = com.servpp.service.runtime.LocalPhysicalRuntime.jdbc(dataSource);
+        var process = com.servpp.service.ngr.QuantumStores.process();
+        var previous = process.getQuantumAccessAdapter();
+        try (var loader = new java.net.URLClassLoader(new java.net.URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
+            loader.loadClass("Remote").getMethod("run", physical.getClass()).invoke(null, physical);
+            assertTrue(physical.getQuantumAccessAdapter() instanceof com.servpp.service.extension.MissingQuantumStoreAdapter);
+        } finally {
+            process.setQuantumAccessAdapter(previous);
+        }
     }
 }

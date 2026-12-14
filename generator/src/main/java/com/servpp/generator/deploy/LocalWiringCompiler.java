@@ -4,6 +4,8 @@ import com.servpp.lang.emit.native_.AppWiringEmit;
 import com.servpp.lang.emit.native_.QuantumEmit;
 import com.servpp.lang.emit.native_.RepoEmit;
 import com.servpp.lang.models.SppService;
+import com.servpp.service.extension.QuantumStoreAdapterFactory;
+import com.servpp.service.quantum.settlement.QuantumDefinition;
 import com.servpp.service.runtime.AppDdlCatalog;
 import com.servpp.service.runtime.PhysicalRuntimeCatalog;
 import com.servpp.service.runtime.PhysicalRuntimeCatalog.QuantumStore;
@@ -82,9 +84,23 @@ final class LocalWiringCompiler {
                 for (var service : services) if (ownsRequest(service, store)) bypass.add(service.getDeploymentServiceName());
             attributes.addAll(store.attributeIds());
         }
-        if (!phy.quantumStores().isEmpty()) journal(sources, body);
+        String ledger = "physical.getQuantumJournalStore()";
+        if (!phy.quantumStores().isEmpty()) {
+            var store = selectStore(phy);
+            if ("quantumService".equals(store.adapterName())) {
+                var factory = QuantumStoreAdapterFactory.find(store.adapterName());
+                // Basic can generate the QService deploy payload without the client. It cannot run that PHY locally.
+                if (factory.isEmpty()) {
+                    return out.append("    private static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime host, DataSources sources) {\n")
+                            .append("        throw com.servpp.service.extension.DistributedExtensions.required(")
+                            .append(emit("Local QService client for " + store.name())).append(");\n    }\n").toString();
+                }
+                remoteStore(store, factory.get(), body);
+                ledger = "factory.factLedger(access).orElseThrow()";
+            } else journal(store, sources, body);
+        }
         requestPolicy(body);
-        repository(sources, body, out, domains, basePackage, List.copyOf(attributes));
+        repository(sources, body, out, domains, basePackage, List.copyOf(attributes), ledger);
         out.append("    private static final java.util.List<String> BYPASS = ").append(emit(List.copyOf(bypass))).append(";\n")
                 .append(identities.methods())
                 .append("    private static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime host, DataSources sources) {\n")
@@ -123,8 +139,26 @@ final class LocalWiringCompiler {
         });
     }
 
-    private void journal(AppWiringEmit.JdbcSources sources, StringBuilder body) {
-        var store = selectStore(phy);
+    static void remoteStore(QuantumStore store, QuantumStoreAdapterFactory factory, StringBuilder body) {
+        var config = store.configuration();
+        var definitions = new java.util.LinkedHashMap<String, QuantumDefinition>();
+        if ("LOGICAL_QSERVICE".equals(fixed(config, "serviceProtocol", "HTTP_JSON"))) {
+            for (var definition : store.definitions()) {
+                var value = new QuantumDefinition(QuantumDefinition.NumberType.valueOf(definition.numberType()),
+                        definition.minValue(), definition.maxValue(), definition.scale());
+                if (definitions.putIfAbsent(definition.attributeId(), value) != null)
+                    throw new IllegalStateException("Duplicate quantum service definition " + definition.attributeId());
+            }
+        }
+        body.append("        var factory = new ").append(factory.getClass().getCanonicalName()).append("();\n")
+                .append("        var access = factory.install(new com.servpp.service.extension.QuantumStoreAdapterFactory.RemoteContext(")
+                .append(emit(store)).append(", ").append(emit(definitions)).append(", Long.parseLong(")
+                .append(emit(config.getOrDefault("timeoutMillis", "5000"))).append("), ")
+                .append(emit(fixed(config, "reversalMode", "NEGATIVE_DELTA"))).append(")).orElseThrow();\n")
+                .append("        physical.setQuantumAccessAdapter(access);\n");
+    }
+
+    private void journal(QuantumStore store, AppWiringEmit.JdbcSources sources, StringBuilder body) {
         var config = store.configuration();
         var backend = phy.backends().stream().filter(b -> store.name().equals(b.quantumStoreName())).findFirst();
         String source = sources.add("journal_" + store.name(), config, backend.filter(b -> LOCAL.contains(b.adapterName())).isPresent());
@@ -135,6 +169,8 @@ final class LocalWiringCompiler {
     }
 
     static QuantumStore selectStore(PhysicalRuntimeCatalog phy) {
+        if (phy.quantumStores().size() == 1 && "quantumService".equals(phy.quantumStores().getFirst().adapterName()))
+            return phy.quantumStores().getFirst();
         for (var store : phy.quantumStores())
             if (!JOURNAL.contains(store.adapterName()))
                 throw new IllegalStateException("Quantum store " + store.name() + " adapter " + store.adapterName()
@@ -170,7 +206,7 @@ final class LocalWiringCompiler {
     }
 
     private void repository(AppWiringEmit.JdbcSources sources, StringBuilder body, StringBuilder out,
-                            List<AppWiringEmit.DomainServices> domains, String basePackage, List<String> attributes) {
+                            List<AppWiringEmit.DomainServices> domains, String basePackage, List<String> attributes, String ledger) {
         if (phy.repositoryAdapters().isEmpty()) return;
         var adapter = phy.defaultRepositoryAdapter().orElseThrow(() -> new IllegalStateException("APP_REPOSITORY_BINDING_REQUIRED"));
         var config = adapter.configuration();
@@ -200,7 +236,7 @@ final class LocalWiringCompiler {
                         basePackage, source, "repository").indent(8));
         String executor = fixed(config, "nativeUpdateExecutor", "");
         if (!executor.isEmpty()) body.append("        repository.useNativeUpdateExecutor(new ").append(className(executor)).append("());\n");
-        if (!attributes.isEmpty()) body.append("        repository.useQuantumFacts(physical.getQuantumJournalStore(), ")
+        if (!attributes.isEmpty()) body.append("        repository.useQuantumFacts(").append(ledger).append(", ")
                 .append(emit(attributes)).append(");\n");
     }
 }

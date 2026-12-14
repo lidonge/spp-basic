@@ -19,6 +19,7 @@ final class JavaConstant {
         if (value instanceof Map<?, ?> map) return map.keySet().stream().sorted()
                 .map(key -> "java.util.Map.entry(" + emit(key) + ", " + emit(map.get(key)) + ")")
                 .collect(Collectors.joining(", ", "java.util.Map.ofEntries(", ")"));
+        if (value instanceof Enum<?> constant) return constant.getDeclaringClass().getCanonicalName() + "." + constant.name();
         if (value instanceof Record record) {
             var type = record.getClass();
             return Arrays.stream(type.getRecordComponents()).map(component -> {
