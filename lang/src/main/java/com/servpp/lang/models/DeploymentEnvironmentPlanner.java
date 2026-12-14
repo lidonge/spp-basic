@@ -93,7 +93,7 @@ public final class DeploymentEnvironmentPlanner {
                 boolean localXa = "XA".equals(mode) && !distributedEnvironment && !selectsSagaEngine(project, environment)
                         && environment.getDomains().containsAll(project.getSppDomainMap().keySet())
                         && commonLocalStore(project, environment, true);
-                if (sagaStore && !"SAGA".equals(mode) && !"XA".equals(mode))
+                if (sagaStore && !"SAGA".equals(mode))
                     errors.add("Environment " + selected + " requires SAGA for its independently committed quantum store");
                 if ("LOCAL".equals(mode) && !local && !sagaStore)
                     errors.add("LOCAL environment " + selected + " requires same JVM, database, schema and shared JDBC resource");
