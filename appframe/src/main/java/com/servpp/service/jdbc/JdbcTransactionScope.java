@@ -104,12 +104,16 @@ public final class JdbcTransactionScope {
         var baselines = com.servpp.service.repository.RepositoryParticipantSnapshots.checkpoint();
         var restores = LocalTx.mark();
         Map<Connection, java.sql.Savepoint> points = new IdentityHashMap<>();
+        Map<Connection, Runnable> cacheSavepoints = new IdentityHashMap<>();
         Map<Connection,Integer> callbacks = new IdentityHashMap<>();
         for (var entry : AFTER_COMMIT.get().entrySet()) callbacks.put(entry.getKey(),entry.getValue().size());
         Throwable primary = null;
         var previousResources = NESTED_RESOURCES.get();
         try {
-            for (Connection connection : currentConnections()) points.put(connection, connection.setSavepoint());
+            for (Connection connection : currentConnections()) {
+                points.put(connection, connection.setSavepoint());
+                cacheSavepoints.put(connection, com.servpp.service.repository.SharedReadCaches.agreedSavepoint(connection));
+            }
             if (points.isEmpty()) throw new IllegalStateException("TRANSACTION_NESTED_REQUIRES_JDBC_SCOPE");
             NESTED_RESOURCES.set(points.keySet());
             action.run();
@@ -123,7 +127,10 @@ public final class JdbcTransactionScope {
             });
             for (var entry : points.entrySet()) {
                 com.servpp.service.repository.ReadIdentityCache.invalidateAll();
-                try { entry.getKey().rollback(entry.getValue()); }
+                try {
+                    entry.getKey().rollback(entry.getValue());
+                    cacheSavepoints.get(entry.getKey()).run();
+                }
                 catch (SQLException | RuntimeException | Error undo) {
                     if (undo != failure) failure.addSuppressed(undo);
                     com.servpp.service.transaction.TransactionOutcomes.record(failure,
@@ -147,8 +154,8 @@ public final class JdbcTransactionScope {
 
     /**
      * A caller that owns the transaction passed to {@link #withConnection} calls this right after its own commit: the
-     * tables the S++ work wrote are invalidated in their shared read caches again, now that the new rows are the
-     * committed ones (APP key {@code readCache: caffeine|valkey}). Harmless when called twice or when nothing was written.
+     * tables the S++ work wrote are invalidated in their shared read caches. Agreed caches start their agreement only
+     * here, after the commit. Harmless when called twice or when nothing was written.
      */
     public static void afterCallerCommit(Connection connection) {
         com.servpp.service.repository.SharedReadCaches.callerCommitted(connection);
@@ -175,8 +182,7 @@ public final class JdbcTransactionScope {
         finally {
             scope.remove(dataSource);
             if (scope.isEmpty()) CURRENT.remove();
-            // The external owner will decide commit; durable work can be replayed afterwards. Its shared read caches
-            // are invalidated now, before that commit (the commit is not ours to see).
+            // The external owner will decide commit. Record the write set for the caller's outcome hook.
             com.servpp.service.repository.SharedReadCaches.endOfCallerWork(connection);
             AFTER_COMMIT.get().remove(connection);
             if (AFTER_COMMIT.get().isEmpty()) AFTER_COMMIT.remove();

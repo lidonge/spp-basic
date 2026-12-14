@@ -765,6 +765,10 @@ public class JdbcObjectRepository implements ObjectRepository {
         var open = transactionConnection();
         if (locked || open.isPresent() && SharedReadCaches.dirty(open.get(), table.name()))
             return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
+        if (cache instanceof SharedReadCache.Agreed agreed) {
+            var snapshot = agreed.snapshot(SharedReadCaches.normal(table.name()), () -> reading(table::allRows));
+            return Optional.ofNullable(snapshot.get(table.cacheObjectId(keys)));
+        }
         var found = SharedReadCaches.lookup(cache, table.name(), keys);
         if (found.row() != null) return Optional.of(found.row());
         var row = reading(connection -> table.rowsByKey(connection, keys, false)).stream().findFirst();

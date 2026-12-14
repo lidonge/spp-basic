@@ -1,2 +1,3 @@
 com.servpp.service.cache.CaffeineSharedReadCache
+com.servpp.service.cache.AgreeCacheSharedReadCache
 com.servpp.service.cache.ValkeySharedReadCache

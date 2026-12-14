@@ -46,13 +46,19 @@ applications that do not use it do not receive CosId.
 
 ## Optional module `appframe-cache`
 
-The optional `appframe-cache` module (APP key `readCache: caffeine` and `readCache: valkey`) depends on
+The optional `appframe-cache` module (APP keys `readCache` and `consistency`) depends on
 [Caffeine](https://github.com/ben-manes/caffeine) (`com.github.ben-manes.caffeine:caffeine`, 3.2.3, Apache License 2.0)
 and on [Lettuce](https://github.com/redis/lettuce) (`io.lettuce:lettuce-core`, 6.8.1.RELEASE, Apache License 2.0) with
 its runtime dependencies (Netty, Apache-2.0, and Project Reactor, Apache-2.0). Lettuce speaks to
 [Valkey](https://valkey.io) (BSD 3-Clause License), which is a separate server the application operator runs; no Valkey
 code is distributed here. All are resolved from Maven Central. The module is not part of `appframe`: applications that do
 not use it do not receive them.
+
+Agreed consistency uses the separately built `com.servpp:agreecache` and `com.servpp:agreecache-valkey`
+artifacts, version `0.1.0-spp-agreed-SNAPSHOT`, from upstream commit `b184ca4be37b18fcbb648021a89b248f08343ac2`
+with the acknowledgment executor patch at `b4672ef96cbc39ce73f8f65ee8a7662225de0d47`.
+AgreeCache is MIT licensed, copyright © 2023 lidong and © 2026 S++ project contributors.
+[AgreeCache MIT license](https://github.com/lidonge/agreecache/blob/b184ca4be37b18fcbb648021a89b248f08343ac2/LICENSE)
 
 ## Native testing and source maps
 

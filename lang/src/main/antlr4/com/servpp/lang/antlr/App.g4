@@ -346,7 +346,7 @@ annotateTableDefine
     ;
 
 tableDefine
-    : 'table' Identifier  '(' identifyList ')' '{' (columnDefine | keyDefine | autoNumberDefine | roleStorageDefine | roleIdentityDefine | performerStorageDefine | concurrencyDefine | readCacheDefine)* '}'
+    : 'table' Identifier  '(' identifyList ')' '{' (columnDefine | keyDefine | autoNumberDefine | roleStorageDefine | roleIdentityDefine | performerStorageDefine | concurrencyDefine | readCacheDefine | consistencyDefine)* '}'
     ;
 
 roleIdentityDefine : 'identity' 'independent' ';';
@@ -356,6 +356,8 @@ concurrencyDefine : {getCurrentToken().getText().equals("concurrency")}? Identif
 
 /** Per-table read cache (A-450, A-213): {@code readCache: invocation;} reuses rows read by primary key within one invocation; {@code caffeine} / {@code valkey} name a shared cache. Default: off. */
 readCacheDefine : {getCurrentToken().getText().equals("readCache")}? Identifier ':' value=Identifier ';';
+
+consistencyDefine : {getCurrentToken().getText().equals("consistency")}? Identifier ':' value=Identifier ';';
 
 performerStorageDefine : 'performers' ('inline' | 'in' Identifier) ';';
 

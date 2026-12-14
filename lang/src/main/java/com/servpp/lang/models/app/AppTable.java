@@ -45,6 +45,10 @@ public class AppTable extends Annotation implements INamedObject{
     public String getReadCache() { return readCache; }
     public void setReadCache(String value) { readCache = value; }
 
+    private String cacheConsistency;
+    public String getCacheConsistency() { return cacheConsistency; }
+    public void setCacheConsistency(String value) { cacheConsistency = value; }
+
     private boolean independentIdentity;
     private String performerTable;
     public boolean isIndependentIdentity() { return independentIdentity; }

@@ -181,7 +181,7 @@ native configuration, which the adapter loads when it starts (A-400):
 | Caffeine | `caffeine.spec` system property, else the file named by `caffeine.config`, else `caffeine.properties` on the classpath; one key `spec` in Caffeine's `CaffeineSpec` syntax | `maximumSize=10000,expireAfterWrite=10m` |
 | Valkey | the file named by `valkey.config`, else `valkey.properties` on the classpath (system properties `valkey.uri`, `valkey.ttl`, `valkey.prefix` override single keys): `uri` (a Lettuce `RedisURI`; `rediss://` for TLS, credentials in the URI), `ttl` (ISO-8601), `prefix`. Memory limit and eviction are the server's own settings | `redis://localhost:6379`, `PT10M`, `spp:rc:` |
 
-The adapters are the optional module `appframe-cache` (`com.servpp:appframe-cache`; it brings Caffeine and Lettuce). It must
+The adapters are the optional module `appframe-cache` (`com.servpp:appframe-cache`). It must
 be on the classpath of an application whose APP names `caffeine` or `valkey`; without it the first write or read of such a
 table fails with `PERSISTENCE_SHARED_CACHE_PROVIDER_MISSING`.
 
@@ -196,11 +196,61 @@ Caller-owned transactions (the application, not S++, opens and commits the JDBC 
 connection.setAutoCommit(false);
 JdbcTransactionScope.withConnection(dataSource, connection, c -> { /* S++ work that writes */ return null; });
 connection.commit();
-JdbcTransactionScope.afterCallerCommit(connection);   // required for readCache: caffeine|valkey to see the new rows at once
+JdbcTransactionScope.afterCallerCommit(connection);   // reports the commit to the cache
 ```
 
-Follow-up, not part of this key: the AgreeCache `consistency agreed` mode (A-213 amendment: a cluster-wide agreed version
-switch on top of Caffeine) is a separate piece of work.
+### Agreed consistency for Caffeine
+
+Use `consistency: agreed;` with `readCache: caffeine;` for small reference tables such as rates or fees that must
+switch versions together across cache clients (A-213 amendment, A-220, A-477). The default is `consistency: eventual;`.
+Omitting the setting and spelling out the default generate identical output.
+
+```app
+tables entities {
+    table FEE_RATES(FeeRate) {
+        primarykey(FeeRate.code);
+        readCache: caffeine;
+        consistency: agreed;
+    }
+}
+```
+
+This setting applies to native repository reads by primary key. The table needs a primary key and version-column
+concurrency. Use the same primary database at READ COMMITTED for every client. Locked reads, a transaction's reads
+of its own writes, other SQL queries and quantum reads follow their usual database or ledger paths.
+
+The cache stores one committed snapshot per table. After a database commit the runtime reports each affected table
+to AgreeCache. All members acknowledge prepare-dirty before the snapshot version can switch, and the first reload
+publishes the next snapshot for everyone. A cached read starting after any client has completed a read of the new
+version cannot see the old version. A read overlapping the switch can see either version. Each table switches
+independently. Rollback leaves the version in place. With a caller-owned transaction, call `afterCallerCommit`
+immediately after the actual commit or `afterCallerRollback` after rollback.
+
+Each switch costs a round of acknowledgments and a reload of the full table, including rows that no client has
+looked up yet. During preparation, a client that has acknowledged checks the center on each read. Local Caffeine
+uses the same `caffeine.spec` configuration as the eventual cache, counting table snapshots as entries.
+
+With no `agreecache.uri` system property, the center and Caffeine run in one JVM. For several processes, set
+`agreecache.uri` to the same single-server Valkey URI and `agreecache.namespace` to the same dedicated namespace
+on all readers and writers of that database. Preserve the Valkey center state and configure the server to avoid
+evicting it. Use the logged member ID for operations. The adapter generates a unique suffix on each start.
+Set `agreecache.clientName` to give the ID a recognizable prefix.
+
+The adapter uses AgreeCache's consistency-first mode with leases off. A silent member stalls the switch and the old
+snapshot remains visible while the center retries. A clean shutdown unregisters its member. After a crash, use
+AgreeCache's unregister operation only once the member has stopped serving. If a center process dies while
+coordinating, use AgreeCache's `resume(table)` on the shared store. Reads that require a center and cannot reach it
+fail, preserving the agreed version boundary. A database commit survives a failed notification. Repair a missed
+notification by reporting the committed change again after the center is available. Cache membership and database
+commit are separate, so an outage or process loss between commit and notification requires reconciliation. Direct
+SQL writes also need a change report. Restart all cache clients if coordinator state is lost.
+[AgreeCache protocol](https://github.com/lidonge/agreecache/blob/b184ca4be37b18fcbb648021a89b248f08343ac2/docs/protocol.md)
+
+The SDK build requires AgreeCache at `0.1.0-spp-agreed-SNAPSHOT`. Apply `agreecache-ack-executor.patch` to the public
+AgreeCache source at `b184ca4be37b18fcbb648021a89b248f08343ac2` (patched commit
+`b4672ef96cbc39ce73f8f65ee8a7662225de0d47`). From that checkout, `mvn -pl agreecache-valkey -am install`
+installs the parent, core and Valkey module into the Maven repository used for the SDK build.
+[AgreeCache source](https://github.com/lidonge/agreecache/tree/b184ca4be37b18fcbb648021a89b248f08343ac2)
 
 ## Runtime behaviour on main (no key)
 

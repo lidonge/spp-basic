@@ -735,6 +735,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 out.println("table." + table.getName() + ".concurrency=" + (table.getAppTable().isVersioned() ? "version" : "snapshot"));
                 if (table.getAppTable().getReadCache() != null)
                     out.println("table." + table.getName() + ".readCache=" + table.getAppTable().getReadCache());
+                if ("agreed".equals(table.getAppTable().getCacheConsistency()))
+                    out.println("table." + table.getName() + ".consistency=agreed");
                 out.println("table." + table.getName() + ".columns=" + joinDbColumnNames(table.getColumns().getArrayList()));
                 out.println("table." + table.getName() + ".primaryKeys="
                         + joinDbColumnNames(table.getPrimaryKeys() == null

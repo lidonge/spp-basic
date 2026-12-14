@@ -87,4 +87,23 @@ public class GeneratedReadCacheKeyTest {
         assertThrows(Throwable.class, () -> generate("readCache: forever;"));
         assertThrows(Throwable.class, () -> generate("readCache: invocation; readCache: invocation;"));
     }
+
+    @Test public void agreedBindsOnlyTheNamedCaffeineTable() throws Exception {
+        var caffeine = generate("readCache: caffeine;");
+        assertTrue(differing(caffeine, generate("readCache: caffeine; consistency: eventual;")).isEmpty());
+        var agreed = generate("consistency: agreed; readCache: caffeine;");
+        assertEquals(2, differing(caffeine, agreed).size());
+        assertTrue(agreed.entrySet().stream().anyMatch(e -> e.getKey().endsWith("ProductTable.java")
+                && e.getValue().contains("public String sharedReadCache() { return \"agreed\"; }")));
+        assertTrue(agreed.entrySet().stream().anyMatch(e -> e.getKey().endsWith(".properties")
+                && e.getValue().contains("readCache=caffeine") && e.getValue().contains("consistency=agreed")));
+    }
+
+    @Test public void agreedRequiresVersionedCaffeineAndRejectsUnknownOrDuplicateSettings() {
+        for (var keys : List.of("consistency: agreed;", "readCache: valkey; consistency: agreed;",
+                "readCache: invocation; consistency: agreed;", "readCache: caffeine; consistency: strong;",
+                "readCache: caffeine; consistency: agreed; concurrency: snapshot;",
+                "readCache: caffeine; consistency: eventual; consistency: agreed;"))
+            assertThrows(keys, Throwable.class, () -> generate(keys));
+    }
 }

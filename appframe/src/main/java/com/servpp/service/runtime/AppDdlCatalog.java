@@ -181,6 +181,15 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
 
     private static String cacheMode(Properties properties, String table, List<String> primaryKeys) {
         String mode = readCache(properties, table);
+        String consistency = properties.getProperty("table." + table + ".consistency", "eventual").trim();
+        if (consistency.equals("agreed")) {
+            if (!mode.equals("caffeine") || primaryKeys.isEmpty() || !concurrencyVersioned(properties, table))
+                throw new IllegalStateException("APP DDL table " + table
+                        + " consistency: agreed requires readCache: caffeine, a primary key and version-column concurrency");
+            return Table.AGREED_CACHE;
+        }
+        if (!consistency.equals("eventual"))
+            throw new IllegalStateException("APP DDL table " + table + " consistency must be eventual or agreed, but was " + consistency);
         return !primaryKeys.isEmpty() && concurrencyVersioned(properties, table) ? mode : "";
     }
 
@@ -323,12 +332,13 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
         /** Name of the platform column that carries the row version of a {@code versioned} table (APP default, A-370). */
         public static final String VERSION_COLUMN = "spp_version";
         public static final String INVOCATION_CACHE = "invocation";
+        public static final String AGREED_CACHE = "agreed";
         /** Shared cache providers an APP table may name ({@code readCache: caffeine|valkey}). */
         public static final java.util.Set<String> SHARED_CACHES = java.util.Set.of("caffeine", "valkey");
         /** Whether rows read by key are kept for one scenario invocation (APP key {@code readCache: invocation}). */
         public boolean invocationCache() { return INVOCATION_CACHE.equals(readCache); }
         /** The shared cache provider of the table ({@code caffeine} or {@code valkey}), or null. */
-        public String sharedCache() { return SHARED_CACHES.contains(readCache) ? readCache : null; }
+        public String sharedCache() { return AGREED_CACHE.equals(readCache) || SHARED_CACHES.contains(readCache) ? readCache : null; }
         public Table(String name, String category, String businessType,
                      List<String> primaryKeys, List<String> indexes, List<String> indexNames,
                      List<String> businessCredentialColumns, Map<String,List<String>> indexPathsByName,

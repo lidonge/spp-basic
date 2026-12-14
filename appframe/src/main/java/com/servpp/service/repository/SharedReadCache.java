@@ -1,6 +1,8 @@
 package com.servpp.service.repository;
 
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * A shared row cache of APP tables (APP key {@code readCache: caffeine} or {@code readCache: valkey}, A-213): a thin
@@ -28,4 +30,17 @@ public interface SharedReadCache {
 
     /** Every cached row of the table is stale: later lookups start a new epoch. */
     void invalidate(String table);
+
+    /** Agreed reads take a single committed image of the whole table, including the absence of keys. */
+    interface Agreed extends SharedReadCache {
+        Map<String, TableOps.Row> snapshot(String table, Supplier<List<TableOps.Row>> load);
+
+        @Override default Lookup lookup(String table, List<?> key) {
+            throw new UnsupportedOperationException("Agreed caches load a table snapshot");
+        }
+
+        @Override default void put(String table, long epoch, List<?> key, TableOps.Row row) {
+            throw new UnsupportedOperationException("Agreed caches load a table snapshot");
+        }
+    }
 }
