@@ -152,6 +152,25 @@ same update, and an inserted snapshot is not read back.
 Targets: native (this key); Spring keeps its revision column `SPP_REVISION`; the TypeScript target uses `spp_version`
 and, for `concurrency: snapshot` tables, PostgreSQL's own `xmin`, which every writer advances.
 
+## Read identity cache of APP-mapped tables (`readCache`)
+
+Default (owner decision A-450): off. Every read of a row by primary key is one statement, as before. The key is an explicit
+per-table setting; nothing is cached on a table that does not name it, and with the key omitted the generator output is
+byte-identical to the output without the feature.
+
+```app
+tables entities {
+    table CASH_SETTLEMENT_ACCOUNTS(CashSettlementAccount) {
+        readCache: invocation;          // optional; default is no cache
+        primarykey(CashSettlementAccount.accountNumber);
+    }
+}
+```
+
+| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `readCache` (per table) | `invocation`; omitted = off | Within one scenario invocation, a repeated read of the same row by primary key without a lock returns the row already loaded instead of another database round trip. The scope is the invocation (all its transactions), released when it ends. Each read still builds its own participant object from the cached row, so one service never sees another service's edits. | The default version-column concurrency (`concurrency: snapshot` is refused). A primary key. Only the invocation's own thread reads the cache; a worker of a `parallel` group never does. A read outside any scenario invocation is never cached. | A write the invocation makes to the table (insert, update, delete, platform column) drops that table's cached rows; a locked read (`for update`) always goes to the database and refreshes the row; the rollback of a boundary or savepoint and a SAGA restore drop everything. Other invocations have their own scope and never see these rows. A row changed by another transaction after the first read is not seen again by the same invocation (reads of cached rows are repeatable within it); writes still check the row version, so such a change is a `PERSISTENCE_VERSION_CONFLICT` at the write, as without the key. **Quantum positions are never cached**: a table that holds quantum facts is not served from the cache, and quantum values are read through the quantum ledger as before. | APP (branch `feat/app-read-cache`) |
+
 ## Runtime behaviour on main (no key)
 
 | Behaviour | Effect | Semantic guarantee | Status |

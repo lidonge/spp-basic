@@ -100,6 +100,15 @@ public interface ITablesHandler extends IApplicationHandler {
         else if (table.getConcurrency() != null) logSppError(ctx, "Duplicate concurrency declaration.");
         else table.setConcurrency(mode);
     }
+    @Override default void enterReadCacheDefine(AppParser.ReadCacheDefineContext ctx) { }
+    @Override default void exitReadCacheDefine(AppParser.ReadCacheDefineContext ctx) {
+        AppTable table = getLastAppTable();
+        String mode = ctx.value.getText();
+        if (!mode.equals("invocation")) logSppError(ctx, "Table readCache must be invocation.");
+        else if (table.getReadCache() != null) logSppError(ctx, "Duplicate readCache declaration.");
+        else if (!table.isVersioned()) logSppError(ctx, "readCache needs the default version-column concurrency, not concurrency: snapshot.");
+        else table.setReadCache(mode);
+    }
     @Override default void enterRoleIdentityDefine(AppParser.RoleIdentityDefineContext ctx) { }
     @Override default void enterPerformerStorageDefine(AppParser.PerformerStorageDefineContext ctx) { }
     @Override default void exitRoleIdentityDefine(AppParser.RoleIdentityDefineContext ctx) {

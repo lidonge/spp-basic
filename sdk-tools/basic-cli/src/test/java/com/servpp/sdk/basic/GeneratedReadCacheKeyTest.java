@@ -1,0 +1,74 @@
+package com.servpp.sdk.basic;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.*;
+
+/** APP key {@code readCache: invocation} (A-450): off = the generated output is byte-identical; on = one line per table. */
+public class GeneratedReadCacheKeyTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    private static final String SPP = """
+            domain vault;
+            Entity Product short product, products { String productId; String name; }
+            Entity Shelf short shelf, shelves { String shelfId; String label; }
+            """;
+
+    private static final String APP = """
+            domain vault;
+            tables entities {
+                table PRODUCT(Product) { %s primarykey(Product.productId); }
+                table SHELF(Shelf) { primarykey(Shelf.shelfId); }
+            }
+            """;
+
+    private Map<String, String> generate(String productKeys) throws Exception {
+        var input = temporary.newFolder().toPath();
+        Files.writeString(input.resolve("vault.spp"), SPP);
+        Files.writeString(input.resolve("vault.app"), APP.formatted(productKeys));
+        var output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"generate", "--source", input.toString(), "--output", output.toString()});
+        var files = new TreeMap<String, String>();
+        try (var walk = Files.walk(output)) {
+            for (Path file : walk.filter(Files::isRegularFile).toList())
+                if (!file.toString().contains(".sppmap")) files.put(output.relativize(file).toString(), Files.readString(file));
+        }
+        return files;
+    }
+
+    private static List<String> differing(Map<String, String> a, Map<String, String> b) {
+        var names = new ArrayList<String>();
+        assertEquals(a.keySet(), b.keySet());
+        for (var name : a.keySet()) if (!a.get(name).equals(b.get(name))) names.add(name);
+        return names;
+    }
+
+    @Test public void keyOffGeneratesTheSameOutputAndKeyOnChangesOneTableAndTheCatalog() throws Exception {
+        var off = generate("");
+        assertEquals("generation is deterministic without the key", List.of(), differing(off, generate("")));
+        assertTrue(off.values().stream().noneMatch(text -> text.contains("readCached") || text.contains("readCache")));
+        var on = generate("readCache: invocation;");
+        var changed = differing(off, on);
+        assertEquals(changed.toString(), 2, changed.size());
+        assertTrue(changed.toString(), changed.stream().anyMatch(name -> name.endsWith("ProductTable.java")));
+        assertTrue(changed.toString(), changed.stream().anyMatch(name -> name.endsWith(".properties")));
+        var table = on.entrySet().stream().filter(e -> e.getKey().endsWith("ProductTable.java")).findFirst().orElseThrow().getValue();
+        assertTrue(table.contains("public boolean readCached() { return true; }"));
+        assertFalse(on.entrySet().stream().filter(e -> e.getKey().endsWith("ShelfTable.java")).findFirst().orElseThrow().getValue().contains("readCached"));
+    }
+
+    @Test public void keyIsRefusedOnSnapshotConcurrencyAndUnknownModes() {
+        assertThrows(Throwable.class, () -> generate("concurrency: snapshot; readCache: invocation;"));
+        assertThrows(Throwable.class, () -> generate("readCache: forever;"));
+        assertThrows(Throwable.class, () -> generate("readCache: invocation; readCache: invocation;"));
+    }
+}

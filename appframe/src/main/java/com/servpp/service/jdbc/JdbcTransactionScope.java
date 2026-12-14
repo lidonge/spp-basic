@@ -122,6 +122,7 @@ public final class JdbcTransactionScope {
                 if (actions.size()>retained) actions.subList(retained,actions.size()).clear();
             });
             for (var entry : points.entrySet()) {
+                com.servpp.service.repository.ReadIdentityCache.invalidateAll();
                 try { entry.getKey().rollback(entry.getValue()); }
                 catch (SQLException | RuntimeException | Error undo) {
                     if (undo != failure) failure.addSuppressed(undo);

@@ -132,7 +132,8 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                     parseList(properties.getProperty("table." + normalizedName + ".snapshotFacts", ""), "snapshot facts"),
                     indexNames.stream().filter(index -> parseBoolean(properties,
                             "table." + normalizedName + ".index." + index + ".unique", false)).toList(),
-                    !primaryKeys.isEmpty() && concurrencyVersioned(properties, normalizedName)));
+                    !primaryKeys.isEmpty() && concurrencyVersioned(properties, normalizedName),
+                    readCache(properties, normalizedName) && !primaryKeys.isEmpty() && concurrencyVersioned(properties, normalizedName)));
         }
         Map<String,RoleStorage> roles = new LinkedHashMap<>();
         for (Table table : tables) {
@@ -176,6 +177,14 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
         if (value.equals("version")) return true;
         if (value.equals("snapshot")) return false;
         throw new IllegalStateException("APP DDL table " + table + " concurrency must be version or snapshot, but was " + value);
+    }
+
+    /** APP key {@code readCache} of a table: {@code invocation} reuses rows read by key within one invocation; absent (default) reads every time. */
+    private static boolean readCache(Properties properties, String table) {
+        String value = properties.getProperty("table." + table + ".readCache", "").trim();
+        if (value.isEmpty()) return false;
+        if (value.equals("invocation")) return true;
+        throw new IllegalStateException("APP DDL table " + table + " readCache must be invocation, but was " + value);
     }
 
     private static void safeRoleStorageIdentifier(String value) {
@@ -303,9 +312,20 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                         List<String> objectBackedPrimaryKeys, List<String> platformPrimaryKeys,
                         List<String> objectBackedIndexPaths, List<String> platformIndexPaths,
                         List<String> platformColumns, List<String> excludedFacts, String queryService, List<String> snapshotFacts,
-                        List<String> uniqueIndexNames, boolean versioned) {
+                        List<String> uniqueIndexNames, boolean versioned, boolean readCache) {
         /** Name of the platform column that carries the row version of a {@code versioned} table (APP default, A-370). */
         public static final String VERSION_COLUMN = "spp_version";
+        public Table(String name, String category, String businessType,
+                     List<String> primaryKeys, List<String> indexes, List<String> indexNames,
+                     List<String> businessCredentialColumns, Map<String,List<String>> indexPathsByName,
+                     List<Column> columns, List<String> objectBackedPrimaryKeys, List<String> platformPrimaryKeys,
+                     List<String> objectBackedIndexPaths, List<String> platformIndexPaths, List<String> platformColumns,
+                     List<String> excludedFacts, String queryService, List<String> snapshotFacts,
+                     List<String> uniqueIndexNames, boolean versioned) {
+            this(name,category,businessType,primaryKeys,indexes,indexNames,businessCredentialColumns,indexPathsByName,
+                    columns,objectBackedPrimaryKeys,platformPrimaryKeys,objectBackedIndexPaths,platformIndexPaths,
+                    platformColumns,excludedFacts,queryService,snapshotFacts,uniqueIndexNames,versioned,false);
+        }
         public Table(String name, String category, String businessType,
                      List<String> primaryKeys, List<String> indexes, List<String> indexNames,
                      List<String> businessCredentialColumns, Map<String,List<String>> indexPathsByName,
