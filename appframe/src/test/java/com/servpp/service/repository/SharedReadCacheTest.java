@@ -194,6 +194,64 @@ public class SharedReadCacheTest {
         transaction(() -> assertEquals("second", name("a")));
     }
 
+    private void callerOwned(java.sql.Connection connection, String name) throws Exception {
+        DeclaredTransactionContext.execute(TransactionMode.AT, () -> {
+            try {
+                JdbcTransactionScope.withConnection(source, connection, c -> {
+                    var read = repository.require("Item", "a", Item.class);
+                    read.setName(name);
+                    write(TestWriteRule.Operation.UPDATE, read);
+                    assertEquals("the caller's own work reads its write", name, name("a"));
+                    return null;
+                });
+            } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+        });
+    }
+
+    @Test public void callerOwnedTransactionIsInvalidatedAgainAfterTheCallersCommit() throws Exception {
+        open("caffeine");
+        transaction(() -> write(TestWriteRule.Operation.INSERT, item("a", "first")));
+        transaction(() -> assertEquals("first", name("a")));
+        try (var connection = source.getConnection()) {
+            connection.setAutoCommit(false);
+            callerOwned(connection, "second");                       // S++ work ends; the caller has not committed
+            inOtherThread(() -> assertEquals("the committed row is still the old one", "first", name("a")));   // refills the cache
+            connection.commit();
+            JdbcTransactionScope.afterCallerCommit(connection);
+            assertEquals("the new row after the hook, not the refilled old one", "second", name("a"));
+            JdbcTransactionScope.afterCallerCommit(connection);      // twice is harmless
+            assertEquals("second", name("a"));
+        }
+    }
+
+    @Test public void withoutTheCallerHookTheRefilledOldRowStaysUntilTheTimeToLive() throws Exception {
+        open("caffeine");
+        transaction(() -> write(TestWriteRule.Operation.INSERT, item("a", "first")));
+        try (var connection = source.getConnection()) {
+            connection.setAutoCommit(false);
+            callerOwned(connection, "second");
+            inOtherThread(() -> assertEquals("first", name("a")));
+            connection.commit();
+            assertEquals("documented limit: no hook, stale until the TTL", "first", name("a"));
+            JdbcTransactionScope.afterCallerCommit(connection);
+            assertEquals("second", name("a"));
+        }
+    }
+
+    @Test public void callerRollbackLeavesTheCacheAndDropsThePendingRecord() throws Exception {
+        open("caffeine");
+        transaction(() -> write(TestWriteRule.Operation.INSERT, item("a", "first")));
+        try (var connection = source.getConnection()) {
+            connection.setAutoCommit(false);
+            callerOwned(connection, "second");
+            connection.rollback();
+            JdbcTransactionScope.afterCallerRollback(connection);
+            assertEquals("first", name("a"));
+            JdbcTransactionScope.afterCallerCommit(connection);      // nothing pending any more
+            assertEquals("first", name("a"));
+        }
+    }
+
     @Test public void keyOffNeverTouchesTheCache() throws Exception {
         open(null);
         transaction(() -> write(TestWriteRule.Operation.INSERT, item("a", "first")));

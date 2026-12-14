@@ -30,6 +30,8 @@ public final class SharedReadCaches {
     /** Normalised table name to the provider that serves it (filled when a repository meets a table naming one). */
     private static final ConcurrentHashMap<String, SharedReadCache> TABLES = new ConcurrentHashMap<>();
     private static final Map<Connection, Set<String>> WRITTEN = new IdentityHashMap<>();
+    /** Tables written inside a caller-owned transaction whose S++ work has ended but whose commit is the caller's. */
+    private static final Map<Connection, Set<String>> PENDING = new java.util.WeakHashMap<>();
     private static volatile boolean active;
     private static final LongAdder HITS = new LongAdder(), MISSES = new LongAdder();
 
@@ -56,7 +58,7 @@ public final class SharedReadCaches {
     /** Forgets installed providers and table bindings (tests). */
     public static void reset() {
         PROVIDERS.clear(); TABLES.clear();
-        synchronized (WRITTEN) { WRITTEN.clear(); }
+        synchronized (WRITTEN) { WRITTEN.clear(); PENDING.clear(); }
         active = false; HITS.reset(); MISSES.reset();
     }
 
@@ -107,7 +109,8 @@ public final class SharedReadCaches {
         if (connection == null) return false;
         synchronized (WRITTEN) {
             var tables = WRITTEN.get(connection);
-            return tables != null && tables.contains(normal(table));
+            var pending = PENDING.get(connection);
+            return tables != null && tables.contains(normal(table)) || pending != null && pending.contains(normal(table));
         }
     }
 
@@ -117,6 +120,40 @@ public final class SharedReadCaches {
         Set<String> tables;
         synchronized (WRITTEN) { tables = WRITTEN.remove(connection); }
         if (tables == null) return;
+        invalidate(tables);
+    }
+
+    /**
+     * The S++ work inside a caller-owned transaction ended: its write set is invalidated now, and kept as pending so
+     * that reads on this connection still bypass the cache until the caller reports its outcome
+     * ({@link #callerCommitted}, {@link #callerRolledBack}).
+     */
+    public static void endOfCallerWork(Connection connection) {
+        if (!active) return;
+        Set<String> tables;
+        synchronized (WRITTEN) {
+            tables = WRITTEN.get(connection);
+            if (tables != null) PENDING.computeIfAbsent(connection, c -> new HashSet<>()).addAll(tables);
+        }
+        committed(connection);
+    }
+
+    /** The caller committed its own transaction: the tables written in it are invalidated again, after the commit. */
+    public static void callerCommitted(Connection connection) {
+        if (!active) return;
+        Set<String> tables;
+        synchronized (WRITTEN) { tables = PENDING.remove(connection); }
+        if (tables == null) return;
+        invalidate(tables);
+    }
+
+    /** The caller rolled back its own transaction: nothing was written, the pending record is dropped. */
+    public static void callerRolledBack(Connection connection) {
+        if (!active) return;
+        synchronized (WRITTEN) { PENDING.remove(connection); }
+    }
+
+    private static void invalidate(Set<String> tables) {
         for (String table : tables) {
             var provider = TABLES.get(table);
             if (provider == null) continue;
