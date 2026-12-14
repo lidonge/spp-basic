@@ -68,6 +68,13 @@ public final class LocalGeneratedServiceRuntime {
         return runtime;
     }
 
+    /** @deprecated Only for source compatibility with the pinned spp-distributed client tests.
+     * Regenerate the application and call {@link GeneratedApplications#bootLocal} instead. */
+    @Deprecated(forRemoval = true)
+    public PhysicalRuntimeCatalog loadPhysicalRuntimeCatalog(java.io.InputStream ignored) {
+        throw new UnsupportedOperationException("Runtime PHY loading was removed. Regenerate the application and use bootLocal.");
+    }
+
     /** The object repository of this runtime, for S++ test fixtures and assertions. */
     public com.servpp.service.repository.ObjectRepository objectRepository() { return generatedServiceRuntime.getRepository(); }
 

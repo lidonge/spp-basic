@@ -4,6 +4,13 @@ package com.servpp.service.runtime;
 public final class GeneratedApplicationDeployment {
     private GeneratedApplicationDeployment() { }
 
+    /** @deprecated The pinned spp-distributed client tests still reference this signature.
+     * Only DeploymentCompiler can combine domain catalogs. */
+    @Deprecated(forRemoval = true)
+    static void merge(java.util.Properties target, java.util.Properties source) {
+        throw new UnsupportedOperationException("Domain catalogs must be merged by DeploymentCompiler during generation.");
+    }
+
     public static GeneratedApplication install(LocalGeneratedServiceRuntime runtime, String applicationName) {
         var index = GeneratedApplications.load();
         String name = applicationName == null ? index.applicationOf(null) : applicationName;
