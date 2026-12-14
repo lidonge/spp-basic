@@ -29,8 +29,14 @@ final class LocalWiringCompiler {
     private final PhysicalRuntimeCatalog phy;
     private final AppDdlCatalog ddl;
     private final IdentityEmitter identities;
+    private final boolean perDomainStores;
 
     LocalWiringCompiler(Properties physical, Properties ddl, Properties roles) {
+        this(physical, ddl, roles, false);
+    }
+
+    LocalWiringCompiler(Properties physical, Properties ddl, Properties roles, boolean perDomainStores) {
+        this.perDomainStores = perDomainStores;
         phy = PhysicalRuntimeCatalog.fromProperties(physical);
         this.ddl = AppDdlCatalog.fromProperties(ddl);
         identities = new IdentityEmitter(this.ddl, roles);
@@ -98,7 +104,10 @@ final class LocalWiringCompiler {
             attributes.addAll(store.attributeIds());
         }
         String ledger = "physical.getQuantumJournalStore()";
-        if (!phy.quantumStores().isEmpty()) {
+        if (perDomainStores) {
+            coordinatedStores(sources, body);
+            ledger = "factory.factLedger(access).orElseThrow()";
+        } else if (!phy.quantumStores().isEmpty()) {
             var store = selectStore(phy);
             if ("quantumService".equals(store.adapterName())) {
                 var factory = QuantumStoreAdapterFactory.find(store.adapterName());
@@ -177,6 +186,41 @@ final class LocalWiringCompiler {
                 .append("        physical.setQuantumAccessAdapter(access);\n");
     }
 
+    /** DeploymentContracts already verified the common coordinator. Bind each store to its own JDBC source. */
+    private void coordinatedStores(AppWiringEmit.JdbcSources sources, StringBuilder body) {
+        var first = phy.quantumStores().getFirst();
+        var factory = QuantumStoreAdapterFactory.find(first.adapterName()).orElseThrow(() ->
+                new IllegalStateException("Missing coordinated store provider for " + first.adapterName()));
+        var coordinator = factory.coordinatorIdentity(first.configuration());
+        var bindings = new ArrayList<String>();
+        var definitions = new java.util.LinkedHashMap<String, QuantumDefinition>();
+        for (var store : phy.quantumStores()) {
+            if (!factory.supports(store.adapterName()) || coordinator == null || coordinator.isBlank()
+                    || !coordinator.equals(factory.coordinatorIdentity(store.configuration())))
+                throw new IllegalStateException("Incompatible coordinated store " + store.name());
+            var errors = factory.validate(store);
+            if (!errors.isEmpty()) throw new IllegalStateException(String.join("\n", errors));
+            boolean local = phy.backends().stream().anyMatch(backend -> store.name().equals(backend.quantumStoreName())
+                    && LOCAL.contains(backend.adapterName()));
+            String source = sources.add("store_" + store.name(), store.configuration(), local);
+            bindings.add("java.util.Map.entry(" + emit(store.name()) + ", sources." + source + ")");
+            for (var def : store.definitions()) {
+                var value = new QuantumDefinition(QuantumDefinition.NumberType.valueOf(def.numberType()),
+                        def.minValue(), def.maxValue(), def.scale());
+                var previous = definitions.putIfAbsent(def.attributeId(), value);
+                if (previous != null && !previous.equals(value))
+                    throw new IllegalStateException("Conflicting quantum definition " + def.attributeId());
+            }
+        }
+        body.append("        var factory = new ").append(factory.getClass().getCanonicalName()).append("();\n")
+                .append("        var access = factory.install(new com.servpp.service.extension.QuantumStoreAdapterFactory.JdbcContext(")
+                .append(emit(phy.quantumStores())).append(", java.util.Map.ofEntries(").append(String.join(", ", bindings))
+                .append("), ").append(emit(definitions)).append(", Long.parseLong(")
+                .append(emit(first.configuration().getOrDefault("timeoutMillis", "5000"))).append("), ")
+                .append(emit(fixed(first.configuration(), "reversalMode", "NEGATIVE_DELTA"))).append(")).orElseThrow();\n")
+                .append("        physical.setQuantumAccessAdapter(access);\n");
+    }
+
     private void journal(QuantumStore store, AppWiringEmit.JdbcSources sources, StringBuilder body) {
         var config = store.configuration();
         var backend = phy.backends().stream().filter(b -> store.name().equals(b.quantumStoreName())).findFirst();
@@ -227,7 +271,15 @@ final class LocalWiringCompiler {
     private void repository(AppWiringEmit.JdbcSources sources, StringBuilder body, StringBuilder out,
                             List<AppWiringEmit.DomainServices> domains, String basePackage, List<String> attributes, String ledger) {
         if (phy.repositoryAdapters().isEmpty()) return;
-        var adapter = phy.defaultRepositoryAdapter().orElseThrow(() -> new IllegalStateException("APP_REPOSITORY_BINDING_REQUIRED"));
+        var adapter = phy.defaultRepositoryAdapter().orElseGet(() -> {
+            // Composed domains may name the very same default JDBC repository independently.
+            var first = phy.repositoryAdapters().getFirst();
+            if (perDomainStores && phy.hasAmbiguousDefaultRepositoryAdapters()
+                    && Set.of("jdbcObjectRepository", "jdbc-object-repository").contains(first.adapterName())
+                    && phy.repositoryAdapters().stream().allMatch(other -> first.adapterName().equals(other.adapterName())
+                    && first.configuration().equals(other.configuration()))) return first;
+            throw new IllegalStateException("APP_REPOSITORY_BINDING_REQUIRED");
+        });
         var config = adapter.configuration();
         var backend = phy.backendFor("repository", adapter.repositoryName());
         String source = "sources." + sources.add("repository_" + adapter.repositoryName(), config,

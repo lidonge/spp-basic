@@ -465,6 +465,17 @@ public record PhysicalRuntimeCatalog(List<PhysicalBackend> backends,
         return Map.copyOf(values);
     }
 
+    /** Compatibility for deployment extensions that supply a single interpolated value.
+     * Catalog parsing itself must preserve placeholders for the compiler. */
+    public static String resolveConfigValue(String value) {
+        if (value == null || !value.contains("${")) return value;
+        return PLACEHOLDER.matcher(value).replaceAll(match -> java.util.regex.Matcher.quoteReplacement(
+                PhyValue.prop(match.group(1), match.group(2) == null ? "" : match.group(2))));
+    }
+
+    private static final java.util.regex.Pattern PLACEHOLDER =
+            java.util.regex.Pattern.compile("\\$\\{([^:}]+)(?::([^}]*))?}");
+
     private static String stripLeadingSlash(String resourceName) {
         return resourceName.startsWith("/") ? resourceName.substring(1) : resourceName;
     }

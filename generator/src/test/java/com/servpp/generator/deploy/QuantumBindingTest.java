@@ -12,6 +12,46 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class QuantumBindingTest {
+    public static final class CoordinatedStore implements QuantumStoreAdapterFactory {
+        @Override public boolean supports(String adapter) { return "coordinatedTest".equals(adapter); }
+        @Override public String coordinatorIdentity(Map<String, String> configuration) { return configuration.get("server"); }
+        @Override public Optional<QuantumAccessAdapter> install(Context context) { throw new AssertionError(); }
+    }
+
+    @Test public void coordinatedDomainsKeepSeparateStoresAndRejectAmbiguousResources() throws Exception {
+        var root = java.nio.file.Files.createTempDirectory("coordinated-store");
+        var providers = java.nio.file.Files.createDirectories(root.resolve("META-INF/services"));
+        java.nio.file.Files.writeString(providers.resolve(QuantumStoreAdapterFactory.class.getName()), CoordinatedStore.class.getName());
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
+        try (var loader = new java.net.URLClassLoader(new java.net.URL[]{root.toUri().toURL()}, previous)) {
+            thread.setContextClassLoader(loader);
+            var phy = new Properties();
+            phy.setProperty("quantumStores", "left,right");
+            phy.setProperty("repositories", "left,right");
+            for (String name : List.of("left", "right")) {
+                phy.setProperty("quantumStore." + name + ".adapter", "coordinatedTest");
+                phy.setProperty("quantumStore." + name + ".config.server", "shared");
+                phy.setProperty("quantumStore." + name + ".config.datasourceUrl", "jdbc:h2:mem:" + name);
+                phy.setProperty("repository." + name + ".adapter", "jdbcObjectRepository");
+                phy.setProperty("repository." + name + ".config.default", "true");
+                phy.setProperty("repository." + name + ".config.datasourceUrl", "jdbc:h2:mem:rows");
+            }
+            java.util.function.Supplier<String> compile = () -> new LocalWiringCompiler(phy, new Properties(), new Properties(), true)
+                    .members(new AppWiringEmit.JdbcSources(), List.of(), "example");
+            var code = compile.get();
+            assertTrue(code, code.contains("QuantumStoreAdapterFactory.JdbcContext"));
+            assertTrue(code, code.contains("sources.store_left") && code.contains("sources.store_right"));
+            assertFalse(code.contains("loadPhysicalRuntimeCatalog"));
+            phy.setProperty("repository.right.config.datasourceUrl", "jdbc:h2:mem:other");
+            assertEquals("APP_REPOSITORY_BINDING_REQUIRED", assertThrows(IllegalStateException.class, compile::get).getMessage());
+            phy.setProperty("quantumStore.right.config.server", "different");
+            assertTrue(assertThrows(IllegalStateException.class, compile::get).getMessage().contains("Incompatible coordinated store"));
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+    }
+
     private String select(String first, String second) {
         var physical = new Properties();
         physical.setProperty("quantumStores", "orders,stock");

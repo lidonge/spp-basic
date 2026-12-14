@@ -63,6 +63,28 @@ public interface QuantumStoreAdapterFactory {
         }
     }
 
+    /** Pre-bound domain stores for one coordinated JDBC settlement provider. */
+    record JdbcContext(List<PhysicalRuntimeCatalog.QuantumStore> stores, Map<String, DataSource> sources,
+                       Map<String, QuantumDefinition> definitions, long timeoutMillis, String reversalMode) implements Context {
+        public JdbcContext {
+            stores = List.copyOf(stores);
+            sources = Map.copyOf(sources);
+            definitions = Map.copyOf(definitions);
+            if (timeoutMillis <= 0) throw new IllegalArgumentException("Store timeoutMillis must be positive");
+        }
+
+        @Override public PhysicalRuntimeCatalog.QuantumStore store() { return stores.getFirst(); }
+        @Override public PhysicalRuntimeCatalog catalog() {
+            return new PhysicalRuntimeCatalog(List.of(), List.of(), List.of(), stores, "", false, List.of(), Map.of());
+        }
+        @Override public DataSource dataSource(PhysicalRuntimeCatalog.QuantumStore target) {
+            return java.util.Objects.requireNonNull(sources.get(target.name()), target.name());
+        }
+        @Override public QuantumDefinition settlementDefinition(PhysicalRuntimeCatalog.QuantumDefinition definition) {
+            return definitions.get(definition.attributeId());
+        }
+    }
+
     /** What the runtime offers a factory while it installs a store. */
     interface Context {
         PhysicalRuntimeCatalog catalog();

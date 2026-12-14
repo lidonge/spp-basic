@@ -27,10 +27,10 @@ public final class DeploymentCompiler {
 
     /** The resolved deployment of one application: the Java member source for {@code <App>Application} and the resolved PHY catalogs. */
     public record Resolved(String name, String members, Map<String, Properties> physicalByDomain,
-                           Properties physical, Properties ddl, Properties roles) implements AppWiringEmit.Deployment {
+                           Properties physical, Properties ddl, Properties roles, boolean perDomainStores) implements AppWiringEmit.Deployment {
         @Override public String members(AppWiringEmit.JdbcSources sources, List<AppWiringEmit.DomainServices> domains,
                                         String basePackage) {
-            return members + new LocalWiringCompiler(physical, ddl, roles).members(sources, domains, basePackage);
+            return members + new LocalWiringCompiler(physical, ddl, roles, perDomainStores).members(sources, domains, basePackage);
         }
     }
 
@@ -43,7 +43,7 @@ public final class DeploymentCompiler {
             var physical = load(catalogRoot.resolve("physical.properties"));
             requireLocal(implicitDomain, physical);
             return List.of(new Resolved(implicitDomain, "", Map.of(), physical, load(catalogRoot.resolve("app-ddl.properties")),
-                    load(catalogRoot.resolve("role-participants.properties"))));
+                    load(catalogRoot.resolve("role-participants.properties")), false));
         }
         Properties applications = load(applicationsFile);
         var result = new ArrayList<Resolved>();
@@ -74,7 +74,7 @@ public final class DeploymentCompiler {
             }
             String name = applications.getProperty(prefix + "name");
             result.add(new Resolved(name, members(applications, prefix, domains, resolved, perDomainStores,
-                    DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical)), resolved, physical, ddl, roles));
+                    DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical)), resolved, physical, ddl, roles, perDomainStores));
         }
         return result;
     }

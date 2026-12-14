@@ -22,6 +22,9 @@ public class PhysicalValueTest {
             assertFalse(code.contains("build-host"));
             assertTrue(code, code.contains("PhyValue.prop(\"test.phy-value\", \"a:b\")"));
             assertEquals("build-host", PhyValue.prop(key, "default"));
+            assertEquals("prefix-build-host/a:b", PhysicalRuntimeCatalog.resolveConfigValue(
+                    catalog.configuration().get("sample") + "/${spp.missing.test:a:b}"));
+            assertEquals("prefix-${test.phy-value:a:b}", catalog.configuration().get("sample"));
             assertEquals(System.getenv("PATH"), PhyValue.prop("path", "default"));
         } finally {
             if (previous == null) System.clearProperty(key); else System.setProperty(key, previous);
