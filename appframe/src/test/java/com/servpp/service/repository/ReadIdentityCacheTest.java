@@ -208,7 +208,7 @@ public class ReadIdentityCacheTest {
         p.setProperty("table.ITEMS.column.code.type", "VARCHAR");
         p.setProperty("table.ITEMS.concurrency", "snapshot");
         p.setProperty("table.ITEMS.readCache", "invocation");
-        assertFalse(AppDdlCatalog.fromProperties(p).tables().get(0).readCache());
+        assertFalse(AppDdlCatalog.fromProperties(p).tables().get(0).invocationCache());
         p.setProperty("table.ITEMS.readCache", "forever");
         assertThrows(IllegalStateException.class, () -> AppDdlCatalog.fromProperties(p));
     }

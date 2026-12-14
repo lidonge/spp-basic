@@ -15,6 +15,7 @@
         <module>pushdown-check</module>
         <module>appframe</module>
         <module>appframe-serial-cosid</module>
+        <module>appframe-cache</module>
         <module>sdk-tools/java-project</module>
         <module>sdk-tools/compiler</module>
         <module>sdk-tools/basic-cli</module>
