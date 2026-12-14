@@ -127,13 +127,21 @@ public class Bench {
     static DataSource rawDataSource(String url) {
         String user = arg("user", null), pass = arg("pass", null);
         return new com.servpp.service.jdbc.DriverManagerJdbcDataSource(
-                url.startsWith("jdbc:h2") ? "org.h2.Driver" : "org.postgresql.Driver", url, user, pass);
+                "org.postgresql.Driver", url, user, pass);
+    }
+
+    /** The benchmark database: PostgreSQL only (H2 benchmarks were removed), url=jdbc:postgresql://... is required. */
+    static String pgUrl() {
+        String url = arg("url", null);
+        if (url == null || !url.startsWith("jdbc:postgresql:"))
+            throw new IllegalArgumentException("url=jdbc:postgresql://host:port/db is required (PostgreSQL only)");
+        return url;
     }
 
     // --------------------------------------------------------------------------------------------------- floor
     /** Hand-written raw floor: one held connection per caller, prepared statements reused, sorted row locks. */
     static final class Floor implements Workload {
-        final String url = arg("url", "jdbc:h2:mem:floor;DB_CLOSE_DELAY=-1");
+        final String url = pgUrl();
         final int legs = iarg("legs", 2), accounts = iarg("accounts", 10000);
         final boolean hot = arg("dist", "spread").equals("hot");
         final DataSource ds = rawDataSource(url);
@@ -142,7 +150,7 @@ public class Bench {
         static final BigDecimal SEED = new BigDecimal(1_000_000_000L);
         BigDecimal seededTotal;
 
-        public String name() { return "floor\t" + (url.startsWith("jdbc:h2") ? "h2" : "pg") + "\tlegs=" + legs + "\t" + (hot ? "hot" : "spread"); }
+        public String name() { return "floor\tpg\tlegs=" + legs + "\t" + (hot ? "hot" : "spread"); }
 
         public void reset() throws Exception {
             try (Connection c = ds.getConnection(); Statement s = c.createStatement()) {
@@ -163,7 +171,7 @@ public class Bench {
                     ins.executeBatch();
                 }
                 c.commit();
-                if (!url.startsWith("jdbc:h2")) { c.setAutoCommit(true); s.execute("vacuum analyze " + P); }
+                c.setAutoCommit(true); s.execute("vacuum analyze " + P);
             }
             seededTotal = SEED.multiply(BigDecimal.valueOf((long) accounts * (legs / 2)));
         }

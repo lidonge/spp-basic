@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Closed-loop benchmark of CardDemo generated scenarios versus a hand-written floor.
- * -Dwl=billpay|txnadd|acctupd|posting -Dmode=gen|floor -Ddb=h2|pg -Dthreads=1,4,16,64 -Dsecs=10 -Dwarm=5
+ * -Dwl=billpay|txnadd|acctupd|posting -Dmode=gen|floor -Ddb=pg -Dthreads=1,4,16,64 -Dsecs=10 -Dwarm=5
  * Only the scenario calls are timed; request construction (front-end decode) is outside the timer,
  * and throughput is sum over callers of ops / busy time.
  */
@@ -39,14 +39,13 @@ public final class CdBench {
     public static void main(String[] args) throws Exception {
         wl = System.getProperty("wl", "billpay");
         mode = System.getProperty("mode", "gen");
-        db = System.getProperty("db", "h2");
+        db = System.getProperty("db", "pg");
+        if (!"pg".equals(db)) throw new IllegalArgumentException("only -Ddb=pg (PostgreSQL) is supported; H2 benchmarks were removed");
         int secs = Integer.getInteger("secs", 10), warm = Integer.getInteger("warm", 5);
         int[] threads = Arrays.stream(System.getProperty("threads", "1,4,16,64").split(",")).mapToInt(Integer::parseInt).toArray();
         tpl = M.readTree(Files.readString(Path.of(System.getProperty("templates"), wl + ".json")));
-        ds = "pg".equals(db)
-                ? new DriverManagerJdbcDataSource("org.postgresql.Driver", System.getProperty("pgurl",
-                "jdbc:postgresql://127.0.0.1:55432/carddemo"), "perfcs", "perfcs")
-                : new DriverManagerJdbcDataSource("org.h2.Driver", "jdbc:h2:mem:carddemo;DB_CLOSE_DELAY=-1", null, null);
+        ds = new DriverManagerJdbcDataSource("org.postgresql.Driver", System.getProperty("pgurl",
+                "jdbc:postgresql://127.0.0.1:55432/carddemo"), "perfcs", "perfcs");
         if (mode.equals("gen")) {
             runtime = LocalGeneratedServiceRuntime.jsonSnapshots(ds, M, ignored -> null);
             GeneratedApplicationDeployment.install(runtime, "cardDemo");
@@ -55,9 +54,7 @@ public final class CdBench {
         }
         int maxThreads = Arrays.stream(threads).max().orElse(1);
         if (wl.equals("acctupd")) AcctState.seed(maxThreads);
-        if (Boolean.getBoolean("h2trace")) try (var c = ds.getConnection(); var st = c.createStatement()) { st.execute("SET TRACE_LEVEL_SYSTEM_OUT 3"); }
         verifyOnce();
-        if (Boolean.getBoolean("h2trace")) try (var c = ds.getConnection(); var st = c.createStatement()) { st.execute("SET TRACE_LEVEL_SYSTEM_OUT 0"); }
         if (Boolean.getBoolean("traceonly")) return;
         int gw = Integer.getInteger("globalwarm", 10);
         if (gw > 0) run(Math.min(4, maxThreads), gw, false);

@@ -78,8 +78,11 @@ final class PushGroupChecks {
             var first = placements.stream().filter(group -> group != null).findFirst().orElseThrow();
             var assignments = users.stream().map(user -> user + " (" + (owners.get(user) == null
                     ? "application" : owners.get(user).name()) + ")").toList();
-            report(errors, domain.sourceOf(first), strict, "PUSH_GROUP_STRUCTURE_HOME",
-                    "Services sharing " + type.getName() + " must execute together: " + String.join(", ", assignments));
+            // Completeness (S-1205-4): every operation that touches the sink's state must be pushed down with it,
+            // otherwise part of the state is served outside the sink. Always an error, whatever check pushdown strict says.
+            report(errors, domain.sourceOf(first), true, "PUSH_GROUP_STRUCTURE_HOME",
+                    "Incomplete pushdown for APP `push group " + first.name() + "` under PHY " + SinkPhyChecks.describePhy(domain)
+                            + ": services sharing " + type.getName() + " must execute together: " + String.join(", ", assignments));
         }
 
         for (var schedule : rules.getSchedules()) {
@@ -87,8 +90,10 @@ final class PushGroupChecks {
                 var triggerGroup = owners.get(trigger);
                 var targetGroup = owners.get(schedule.service());
                 if (triggerGroup != targetGroup) {
-                    report(errors, domain.sourceOf(schedule), strict, "PUSH_GROUP_SCHEDULE_HOME",
-                            "Scheduled service " + schedule.service() + " and trigger " + trigger + " must execute together.");
+                    var pushed = triggerGroup != null ? triggerGroup : targetGroup;
+                    report(errors, domain.sourceOf(schedule), true, "PUSH_GROUP_SCHEDULE_HOME",
+                            "Incomplete pushdown for APP `push group " + pushed.name() + "` under PHY " + SinkPhyChecks.describePhy(domain)
+                                    + ": scheduled service " + schedule.service() + " and trigger " + trigger + " must execute together.");
                 }
             }
         }

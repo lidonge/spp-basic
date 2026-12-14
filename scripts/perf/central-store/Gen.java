@@ -18,7 +18,7 @@ import javax.sql.DataSource;
 public class Gen implements Bench.Workload {
     static final String P = "carddemo_positions", J = "carddemo_movements";
     static final BigDecimal SEED = new BigDecimal(1_000_000_000L);
-    final String url = Bench.arg("url", "jdbc:h2:mem:carddemo;DB_CLOSE_DELAY=-1");
+    final String url = Bench.pgUrl();
     final int legs = Bench.iarg("legs", 2), accounts = Bench.iarg("accounts", 10000);
     final boolean hot = Bench.arg("dist", "spread").equals("hot");
     final DataSource ds = Bench.rawDataSource(url);
@@ -42,7 +42,7 @@ public class Gen implements Bench.Workload {
     }
 
     public String name() {
-        return "gen\t" + (url.startsWith("jdbc:h2") ? "h2" : "pg") + "\tlegs=" + legs + "\t" + (hot ? "hot" : "spread");
+        return "gen\tpg\tlegs=" + legs + "\t" + (hot ? "hot" : "spread");
     }
 
     public void reset() throws Exception {
@@ -81,7 +81,7 @@ public class Gen implements Bench.Workload {
                 ins.executeBatch();
             }
             c.commit();
-            if (!url.startsWith("jdbc:h2")) { c.setAutoCommit(true); s.execute("vacuum analyze " + P); }
+            c.setAutoCommit(true); s.execute("vacuum analyze " + P);
         }
         seededTotal = SEED.multiply(BigDecimal.valueOf((long) (accounts + (legs == 6 ? 1 : 0)) * accountAttrs.length));
     }

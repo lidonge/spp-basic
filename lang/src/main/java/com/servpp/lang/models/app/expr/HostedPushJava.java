@@ -284,6 +284,12 @@ public final class HostedPushJava {
         else if (!reports.equals("rows")) throw unsupported("hosted.reports = " + reports + " (rows or tuples)");
         if (lanesFused) java = fuseLaneRounds(java);
         if (reverseRollback && reports.equals("tuples")) java = freshReportWrites(java);
+        // A-416: the compiled wire decoders go in after the textual passes above, which never see them.
+        String wire = PushWireJava.unitMembers(projection);
+        if (!wire.isEmpty()) {
+            int end = java.lastIndexOf('}');
+            java = java.substring(0, end) + wire + java.substring(end);
+        }
         return new Source(packageName + "." + className, java);
     }
 
@@ -3496,7 +3502,7 @@ public final class HostedPushJava {
         return keys.size() == 1 ? keys.first() : null;
     }
 
-    private static String quote(String value) { return EnumValue.javaLiteral(value); }
+    static String quote(String value) { return EnumValue.javaLiteral(value); }
     private static IllegalArgumentException unsupported(String feature) {
         return new IllegalArgumentException("PUSH_GROUP_CODEGEN_UNSUPPORTED: " + feature);
     }
