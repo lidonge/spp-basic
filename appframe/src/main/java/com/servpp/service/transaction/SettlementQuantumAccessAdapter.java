@@ -217,6 +217,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         SettlementCommand command = built.get();
         if (operation == Operation.SETTLE) openPositions(boundary);
         SettlementResponse response = null;
+        boolean refetched = false;
         for (int attempt = 0; attempt <= notReceivedRetries; attempt++) {
             RuntimeException cause = null;
             try {
@@ -239,6 +240,17 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
             }
             if (response.outcome() != Outcome.NOT_RECEIVED) {
                 break;
+            }
+            if (staleHandle(response)) {
+                // The store refused a handle of an earlier generation and applied nothing: drop the cached numbers,
+                // ask again and resend under the same key. Once per command; a second refusal is an ordinary
+                // NOT_RECEIVED (no loop), and the numbers are dropped again for the next command.
+                evictAccountNumbers(command);
+                if (!refetched) {
+                    refetched = true;
+                    command = withFreshAccountNumbers(command);
+                    attempt--;
+                }
             }
         }
         com.servpp.service.quantum.settlement.SettlementResponse.Outcome outcome =
@@ -430,6 +442,27 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 // Forward: the time the key was minted, identical on every retry. A reversal's own first-issue time
                 // is not stored, and the original's would expire a late compensation: send none.
                 operation == Operation.SETTLE ? context.requestTimeMicros() : java.util.OptionalLong.empty()));
+    }
+
+    /** The store's refusal code for an account handle of an earlier generation (restart, re-layout). */
+    public static final String STALE_ACCOUNT_HANDLE = "STALE_ACCOUNT_HANDLE";
+
+    private static boolean staleHandle(SettlementResponse response) {
+        return response.failureReason().map(reason -> STALE_ACCOUNT_HANDLE.equals(reason.code())).orElse(false);
+    }
+
+    private void evictAccountNumbers(SettlementCommand command) {
+        for (QuantumMutation mutation : command.mutations()) accountNumbers.remove(mutation.key());
+    }
+
+    /** The same command (same key, same deltas) with the account numbers asked from the store again. */
+    private SettlementCommand withFreshAccountNumbers(SettlementCommand command) {
+        List<QuantumMutation> fresh = new ArrayList<>(command.mutations().size());
+        for (QuantumMutation m : command.mutations())
+            fresh.add(new QuantumMutation(m.key(), m.definition(), m.delta(), m.invocationBounds(),
+                    accountNumber(m.key(), m.definition())));
+        return new SettlementCommand(command.key(), command.originalRequestKey(), command.resourceName(),
+                command.shape(), fresh, command.transfers(), command.requestTimeMicros());
     }
 
     /** The position's technical account number, asked from the store once and then carried; -1 when it has none. */

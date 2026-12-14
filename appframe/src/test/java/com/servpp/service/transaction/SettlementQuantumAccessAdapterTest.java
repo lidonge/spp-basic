@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 import com.servpp.service.quantum.settlement.ProvisionCommand;
 import com.servpp.service.quantum.settlement.ProvisionResponse;
 import com.servpp.service.quantum.settlement.QuantumDefinition;
+import com.servpp.service.quantum.settlement.QuantumMutation;
 import com.servpp.service.quantum.settlement.QuantumSettlementService;
 import com.servpp.service.quantum.settlement.SettlementCommand;
 import com.servpp.service.quantum.settlement.SettlementCommand.AtomicGroupShape;
@@ -139,6 +140,74 @@ public class SettlementQuantumAccessAdapterTest {
         assertEquals(Integer.valueOf(1), asked.get(new LogicalQuantumKey("commerce", "Account.balance", "A")));
         assertEquals(Integer.valueOf(1), asked.get(new LogicalQuantumKey("commerce", "Order.balance", "B")));
         assertEquals(Integer.valueOf(3), asked.get(new LogicalQuantumKey("commerce", "Inventory.quantity", "C")));
+    }
+
+    /** A store whose handles carry a generation: a command with a handle of another generation is refused, applied nowhere. */
+    private static final class GenerationService extends FakeService {
+        int generation = 1;
+        int staleUntil = 0; // answer stale this many times regardless of the numbers (a store that rotates again)
+        int asked;
+        final List<Long> seenNumbers = new ArrayList<>();
+
+        GenerationService() { super(Outcome.SUCCESS); }
+
+        long handleOf(LogicalQuantumKey key) { return ((long) generation << 8) + (key.objectId().equals("A") ? 1 : 2); }
+
+        @Override public long accountNumber(LogicalQuantumKey key, QuantumDefinition definition) {
+            asked++;
+            return handleOf(key);
+        }
+
+        @Override public SettlementResponse settle(SettlementCommand command) {
+            commands.add(command);
+            command.mutations().forEach(m -> seenNumbers.add(m.accountNo()));
+            boolean stale = staleUntil > 0 || command.mutations().stream().anyMatch(
+                    m -> m.accountNo() >= 0 && m.accountNo() != handleOf(m.key()));
+            if (staleUntil > 0) staleUntil--;
+            return new SettlementResponse(command.key(), command.originalRequestKey(), Operation.SETTLE,
+                    stale ? Outcome.NOT_RECEIVED : Outcome.SUCCESS, stale ? Optional.empty() : Optional.of("receipt"),
+                    stale ? Optional.of(SettlementResponse.FailureReason.of("STALE_ACCOUNT_HANDLE", "old generation"))
+                            : Optional.empty());
+        }
+    }
+
+    @Test
+    public void aStaleHandleIsFetchedAgainAndTheCommandResentOnceUnderTheSameKey() {
+        GenerationService service = new GenerationService();
+        var adapter = adapter(service, 0);
+        adapter.commit(context(), boundary(record("Account.balance", "A", "-10"), record("Order.balance", "B", "10")));
+        assertEquals(2, service.asked);
+        service.generation = 2; // the store restarted: every cached handle is of an earlier generation
+        adapter.commit(context(), boundary(record("Account.balance", "A", "-10"), record("Order.balance", "B", "10")));
+
+        // second commit: first send with the cached (stale) numbers, one refusal, resent with the fresh numbers
+        assertEquals(3, service.commands.size());
+        assertEquals(4, service.asked); // exactly one refetch per position
+        assertEquals(service.commands.get(1).key(), service.commands.get(2).key());
+        assertEquals(service.commands.get(1).mutations().stream().map(QuantumMutation::delta).toList(),
+                service.commands.get(2).mutations().stream().map(QuantumMutation::delta).toList());
+        assertEquals(service.handleOf(new LogicalQuantumKey("commerce", "Account.balance", "A")),
+                service.commands.get(2).mutations().get(0).accountNo());
+        // the new numbers are cached: the next command sends them at once
+        adapter.commit(context(), boundary(record("Account.balance", "A", "-10"), record("Order.balance", "B", "10")));
+        assertEquals(4, service.commands.size());
+        assertEquals(4, service.asked);
+    }
+
+    @Test
+    public void aSecondStaleRefusalIsNotRetriedAgain() {
+        GenerationService service = new GenerationService();
+        var adapter = adapter(service, 0);
+        adapter.commit(context(), boundary(record("Account.balance", "A", "-10"), record("Order.balance", "B", "10")));
+        service.generation = 2;
+        service.staleUntil = 5; // stale on every answer, whatever the numbers
+        int before = service.commands.size();
+        QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
+                () -> adapter.commit(context(), boundary(record("Account.balance", "A", "-10"),
+                        record("Order.balance", "B", "10"))));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("STALE_ACCOUNT_HANDLE"));
+        assertEquals("one send, one resend, never a third", before + 2, service.commands.size());
+        assertEquals("exactly two answers were consumed", 3, service.staleUntil);
     }
 
     @Test
