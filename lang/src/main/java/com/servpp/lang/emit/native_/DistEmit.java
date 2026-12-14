@@ -117,7 +117,8 @@ public final class DistEmit {
                 errors.add("Community native target does not generate PHY adapter seata (Seata AT) on backend " + backend.getName()
                         + " (Enterprise feature)");
             String coordinator = config.get("coordinator") == null ? "" : String.valueOf(config.get("coordinator")).trim();
-            if (!coordinator.isEmpty() && !"native".equalsIgnoreCase(coordinator))
+            if (!coordinator.isEmpty() && !"native".equalsIgnoreCase(coordinator)
+                    && !TransactionCoordinatorEmit.claimed(domain, backend))
                 errors.add("Community native target does not generate transaction coordinator " + coordinator
                         + " on PHY backend " + backend.getName() + " (Enterprise feature)");
             for (String key : List.of("sagaImplementation", "sagaCoordinatorClass", "tccBranchStore", "tccReservationStore",

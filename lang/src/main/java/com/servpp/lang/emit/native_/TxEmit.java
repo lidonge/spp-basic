@@ -1513,7 +1513,8 @@ public final class TxEmit {
      */
     static void appendLocalStages(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
                                   List<List<TxEntry>> stages, List<String> stageModes, List<String> objects, int indent) {
-        TxEmit.indent(self, java, indent).append(LB).append(".staged(com.servpp.service.transaction.TransactionPropagation.")
+        TxEmit.indent(self, java, indent).append(TransactionCoordinatorEmit.stagedCall(self, block, stageModes))
+                .append("com.servpp.service.transaction.TransactionPropagation.")
                 .append(block.getPropagation()).append(", new Object[]{").append(String.join(", ", objects)).append("}");
         for (int index = 0; index < stages.size(); index++) {
             var members = stages.get(index);

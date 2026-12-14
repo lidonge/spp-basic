@@ -1,6 +1,8 @@
 package com.servpp.generator;
 
 import com.servpp.generator.db.DDLGenerator;
+import com.servpp.generator.extension.GeneratorArtifactHook;
+import com.servpp.lang.emit.native_.TransactionCoordinatorEmit;
 import com.servpp.generator.openapi.MustacheClassWriter;
 import com.servpp.generator.openapi.OpenApiGenerator;
 import com.servpp.lang.AppCompiler;
@@ -57,6 +59,16 @@ public class GeneratorUtil {
                                java.util.function.BiConsumer<List<RedundancyLint.Source>, RedundancyLint.Finding> diagnostics)
             throws MojoExecutionException, MojoFailureException {
         var compiled = compileProject(sppSourceDirectory, physicalProfile, inspection, diagnostics);
+        var hooks = GeneratorArtifactHook.all();
+        try (var selections = TransactionCoordinatorEmit.open(compiled.project(), hooks)) {
+            generate(compiled, sppSourceDirectory, yamlOutputDirectory, javaOutputDirectory, basePackage, physicalProfile, hooks);
+            selections.verifyWiring();
+        }
+    }
+
+    private static void generate(CompiledProject compiled, File sppSourceDirectory, File yamlOutputDirectory,
+                                 File javaOutputDirectory, String basePackage, String physicalProfile,
+                                 List<GeneratorArtifactHook> generatorHooks) throws MojoExecutionException, MojoFailureException {
         var project = compiled.project();
         var domainHandlers = compiled.handlers();
         List<String> physicalSourceFileNames = physicalSourceFileNames(sppSourceDirectory, physicalProfile);
@@ -64,7 +76,6 @@ public class GeneratorUtil {
         boolean multipleDomains = domainHandlers.size() > 1 || project.getSppDomainMap().values().stream()
                 .anyMatch(domain -> !domain.getRuleBlock().getApplicationDeployments().isEmpty());
         if (multipleDomains) writeApplicationDeployments(project, javaOutputDirectory, basePackage);
-        var generatorHooks = com.servpp.generator.extension.GeneratorArtifactHook.all();
         var deployedServices = new java.util.LinkedHashMap<String, List<com.servpp.lang.models.SppService>>();
         for(ParseTreeListener parseTreeListener: domainHandlers.values()){
             SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;

@@ -63,6 +63,9 @@ public final class AppWiringEmit {
                 domains.add(new DomainServices(domain, deployed.get(name)));
             }
             var emitted = emit(application, domains, basePackage, deploymentMembers.getOrDefault(application.name(), ""));
+            if (!emitted.problems().isEmpty() && domains.stream().flatMap(unit -> unit.services().stream())
+                    .anyMatch(service -> !TransactionCoordinatorEmit.fields(service).isEmpty()))
+                throw new IllegalStateException(String.join("\n", emitted.problems()));
             diagnostics.addAll(emitted.problems());
             if (!emitted.problems().isEmpty()) { failed.put(application.name(), emitted.problems()); continue; }
             File target = new File(new File(javaRoot, basePackage.replace('.', File.separatorChar)), emitted.className() + ".java");
@@ -182,6 +185,10 @@ public final class AppWiringEmit {
         String transactionSource = transactionResource == null ? null : sourceByResource.get(transactionResource);
         if (transactionSource == null && sources.size() == 1) transactionSource = sources.keySet().iterator().next();
 
+        var txFields = TransactionCoordinatorEmit.application(application.name(), domains);
+        if (!txFields.isEmpty() && transactionSource == null)
+            throw new IllegalStateException("Transaction coordinator requires an unambiguous JDBC transaction resource in " + className);
+
         // 2. Services in call-graph order, constructor-injected.
         var nodes = new LinkedHashMap<String, Node>();                          // domain.name -> node
         for (var unit : domains) for (var service : unit.services())
@@ -232,6 +239,7 @@ public final class AppWiringEmit {
         }
         out.append("        }\n    }\n\n");
         out.append("    public final DataSources dataSources;\n");
+        for (var field : txFields) out.append("    private final ").append(field.declaration()).append(";\n");
         for (var node : order) out.append("    private final ").append(node.fieldType()).append(' ').append(node.field()).append(";\n");
         out.append("    private final java.util.Map<String, com.servpp.service.runtime.HttpRouteServer.Route> routes = new java.util.LinkedHashMap<>();\n");
         out.append("    private final java.util.Map<String, com.servpp.service.Service> services = new java.util.LinkedHashMap<>();\n\n");
@@ -245,14 +253,23 @@ public final class AppWiringEmit {
         out.append("    /** Constructs every service with its callees; {@code wiring} (may be null: unwired) reaches each service whose APP rules take runtime resources. */\n");
         out.append("    public ").append(className).append("(DataSources dataSources, com.servpp.service.repository.ServiceWiring wiring) {\n");
         out.append("        this.dataSources = dataSources;\n");
+        for (var field : txFields)
+            out.append("        this.").append(field.name()).append(" = wiring == null ? null : ")
+                    .append(field.resource().initializer()).append(";\n        try {\n");
         appendCatalogRegistrations(out, domains, basePackage);
         for (var node : order) {
-            String construct = "new " + node.simple() + "(" + String.join(", ", node.dependencies.stream().map(Node::argument).toList()) + ")";
+            var arguments = new ArrayList<String>();
+            for (var field : TransactionCoordinatorEmit.fields(node.service)) arguments.add("this." + field.name());
+            for (var dependency : node.dependencies) arguments.add(dependency.argument());
+            String construct = "new " + node.simple() + "(" + String.join(", ", arguments) + ")";
             if (node.wired()) out.append("        { var service = ").append(construct).append("; if (wiring != null) service.sppWire(wiring); this.")
                     .append(node.field()).append(" = service; }\n");
             else out.append("        this.").append(node.field()).append(" = ").append(construct).append(";\n");
         }
         appendServicesAndRoutes(out, domains, nodes, order, basePackage, problems);
+        for (var field : txFields.reversed())
+            out.append("        } catch (RuntimeException | Error failure) { if (this.").append(field.name())
+                    .append(" != null) this.").append(field.name()).append(".close(); throw failure; }\n");
         out.append("    }\n\n");
         if (transactionSource != null)
             out.append("    /** The DataSource of the application's transaction resource").append(transactionResource == null ? "" : " " + transactionResource)
@@ -295,13 +312,28 @@ public final class AppWiringEmit {
         for (String extension : extensions) out.append("        server.register(new ").append(extension).append("());\n");
         out.append("        server.start();\n        try { startup(); server.markReady(); } catch (Exception | Error failure) { server.close(); throw failure; }\n");
         out.append("        return server;\n    }\n\n");
-        out.append("    @Override public void close() { }\n\n");
+        if (txFields.isEmpty()) out.append("    @Override public void close() { }\n\n");
+        else {
+            out.append("    @Override public void close() {\n");
+            for (var field : txFields.reversed())
+                out.append("        if (").append(field.name()).append(" != null) ").append(field.name()).append(".close();\n");
+            out.append("    }\n\n");
+            out.append("    public static com.servpp.service.runtime.LocalGeneratedServiceRuntime createRuntime() {\n")
+                    .append("        return com.servpp.service.runtime.LocalGeneratedServiceRuntime.jsonSnapshots(\n")
+                    .append("                new DataSources().").append(transactionSource)
+                    .append(", new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules(), ignored -> null);\n    }\n\n");
+        }
         out.append("    private static String prop(String key, String fallback) { return " + READ_PROPERTY + "(key, fallback); }\n\n");
         out.append("    public static void main(String[] args) throws Exception {\n");
-        out.append("        var application = new ").append(className).append("();\n");
+        if (txFields.isEmpty()) out.append("        var application = new ").append(className).append("();\n");
+        else out.append("        var application = (").append(className)
+                .append(") com.servpp.service.runtime.GeneratedApplicationDeployment.install(createRuntime(), NAME);\n        try {\n");
         out.append("        var server = application.serve(new java.net.InetSocketAddress(prop(\"spp.web.host\", \"127.0.0.1\"), Integer.parseInt(prop(\"spp.web.port\", \"8086\"))));\n");
-        out.append("        Runtime.getRuntime().addShutdownHook(new Thread(server::close));\n");
+        out.append("        Runtime.getRuntime().addShutdownHook(new Thread(")
+                .append(txFields.isEmpty() ? "server::close" : "() -> { try { server.close(); } finally { application.close(); } }")
+                .append("));\n");
         out.append("        System.out.println(\"SPP web: http://\" + prop(\"spp.web.host\", \"127.0.0.1\") + \":\" + server.port());\n");
+        if (!txFields.isEmpty()) out.append("        } catch (Exception | Error failure) { application.close(); throw failure; }\n");
         out.append("    }\n}\n");
         return new Emitted(className, out.toString(), problems);
     }
@@ -427,12 +459,16 @@ public final class AppWiringEmit {
         var fields = service.getSppFieldList().stream()
                 .filter(field -> field.getType() != null && field.getType().getName() != null).toList();
         var out = new StringBuilder();
+        var txFields = service instanceof SppService scenario ? TransactionCoordinatorEmit.fields(scenario)
+                : List.<TransactionCoordinatorEmit.Field>of();
+        for (var field : txFields) out.append("    private final ").append(field.declaration()).append(";\n");
         for (var field : fields)
             out.append("    private final ").append(field.getType().getName()).append(' ').append(field.getName()).append(";\n");
-        out.append("    public Simple").append(service.getName()).append('(')
-                .append(fields.stream().map(field -> "final " + field.getType().getName() + " " + field.getName())
-                        .collect(Collectors.joining(", ")))
-                .append(") {\n");
+        var parameters = new ArrayList<String>();
+        for (var field : txFields) parameters.add(field.declaration());
+        for (var field : fields) parameters.add("final " + field.getType().getName() + " " + field.getName());
+        out.append("    public Simple").append(service.getName()).append('(').append(String.join(", ", parameters)).append(") {\n");
+        for (var field : txFields) out.append("        this.").append(field.name()).append(" = ").append(field.name()).append(";\n");
         for (var field : fields) out.append("        this.").append(field.getName()).append(" = ").append(field.getName()).append(";\n");
         return out.append("    }").toString();
     }

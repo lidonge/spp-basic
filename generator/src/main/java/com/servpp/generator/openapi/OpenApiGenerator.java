@@ -596,7 +596,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                             + escapePhysicalPropertyValue(quantumStoreName));
                 }
                 for (Map.Entry<String, String> entry : backend.getConfiguration().entrySet()) {
-                    if ("quantumStore".equals(entry.getKey())) {
+                    if ("quantumStore".equals(entry.getKey()) || "coordinator".equals(entry.getKey())
+                            && com.servpp.lang.emit.native_.TransactionCoordinatorEmit.claimed(sppDomain, backend)) {
                         continue;
                     }
                     out.println("backend." + backend.getName() + ".config." + entry.getKey()

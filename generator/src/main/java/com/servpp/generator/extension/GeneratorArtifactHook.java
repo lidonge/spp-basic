@@ -9,13 +9,20 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ServiceLoader;
+import java.util.Optional;
+import com.servpp.lang.spi.TransactionCoordinator;
 
 /**
  * Generation supplied by a closed module (for example the TCC Try/Confirm/Cancel code of spp-distributed or the
  * hosted push sources of the QService client). Base generation has no dependency on hooks; hooks are found through
  * {@link ServiceLoader} on the generator's class path. Business S++ and APP/PHY are compiled unchanged.
  */
-public interface GeneratorArtifactHook {
+public interface GeneratorArtifactHook extends TransactionCoordinator.Provider {
+    /** Claim only supported explicit PHY selections. Native and absent selectors never reach this hook. */
+    @Override default Optional<TransactionCoordinator> transactionCoordinator(TransactionCoordinator.Backend backend) {
+        return Optional.empty();
+    }
+
     /** Where one domain is being generated. */
     record DomainContext(SppProject project, SppDomain domain, DDLGenerator ddl, File javaOutputDirectory,
                          File resourcesDirectory, File yamlOutputDirectory, String basePackage,
