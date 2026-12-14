@@ -2,6 +2,7 @@ package com.servpp.sdk.testgen;
 
 import com.servpp.lang.antlr.SppParser;
 import com.servpp.lang.models.SppClass;
+import com.servpp.lang.models.SppService;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -36,10 +37,22 @@ final class Generator {
         String form = "unit";
         /** The outcome (and the probes) are recorded from the current build. */
         boolean record;
-        /** Cross-domain calls a functional test fakes with an empty reply (domain.service). */
-        final List<String> fakes = new ArrayList<>();
+        final Map<String, Fake> fakes = new LinkedHashMap<>();
+        final List<ScenarioFixtures.Row> rows = new ArrayList<>();
+        final Map<String, List<Map<String, Object>>> requestCollections = new LinkedHashMap<>();
+        ScenarioFixtures.Setup setup;
+        int profile;
         Test(String kind, String service, String name, Map<String, Map<String, Object>> given) {
             this.kind = kind; this.service = service; this.name = name; this.given = given;
+        }
+    }
+
+    record FakeArgument(Model.Param param, Object value) { }
+    record Fake(List<FakeArgument> arguments) {
+        Map<String, Object> reply() {
+            var reply = new LinkedHashMap<String, Object>();
+            for (var argument : arguments) reply.put(argument.param().name(), argument.value());
+            return reply;
         }
     }
 
@@ -48,8 +61,13 @@ final class Generator {
     final Model model;
     final List<Test> tests = new ArrayList<>();
     final List<Skip> skipped = new ArrayList<>();
+    private final Map<String, Map<String, Map<String, Object>>> checkPaths = new LinkedHashMap<>();
+    private final ScenarioFixtures fixtures;
 
-    Generator(Model model) { this.model = model; }
+    Generator(Model model) {
+        this.model = model;
+        this.fixtures = new ScenarioFixtures(model);
+    }
 
     Generator generate() {
         for (Model.Service service : model.services.values()) {
@@ -58,6 +76,7 @@ final class Generator {
                     case "check" -> {
                         try { boundary(service); }
                         catch (Expr.Unsupported unsupported) { recordedCheck(service, unsupported.getMessage()); }
+                        if (service.scalarParams()) addCheckPaths(service);
                     }
                     case "quantum" -> conservation(service);
                     case "calculate" -> calculation(service);
@@ -72,6 +91,45 @@ final class Generator {
             catch (Expr.Unsupported unsupported) { skipped.add(new Skip(scenario.name(), "scenario", unsupported.getMessage())); }
         }
         return this;
+    }
+
+    boolean addFake(Test test, String name) {
+        if (test.fakes.containsKey(name) || name.startsWith(model.domain.getName() + ".")) return false;
+        SppService provider = model.provider(name);
+        if (provider == null || provider.getServiceBody() == null) return false;
+        var arguments = new ArrayList<FakeArgument>();
+        boolean query = provider.getServiceType() == com.servpp.lang.general.IConstance.ServiceType.query;
+        for (var parameter : provider.getServiceBody().getSppLocalVarList()) {
+            var type = Model.type(parameter);
+            if (!(type.unit() instanceof SppClass cls) || type.kind() != Model.Kind.OBJECT) continue;
+            var param = new Model.Param(parameter.getParticipantWireName(), cls.getName(), type);
+            if (type.array() == 0) {
+                var fields = query && test.profile >= 2 && !parameter.isQueryKey()
+                        ? fieldMap(cls, 2, 0) : new LinkedHashMap<String, Object>();
+                var table = provider.getDeclaringDomain().resolveAppTable(cls.getName());
+                if (table != null) table.getPrimaryKeys().forEach(key -> fields.remove(key.getObjectPath().split("\\.")[0]));
+                arguments.add(new FakeArgument(param, fields));
+            } else if (type.array() == 1) {
+                List<Map<String, Object>> rows = !query || test.profile < 3
+                        ? List.of() : List.of(fieldMap(cls, 2, 0));
+                var table = provider.getDeclaringDomain().resolveAppTable(cls.getName());
+                if (test.profile == 4) rows.forEach(row -> ScenarioFixtures.zeroNumbers(row, cls, table));
+                if (test.profile == 5 && table != null) {
+                    for (var row : rows) {
+                        for (var key : table.getPrimaryKeys()) {
+                            String path = key.getObjectPath();
+                            if (ScenarioFixtures.at(row, path) instanceof String value) {
+                                ScenarioFixtures.set(row, path, value + "X");
+                                break;
+                            }
+                        }
+                    }
+                }
+                arguments.add(new FakeArgument(param, rows));
+            }
+        }
+        test.fakes.put(name, new Fake(arguments));
+        return true;
     }
 
     // ------------------------------------------------------------------ rule boundary tests (atomic check)
@@ -160,36 +218,87 @@ final class Generator {
 
     private void conservation(Model.Service service) {
         if (!service.scalarParams()) throw new Expr.Unsupported("participant collection (loop over transfers)");
-        var transfers = new ArrayList<Transfer>();
-        for (var statement : service.tree().calculationBody().calculationStatement()) {
-            if (statement.quantumTransfer() == null) throw new Expr.Unsupported("statement other than a transfer");
-            var t = statement.quantumTransfer();
-            transfers.add(new Transfer(t.qualifiedName(0).getText(), t.qualifiedName(1).getText(), t.expression()));
-        }
         var expr = new Expr(model, service);
+        var statements = service.tree().calculationBody().calculationStatement();
+        var transfers = new ArrayList<Transfer>();
+        var conditions = new ArrayList<SppParser.ExpressionContext>();
+        collectTransfers(statements, transfers, conditions);
+        var boundaries = new LinkedHashMap<String, Set<Object>>();
+        conditions.forEach(condition -> expr.candidates(condition, boundaries));
         // Positions start at 0: the runner treats some positions (e.g. a settlement account) as global, whose opening
         // value is not the unit test's given value, so only the movement is asserted. Bounds live at the call site.
-        for (BigDecimal amount : List.of(new BigDecimal(30), BigDecimal.ONE)) {
-            Map<String, Object> start = new LinkedHashMap<>();
-            for (Transfer t : transfers) {
-                start.putIfAbsent(t.from(), Expr.scaled(BigDecimal.ZERO, quantum(service, t.from())));
-                start.putIfAbsent(t.to(), Expr.scaled(BigDecimal.ZERO, quantum(service, t.to())));
-                String amountPath = expr.path(t.amount());
-                if (amountPath != null) start.putIfAbsent(amountPath, Expr.scaled(amount, model.resolve(service, amountPath)));
-            }
-            Map<String, BigDecimal> end = new LinkedHashMap<>();
-            for (Transfer t : transfers) {                       // every read sees the positions as they were at the start
-                BigDecimal moved = Expr.number(expr.eval(t.amount(), start));
-                end.merge(t.from(), Expr.number(start.get(t.from())).subtract(moved), (a, b) -> a.subtract(moved));
-                end.merge(t.to(), Expr.number(start.get(t.to())).add(moved), (a, b) -> a.add(moved));
-            }
-            var test = new Test("conservation", service.name(), service.name() + " moves " + amount + " [conservation]", nest(start));
-            test.expectations.add("expect accepted;");
-            for (var entry : end.entrySet())
-                test.expectations.add("expect " + entry.getKey() + " == " + literal(Expr.scaled(entry.getValue(),
-                        quantum(service, entry.getKey()))) + ";");
-            tests.add(test);
+        addConservation(service, expr, statements, transfers, Map.of(), new BigDecimal(30), "30");
+        if (conditions.isEmpty()) {
+            addConservation(service, expr, statements, transfers, Map.of(), BigDecimal.ONE, "1");
+            return;
         }
+        int index = 0;
+        for (var entry : boundaries.entrySet())
+            for (var value : entry.getValue())
+                addConservation(service, expr, statements, transfers, Map.of(entry.getKey(), value),
+                        BigDecimal.ONE, "branch " + (++index));
+    }
+
+    private void addConservation(Model.Service service, Expr expr, List<SppParser.CalculationStatementContext> statements,
+                                 List<Transfer> transfers, Map<String, Object> profile, BigDecimal amount, String label) {
+        Map<String, Object> start = new LinkedHashMap<>();
+        for (Transfer t : transfers) {
+            start.putIfAbsent(t.from(), Expr.scaled(BigDecimal.ZERO, quantum(service, t.from())));
+            start.putIfAbsent(t.to(), Expr.scaled(BigDecimal.ZERO, quantum(service, t.to())));
+        }
+        for (Transfer transfer : transfers)
+            for (var node : org.antlr.v4.runtime.tree.Trees.getDescendants(transfer.amount()))
+                if (node instanceof SppParser.PrimExprContext part) {
+                    String path = expr.path(part);
+                    if (path != null) start.putIfAbsent(path, Expr.scaled(amount, model.resolve(service, path)));
+                }
+        start.putAll(profile);
+        var selected = new ArrayList<Transfer>();
+        selectTransfers(statements, expr, start, selected);
+        Map<String, BigDecimal> end = new LinkedHashMap<>();
+        for (Transfer t : selected) {                       // every read sees the positions as they were at the start
+            BigDecimal moved = Expr.number(expr.eval(t.amount(), start));
+            end.merge(t.from(), Expr.number(start.get(t.from())).subtract(moved), (a, b) -> a.subtract(moved));
+            end.merge(t.to(), Expr.number(start.get(t.to())).add(moved), (a, b) -> a.add(moved));
+        }
+        var test = new Test("conservation", service.name(), service.name() + " moves " + label + " [conservation]", nest(start));
+        test.expectations.add("expect accepted;");
+        for (var entry : end.entrySet())
+            test.expectations.add("expect " + entry.getKey() + " == " + literal(Expr.scaled(entry.getValue(),
+                    quantum(service, entry.getKey()))) + ";");
+        tests.add(test);
+    }
+
+    private static void collectTransfers(List<SppParser.CalculationStatementContext> statements, List<Transfer> transfers,
+                                         List<SppParser.ExpressionContext> conditions) {
+        for (var statement : statements) {
+            if (statement.quantumTransfer() != null) transfers.add(transfer(statement));
+            else if (statement.calculationBody() != null)
+                collectTransfers(statement.calculationBody().calculationStatement(), transfers, conditions);
+            else if (statement.getStart().getText().equals("if")) {
+                conditions.add(statement.expression());
+                collectTransfers(statement.calculationStatement(), transfers, conditions);
+            } else throw new Expr.Unsupported("statement other than a transfer or condition");
+        }
+    }
+
+    private static void selectTransfers(List<SppParser.CalculationStatementContext> statements, Expr expr,
+                                        Map<String, Object> start, List<Transfer> selected) {
+        for (var statement : statements) {
+            if (statement.quantumTransfer() != null) selected.add(transfer(statement));
+            else if (statement.calculationBody() != null)
+                selectTransfers(statement.calculationBody().calculationStatement(), expr, start, selected);
+            else {
+                var branches = statement.calculationStatement();
+                int index = Expr.truth(expr.eval(statement.expression(), start)) ? 0 : 1;
+                if (index < branches.size()) selectTransfers(List.of(branches.get(index)), expr, start, selected);
+            }
+        }
+    }
+
+    private static Transfer transfer(SppParser.CalculationStatementContext statement) {
+        var transfer = statement.quantumTransfer();
+        return new Transfer(transfer.qualifiedName(0).getText(), transfer.qualifiedName(1).getText(), transfer.expression());
     }
 
     private Model.Type quantum(Model.Service service, String path) {
@@ -207,8 +316,7 @@ final class Generator {
                 String target = ctx.qualifiedName().getText();
                 if (target.contains(".") && service.param(target.split("\\.")[0]) != null) {
                     Model.Type type = model.resolve(service, target);
-                    if (type != null && type.array() == 0 && type.kind() != Model.Kind.OBJECT && type.kind() != Model.Kind.OTHER
-                            && type.kind() != Model.Kind.DATE)
+                    if (type != null && type.array() == 0 && type.kind() != Model.Kind.OBJECT && type.kind() != Model.Kind.OTHER)
                         outputs.add(target);
                     else if (type != null && type.array() == 0 && type.kind() == Model.Kind.OBJECT && type.unit() instanceof SppClass nested) {
                         int taken = 0;                       // an assigned participant: its first scalar facts stand for it
@@ -241,6 +349,7 @@ final class Generator {
             case BOOLEAN -> profile == 0;
             case ENUM -> type.enumItems().isEmpty() ? Expr.UNSET
                     : new Expr.EnumValue(type.enumItems().get(profile == 0 ? 0 : type.enumItems().size() - 1));
+            case DATE -> profile == 0 ? java.time.LocalDate.of(2026, 1, 1).plusDays(position) : Expr.UNSET;
             default -> Expr.UNSET;
         };
     }
@@ -251,9 +360,9 @@ final class Generator {
      * 2: profile 0 plus nested participants (same values as the top-level object of that class, so identity checks
      * hold) and one element in every collection; 3: like 2 but nested participants carry different values.
      */
-    private Map<String, Object> fieldMap(SppClass owner, int profile, int depth) { return fieldMap(owner, profile, depth, 0); }
+    static Map<String, Object> fieldMap(SppClass owner, int profile, int depth) { return fieldMap(owner, profile, depth, 0); }
 
-    private Map<String, Object> fieldMap(SppClass owner, int profile, int depth, int offset) {
+    private static Map<String, Object> fieldMap(SppClass owner, int profile, int depth, int offset) {
         var map = new LinkedHashMap<String, Object>();
         int scalars = offset;
         for (var field : owner.getSppFieldList()) {
@@ -265,7 +374,7 @@ final class Generator {
                 map.put(field.getName(), type.array() > 0 ? List.of(value) : value);
                 continue;
             }
-            if (type.array() != 0 || type.kind() == Model.Kind.OTHER || type.kind() == Model.Kind.DATE) continue;
+            if (type.array() != 0 || type.kind() == Model.Kind.OTHER) continue;
             Object value = typical(type, profile < 2 ? profile : 0, scalars);
             if (value != Expr.UNSET) { map.put(field.getName(), value); scalars++; }
         }
@@ -300,6 +409,20 @@ final class Generator {
         }
     }
 
+    private Map<String, Map<String, Object>> checkPaths(Model.Service service) {
+        return checkPaths.computeIfAbsent(service.name(), name -> new CheckPaths(model, service).rejections());
+    }
+
+    private void addCheckPaths(Model.Service service) {
+        checkPaths(service).forEach((code, assignment) -> {
+            String expectation = "expect rejected " + code + ";";
+            if (tests.stream().anyMatch(t -> t.service.equals(service.name()) && t.expectations.contains(expectation))) return;
+            var test = new Test("check-path", service.name(), service.name() + " rejects " + code, nest(assignment));
+            test.expectations.add(expectation);
+            tests.add(test);
+        });
+    }
+
     // ------------------------------------------------------------------ functional tests (scenario)
     private static final List<String> READ_PREFIXES = List.of("find", "locate", "read", "get", "load", "search", "list",
             "insert", "update", "delete", "save");
@@ -320,12 +443,25 @@ final class Generator {
     private void functional(Model.Scenario scenario) {
         Set<String> tainted = new LinkedHashSet<>();
         var bound = new ArrayList<Bound>();
+        var fixtureBaseline = new LinkedHashMap<String, Object>();
         for (String step : scenario.steps()) {
             Model.Service service = model.services.get(step);
             if (service != null && service.kind().equals("check")) {
                 if (service.params().stream().anyMatch(p -> scenario.param(p.name()) == null)) continue;
                 Analysis analysis;
                 try { analysis = analyze(service); } catch (Expr.Unsupported unsupported) { continue; }
+                var checkBaseline = new LinkedHashMap<String, Object>();
+                for (var require : analysis.requires()) {
+                    for (var node : org.antlr.v4.runtime.tree.Trees.getDescendants(require.condition())) {
+                        if (!(node instanceof SppParser.PrimExprContext expression)) continue;
+                        String path;
+                        try { path = analysis.expr().path(expression); }
+                        catch (Expr.Unsupported unsupported) { continue; }
+                        if (path != null) checkBaseline.putIfAbsent(path, analysis.expr().eval(expression, Map.of()));
+                    }
+                }
+                checkBaseline.putAll(analysis.baseline());
+                checkBaseline.forEach(fixtureBaseline::putIfAbsent);
                 boolean blocked = false;
                 for (String path : analysis.paths())
                     for (String taint : tainted) if (related(path, taint)) blocked = true;
@@ -365,9 +501,25 @@ final class Generator {
                 tests.add(test);
             }
         }
-        for (int profile = 0; profile < 2; profile++) {
+        // A scenario can reach a check's scalar prefix even when its unit signature contains a collection.
+        if (!scenario.steps().isEmpty()) {
+            var first = model.services.get(scenario.steps().getFirst());
+            if (first != null && first.kind().equals("check") && !first.scalarParams()
+                    && first.params().stream().allMatch(p -> scenario.param(p.name()) != null)) {
+                checkPaths(first).forEach((code, assignment) -> {
+                    var test = new Test("functional", scenario.name(), scenario.name() + " rejects " + code + " via "
+                            + first.name(), nest(assignment));
+                    test.form = "scenario";
+                    test.expectations.add("expect rejected " + code + ";");
+                    test.expectations.add("expect journal count 0;");
+                    tests.add(test);
+                });
+            }
+        }
+        var collectionInputs = requestCollections(scenario);
+        for (int profile = 0; profile < 7; profile++) {
             Map<String, Map<String, Object>> given = givenFor(scenario.params().stream()
-                    .filter(p -> p.type().array() == 0 && p.type().kind() == Model.Kind.OBJECT).toList(), profile);
+                    .filter(p -> p.type().array() == 0 && p.type().kind() == Model.Kind.OBJECT).toList(), Math.min(profile, 2));
             nest(merged).forEach((participant, fields) -> {
                 if (given.containsKey(participant)) given.get(participant).putAll(fields);
             });
@@ -375,8 +527,63 @@ final class Generator {
                     + (char) ('A' + profile) + " [recorded]", given);
             test.form = "scenario";
             test.record = true;
+            test.profile = profile;
+            if (profile == 3 || profile == 4) {
+                collectionInputs.forEach((name, cls) -> {
+                    var row = fieldMap(cls, 2, 0);
+                    if (test.profile == 4) {
+                        for (var field : Model.scalarFields(cls))
+                            if (field.getValue().numeric()) row.put(field.getKey(), Expr.scaled(BigDecimal.ONE, field.getValue()));
+                    }
+                    test.requestCollections.put(name, List.of(row));
+                });
+            }
+            if (profile >= 2) {
+                fixtureBaseline.forEach((path, value) -> {
+                    int dot = path.indexOf('.');
+                    var fields = dot < 0 ? null : given.get(path.substring(0, dot));
+                    if (fields != null) ScenarioFixtures.set(fields, path.substring(dot + 1), value == Expr.UNSET ? null : value);
+                });
+                test.rows.addAll(fixtures.rows(scenario, given, profile, fixtureBaseline));
+                if (test.rows.isEmpty() && test.requestCollections.isEmpty() && profile != 3) continue;
+                if (profile >= 3) test.setup = fixtures.setup(scenario, test.rows);
+            }
             tests.add(test);
         }
+        var providers = providers(scenario);
+        for (var test : tests) {
+            if (!test.form.equals("scenario") || !test.service.equals(scenario.name())) continue;
+            providers.forEach(name -> addFake(test, name));
+            if (test.setup != null) providers(test.setup.scenario()).forEach(name -> addFake(test, name));
+        }
+    }
+
+    private static Set<String> providers(Model.Scenario scenario) {
+        var providers = new LinkedHashSet<String>();
+        for (var call : scenario.calls()) {
+            for (var service = call.getCallee(); service != null; service = service.getLocalServiceProvider()) {
+                providers.add(service.getDomainName() + "." + service.getFuncName());
+                if (service.getLocalServiceBinding() != null) providers.add(service.getLocalServiceBinding().getTarget());
+                service.playQueries.values().forEach(queries -> queries.forEach(q -> providers.add(q.service())));
+            }
+        }
+        return providers;
+    }
+
+    private static Map<String, SppClass> requestCollections(Model.Scenario scenario) {
+        var result = new LinkedHashMap<String, SppClass>();
+        for (var param : scenario.params()) {
+            if (param.type().array() != 1 || !(param.type().unit() instanceof SppClass cls)) continue;
+            for (var call : scenario.calls()) {
+                if (call.getCallee() == null || call.getSppParameterList().stream().noneMatch(p ->
+                        p.getParticipantWireName().equalsIgnoreCase(param.name()) ||
+                                (p.getType() == cls && p.getArrayDimension() == 1)))
+                    continue;
+                if (call.getCallee().isCheckService()) result.put(param.name(), cls);
+                break;
+            }
+        }
+        return result;
     }
 
     // ------------------------------------------------------------------ rendering
@@ -398,6 +605,7 @@ final class Generator {
 
     static String literal(Object value) {
         if (value instanceof BigDecimal d) return d.toPlainString();
+        if (value instanceof java.time.LocalDate date) return literal(date.toString());
         if (value instanceof String s) return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
         if (value instanceof List<?> list) {
             var parts = new ArrayList<String>();
@@ -448,8 +656,15 @@ final class Generator {
         String name = test.name + (suffix == null ? "" : " | " + suffix);
         if (test.form.equals("scenario")) {
             out.append("\ntest \"").append(name.replace("\"", "'")).append("\" scenario ").append(test.service).append(" {\n");
-            for (String fake : test.fakes) out.append("    fake ").append(fake).append(" returns {}\n");
-            out.append("    request ").append(literal(test.given)).append("\n");
+            for (var row : test.rows) out.append("    given ").append(row.entity()).append(" ")
+                    .append(literal(row.key())).append(" ").append(literal(row.fields())).append("\n");
+            for (var fake : test.fakes.entrySet()) out.append("    fake ").append(fake.getKey())
+                    .append(" returns ").append(literal(fake.getValue().reply())).append("\n");
+            if (test.setup != null) out.append("    request ").append(test.setup.scenario().name()).append(" ")
+                    .append(literal(test.setup.request())).append("\n    expect accepted;\n");
+            var request = new LinkedHashMap<String, Object>(test.given);
+            request.putAll(test.requestCollections);
+            out.append("    request ").append(literal(request)).append("\n");
             for (String expectation : expectations) out.append("    ").append(expectation).append("\n");
             return out.append("}\n").toString();
         }

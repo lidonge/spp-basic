@@ -49,8 +49,10 @@ final class Harness {
         Files.createDirectories(target);
         copyTree(demo.resolve("src/main"), target.resolve("src/main"));
         String pom = Files.readString(demo.resolve("pom.xml"));
-        pom = pom.replaceFirst("<relativePath>[^<]*</relativePath>", "<relativePath>" + examplesPom.toAbsolutePath() + "</relativePath>")
-                 .replace("<goal>sppdebug</goal>", "").replace("<goal>sppcoverage</goal>", "");
+        if (!demo.resolve("pom.xml").equals(examplesPom.toAbsolutePath()))
+            pom = pom.replaceFirst("<relativePath>[^<]*</relativePath>",
+                    java.util.regex.Matcher.quoteReplacement("<relativePath>" + examplesPom.toAbsolutePath() + "</relativePath>"));
+        pom = pom.replace("<goal>sppdebug</goal>", "").replace("<goal>sppcoverage</goal>", "");
         if (!pom.contains("spptestcompile")) {           // a demo without native tests: wire them in the scratch copy only
             pom = pom.replaceFirst("<goal>sppcompile</goal>", "<goal>sppcompile</goal><goal>spptestcompile</goal>");
             if (!pom.contains("junit-jupiter"))

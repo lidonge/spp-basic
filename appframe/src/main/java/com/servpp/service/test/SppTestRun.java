@@ -58,6 +58,7 @@ public final class SppTestRun implements AutoCloseable {
     private boolean lastAccepted;
     private String lastCode = "";
     private Throwable lastFailure;
+    private Class<?> lastRequestType;
     private SppTrace lastTrace;
     private Path lastTracePath;
     private SppFailure lastSppFailure;
@@ -485,6 +486,7 @@ public final class SppTestRun implements AutoCloseable {
 
     private void executeRequest(String qualified, Object request, boolean atomic) {
         lastAccepted = true; lastCode = ""; lastFailure = null; reply = null;
+        lastRequestType = request.getClass();
         BusinessChecks.restoreScenarioResult(null);
         Object result = null;
         try {
@@ -597,6 +599,21 @@ public final class SppTestRun implements AutoCloseable {
     private boolean matchesCode(String code) {
         if (code.equals(lastCode)) return true;
         for (Throwable t = lastFailure; t != null; t = t.getCause()) if (code.equals(t.getMessage())) return true;
+        // A declared rejection member may carry an APP-facing wire value.
+        try {
+            Class<?> enumType = Class.forName(lastRequestType.getPackageName() + ".RejectionCode",
+                    false, lastRequestType.getClassLoader());
+            Object[] members = enumType.getEnumConstants();
+            if (members != null) {
+                for (Object member : members) {
+                    if (!((Enum<?>) member).name().equals(code)) continue;
+                    var wire = app.mapper.valueToTree(member);
+                    if (wire.isValueNode() && wire.asText().equals(lastCode)) return true;
+                }
+            }
+        } catch (ClassNotFoundException noRejectionEnum) {
+            // Plain technical codes are already handled above.
+        }
         return false;
     }
 

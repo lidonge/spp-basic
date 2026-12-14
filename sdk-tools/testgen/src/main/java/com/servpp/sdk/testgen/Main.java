@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit;
  * spp-testgen list     --source DIR --domain D                      model summary, generable tests, mutants
  * spp-testgen generate --source DIR --domain D [--application A] --out FILE
  *                                                                   rule-derived tests (+ unrecorded probes)
- * spp-testgen run      --demo DIR --examples-pom POM --domain D --application A --work DIR
+ * spp-testgen run      --demo DIR [--examples-pom POM] --domain D --application A --work DIR
+ *                      [--source DIR --environment ENV --limit 0] (for a generated Maven project)
  *                      [--jobs N] [--limit K] [--only M001,M002] [--maven-arg ARG]... [--timeout-minutes T]
  *                      [--resume LOG]   (reuse mutant states from an interrupted run's output)
  *                                                                   generate, record, validate, mutate, report
@@ -65,7 +66,8 @@ public final class Main {
     }
 
     private static void list(Map<String, List<String>> options) throws Exception {
-        var model = Model.load(Path.of(one(options, "source", null)), one(options, "domain", null));
+        var model = Model.load(Path.of(one(options, "source", null)), one(options, "domain", null),
+                one(options, "environment", ""));
         var generator = new Generator(model).generate();
         var mutants = new Mutants(model).enumerate();
         for (var service : model.services.values()) {
@@ -79,7 +81,8 @@ public final class Main {
     }
 
     private static void generate(Map<String, List<String>> options) throws Exception {
-        var model = Model.load(Path.of(one(options, "source", null)), one(options, "domain", null));
+        var model = Model.load(Path.of(one(options, "source", null)), one(options, "domain", null),
+                one(options, "environment", ""));
         var generator = new Generator(model).generate();
         Harness.write(Path.of(one(options, "out", null)), Generator.render(model.domain.getName(),
                 one(options, "application", ""), generator.tests, true).replace("application ;\n", ""));
@@ -96,10 +99,13 @@ public final class Main {
         int limit = Integer.parseInt(one(options, "limit", "100000"));
         Set<String> only = new LinkedHashSet<>(Arrays.asList(one(options, "only", "").split(",")));
         only.remove("");
-        var harness = new Harness(demo, Path.of(one(options, "examples-pom", null)), options.getOrDefault("maven-arg", List.of()),
+        var harness = new Harness(demo, Path.of(one(options, "examples-pom", demo.resolve("pom.xml").toString())),
+                options.getOrDefault("maven-arg", List.of()),
                 Long.parseLong(one(options, "timeout-minutes", "15")));
-        Path sourceRoot = demo.resolve("src/main/spp");
-        var model = Model.load(sourceRoot, domain);
+        Path sourceRoot = Path.of(one(options, "source", demo.resolve("src/main/spp").toString())).toAbsolutePath();
+        if (!sourceRoot.equals(demo.resolve("src/main/spp")) && limit != 0)
+            throw new IllegalArgumentException("Use --limit 0 when validating a generated Maven project against external S++ sources.");
+        var model = Model.load(sourceRoot, domain, one(options, "environment", ""));
         var generator = new Generator(model).generate();
         log("model: %d atomic services, %d candidate tests, %d skipped", model.services.size(), generator.tests.size(), generator.skipped.size());
 
@@ -111,9 +117,9 @@ public final class Main {
         var disagreements = new LinkedHashMap<String, String>();
         var unrecorded = new LinkedHashMap<String, String>();
         var kept = new ArrayList<Generator.Test>();
-        // A scenario that calls another domain needs a fake: add `fake d.s returns {}` from the failure and run it again.
+        // Implicit calls (such as read-through of a played role) may first surface when the scenario executes.
         List<Generator.Test> todo = generator.tests;
-        for (int round = 0; round < 4 && !todo.isEmpty(); round++) {
+        for (int round = 0; !todo.isEmpty(); round++) {
             keys.clear();
             Harness.write(suite, Generator.render(domain, application, todo, true, keys));
             var record = byKey(harness.test(base, work.resolve("record" + round + ".log")), keys);
@@ -127,15 +133,17 @@ public final class Main {
                 if (primary != null && primary.message() != null) failure = primary.message();
                 if (failure != null && test.form.equals("scenario")) {
                     var missing = java.util.regex.Pattern.compile("the scenario called (\\w+\\.\\w+)").matcher(failure);
-                    if (missing.find() && !test.fakes.contains(missing.group(1))) { test.fakes.add(missing.group(1)); retry.add(test); continue; }
+                    if (missing.find() && generator.addFake(test, missing.group(1))) { retry.add(test); continue; }
                 }
                 if (test.probes.isEmpty() && !test.record) {
                     if (primary == null) { disagreements.put(test.name, "not reported"); continue; }
                     if (primary.passed()) kept.add(test); else disagreements.put(test.name, firstLines(primary.message()));
                     continue;
                 }
-                String actual = primary == null ? null : Harness.actual(primary.message());
+                String actual = failure != null && failure.contains("expect rejected SPP_TESTGEN_PROBE")
+                        ? Harness.actual(failure) : null;
                 if (actual == null) { unrecorded.put(test.name, primary == null ? "not reported" : firstLines(primary.message())); continue; }
+                if (actual.startsWith("rejected ")) actual = "rejected " + model.rejectionMember(actual.substring(9));
                 if (!actual.equals("accepted") && !actual.matches("rejected [A-Za-z_][A-Za-z0-9_]*")) {   // a runtime error, not an outcome
                     unrecorded.put(test.name, actual.length() > 160 ? actual.substring(0, 160) : actual);
                     continue;
@@ -145,8 +153,12 @@ public final class Main {
                 for (String probe : test.probes) {
                     var probed = record.results().get(test.name + " | probe " + probe);
                     String value = probed == null ? null : Harness.actual(probed.message());
-                    if (value == null || value.equals("null") || value.equals("<absent>") || value.startsWith("{") || value.startsWith("[")) continue;
                     var type = model.resolve(model.services.get(test.service), probe);
+                    if (value == null || value.equals("null") || value.equals("<absent>") || value.startsWith("{")) continue;
+                    if (value.startsWith("[")) {
+                        if (type == null || type.kind() != Model.Kind.DATE || !value.matches("\\[-?\\d+,\\d+,\\d+\\]")) continue;
+                        value = Generator.literal(value);
+                    }
                     if (type != null && type.kind() == Model.Kind.ENUM && value.startsWith("\"")) value = value.substring(1, value.length() - 1);
                     test.expectations.add("expect " + probe + " == " + value + ";");
                 }
@@ -157,15 +169,20 @@ public final class Main {
         keys.clear();
         Harness.write(suite, Generator.render(domain, application, kept, false, keys));
         var check = byKey(harness.test(base, work.resolve("baseline.log")), keys);
-        if (!check.built()) { log("baseline build failed, see %s", check.log()); return 1; }
+        if (!check.built() || !check.results().keySet().containsAll(keys)) {
+            log("baseline build did not run every generated test, see %s", check.log()); return 1;
+        }
         if (!check.failed().isEmpty()) {
             log("baseline: %d generated tests fail on the unmutated build; dropping them", check.failed().size());
             for (String name : check.failed()) disagreements.put(name, firstLines(check.results().get(name).message()));
-            kept.removeIf(t -> check.failed().contains(t.name));
+            var failed = Set.copyOf(check.failed());
+            kept.removeIf(t -> failed.contains(t.name));
             keys.clear();
             Harness.write(suite, Generator.render(domain, application, kept, false, keys));
-            var again = byKey(harness.test(base, work.resolve("baseline2.log")), keys);
-            if (!again.failed().isEmpty()) { log("baseline still failing: %s", again.failed()); return 1; }
+            check = byKey(harness.test(base, work.resolve("baseline2.log")), keys);
+        }
+        if (check.exitCode() != 0 || !check.results().keySet().containsAll(keys)) {
+            log("baseline still failing, see %s", check.log()); return 1;
         }
         Files.copy(suite, work.resolve("generated.spptest"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         log("baseline: %d generated tests pass (%d disagreements, %d unrecorded)", kept.size(), disagreements.size(), unrecorded.size());
@@ -264,7 +281,22 @@ public final class Main {
                 codes.size(), codeTests));
         report.append("Without a generated negative test: ").append(codes.stream().filter(c -> !codeTests.containsKey(c)).toList()).append("\n");
         report.append("\n## Services not generated\n\n");
-        generator.skipped.forEach(s -> report.append("- ").append(s.kind()).append(' ').append(s.service()).append(": ").append(s.reason()).append('\n'));
+        for (var service : model.services.values()) {
+            if (covered.contains(service.name())) continue;
+            var reason = generator.skipped.stream().filter(s -> s.service().equals(service.name())).findFirst();
+            report.append("- ").append(service.kind()).append(' ').append(service.name()).append(": ")
+                    .append(reason.map(Generator.Skip::reason).orElseGet(() -> generator.tests.stream()
+                            .filter(t -> t.form.equals("unit") && t.service.equals(service.name()))
+                            .map(t -> disagreements.getOrDefault(t.name, unrecorded.get(t.name)))
+                            .filter(java.util.Objects::nonNull).findFirst().orElse("no unit test passed")))
+                    .append('\n');
+        }
+        var coveredScenarios = kept.stream().filter(t -> t.form.equals("scenario")).map(t -> t.service)
+                .collect(java.util.stream.Collectors.toSet());
+        for (var scenario : model.scenarios.keySet()) {
+            if (!coveredScenarios.contains(scenario))
+                report.append("- scenario ").append(scenario).append(": no functional test passed\n");
+        }
         report.append("\n## Rule-derived tests the current build disagrees with (dropped, to review)\n\n");
         disagreements.forEach((name, message) -> report.append("- `").append(name).append("`: ").append(message.replace('\n', ' ')).append('\n'));
         report.append("\n## Calculations that could not be recorded\n\n");
@@ -280,7 +312,7 @@ public final class Main {
         var results = new LinkedHashMap<String, Harness.Result>();
         run.results().forEach((method, result) -> {
             var matcher = java.util.regex.Pattern.compile("test(\\d+)_\\d+").matcher(method);
-            String key = matcher.matches() && Integer.parseInt(matcher.group(1)) <= keys.size()
+            String key = matcher.matches() && Integer.parseInt(matcher.group(1)) > 0 && Integer.parseInt(matcher.group(1)) <= keys.size()
                     ? keys.get(Integer.parseInt(matcher.group(1)) - 1) : method;
             results.put(key, new Harness.Result(key, result.message()));
         });

@@ -11,6 +11,7 @@ import static org.junit.Assert.assertTrue;
 /** Generation and mutant enumeration over the petstore demo model (no build, no test run). */
 public class GeneratorTest {
     private static final Path PETSTORE = Path.of("../../examples/demos/petstore/src/main/spp");
+    private static final Path BANK = Path.of("../../examples/demos/bank-deposit/src/main/spp");
 
     @Test
     public void generatesBoundaryConservationAndCalculationTests() throws Exception {
@@ -24,6 +25,40 @@ public class GeneratorTest {
         assertTrue(suite.contains("expect buyer.wallet == -30.00;\n    expect merchant.cash == 30.00;"));
         assertTrue(generator.tests.stream().anyMatch(t -> t.kind.equals("calculation") && !t.probes.isEmpty()));
         assertTrue(generator.skipped.stream().anyMatch(s -> s.service().equals("checkOrderReservation")));
+    }
+
+    @Test
+    public void usesAppFixtureKeysAndProviderWireNames() throws Exception {
+        var model = Model.load(PETSTORE, "petshop");
+        var generator = new Generator(model).generate();
+        assertEquals(java.util.List.of("buyer.membershipNumber"), model.entities.get("Cart").keys());
+        var test = generator.tests.stream().filter(t -> t.service.equals("placeShopOrder") && t.profile == 4)
+                .findFirst().orElseThrow();
+        var cart = test.rows.stream().filter(row -> row.entity().equals("Cart")).findFirst().orElseThrow();
+        assertEquals(ScenarioFixtures.at(test.given, "buyer.membershipNumber"), cart.key());
+        assertEquals(cart.key(), ScenarioFixtures.at(cart.fields(), "buyer.membershipNumber"));
+        assertEquals(java.util.List.of(), cart.fields().get("lines"));
+        assertTrue(java.util.Set.of("addCartItem", "setCartQuantity").contains(test.setup.scenario().name()));
+        assertEquals(test.given.get("goods").get("sku"), ScenarioFixtures.at(test.setup.request(), "goods.sku"));
+        assertTrue(generator.addFake(test, "inventory.findStockLineCollection")
+                || test.fakes.containsKey("inventory.findStockLineCollection"));
+        var fake = test.fakes.get("inventory.findStockLineCollection");
+        var stock = fake.arguments().getFirst();
+        assertEquals("stockLines", stock.param().name());
+        assertEquals("StockLine", stock.param().typeName());
+        assertEquals(1, stock.param().type().array());
+        assertTrue(stock.value() instanceof java.util.List<?> rows && rows.size() == 1);
+    }
+
+    @Test
+    public void generatesConditionalQuantumProfilesAndCompositeFixtures() throws Exception {
+        var model = Model.load(BANK, "bankdeposit");
+        var generator = new Generator(model).generate();
+        assertEquals(java.util.List.of("customerNumber", "tariff"), model.entities.get("DepositFeeRate").keys());
+        assertTrue(generator.tests.stream().anyMatch(t -> t.service.equals("settleCashDeposit")
+                && t.kind.equals("conservation") && t.name.contains("branch")));
+        assertTrue(generator.tests.stream().anyMatch(t -> t.service.equals("checkCoreDepositReversalEligibility")
+                && t.expectations.contains("expect rejected EN111;")));
     }
 
     @Test

@@ -14,6 +14,11 @@ import com.servpp.lang.models.SppField;
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppProject;
 import com.servpp.lang.models.SppService;
+import com.servpp.lang.models.SppServiceCall;
+import com.servpp.lang.models.ServiceBaseBody;
+import com.servpp.lang.models.IServiceBodyStatement;
+import com.servpp.lang.models.app.RepositoryHydrationRule;
+import com.servpp.lang.models.app.SppFieldReference;
 
 import java.io.File;
 import java.io.IOException;
@@ -50,7 +55,7 @@ final class Model {
     }
 
     /** One scenario: its participants and the atomic calls in document order (calls after an {@code if} are not listed). */
-    record Scenario(String name, List<Param> params, List<String> steps, boolean conditional) {
+    record Scenario(String name, List<Param> params, List<String> steps, List<SppServiceCall> calls) {
         Param param(String name) {
             for (Param p : params) if (p.name().equals(name)) return p;
             return null;
@@ -58,6 +63,7 @@ final class Model {
     }
 
     record SourceFile(Path path, String text, SppParser.ProgramContext tree) { }
+    record Entity(SppClass type, List<String> keys, boolean generatedKey) { }
 
     final SppProject project;
     final SppDomain domain;
@@ -66,6 +72,7 @@ final class Model {
     final Map<String, Scenario> scenarios = new LinkedHashMap<>();
     final List<SourceFile> files = new ArrayList<>();
     final Map<String, String> constants = new LinkedHashMap<>();
+    final Map<String, Entity> entities = new LinkedHashMap<>();
 
     private Model(SppProject project, SppDomain domain, Path sourceRoot) {
         this.project = project;
@@ -74,11 +81,26 @@ final class Model {
     }
 
     static Model load(Path sourceRoot, String domainName) throws Exception {
-        SppProject project = GeneratorUtil.readTranslationProject(sourceRoot.toFile(), null);
+        return load(sourceRoot, domainName, null);
+    }
+
+    static Model load(Path sourceRoot, String domainName, String environment) throws Exception {
+        boolean selectEnvironment = environment != null && !environment.isBlank();
+        String previous = selectEnvironment ? System.setProperty("spp.environment", environment) : null;
+        SppProject project;
+        try {
+            project = GeneratorUtil.compileProject(sourceRoot.toFile(), null);
+        } finally {
+            if (selectEnvironment) {
+                if (previous == null) System.clearProperty("spp.environment");
+                else System.setProperty("spp.environment", previous);
+            }
+        }
         SppDomain domain = project.getDomain(domainName);
         if (domain == null) throw new IllegalArgumentException("No domain " + domainName + " under " + sourceRoot);
         var model = new Model(project, domain, sourceRoot);
         model.index();
+        model.indexEntities();
         return model;
     }
 
@@ -123,7 +145,9 @@ final class Model {
                 var steps = new ArrayList<String>();
                 boolean[] conditional = {false};
                 collectSteps(tree.scenarioDeclaration().executegroup(), steps, conditional);
-                scenarios.put(scenario.getFuncName(), new Scenario(scenario.getFuncName(), params, steps, conditional[0]));
+                var calls = new ArrayList<SppServiceCall>();
+                collectCalls(scenario.getServiceBody().getSppServiceCallList(), calls);
+                scenarios.put(scenario.getFuncName(), new Scenario(scenario.getFuncName(), params, steps, calls));
                 continue;
             }
             if (!(unit instanceof SppService service) || unit.getType() != IConstance.CompilationUnitType.atomicservice) continue;
@@ -143,6 +167,50 @@ final class Model {
         }
     }
 
+    private static void collectCalls(List<IServiceBodyStatement> statements, List<SppServiceCall> calls) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) calls.add(call);
+            if (statement instanceof ServiceBaseBody body) collectCalls(body.getSppServiceCallList(), calls);
+        }
+    }
+
+    private void indexEntities() {
+        for (var unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppService service) || service.getScopeItem() == null
+                    || service.getServiceBody() == null) continue;
+            var scope = service.getScopeItem();
+            if (service.getPersistenceProjection(0) != null
+                    || scope.getPersistenceVersions().stream().anyMatch(v -> v.proposed().argumentIndex() == 0)) continue;
+            for (var write : scope.getPersistenceRules()) {
+                if (write.argumentIndex() != 0 || !List.of("insert", "insertIfAbsent").contains(write.operation())
+                        || !(domain.getSppClass(write.objectType()) instanceof SppClass type)
+                        || type.getSppFieldList().isEmpty()) continue;
+                // The resolved write carries APP DDL keys and the key segments of legacy persistence rules.
+                if (write.keys().stream().anyMatch(key -> !key.getObjectType().equals(write.objectType()))) continue;
+                var keys = write.keys().stream().map(RepositoryHydrationRule.KeyTarget::getObjectIdPath).toList();
+                boolean generated = keys.equals(List.of("@generatedIdentity"));
+                if (generated) {
+                    var table = domain.resolveAppTable(type.getName());
+                    if (table == null) continue;
+                    keys = table.getPrimaryKeys().stream().map(SppFieldReference::getObjectPath).toList();
+                }
+                if (keys.stream().anyMatch(key -> key.contains("@") && !key.equals("@singleton"))) continue;
+                entities.putIfAbsent(type.getName(), new Entity(type, keys, generated));
+            }
+        }
+    }
+
+    SppService provider(String qualifiedName) {
+        String[] parts = qualifiedName.split("\\.", 2);
+        if (parts.length != 2) return null;
+        var owner = project.getDomain(parts[0]);
+        if (owner == null) return null;
+        return owner.getMapsOfClass().values().stream()
+                .filter(SppService.class::isInstance).map(SppService.class::cast)
+                .filter(service -> parts[1].equals(service.getFuncName())).findFirst().orElse(null);
+    }
+
     /** Atomic calls in document order; an {@code if} ends the unconditional prefix (nothing after it is listed). */
     private static boolean collectSteps(org.antlr.v4.runtime.tree.ParseTree node, List<String> steps, boolean[] conditional) {
         for (int index = 0; index < node.getChildCount(); index++) {
@@ -160,9 +228,18 @@ final class Model {
 
     /** Items of the domain's rejection-code enum (empty when it has none). */
     List<String> rejectionCodes() {
+        return rejectionItems().stream().map(SppEnumItem::getName).toList();
+    }
+
+    String rejectionMember(String wireValue) {
+        return rejectionItems().stream().filter(item -> wireValue.equals(item.getWireValue()))
+                .map(SppEnumItem::getName).findFirst().orElse(wireValue);
+    }
+
+    private List<SppEnumItem> rejectionItems() {
         var enumeration = domain.getSppClass("RejectionCode");
         if (!(enumeration instanceof SppEnum e)) return List.of();
-        return e.getItems().stream().filter(i -> i.getFallback() == null).map(SppEnumItem::getName).toList();
+        return e.getItems().stream().filter(i -> i.getFallback() == null).toList();
     }
 
     static Type type(SppLocalVar variable) {
@@ -215,7 +292,7 @@ final class Model {
         var result = new ArrayList<Map.Entry<String, Type>>();
         for (SppField field : owner.getSppFieldList()) {
             Type type = type(field);
-            if (type.array() != 0 || type.kind() == Kind.OBJECT || type.kind() == Kind.OTHER || type.kind() == Kind.DATE) continue;
+            if (type.array() != 0 || type.kind() == Kind.OBJECT || type.kind() == Kind.OTHER) continue;
             result.add(Map.entry(field.getName(), type));
         }
         return result;
