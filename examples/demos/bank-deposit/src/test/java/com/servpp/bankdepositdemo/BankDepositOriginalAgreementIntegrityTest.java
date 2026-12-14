@@ -3,9 +3,6 @@ package com.servpp.bankdepositdemo;
 import org.junit.Test;
 import java.sql.DriverManager;
 import java.util.Map;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.servpp.service.repository.JdbcObjectSnapshotStore;
-import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import static org.junit.Assert.*;
 import static com.servpp.bankdepositdemo.BankDepositTransactionTest.*;
 
@@ -19,16 +16,6 @@ public class BankDepositOriginalAgreementIntegrityTest {
             String number=paid.path("cashDepositAgreement").path("depositNumber").asText();
             String url=System.getProperty("spp.bankdeposit.datasource-url");
             if(mode>0) {
-                var store=new JdbcObjectSnapshotStore(new DriverManagerJdbcDataSource("org.h2.Driver",url,null,null),value->demo.mapper.valueToTree(value).toString(),"bankdeposit_cash_record");
-                int changed=0;
-                for(var row:store.findAll()) {
-                    if(!row.objectType().equals("CashDepositAgreement"))continue;
-                    var payload=(ObjectNode)demo.mapper.readTree(row.payloadJson());
-                    if(!number.equals(payload.path("depositNumber").asText()))continue;
-                    if(mode==1)payload.put("amount",999);else ((ObjectNode)payload.path("account")).put("accountNumber","ACCOUNT-002");
-                    store.save(row.objectType(),row.objectId(),payload);changed++;
-                }
-                assertEquals(1,changed);
                 try(var connection=DriverManager.getConnection(url);var statement=connection.prepareStatement(mode==1 ? "UPDATE CASH_DEPOSITS SET amount=999 WHERE depositNumber=?" : "UPDATE CASH_DEPOSITS SET account_accountnumber='ACCOUNT-002' WHERE depositNumber=?")) {
                     statement.setString(1,number);assertEquals(1,statement.executeUpdate());
                 }

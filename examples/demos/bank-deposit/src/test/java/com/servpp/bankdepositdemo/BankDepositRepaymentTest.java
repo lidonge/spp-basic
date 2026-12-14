@@ -145,20 +145,6 @@ public class BankDepositRepaymentTest {
                 facts.setString(1, "ACCOUNT-001"); assertEquals(1, facts.executeUpdate());
                 dates.setString(1, "ACCOUNT-001"); assertEquals(1, dates.executeUpdate());
             }
-            var snapshots = new com.servpp.service.repository.JdbcObjectSnapshotStore(
-                    new DriverManagerJdbcDataSource("org.h2.Driver", System.getProperty("spp.bankdeposit.datasource-url"), null, null),
-                    value -> demo.mapper.valueToTree(value).toString(), "bankdeposit_cash_record");
-            var ordinaryFixture = Map.of(
-                    "DepositAccount", Map.of("loanState", state),
-                    "AccountEligibility", Map.of("detailCount", 10, "lastTransactionDate", 20261006),
-                    "DepositAccrualState", Map.of("lastProductDate", 20261006));
-            for (var entry : ordinaryFixture.entrySet()) {
-                var saved = snapshots.findAll().stream().filter(row -> row.objectType().equals(entry.getKey())
-                        || row.objectType().endsWith("." + entry.getKey())).findFirst().orElseThrow();
-                var payload = (com.fasterxml.jackson.databind.node.ObjectNode) demo.mapper.readTree(saved.payloadJson());
-                for (var field : entry.getValue().entrySet()) payload.set(field.getKey(), demo.mapper.valueToTree(field.getValue()));
-                snapshots.save(saved.objectType(), saved.objectId(), payload);
-            }
             demo.call("registerFeeSchedule", Map.of("depositFeeRate", Map.of("customerNumber", "DEBT-CUSTOMER",
                     "tariff", "TRF00001", "fixedAmount", 2, "minimum", 0, "maximum", 100, "discount", 1)));
             var input = BankDepositTransactionTest.deposit(50);
