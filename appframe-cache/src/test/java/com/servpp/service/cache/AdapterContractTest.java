@@ -87,8 +87,9 @@ public class AdapterContractTest {
 
     @Test public void caffeineSpecComesFromTheComponentsOwnConfiguration() {
         assertEquals(CaffeineConfig.DEFAULT_SPEC, CaffeineConfig.spec());
+        String previous = System.getProperty("caffeine.spec");
         System.setProperty("caffeine.spec", "maximumSize=5");
-        try { assertEquals("maximumSize=5", CaffeineConfig.spec()); } finally { System.clearProperty("caffeine.spec"); }
+        try { assertEquals("maximumSize=5", CaffeineConfig.spec()); } finally { restoreProperty("caffeine.spec", previous); }
     }
 
     @Test public void valkeyEntriesExpireAfterTheConfiguredTtl() throws Exception {
@@ -174,11 +175,17 @@ public class AdapterContractTest {
     @Test public void theServiceLoaderFindsBothAdapters() {
         assertEquals(CaffeineSharedReadCache.class, SharedReadCaches.provider("caffeine").getClass());
         Assume.assumeNotNull(VALKEY);
+        String previous = System.getProperty("valkey.uri");
         System.setProperty("valkey.uri", VALKEY);
         try {
             var provider = SharedReadCaches.provider("valkey");
             assertEquals(ValkeySharedReadCache.class, provider.getClass());
             ((ValkeySharedReadCache) provider).close();
-        } finally { System.clearProperty("valkey.uri"); }
+        } finally { restoreProperty("valkey.uri", previous); }
+    }
+
+    private static void restoreProperty(String name, String value) {
+        if (value == null) System.clearProperty(name);
+        else System.setProperty(name, value);
     }
 }
