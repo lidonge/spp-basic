@@ -6,6 +6,23 @@ import java.nio.charset.StandardCharsets;
 import org.junit.Test;
 
 public class RoleKeysTest {
+    @Test public void identityFallbackFollowsDeclaredIndexOrder() {
+        var ddl = new java.util.Properties();
+        ddl.setProperty("tables", "PAYMENT");
+        ddl.setProperty("table.PAYMENT.category", "entities");
+        ddl.setProperty("table.PAYMENT.businessType", "Payment");
+        ddl.setProperty("table.PAYMENT.index.byAccount.paths", "Payment.accountId");
+        ddl.setProperty("table.PAYMENT.index.byDue.paths", "Payment.status,Payment.due");
+        for (String order : java.util.List.of("byAccount,byDue", "byDue,byAccount")) {
+            ddl.setProperty("table.PAYMENT.indexNames", order);
+            var catalog = com.servpp.service.runtime.AppDdlCatalog.fromProperties(ddl);
+            var code = new IdentityEmitter(catalog, new java.util.Properties()).methods();
+            int account = code.indexOf("\"accountId\""), due = code.indexOf("\"status\"");
+            assertTrue(code, account >= 0 && due >= 0);
+            assertEquals(order.startsWith("byAccount"), account < due);
+        }
+    }
+
     private void parse(ByteArrayInputStream input) throws Exception {
         var properties = new java.util.Properties();
         properties.load(input);

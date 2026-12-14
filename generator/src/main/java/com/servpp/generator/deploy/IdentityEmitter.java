@@ -75,7 +75,8 @@ final class IdentityEmitter {
                         candidates.add(take.get().roleSourceKeyPaths());
                     candidates.add(table.primaryKeys());
                 }
-                candidates.addAll(table.indexPathsByName().values());
+                // The first complete key wins. Map.copyOf does not retain the APP declaration order.
+                for (String name : table.indexNames()) candidates.add(table.indexPathsByName().get(name));
                 table.indexes().forEach(path -> candidates.add(List.of(path)));
                 for (var candidate : candidates.stream().distinct().toList()) {
                     var paths = keys.normalizeRepositoryPaths(candidate, type);
