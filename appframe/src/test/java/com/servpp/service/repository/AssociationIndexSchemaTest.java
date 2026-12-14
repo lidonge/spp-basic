@@ -28,7 +28,7 @@ public class AssociationIndexSchemaTest {
                 while (result.next()) indexes.computeIfAbsent(result.getString("INDEX_NAME"),
                         ignored -> new java.util.ArrayList<>()).add(result.getString("COLUMN_NAME"));
             }
-            assertEquals(2, indexes.size());
+            assertEquals("only the declared index, no per-column index", 1, indexes.size());
             for (var indexed : indexes.values()) assertEquals(List.of("BUYER_NUMBER", "BUYER_REGION"), indexed);
         }
     }
