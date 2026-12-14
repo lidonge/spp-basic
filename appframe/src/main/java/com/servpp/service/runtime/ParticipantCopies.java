@@ -54,8 +54,8 @@ public final class ParticipantCopies {
         }
     };
     private static void copyMetadata(Object source,Object target,Map<Object,Object> visited) {
-        if (source == null || target == null || visited.containsKey(source)) return;
-        visited.put(source,target);
+        if (source == null || target == null) return;
+        if (visited.putIfAbsent(source, target) != null) return;
         com.servpp.service.repository.RepositoryParticipantSnapshots.copyMetadata(source,target);
         PropertyChanges.copy(source,target);
         if (source instanceof List<?> inputs && target instanceof List<?> outputs) {
@@ -63,12 +63,10 @@ public final class ParticipantCopies {
             return;
         }
         if (JDK_OR_ENUM.get(source.getClass())) return;
-        if (source instanceof com.servpp.service.ngr.SppModel model) {
-            var sourceValues = new LinkedHashMap<String,Object>();
-            model.sppEach(sourceValues::put);
-            for (var entry : sourceValues.entrySet())
-                copyMetadata(entry.getValue(),com.servpp.service.ngr.ModelFacts.get(target,entry.getKey()),visited);
-        }
+        if (source instanceof com.servpp.service.ngr.SppModel model)
+            model.sppEach((name, fact) -> {
+                if (fact != null) copyMetadata(fact, com.servpp.service.ngr.ModelFacts.get(target, name), visited);
+            });
         String role = source.getClass().getSimpleName();
         var actors = RoleIdentityContext.performers(source,role);
         if (actors.isPresent()) {
