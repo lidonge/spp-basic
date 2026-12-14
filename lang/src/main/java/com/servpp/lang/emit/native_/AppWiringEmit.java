@@ -99,6 +99,11 @@ public final class AppWiringEmit {
         out.append("    }\n\n");
         out.append("    @Override public java.util.Map<String, java.util.List<String>> applications() { return java.util.Collections.unmodifiableMap(APPLICATIONS); }\n\n");
         out.append("    @Override public boolean domainCatalogs() { return ").append(domainCatalogs).append("; }\n\n");
+        out.append("    @Override public void configure(String name, com.servpp.service.runtime.LocalGeneratedServiceRuntime runtime) {\n");
+        out.append("        String root = \"/META-INF/spp/applications/\" + name + \"/\";\n");
+        out.append("        runtime.loadAppDdlCatalog(root + \"app-ddl.properties\");\n");
+        out.append("        runtime.loadPhysicalRuntimeCatalog(root + \"physical.properties\");\n");
+        out.append("        runtime.loadRoleParticipantPlans(root + \"role-participants.properties\");\n    }\n\n");
         out.append("    @Override public com.servpp.service.runtime.GeneratedApplication boot(String name, com.servpp.service.repository.ServiceWiring wiring) {\n");
         out.append("        return switch (name) {\n");
         for (var application : applications) {

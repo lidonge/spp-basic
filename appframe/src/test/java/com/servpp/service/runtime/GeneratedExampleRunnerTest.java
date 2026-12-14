@@ -88,6 +88,7 @@ public class GeneratedExampleRunnerTest {
     public static class Index implements GeneratedApplications {
         public java.util.Map<String, java.util.List<String>> applications() { return java.util.Map.of("fixture", java.util.List.of("fixture")); }
         public GeneratedApplication boot(String name, com.servpp.service.repository.ServiceWiring wiring) { return new Fixture(); }
+        public void configure(String name, LocalGeneratedServiceRuntime runtime) { }
         public boolean domainCatalogs() { return false; }
         public java.util.Set<String> sourceServices() { return java.util.Set.of("sample", "setup", "resume"); }
     }

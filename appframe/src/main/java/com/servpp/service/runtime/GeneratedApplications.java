@@ -14,6 +14,8 @@ public interface GeneratedApplications {
     /** Declared applications in declaration order: name to deployed domains. */
     Map<String, List<String>> applications();
 
+    void configure(String name, LocalGeneratedServiceRuntime runtime);
+
     /** Constructs application {@code name}; every service is built and wired by the generated code. */
     GeneratedApplication boot(String name, ServiceWiring wiring);
 

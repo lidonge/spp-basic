@@ -25,15 +25,20 @@ public final class DeploymentCompiler {
     private DeploymentCompiler() { }
 
     /** The resolved deployment of one application: the Java member source for {@code <App>Application} and the resolved PHY catalogs. */
-    public record Resolved(String name, String members, Map<String, Properties> physicalByDomain) { }
+    public record Resolved(String name, String members, Map<String, Properties> physicalByDomain,
+                           Properties physical, Properties ddl, Properties roles) { }
 
     /**
-     * Resolves every application of {@code catalogRoot} ({@code META-INF/spp} below the generated resources). Returns an empty
-     * list when the project declares no application deployment (a single-domain project).
+     * Resolves every application of {@code catalogRoot} ({@code META-INF/spp} below the generated resources). Includes implicit single-domain applications.
      */
-    public static List<Resolved> resolve(Path catalogRoot) throws IOException {
+    public static List<Resolved> resolve(Path catalogRoot, String implicitDomain) throws IOException {
         Path applicationsFile = catalogRoot.resolve("applications.properties");
-        if (!Files.isRegularFile(applicationsFile)) return List.of();
+        if (implicitDomain != null) {
+            var physical = load(catalogRoot.resolve("physical.properties"));
+            requireLocal(implicitDomain, physical);
+            return List.of(new Resolved(implicitDomain, "", Map.of(), physical, load(catalogRoot.resolve("app-ddl.properties")),
+                    load(catalogRoot.resolve("role-participants.properties"))));
+        }
         Properties applications = load(applicationsFile);
         var result = new ArrayList<Resolved>();
         for (int index = 0; index < Integer.parseInt(applications.getProperty("application.count", "0")); index++) {
@@ -41,12 +46,14 @@ public final class DeploymentCompiler {
             List<String> domains = List.of(applications.getProperty(prefix + "domains").split(","));
             var domainPhysical = new LinkedHashMap<String, Properties>();
             for (String domain : domains) domainPhysical.put(domain, load(catalogRoot.resolve("domains/" + domain + "/physical.properties")));
+            domainPhysical.forEach(DeploymentCompiler::requireLocal);
             DeploymentContracts.validate(applications, prefix, domainPhysical);
             boolean perDomainStores = extensionCoordinated(applications, prefix, domainPhysical);
             if (DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical) && !perDomainStores)
                 unifyLocalQuantumStores(domainPhysical);
             var physical = new Properties();
             var ddl = new Properties();
+            var roles = new Properties();
             var services = new Properties();
             var resolved = new LinkedHashMap<String, Properties>();
             for (String domain : domains) {
@@ -56,11 +63,12 @@ public final class DeploymentCompiler {
                 resolved.put(domain, own);
                 merge(physical, own);
                 merge(ddl, load(catalogRoot.resolve("domains/" + domain + "/app-ddl.properties")));
+                appendIndexed(roles, load(catalogRoot.resolve("domains/" + domain + "/role-participants.properties")), "roleParticipant");
                 merge(services, load(catalogRoot.resolve("domains/" + domain + "/services.properties")));
             }
             String name = applications.getProperty(prefix + "name");
             result.add(new Resolved(name, members(applications, prefix, domains, resolved, perDomainStores,
-                    DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical)), resolved));
+                    DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical)), resolved, physical, ddl, roles));
         }
         return result;
     }
@@ -269,5 +277,22 @@ public final class DeploymentCompiler {
                 if (!backend.isBlank()) domain.setProperty("backend." + backend + ".quantumStore", canonical);
         }
         owner.putAll(configuration);
+    }
+
+    static void requireLocal(String domain, Properties physical) {
+        if (!physical.getProperty("domainRoutes", "").isBlank())
+            throw new IllegalStateException("APP domainRoute of domain " + domain + " requires Enterprise (spp-distributed)");
+        if (!physical.getProperty("config.domainRpcToken", "").isBlank())
+            throw new IllegalStateException("PHY domainRpcToken of domain " + domain + " requires Enterprise (spp-distributed)");
+    }
+
+    private static void appendIndexed(Properties target, Properties source, String section) {
+        int offset = Integer.parseInt(target.getProperty(section + ".count", "0"));
+        int count = Integer.parseInt(source.getProperty(section + ".count", "0"));
+        for (int index = 0; index < count; index++) {
+            String from = section + "." + index + ".", to = section + "." + (offset + index) + ".";
+            for (String key : source.stringPropertyNames()) if (key.startsWith(from)) target.setProperty(to + key.substring(from.length()), source.getProperty(key));
+        }
+        target.setProperty(section + ".count", Integer.toString(offset + count));
     }
 }
