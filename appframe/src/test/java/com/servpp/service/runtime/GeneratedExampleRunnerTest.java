@@ -94,7 +94,19 @@ public class GeneratedExampleRunnerTest {
         public GeneratedServiceKind serviceKind(String name) { return GeneratedServiceKind.SCENARIO; }
         public Class<?> requestType(String service) { return services.containsKey(service) ? Request.class : null; }
     }
-    @Test public void sameNameInAnotherApplicationCannotRedirectLocalCalls() {
+    @Test public void sameNameInAnotherApplicationCannotRedirectLocalCalls() throws Exception {
+        // Installing either application changes process-wide stores, including the SAGA journal.
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"), GeneratedExampleRunnerTest.class.getName())
+                .inheritIO().start();
+        if (!process.waitFor(60, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            fail("Application isolation check timed out");
+        }
+        assertEquals(0, process.exitValue());
+    }
+
+    public static void main(String[] args) {
         var first = new Fixture();
         var second = new Fixture();
         first.services().put("sample", new Sample() {
@@ -105,7 +117,7 @@ public class GeneratedExampleRunnerTest {
         });
         first.services().remove("resume");
         var source = new JdbcDataSource();
-        source.setURL("jdbc:h2:mem:examples");
+        source.setURL("jdbc:h2:mem:examples;DB_CLOSE_DELAY=-1");
         try {
             var a = GeneratedApp.boot(source, new ObjectMapper()).install(first);
             var b = GeneratedApp.boot(source, new ObjectMapper()).install(second);
