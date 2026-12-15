@@ -29,6 +29,7 @@ final class TsExpressions {
     private final SppService service;
     private final Map<String, String> aliases;
     private final Set<String> prefabParameters;
+    private final String boundMember;
 
     TsExpressions(SppService service) {
         this(service, Map.of());
@@ -39,9 +40,18 @@ final class TsExpressions {
     }
 
     private TsExpressions(SppService service, Map<String, String> aliases, Set<String> prefabParameters) {
+        this(service, aliases, prefabParameters, null);
+    }
+
+    TsExpressions(SppService service, String boundMember) {
+        this(service, Map.of(), Set.of(), boundMember);
+    }
+
+    private TsExpressions(SppService service, Map<String, String> aliases, Set<String> prefabParameters, String boundMember) {
         this.service = service;
         this.aliases = aliases;
         this.prefabParameters = prefabParameters;
+        this.boundMember = boundMember;
     }
 
     static boolean numeric(SppLocalVar field) {
@@ -73,6 +83,8 @@ final class TsExpressions {
     }
 
     private SppLocalVar field(Reference reference) throws CompilationException {
+        if (reference instanceof CalculationReference typed && typed.boundMemberField != null)
+            return typed.boundMemberField;
         if (reference instanceof CalculationReference typed && typed.field != null) return typed.field;
         var field = service.getServiceBody().getQualifieField(reference.getValue());
         if (field == null) throw unsupported("unresolved reference " + reference.getValue());
@@ -83,6 +95,10 @@ final class TsExpressions {
         return switch (expression) {
             case Reference reference -> {
                 if (prefabParameters.contains(reference.getValue())) yield path(reference.getValue());
+                if (reference instanceof CalculationReference typed && typed.boundMemberField != null) {
+                    if (boundMember == null) throw unsupported("unbound collection interval endpoint");
+                    yield boundMember + "." + typed.boundMemberField.getName();
+                }
                 if (reference instanceof CalculationReference typed && typed.filterReceiver != null && typed.field != null)
                     yield typed.filterReceiver + "." + reference.getValue();
                 if (reference instanceof CalculationReference typed && (typed.projectionField != null
@@ -254,6 +270,8 @@ final class TsExpressions {
     }
 
     private String nullableDecimal(IExpression expression) throws CompilationException {
+        if (expression instanceof CalculationFunction function && function.useQualifiedReference)
+            return nullableDecimal(function.substitute());
         return expression instanceof Reference || expression instanceof Literal literal && "null".equals(literal.getValue())
                 ? value(expression) : decimal(expression);
     }
@@ -420,11 +438,14 @@ final class TsExpressions {
     }
 
     String decimal(IExpression expression) throws CompilationException {
+        if (expression instanceof CalculationFunction function && function.useQualifiedReference)
+            return decimal(function.substitute());
         String value = value(expression);
         boolean nullable = expression instanceof Reference reference && !prefabParameters.contains(reference.getValue())
                 && !(field(reference) instanceof SppConstant)
                 && !(reference instanceof CalculationReference typed && (typed.dateMember != null || typed.textMember != null))
-                || expression instanceof ArrayExpression array && Set.of("min", "max", "first", "last").contains(array.member)
+                || expression instanceof ArrayExpression array && (array.index || array.indexedField
+                || array.member != null && Set.of("min", "max", "first", "last").contains(array.member))
                 || expression instanceof ConditionalExpression || expression instanceof OperationExpression op
                 && "(".equals(op.getOperation().getOperator());
         return nullable ? "decimal(" + value + ")" : value;
@@ -464,9 +485,6 @@ final class TsExpressions {
         if (!"null".equals(result) && numeric(field)) {
             result = compound ? arithmetic(operator, decimal(target), decimal(right)) : assignedDecimal(field, right);
             result = convert(field, result);
-            if (!compound && field instanceof SppField dest && dest.isNullableNumeric()
-                    && unparenthesized(right) instanceof Reference source && field(source) instanceof SppField fact && fact.isNullableNumeric())
-                result = value(source) + " == null ? null : " + result;
         }
         String projected = projectedValue(field, right, result);
         if (!projected.equals(result) && !target.getValue().contains(".")
@@ -567,7 +585,25 @@ final class TsExpressions {
             };
             return "divideRounded(" + decimal(divide.getLeft()) + ", " + decimal(divide.getRight()) + ", " + scale + ", " + mode + ")";
         }
-        return decimal(right);
+        return decimalType(field) ? decimalAssignmentValue(base) : decimal(right);
+    }
+
+    private String decimalAssignmentValue(IExpression expression) throws CompilationException {
+        var base = unparenthesized(expression);
+        if (base instanceof CalculationFunction function && function.useQualifiedReference)
+            return decimalAssignmentValue(function.substitute());
+        if (base instanceof ConditionalExpression choice)
+            return "(" + ruleCondition(choice.getCondition()) + " ? " + decimalAssignmentValue(choice.getWhenTrue())
+                    + " : " + decimalAssignmentValue(choice.getWhenFalse()) + ")";
+        if (base instanceof Reference reference && !prefabParameters.contains(reference.getValue())
+                && decimalType(field(reference))
+                || base instanceof Literal literal && "null".equals(literal.getValue()))
+            return value(base);
+        return decimal(base);
+    }
+
+    private static boolean decimalType(SppLocalVar field) {
+        return "BigDecimal".equals(field.getType().getName()) || "decimal".equals(field.getType().getName());
     }
 
     static String convert(SppLocalVar field, String result) {

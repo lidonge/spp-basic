@@ -1,0 +1,57 @@
+package com.servpp.sdk.basic;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.assertTrue;
+
+public class TsNumericReadsEmitTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void appliesZeroToArrayOperandsAndKeepsNullOnDecimalAssignment() throws Exception {
+        Path source = temporary.newFolder("source").toPath();
+        Files.writeString(source.resolve("reads.spp"), """
+                domain reads;
+                Enum Interval(int period) { WEEKLY(1) }
+                Role Row short row { int count; }
+                Contract Reply {
+                    int[] values;
+                    Interval interval;
+                    int period;
+                    boolean useInput;
+                    decimal(12,2)? input;
+                    decimal(12,2)? copied;
+                    decimal(12,2) derived;
+                }
+                atomic calculate inspect(Reply, Row[]) {
+                    int index = reply.values[0];
+                    int count = rows[index].count + reply.period;
+                    reply.period = reply.interval.period;
+                    decimal(12,2) selected = reply.useInput ? reply.input : count;
+                    reply.copied = (selected);
+                    reply.derived = selected == null ? 1 : selected + 2;
+                }
+                Scenario numericReads = inspect;
+                """);
+        Files.writeString(source.resolve("reads.app"), """
+                domain reads;
+                application readsDemo { environment develop { deploy reads; } }
+                scope { local { inspect; numericReads; } }
+                """);
+
+        Path output = temporary.getRoot().toPath().resolve("ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                "--out", output.toString()});
+
+        String rules = Files.readString(output.resolve("src/rules.ts"));
+        assertTrue(rules, rules.contains("decimal(collect.at(reply.values, decimal(\"0\")))"));
+        assertTrue(rules, rules.contains("decimal(collect.atOf(rows, $local_index,"));
+        assertTrue(rules, rules.contains("decimal(reply.period)"));
+        assertTrue(rules, rules.contains("assignDecimal((reply.useInput ? reply.input : decimal($local_count)),"));
+        assertTrue(rules, rules.contains("reply.copied = assignDecimal($local_selected,"));
+        assertTrue(rules, rules.contains("add(decimal($local_selected), decimal(\"2\"))"));
+    }
+}

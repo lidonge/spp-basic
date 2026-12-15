@@ -28,7 +28,7 @@ final class TsSettlement {
 
     private record CallPlan(SppScenario scenario, SppService atomic, TsRepository repository,
                             Map<String, String> aliases, Map<String, QuantumCallBound> bounds,
-                            TsExpressions expressions, String fakeLegs) { }
+                            Set<String> usedBounds, TsExpressions expressions, String fakeLegs) { }
 
     void emit(StringBuilder ts, String indent, SppScenario scenario, List<SppServiceCall> calls)
             throws CompilationException {
@@ -45,8 +45,8 @@ final class TsSettlement {
                 throw unsupported("projected quantum update " + atomic.getFuncName());
             var bounds = new HashMap<String, QuantumCallBound>();
             for (var bound : call.getQuantumBounds()) {
-                if (bound.perMemberMinimum || bound.perMemberMaximum || bounds.putIfAbsent(bound.path, bound) != null)
-                    throw unsupported("per-member or repeated bounds in " + scenario.getFuncName());
+                if (bounds.putIfAbsent(bound.path, bound) != null)
+                    throw unsupported("repeated bounds in " + scenario.getFuncName());
             }
             var aliases = new HashMap<String, String>();
             var formals = TsScenarios.parameters(atomic);
@@ -63,11 +63,13 @@ final class TsSettlement {
                         .append(quote(callee.getLocalServiceBinding().getTarget())).append(");\n");
                 transfers.maps.append("const ").append(fakeLegs).append(" = new Map<string, [Leg, number]>();\n");
             }
-            var plan = new CallPlan(scenario, atomic, repository, aliases, bounds, new TsExpressions(atomic, aliases), fakeLegs);
+            var plan = new CallPlan(scenario, atomic, repository, aliases, bounds, new HashSet<>(),
+                    new TsExpressions(atomic, aliases), fakeLegs);
             if (fake != null) transfers.stages.append(stageIndent).append("if (").append(fake).append(" === null) {\n");
             lower(transfers, plan, stageIndent, fake == null ? stageIndent : stageIndent + "  ", statements, new HashMap<>(), Map.of());
             if (fake != null) emitFakeStages(transfers.stages, stageIndent, fake, fakeLegs);
-            if (!bounds.isEmpty()) throw unsupported("a bound outside the transfer in " + scenario.getFuncName());
+            if (!plan.usedBounds().containsAll(bounds.keySet()))
+                throw unsupported("a bound outside the transfer in " + scenario.getFuncName());
         }
         ts.append(indent).append("{\n").append(indent).append("  const $legs: Leg[] = [];\n")
                 .append(transfers.maps.toString().indent(indent.length() + 2)).append(transfers.locks);
@@ -207,8 +209,10 @@ final class TsSettlement {
                 || !column.type().startsWith("DECIMAL(") && !Set.of("INTEGER", "BIGINT").contains(column.type())
                 || !Set.of("int", "long", "String").contains(table.key().field().getType().getName()))
             throw unsupported("transfer endpoint without a scalar key and fixed-scale balance " + endpoint.getValue());
-        var bound = call.bounds().remove(argument + "." + fact);
-        var expressions = new TsExpressions(call.scenario());
+        String boundPath = argument + "." + fact;
+        var bound = call.bounds().get(boundPath);
+        if (bound != null) call.usedBounds().add(boundPath);
+        var expressions = new TsExpressions(call.scenario(), name);
         ts.append(indent).append("const ").append(legName).append(": Leg = {\n");
         property(ts, indent, "table", table.name());
         property(ts, indent, "keyColumn", table.key().name());

@@ -25,7 +25,20 @@ export function assignDecimal(
   precision: number,
   scale: number,
   mode: Decimal.Rounding,
-): Decimal {
+): Decimal;
+export function assignDecimal(
+  value: Decimal | null,
+  precision: number,
+  scale: number,
+  mode: Decimal.Rounding,
+): Decimal | null;
+export function assignDecimal(
+  value: Decimal | null,
+  precision: number,
+  scale: number,
+  mode: Decimal.Rounding,
+): Decimal | null {
+  if (value === null) return null;
   // The Java RoundingMode ordinal 7 represents UNNECESSARY.
   if (mode === 7 && value.decimalPlaces() > scale) return arithmeticError();
   const rounded = value.toDecimalPlaces(

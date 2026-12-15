@@ -1,0 +1,27 @@
+domain buckets;
+application booking;
+
+fixture inventory {
+    given Bucket "A" { capacity = 6; available = 10; held = 0 }
+    given Bucket "B" { capacity = 3; available = 10; held = 0 }
+}
+
+test "Both members settle within their own bounds" scenario book {
+    use inventory;
+    request { buckets = [{ id = "A"; capacity = 6 }, { id = "B"; capacity = 3 }]; reservation = { units = 2 } }
+    expect accepted;
+    expect Bucket "A".available == 8;
+    expect Bucket "A".held == 2;
+    expect Bucket "B".available == 8;
+    expect Bucket "B".held == 2;
+}
+
+test "Second member ceiling rolls back all transfers" scenario book {
+    use inventory;
+    request { buckets = [{ id = "A"; capacity = 6 }, { id = "B"; capacity = 3 }]; reservation = { units = 4 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect Bucket "A".available == 10;
+    expect Bucket "A".held == 0;
+    expect Bucket "B".available == 10;
+    expect Bucket "B".held == 0;
+}

@@ -1,0 +1,24 @@
+domain buckets;
+
+Entity Bucket {
+    String id;
+    long capacity;
+    quantum long available;
+    quantum long held;
+}
+Contract Reservation { long units; }
+
+quantum update reserveUnits(Bucket[], Reservation) {
+    for (Bucket bucket : buckets) {
+        bucket.available -> bucket.held : reservation.units;
+    }
+}
+
+Scenario book(Bucket[], Reservation) {
+    transaction {
+        reserveUnits bounds {
+            buckets.available: [0, buckets.capacity * 10];
+            buckets.held: [0, buckets.capacity];
+        };
+    }
+}
