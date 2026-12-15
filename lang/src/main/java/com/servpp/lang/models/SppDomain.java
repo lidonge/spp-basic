@@ -1200,6 +1200,8 @@ public class SppDomain {
             if (statement instanceof TransactionBlock group) {
                 if (ruleBlock.hasTransactionPolicy() && "NESTED".equals(group.getPropagation()))
                     errors.add("Scenario " + scenario.getFuncName() + " NESTED propagation is unsupported by transaction storage v1; use REQUIRED or REQUIRES_NEW.");
+                if (inheritedMode == null || "REQUIRES_NEW".equals(group.getPropagation()))
+                    validateQuantumOrder(scenario, group.getTransactionCallList(), null, errors);
                 Set<String> modes = new java.util.LinkedHashSet<>();
                 collectAppTransactionModes(group.getTransactionCallList(), modes);
                 group.setSourcePlan(ruleBlock.hasTransactionPolicy());
@@ -1217,15 +1219,6 @@ public class SppDomain {
                 if (group.isSourcePlan() && modes.size() > 1) {
                     var flattened = new ArrayList<SppServiceCall>();
                     flattenPreparedCalls(group.getTransactionCallList(), flattened);
-                    boolean calculationSeen = false;
-                    for (var call : flattened) {
-                        var callee = call.getCallee();
-                        if (callee == null) continue;
-                        if (callee.getServiceType() == IConstance.ServiceType.calculate) calculationSeen = true;
-                        if (calculationSeen && "QUANTUM".equals(callee.getTransactionModeName())
-                                && callee.getServiceType() == IConstance.ServiceType.update)
-                            errors.add("Scenario " + scenario.getFuncName() + " quantum input preparation must be outside the transaction; mixed boundary calculations must follow all quantum calls.");
-                    }
                     var plannedModes = new java.util.ArrayList<>(modes);
                     plannedModes.remove("QUANTUM");
                     for (var call : flattened) {
@@ -1255,6 +1248,39 @@ public class SppDomain {
             for (List<IServiceBodyStatement> children : statementChildren(statement))
                 validateDeclaredTransactionGroups(scenario, children, statement instanceof TransactionBlock group ? group.getDeclaredMode() : inheritedMode, errors);
         }
+    }
+
+    /** Scan backwards so each calculation can name a reachable later update in the same transaction. */
+    private SppServiceCall validateQuantumOrder(SppScenario scenario, List<IServiceBodyStatement> statements,
+                                               SppServiceCall nextQuantum, List<String> errors) {
+        if (statements == null) return nextQuantum;
+        for (var statement : statements.reversed()) {
+            if (statement instanceof TransactionBlock nested && "REQUIRES_NEW".equals(nested.getPropagation())) continue;
+            // Each alternative sees the common continuation, never the calls in a sibling branch.
+            var continuation = nextQuantum;
+            for (var branch : statementChildren(statement)) {
+                var first = validateQuantumOrder(scenario, branch, continuation, errors);
+                if (first != continuation) nextQuantum = first;
+            }
+            if (!(statement instanceof SppServiceCall call) || call.getCallee() == null) continue;
+            var callee = call.getCallee();
+            if (callee.getServiceType() == IConstance.ServiceType.update && isQuantumUpdate(callee)) {
+                nextQuantum = call;
+            } else if (nextQuantum != null && callee.getServiceType() == IConstance.ServiceType.calculate) {
+                errors.add((call.sourceLocation == null ? "" : call.sourceLocation + " ")
+                        + "[SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION] Scenario " + scenario.getFuncName()
+                        + " calls calculate " + callee.getFuncName() + " before quantum update "
+                        + nextQuantum.getCallee().getFuncName() + " in the same transaction. Quantum input preparation "
+                        + "must be outside the transaction. Run other calculations after the last quantum update.");
+            }
+        }
+        return nextQuantum;
+    }
+
+    private boolean isQuantumUpdate(SppService callee) {
+        var implementation = callee;
+        while (implementation.getLocalServiceProvider() != null) implementation = implementation.getLocalServiceProvider();
+        return callee.isQuantumService() || implementation.isQuantumService() || "QUANTUM".equals(callee.getTransactionModeName());
     }
 
     private boolean containsIndependentBoundary(List<IServiceBodyStatement> statements) {
@@ -1299,11 +1325,7 @@ public class SppDomain {
             else {
                 var callee = call.getCallee();
                 if (callee.getServiceType() == IConstance.ServiceType.calculate) continue;
-                if (callee.getServiceType() != IConstance.ServiceType.update || callee.isQuantumService()
-                        || "QUANTUM".equals(callee.getTransactionModeName())) return false;
-                var implementation = callee;
-                while (implementation.getLocalServiceProvider() != null) implementation = implementation.getLocalServiceProvider();
-                if (implementation.isQuantumService()) return false;
+                if (callee.getServiceType() != IConstance.ServiceType.update || isQuantumUpdate(callee)) return false;
             }
         }
         return true;

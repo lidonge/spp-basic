@@ -7,8 +7,8 @@ import java.nio.file.Path;
 import java.util.*;
 
 final class DiagnosticReport {
-    private static final java.util.regex.Pattern APP_CODE = java.util.regex.Pattern.compile(
-            "^\\[(APP_I18N_[A-Z_]+)\\] (.*)$");
+    private static final java.util.regex.Pattern DIAGNOSTIC_CODE = java.util.regex.Pattern.compile(
+            "^\\[(APP_I18N_[A-Z_]+|SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION)\\] (.*)$");
 
     private final Path snapshot;
     private final List<RepairDiagnostic> diagnostics = new ArrayList<>();
@@ -60,7 +60,7 @@ final class DiagnosticReport {
     }
 
     private void addError(String fallback, String file, int line, int column, String detail, String hint) {
-        var code = APP_CODE.matcher(detail);
+        var code = DIAGNOSTIC_CODE.matcher(detail);
         if (code.matches()) add(RepairDiagnostic.error(code.group(1), file, line, column, code.group(2), hint));
         else add(RepairDiagnostic.error(fallback, file, line, column, detail, hint));
     }

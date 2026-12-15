@@ -162,6 +162,9 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - `a -> b : x` is the **only** way to change a quantum field; `=`, `+=`, `++` on one is a compile error (`P0-a`).
 - `->` is legal **only inside a `quantum update`**: not in a calculate (`QUANTUM_TRANSFER_IN_CALCULATE`), not in a scenario (syntax error). A calculate computes
   the amounts into facts; the quantum update moves them; the scenario calls it inside `transaction { }`.
+- Keep the transaction short. Compute inputs before entering it. On each path through a transaction, a `calculate` may run only after the last
+  `quantum update` (`SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION`). Query reads may precede the update. For example,
+  `price; transaction { move bounds { origin.cash: [0, null]; }; summarize; }` prepares the amount outside and calculates the summary inside.
 - Multi-leg = several transfers, one per line (see the domain above). There is no multi-leg syntax.
 - **One update is one command; every read sees the positions as they were when it started.** A quantum amount that reads a quantum field (`dest.cash -> origin.hold : dest.cash`) reads the value the position held when the update began, whatever the statement order: an earlier transfer of the same update does not change what a later one reads (by design, so the whole update nets as one atomic group and bounds are checked once on the net result; the store evaluates it in its locked step). To act on the result of a transfer, read it after the update, in the scenario or a later update.
 - Every debited position needs a call-site bound: `bounds { origin.cash: [0, null]; }` (`[null, null]` = unlimited), else `SPP_QUANTUM_BOUND_REQUIRED`.
