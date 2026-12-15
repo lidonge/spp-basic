@@ -4,6 +4,8 @@
 
 A transaction cannot run a `calculate` service on a path that later calls a `quantum update`. Preparing inputs inside the transaction keeps it open longer. The diagnostic names the calculation and a later update on the same path.
 
+During migration this is a warning by default. Use CLI `--strict` or `-Dspp.lint.strict=true` to treat it as an error.
+
 ## Example
 
 Move input preparation before the transaction. Keep calculations that use the result after the last quantum update.

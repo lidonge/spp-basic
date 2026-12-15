@@ -14421,7 +14421,7 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
         assertTrue(com.servpp.lang.lint.DiagnosticPages.explain("SPP_QUANTUM_LOOP_ENDPOINT").isPresent());
     }
 
-    private List<String> quantumOrderErrors(String body) throws Exception {
+    private SppDomain quantumOrderDomain(String body) throws Exception {
         return compileDomain("""
                 domain ledger;
                 Entity Wallet { String code; quantum long cash; quantum long held; }
@@ -14435,20 +14435,23 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
                 quantumStore ledgerStore { attribute Wallet.cash; attribute Wallet.held; }
                 scope { local { readWallet;
                     quantum resource(funds, Wallet.cash, Wallet.held) move; } }
-                """).validateAppDeclarations();
+                """);
     }
 
     @Test
-    public void quantumOrderRejectsCalculationBeforeAnyLaterQuantumUpdate() throws Exception {
+    public void quantumOrderReportsCalculationBeforeAnyLaterQuantumUpdate() throws Exception {
         String move = "move bounds { wallet.cash: [0, null]; };";
         for (String body : List.of("price; " + move, move + " price; " + move,
                 "if (slip.amount > 0) { price; } " + move,
                 "serial { price; } if (slip.amount > 0) { " + move + " }",
                 "transaction { price; } " + move,
                 "transaction REQUIRES_NEW { price; " + move + " }")) {
-            var errors = quantumOrderErrors("transaction { " + body + " }");
-            assertEquals(errors.toString(), 1, errors.size());
-            String message = errors.get(0);
+            var domain = quantumOrderDomain("transaction { " + body + " }");
+            var errors = domain.validateAppDeclarations();
+            assertTrue(errors.toString(), errors.isEmpty());
+            var warnings = domain.migrationWarnings();
+            assertEquals(warnings.toString(), 1, warnings.size());
+            String message = warnings.get(0);
             assertTrue(message, message.contains("[SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION]")
                     && message.contains("Scenario settle") && message.contains("calculate price")
                     && message.contains("quantum update move"));
@@ -14464,7 +14467,9 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
                 "transaction { if (slip.amount > 0) { price; } else { " + move + " } }",
                 "transaction { price; } transaction { " + move + " }",
                 "transaction { price; transaction REQUIRES_NEW { " + move + " } }")) {
-            var errors = quantumOrderErrors(body);
+            var domain = quantumOrderDomain(body);
+            var errors = domain.validateAppDeclarations();
+            assertTrue(domain.migrationWarnings().toString(), domain.migrationWarnings().isEmpty());
             assertTrue(errors.toString(), errors.isEmpty());
         }
     }

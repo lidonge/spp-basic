@@ -1267,11 +1267,14 @@ public class SppDomain {
             if (callee.getServiceType() == IConstance.ServiceType.update && isQuantumUpdate(callee)) {
                 nextQuantum = call;
             } else if (nextQuantum != null && callee.getServiceType() == IConstance.ServiceType.calculate) {
-                errors.add((call.sourceLocation == null ? "" : call.sourceLocation + " ")
-                        + "[SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION] Scenario " + scenario.getFuncName()
+                String location = call.sourceLocation == null ? "" : call.sourceLocation + " ";
+                String code = "[SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION] ";
+                String message = "Scenario " + scenario.getFuncName()
                         + " calls calculate " + callee.getFuncName() + " before quantum update "
                         + nextQuantum.getCallee().getFuncName() + " in the same transaction. Quantum input preparation "
-                        + "must be outside the transaction. Run other calculations after the last quantum update.");
+                        + "must be outside the transaction. Run other calculations after the last quantum update.";
+                if (Boolean.getBoolean("spp.lint.strict")) errors.add(location + code + message);
+                else migrationWarnings.add(code + location + message);
             }
         }
         return nextQuantum;
