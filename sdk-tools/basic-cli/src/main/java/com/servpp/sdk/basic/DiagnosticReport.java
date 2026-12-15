@@ -16,6 +16,10 @@ final class DiagnosticReport {
 
     DiagnosticReport(Path snapshot) { this.snapshot = snapshot; }
 
+    boolean hasErrors() {
+        return diagnostics.stream().anyMatch(d -> "error".equals(d.severity()));
+    }
+
     void add(RepairDiagnostic diagnostic) {
         String prefix = snapshot.toString() + java.io.File.separator;
         String file = diagnostic.file();
@@ -51,11 +55,11 @@ final class DiagnosticReport {
         }
         // A single wrapper follows lexer/parser callbacks. A multiline validator
         // failure can contain independent unlocated errors alongside located ones.
-        if (!message.contains("\n") && diagnostics.stream().anyMatch(d -> d.severity().equals("error"))) return;
+        if (!message.contains("\n") && hasErrors()) return;
         for (String entry : unlocated)
             addError("SPP_COMPILATION_FAILED", "", 0, 0, entry,
                     "Correct the reported compiler validation failure and run check again.");
-        if (diagnostics.stream().noneMatch(d -> d.severity().equals("error")))
+        if (!hasErrors())
             add(RepairDiagnostic.error("SPP_COMPILATION_FAILED", "", 0, 0, message, "Review the compiler validation failure."));
     }
 
@@ -74,6 +78,6 @@ final class DiagnosticReport {
             if (!hashes.containsKey(edit.path())) hashes.put(edit.path(), SourceSnapshot.hash(snapshot.resolve(edit.path())));
         }
         new ObjectMapper().writeValue(destination.toFile(), Map.of("diagnostics", sorted, "hashes", hashes,
-                "failed", failed || sorted.stream().anyMatch(d -> d.severity().equals("error"))));
+                "failed", failed || hasErrors()));
     }
 }

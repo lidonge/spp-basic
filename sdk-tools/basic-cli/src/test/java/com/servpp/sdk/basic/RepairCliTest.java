@@ -105,6 +105,7 @@ public class RepairCliTest {
         assertTrue(validation.toString(), validation.isSuccess());
         assertEquals("info", diagnostic.path("severity").asText());
         assertEquals("entry.spp", diagnostic.path("file").asText());
+        assertEquals(0, cli("check", "--source", root.toString(), "--format", "text").status);
     }
 
     @Test public void fieldCopyRunIsAWarningByDefaultAndAnErrorInStrictMode() throws Exception {
@@ -129,6 +130,8 @@ public class RepairCliTest {
         var error = cli("check", "--strict", "--source", root.toString(), "--format", "json");
         assertNotEquals(error.stdout, 0, error.status);
         assertTrue(error.stdout, error.stdout.contains("\"code\":\"" + code + "\",\"severity\":\"error\""));
+        assertEquals(0, cli("check", "--source", root.toString(), "--format", "text").status);
+        assertNotEquals(0, cli("check", "--strict", "--source", root.toString(), "--format", "text").status);
         var page = cli("explain", code);
         assertEquals(page.stdout, 0, page.status);
         assertTrue(page.stdout, page.stdout.contains("mapsame") && page.stdout.contains("snapshot(before"));
@@ -199,6 +202,39 @@ public class RepairCliTest {
         assertEquals("ledger.spp", diagnostic.path("file").asText());
         assertEquals(8, diagnostic.path("line").intValue());
         return diagnostic;
+    }
+
+    @Test public void reportedSemanticErrorFailsCheckInBothFormats() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Files.writeString(root.resolve("example.spp"), """
+                domain example;
+                Role Source { int units; }
+                Role View { Source component; }
+                take Source as View { Source component = other; }
+                """);
+        assertNotEquals(0, cli("check", "--source", root.toString()).status);
+        assertNotEquals(0, cli("check", "--source", root.toString(), "--format", "text").status);
+        var json = cli("check", "--source", root.toString(), "--format", "json");
+        assertNotEquals(0, json.status);
+        assertTrue(json.stdout, json.stdout.contains("\"severity\":\"error\"")
+                && json.stdout.contains("Participant mapping must name a declared performer of the same type."));
+    }
+
+    @Test public void defaultServiceNameConflictFailsCheckInBothFormats() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Files.writeString(root.resolve("example.spp"), """
+                domain example;
+                Entity Widget { String code; }
+                Role CreateWidget { String label; }
+                """);
+        assertNotEquals(0, cli("check", "--source", root.toString(), "--format", "text").status);
+        var json = cli("check", "--source", root.toString(), "--format", "json");
+        assertNotEquals(0, json.status);
+        var diagnostic = new ObjectMapper().readTree(json.stdout.lines()
+                .filter(line -> line.contains("conflicts with a default service")).findFirst().orElseThrow());
+        assertEquals("error", diagnostic.path("severity").asText());
+        assertEquals("example.spp", diagnostic.path("file").asText());
+        assertEquals(3, diagnostic.path("line").asInt());
     }
 
     @Test public void syntaxFailureCarriesOriginalLocation() throws Exception {

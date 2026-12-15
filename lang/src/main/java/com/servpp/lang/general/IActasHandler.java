@@ -60,21 +60,18 @@ public interface IActasHandler extends ICompilationUnitHandler {
         var names = ctx.getTokens(SppParser.Identifier);
         String roleName = names.get(names.size()-2).getText();
         String entityName = names.get(names.size()-1).getText();
-//        System.out.println(type + "," +roleName+"," +entityName);
-
-        SppVarMaker<SppClass, String> maker = (cls, name) ->{return new SppRoleField(cls,name);};
-        String err = generateField(type,roleName,maker);
-        SppRoleField roleField = (SppRoleField) ((SppRoleMapper) getSppDomain().getCurrentClass()).getField(roleName);
-        roleField.setEntityName(entityName);
-        if (ctx.entitytype() != null) {
-            SppRoleMapper mapper = (SppRoleMapper) getSppDomain().getCurrentClass();
+        var mapper = (SppRoleMapper) getSppDomain().getCurrentClass();
+        String error = generateField(type, roleName, (cls, name) -> new SppRoleField(cls, name, entityName));
+        logSppError(ctx, error);
+        if (error != null) return;
+        // Date and enum names can parse as entitytype. Check the resolved type to identify participants.
+        if (mapper.getField(roleName).getType() instanceof SppClass mappedType && mappedType.getType() != null) {
             if (!type.equals(entityName) || mapper.getEntities().stream().noneMatch(p -> p.getName().equals(entityName)))
                 logSppError(ctx, "Participant mapping must name a declared performer of the same type.");
             SppClass role = mapper.getRole();
             if (role.getField(roleName) != null && !role.getField(roleName).getType().getName().equals(type))
                 logSppError(ctx, "Participant mapping must match the role field type.");
         }
-        logSppError(ctx,err);
     }
     default void exitMapfield(SppParser.MapfieldContext ctx){
 

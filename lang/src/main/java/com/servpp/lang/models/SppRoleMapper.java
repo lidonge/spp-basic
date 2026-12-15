@@ -7,6 +7,7 @@ import com.servpp.lang.general.expr.BusinessCalculationCompiler;
 import com.servpp.lang.models.app.expr.BusinessCalculationValidator;
 import com.servpp.lang.models.app.expr.IExpression;
 import com.servpp.lang.models.app.expr.NumericJavaRenderer;
+import com.servpp.lang.models.app.expr.Reference;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -35,6 +36,18 @@ public class SppRoleMapper extends SppService{
 
     public boolean hasExpression(String target) { return expressions.containsKey(target); }
     SppClass valueSource() { return declaredPerformers.size() == 1 ? declaredPerformers.getFirst() : null; }
+
+    /** A read key can use a take expression that directly references a source field. */
+    String expressionSourcePath(String target, SppDomain domain) {
+        var expression = expressions.get(target);
+        while (expression instanceof SppParser.ParenthesesExprContext parentheses) expression = parentheses.expression();
+        if (!(expression instanceof SppParser.PrimExprContext primary)
+                || primary.primaryExpr().primaryExprQualified() == null || valueSource() == null) return null;
+        String sourcePrefix = "$sppTakeSource.";
+        var value = compileExpression(expression, domain, "$sppTakeSource");
+        return value instanceof Reference reference && reference.getValue().startsWith(sourcePrefix)
+                ? reference.getValue().substring(sourcePrefix.length()) : null;
+    }
 
     public static SppRoleMapper valueMapping(SppDomain domain, SppCompilationUnit source, SppCompilationUnit target) {
         if (domain == null || source == target) return null;

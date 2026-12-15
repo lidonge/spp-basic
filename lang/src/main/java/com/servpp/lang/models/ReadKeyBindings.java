@@ -207,7 +207,7 @@ final class ReadKeyBindings {
         for (String key : keys) {
             Set<String> fields = new LinkedHashSet<>();
             for (var chain : chains) {
-                String field = mappedPath(chain, key, unique);
+                String field = mappedPath(domain, chain, key, unique);
                 if (field != null && toSource.containsKey(chain)) field = toSource.get(chain).get(field);
                 if (field != null && scalarField(performer, field) != null
                         && (!constant || field.equals(parts[1]))) fields.add(field);
@@ -221,7 +221,7 @@ final class ReadKeyBindings {
                 for (var roleField : performer.getSppFieldList()) {
                     String field = roleField.getName();
                     if (constant && !field.equals(parts[1])) continue;
-                    if (key.equals(mappedPath(chain, field, true))) fields.add(roleField.getName());
+                    if (key.equals(mappedPath(domain, chain, field, true))) fields.add(roleField.getName());
                 }
             }
             for (String field : fields) {
@@ -291,22 +291,25 @@ final class ReadKeyBindings {
         return chains;
     }
 
-    private static String mappedPath(List<TakeStep> chain, String path, boolean declaredOnly) {
+    private static String mappedPath(SppDomain domain, List<TakeStep> chain, String path, boolean declaredOnly) {
         for (var step : chain) {
             String root = path.split("\\.", 2)[0];
             if (declaredOnly && !step.mapper().isMapSame() && !step.mapper().isTakeAll()
-                    && step.mapper().getField(root) == null) return null;
-            path = step.performerPath(path);
+                    && step.mapper().getField(root) == null && !step.mapper().hasExpression(root)) return null;
+            path = step.performerPath(domain, path);
             if (path == null) break;
         }
         return path;
     }
 
     private record TakeStep(SppRoleMapper mapper, SppClass performer) {
-        String performerPath(String rolePath) {
+        String performerPath(SppDomain domain, String rolePath) {
             String[] parts = rolePath.split("\\.", 2);
             String source = parts[0];
-            if (mapper.getField(source) instanceof SppRoleField mapping) {
+            if (mapper.hasExpression(source)) {
+                source = mapper.expressionSourcePath(source, domain);
+                if (source == null) return null;
+            } else if (mapper.getField(source) instanceof SppRoleField mapping) {
                 if (mapping.getType() instanceof SppClass && performer.getName().equals(mapping.getEntityName())) {
                     return parts.length == 2 && scalarField(performer, parts[1]) != null ? parts[1] : null;
                 }

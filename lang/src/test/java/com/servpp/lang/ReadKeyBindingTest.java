@@ -5,6 +5,7 @@ import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppProject;
 import com.servpp.lang.models.SppScenario;
 import com.servpp.lang.models.SppServiceCall;
+import com.servpp.lang.lint.CompilerDiagnostics;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
@@ -98,6 +99,67 @@ public class ReadKeyBindingTest {
         var block = (ExecuteBlock) scene.getServiceBody().getSppServiceCallList().get(0);
         var call = (SppServiceCall) block.getExecuteCallList().get(0);
         assertEquals("outer.getExternal()", call.getBoundReadKeys().get(1).value());
+    }
+
+    @Test public void typedValueMappingsBindCompositeKey() throws Exception {
+        var domain = compileDatedLookup("""
+                mapsame;
+                Date effectiveOn = requestedOn;
+                decimal amount = requestedAmount;
+                boolean enabled = requestedEnabled;
+                State state = requestedState;
+                """);
+        assertDatedKey(domain);
+    }
+
+    @Test public void untypedRenameOverridesTheSameNamedSourceField() throws Exception {
+        assertDatedKey(compileDatedLookup("mapsame; effectiveOn = requestedOn;"));
+    }
+
+    @Test public void computedMappingDoesNotFallBackToTheSameNamedSourceField() throws Exception {
+        assertDiagnostic(compileDatedLookup("mapsame; code = \"fixed\";"), "missing source for code");
+    }
+
+    private SppDomain compileDatedLookup(String mappings) throws Exception {
+        var project = new SppProject();
+        var spp = temporary.newFile("datesample.spp");
+        Files.writeString(spp.toPath(), """
+                domain datesample;
+                Enum State { PENDING, COMPLETE }
+                Entity Selection {
+                    String code; Date effectiveOn; Date requestedOn;
+                    decimal(8,2) requestedAmount; boolean requestedEnabled; State requestedState;
+                }
+                Entity Entry {
+                    String code; Date effectiveOn; decimal(8,2) amount; boolean enabled; State state;
+                }
+                take Selection as Entry { %s }
+                readonly Scenario lookup(Selection, Entry) { findEntry by selection; }
+                """.formatted(mappings));
+        try (var diagnostics = CompilerDiagnostics.observeErrors(d -> fail(d.message()))) {
+            new SppCompiler(spp, project).compile();
+        }
+        var app = temporary.newFile("datesample.app");
+        Files.writeString(app.toPath(), """
+                domain datesample;
+                tables entities {
+                    table SELECTION(Selection) { primarykey(Selection.code); }
+                    table ENTRY(Entry) { primarykey(Entry.code, Entry.effectiveOn); }
+                }
+                """);
+        new AppCompiler(app, project).compile();
+        return project.getDomain("datesample");
+    }
+
+    private void assertDatedKey(SppDomain domain) {
+        assertEquals(List.of(), domain.validateAppDeclarations());
+        var scene = (SppScenario) domain.getSppClass("Lookup");
+        var block = (ExecuteBlock) scene.getServiceBody().getSppServiceCallList().getFirst();
+        var call = (SppServiceCall) block.getExecuteCallList().getFirst();
+        assertEquals(List.of("Entry.code", "Entry.effectiveOn"),
+                call.getBoundReadKeys().stream().map(SppServiceCall.BoundReadKey::target).toList());
+        assertEquals(List.of("Selection.getCode()", "Selection.getRequestedOn()"),
+                call.getBoundReadKeys().stream().map(SppServiceCall.BoundReadKey::value).toList());
     }
 
     @Test public void uniqueAcceptsPartialKeysAndMappedNonKeyFields() throws Exception {

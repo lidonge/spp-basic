@@ -6,6 +6,7 @@ import com.servpp.sdk.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.generator.GeneratorUtil;
+import com.servpp.lang.lint.CompilerDiagnostics;
 import java.nio.file.*;
 import java.util.Map;
 
@@ -40,7 +41,8 @@ public final class BasicCompilerWorker {
             boolean structured = request.path("diagnostics").asBoolean();
             var diagnostics = new DiagnosticReport(snapshot);
             try(var resources=SourceSnapshot.resources(source,snapshot,assets);
-                var errors=com.servpp.lang.lint.CompilerDiagnostics.observe(structured ? diagnostics::add : null)) {
+                var errors = structured ? CompilerDiagnostics.observe(diagnostics::add)
+                        : CompilerDiagnostics.observeErrors(diagnostics::add)) {
                 if (spring || ts) {
                     var parsed = GeneratorUtil.compileProject(snapshot.toFile(),
                             request.path("profile").isNull() ? null : request.path("profile").asText());
@@ -80,6 +82,7 @@ public final class BasicCompilerWorker {
                 diagnostics.failed(failure);
             }
             if (structured) diagnostics.write(staging.resolve(".diagnostics.json"));
+            else if (diagnostics.hasErrors()) throw new org.apache.maven.plugin.MojoFailureException("Compiler reported errors.");
             SourceSnapshot.remove(snapshot);if(Files.exists(assets))SourceSnapshot.remove(assets);
             if(operation.equals("generate") && !spring && !ts) {
                 new JavaProjectWriter().write(staging,basePackage);

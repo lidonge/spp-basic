@@ -4,6 +4,8 @@ import com.servpp.ILogable;
 import com.servpp.lang.general.IConstance;
 import com.servpp.lang.general.ISppErrorLogger;
 import com.servpp.lang.general.NameUtil;
+import com.servpp.lang.lint.CompilerDiagnostics;
+import com.servpp.lang.lint.RepairDiagnostic;
 import com.servpp.lang.models.app.*;
 import org.antlr.v4.runtime.ParserRuleContext;
 
@@ -11050,7 +11052,12 @@ public class SppDomain {
             sppService.addLocalVar(participant);
             return sppService;
         }else{
-            logger.getLogger().error("The unit {} conflict with default service of entity {}.", serviceName, sppClass.getName());
+            String message = "The declaration " + serviceName + " conflicts with a default service of " + sppClass.getName() + ".";
+            var source = sourceOf(sppCompilationUnit);
+            CompilerDiagnostics.report(RepairDiagnostic.error("SPP_SEMANTIC_ERROR",
+                    source == null ? "" : source.file(), source == null ? 0 : source.line(),
+                    source == null ? 0 : source.column(), message, "Rename the conflicting declaration."));
+            logger.getLogger().error(message);
         }
         return null;
     }
