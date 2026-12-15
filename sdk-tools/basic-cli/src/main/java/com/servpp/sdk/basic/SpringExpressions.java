@@ -36,20 +36,31 @@ final class SpringExpressions {
     private final Map<String, String> aliases;
     private final Set<String> prefabParameters;
     private final boolean collectionSettlement;
+    private final String boundMember;
 
     SpringExpressions(SppService service, Map<String, String> aliases) {
         this(service, aliases, null, false);
     }
 
     private SpringExpressions(SppService service, Map<String, String> aliases, Set<String> prefabParameters, boolean collectionSettlement) {
+        this(service, aliases, prefabParameters, collectionSettlement, null);
+    }
+
+    private SpringExpressions(SppService service, Map<String, String> aliases, Set<String> prefabParameters,
+                              boolean collectionSettlement, String boundMember) {
         this.service = service;
         this.aliases = aliases;
         this.prefabParameters = prefabParameters;
         this.collectionSettlement = collectionSettlement;
+        this.boundMember = boundMember;
     }
 
     static SpringExpressions collectionSettlement(SppService service) {
-        return new SpringExpressions(service, Map.of(), null, true);
+        return collectionSettlement(service, Map.of());
+    }
+
+    static SpringExpressions collectionSettlement(SppService service, Map<String, String> aliases) {
+        return new SpringExpressions(service, aliases, null, true);
     }
 
     static String prefabBody(SppService context, SppPrefab prefab) throws CompilationException {
@@ -219,6 +230,10 @@ final class SpringExpressions {
 
     String bound(IExpression expression) throws CompilationException {
         return expression == null || isNull(expression) ? "null" : decimal(expression);
+    }
+
+    String memberBound(IExpression expression, String member) throws CompilationException {
+        return new SpringExpressions(service, aliases, prefabParameters, collectionSettlement, member).bound(expression);
     }
 
     String value(IExpression expression) throws CompilationException {
@@ -563,6 +578,8 @@ final class SpringExpressions {
 
     private String path(Reference reference, boolean setter) throws CompilationException {
         var resolved = field(reference);
+        if (reference instanceof CalculationReference ref && ref.boundMemberField != null && boundMember != null)
+            return boundMember + ".get" + upper(identifier(ref.boundMemberField.getName())) + "()";
         if (collectionSettlement && resolved instanceof com.servpp.lang.models.SppField fact && fact.isQuantum())
             throw unsupported("balance-dependent collection quantum transfer at " + reference.getValue()
                     + " in " + service.getFuncName());
@@ -630,6 +647,7 @@ final class SpringExpressions {
 
     private SppLocalVar field(Reference reference) throws CompilationException {
         if (reference instanceof CalculationReference ref) {
+            if (ref.boundMemberField != null && boundMember != null) return ref.boundMemberField;
             if (ref.filterReceiver != null && ref.field != null && ref.textMember == null && ref.dateMember == null) return ref.field;
             if ((ref.textMember != null || ref.dateMember != null) && ref.field != null) return ref.field;
             if (ref.filterReceiver != null || ref.textMember != null || ref.dateMember != null)

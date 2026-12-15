@@ -1,10 +1,14 @@
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -22,6 +26,7 @@ public final class SppScalarSettlement {
         private final BiFunction<BigDecimal, Bounds, Integer> debit;
         private final BiFunction<BigDecimal, Bounds, Integer> credit;
         private final Consumer<BigDecimal> hydrate;
+        private Map<Object, Consumer<BigDecimal>> memberHydrators;
         private BigDecimal balance;
         private BigDecimal movement = BigDecimal.ZERO;
         private boolean used;
@@ -37,10 +42,26 @@ public final class SppScalarSettlement {
             this.credit = credit;
             this.hydrate = hydrate;
         }
+
+        private void hydrate(BigDecimal value) {
+            if (memberHydrators == null) hydrate.accept(value);
+            else memberHydrators.values().forEach(consumer -> consumer.accept(value));
+        }
     }
 
     private final Map<Key, Position> positions = new LinkedHashMap<>();
     private final List<Runnable> journal = new ArrayList<>();
+
+    public static String compositeKey(Object... values) {
+        // Use the same object ID encoding as the native transfer journal.
+        var encoder = Base64.getUrlEncoder().withoutPadding();
+        var key = new StringJoiner(".", "spp-composite:", "");
+        for (Object value : values) {
+            if (value == null) throw BusinessException.executionFailure("QUANTUM_IDENTITY_REQUIRED");
+            key.add(encoder.encodeToString(value.toString().getBytes(StandardCharsets.UTF_8)));
+        }
+        return key.toString();
+    }
 
     public Position include(String table, Object key, String attribute, int scale, Bounds bounds,
                             Supplier<BigDecimal> lock, BiFunction<BigDecimal, Bounds, Integer> debit,
@@ -53,11 +74,25 @@ public final class SppScalarSettlement {
         return position;
     }
 
+    public Position includeMember(Object member, String table, Object key, String attribute, int scale, Bounds bounds,
+                                  Supplier<BigDecimal> lock, BiFunction<BigDecimal, Bounds, Integer> debit,
+                                  BiFunction<BigDecimal, Bounds, Integer> credit, Consumer<BigDecimal> hydrate) {
+        if (key == null) throw BusinessException.executionFailure("QUANTUM_IDENTITY_REQUIRED");
+        var identity = new Key(table, key, attribute);
+        var position = positions.computeIfAbsent(identity,
+                unused -> new Position(identity, scale, bounds, lock, debit, credit, hydrate));
+        if (!position.bounds.equals(bounds))
+            throw BusinessException.executionFailure("QUANTUM_DUPLICATE_POSITION");
+        if (position.memberHydrators == null) position.memberHydrators = new IdentityHashMap<>();
+        position.memberHydrators.putIfAbsent(member, hydrate);
+        return position;
+    }
+
     public void lock() {
         for (var position : ordered()) {
             position.balance = position.lock.get();
             if (position.balance == null) throw new BusinessException("PERSISTENCE_NOT_FOUND");
-            position.hydrate.accept(position.balance);
+            position.hydrate(position.balance);
         }
     }
 
@@ -90,7 +125,7 @@ public final class SppScalarSettlement {
                 throw BusinessException.executionFailure("QUANTUM_GUARD_MISMATCH");
         }
         journal.forEach(Runnable::run);
-        ordered.forEach(position -> position.hydrate.accept(position.balance.add(position.movement)));
+        ordered.forEach(position -> position.hydrate(position.balance.add(position.movement)));
     }
 
     private List<Position> ordered() {

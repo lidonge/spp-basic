@@ -88,6 +88,121 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void settlesRepeatedCollectionLegsWithMemberBounds() throws Exception {
+        Path source = temporary.newFolder("collection-settlement").toPath();
+        Files.writeString(source.resolve("settlement.spp"), """
+                domain settlement;
+                Entity Account short account, accounts {
+                    String accountKey;
+                    int ledger;
+                    long floor;
+                    quantum long balance;
+                }
+                Role Leg {
+                    String sourceKey;
+                    int sourceLedger;
+                    String destinationKey;
+                    int destinationLedger;
+                    long amount;
+                }
+                Contract Posting {
+                    Leg[] legs;
+                }
+                quantum update move(Posting, Account[]) {
+                    for (Leg leg : posting.legs) {
+                        Account source = accounts[accountKey == leg.sourceKey && ledger == leg.sourceLedger].one;
+                        Account destination = accounts[accountKey == leg.destinationKey && ledger == leg.destinationLedger].one;
+                        source.balance -> destination.balance : leg.amount;
+                    }
+                }
+                Scenario post(Posting, Account[]) {
+                    transaction { move bounds { accounts.balance: [accounts.floor, null]; }; }
+                }
+                """);
+        Files.writeString(source.resolve("settlement.app"), """
+                domain settlement;
+                application settlementApp {
+                    environment develop {
+                        deploy settlement;
+                        transactions { mode: LOCAL; resource: localDatabase; }
+                    }
+                }
+                tables entities { table ACCOUNTS(Account) { primarykey(Account.accountKey, Account.ledger); } }
+                scope { local { move; post; } }
+                """);
+        Files.writeString(source.resolve("settlement.phy"), """
+                domain settlement;
+                phy {
+                    repository records {
+                        adapter jdbcObjectRepository;
+                        config default = true;
+                        config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:spring_collection;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                        config table = "records";
+                    }
+                    backend database {
+                        adapter localJdbc;
+                        at localDatabase;
+                        repository records;
+                        quantumStore balances;
+                        config datasourceUrl = "jdbc:h2:mem:spring_collection;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                    }
+                    quantumStore balances {
+                        adapter jdbcQuantum;
+                        config datasourceUrl = "jdbc:h2:mem:spring_collection;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+                        config journalTable = "transfer_journal";
+                        config valueTable = "transfer_values";
+                    }
+                }
+                """);
+        Files.writeString(source.resolve("settlement.spptest"), """
+                domain settlement;
+                application settlementApp;
+                fixture balances {
+                    given Account "spp-composite:QQ.MQ" { balance = 4294967300 }
+                    given Account "spp-composite:Qg.Mg" { balance = 0 }
+                }
+                test "Repeated legs update and journal the same positions" scenario post {
+                    use balances;
+                    request {
+                        posting = { legs = [{ sourceKey = "A"; sourceLedger = 1; destinationKey = "B"; destinationLedger = 2; amount = 4294967296 },
+                                            { sourceKey = "B"; sourceLedger = 2; destinationKey = "A"; destinationLedger = 1; amount = 1 }] };
+                        accounts = [{ accountKey = "B"; ledger = 2; floor = 0 }, { accountKey = "A"; ledger = 1; floor = 5 }];
+                    }
+                    expect accepted;
+                    expect Account "spp-composite:QQ.MQ".balance == 5;
+                    expect Account "spp-composite:Qg.Mg".balance == 4294967295;
+                    expect journal count 2;
+                    expect transfer Account "spp-composite:QQ.MQ".balance -> Account "spp-composite:Qg.Mg".balance : 4294967296;
+                    expect transfer Account "spp-composite:Qg.Mg".balance -> Account "spp-composite:QQ.MQ".balance : 1;
+                }
+                test "A member floor rejects all legs and leaves the journal empty" scenario post {
+                    use balances;
+                    request {
+                        posting = { legs = [{ sourceKey = "A"; sourceLedger = 1; destinationKey = "B"; destinationLedger = 2; amount = 4294967296 },
+                                            { sourceKey = "B"; sourceLedger = 2; destinationKey = "A"; destinationLedger = 1; amount = 1 }] };
+                        accounts = [{ accountKey = "B"; ledger = 2; floor = 0 }, { accountKey = "A"; ledger = 1; floor = 6 }];
+                    }
+                    expect rejected QUANTUM_BOUND_REJECTED;
+                    expect Account "spp-composite:QQ.MQ".balance == 4294967300;
+                    expect Account "spp-composite:Qg.Mg".balance == 0;
+                    expect journal count 0;
+                }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("settlement");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        String service = Files.readString(output.resolve("src/main/java/com/servpp/generated/settlement/PostSettlement.java"));
+        assertTrue(service.contains(".includeMember("));
+        assertTrue(service.contains(".compositeKey("));
+        assertTrue(service.contains(".getFloor()"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void omitsOnlyUnsupportedTestsWhenTheCliPropertyIsEnabled() throws Exception {
         Path source = temporary.newFolder("scoped").toPath();
         for (String name : List.of("scoped.spp", "scoped.app", "scoped.phy", "scoped.spptest")) {
@@ -693,6 +808,7 @@ public class SpringTargetTest {
                     String detail;
                     EntryState state;
                     Evidence[] evidence;
+                    long[] amounts;
                 }
                 atomic query listEntries(key Agreement, Entry[]);
                 readonly Scenario readEntries(Agreement, Entry[]) { listEntries; }
@@ -748,7 +864,7 @@ public class SpringTargetTest {
                     expect accepted;
                     request addEntry { entry = { agreement = { agreementId = "A" }; slot = 2; detail = "second" } }
                     expect accepted;
-                    request addEntry { entry = { agreement = { agreementId = "A" }; slot = 1; detail = "first"; state = "posted"; evidence = [{ comment = "saved" }] } }
+                    request addEntry { entry = { agreement = { agreementId = "A" }; slot = 1; detail = "first"; state = "posted"; evidence = [{ comment = "saved" }]; amounts = [4294967296, -7] } }
                     expect accepted;
                     request addEntry { entry = { agreement = { agreementId = "B" }; slot = 1; detail = "other" } }
                     expect accepted;
@@ -758,6 +874,8 @@ public class SpringTargetTest {
                     expect reply.entrys[0].agreement.agreementId == "A";
                     expect reply.entrys[0].state == "posted";
                     expect reply.entrys[0].evidence[0].comment == "saved";
+                    expect reply.entrys[0].amounts[0] == 4294967296;
+                    expect reply.entrys[0].amounts[1] == -7;
                     expect reply.entrys[1].detail == "second";
                     expect reply.entrys.size == 2;
                 }
@@ -768,6 +886,7 @@ public class SpringTargetTest {
         String mapper = Files.readString(output.resolve("src/main/resources/mappers/EntryMapper.xml"));
         assertTrue(mapper.contains("LEFT JOIN"));
         assertTrue(mapper.contains("ORDER BY r."));
+        assertTrue(mapper.contains("long$ArrayJsonHandler"));
         assertTrue(Files.readString(output.resolve("src/main/resources/schema.sql")).contains("PRIMARY KEY ("));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
