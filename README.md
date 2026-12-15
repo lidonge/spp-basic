@@ -1,6 +1,14 @@
-# S++ basic SDK
+# S++ Community
 
-S++ is a language for business software in any industry: you write the business rules, and the compiler generates the rest. This repository is S++ Community, the open-source edition (Apache-2.0): the full compiler, single process, no account needed to write, compile, test and run.
+The open-source compiler for S++, a language for business rules: you write the rules, the compiler generates Java, plain Spring Boot + MyBatis, or TypeScript (NestJS + Kysely). Apache-2.0, the full compiler, no account.
+
+- **Short:** the compiler reports redundant code as a defect.
+- **Safe with value:** a balance changes only by a transfer, `a.balance -> b.clearing : amount;`, applied together or not at all.
+- **Checked:** AWS CardDemo, 44 COBOL programs converted, 3,558 cases compared with the original, 0 differences.
+
+Quick start (JDK 25, Maven 3.9+) is below; then the [tutorial](docs/tutorial/spp-tutorial.md). No install: live demos at [servpp.com/demos](https://servpp.com/demos/).
+
+This repository keeps the name spp-basic until the planned rename to spp-community.
 
 Website: [servpp.com](https://servpp.com/) · [Live demos](https://servpp.com/demos/) · [Read the book](https://servpp.com/book/) · [Get started](https://servpp.com/get-started/)
 
