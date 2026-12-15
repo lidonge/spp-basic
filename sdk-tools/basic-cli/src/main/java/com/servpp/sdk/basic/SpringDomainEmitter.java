@@ -829,7 +829,8 @@ final class SpringDomainEmitter {
     }
 
     static boolean encodesJdbcText(Table table, Column column) {
-        return "String".equals(column.field().getType().getName()) && !table.keys().contains(column)
+        return column.field().getArrayDimension() == 0 && "String".equals(column.field().getType().getName())
+                && !table.keys().contains(column)
                 && table.indexes().stream().noneMatch(index -> index.columns().contains(column.name()))
                 && table.foreignKeys().stream().noneMatch(foreign -> foreign.column() == column)
                 && ("TEXT".equals(column.type()) || column.type().matches("VARCHAR\\([0-9]+\\)"));
@@ -853,11 +854,14 @@ final class SpringDomainEmitter {
     }
 
     private static boolean snapshotColumn(Column column) {
-        return column.type().equals("TEXT") && column.field().getType() instanceof SppClass;
+        return column.type().equals("TEXT")
+                && (column.field().isStoredArray() || column.field().getType() instanceof SppClass);
     }
 
     private static String snapshotHandler(Column column) {
-        return column.field().getType().getName() + (column.field().isParticipantCollection() ? "$List" : "") + "JsonHandler";
+        var field = column.field();
+        String shape = field.isParticipantCollection() ? "$List" : field.isStoredArray() ? "$Array" : "";
+        return field.getType().getName() + shape + "JsonHandler";
     }
 
     record Index(String name, boolean unique, List<String> columns) { }
@@ -1069,8 +1073,7 @@ final class SpringDomainEmitter {
         String name = mapping == null ? property.replace('.', '_') : mapping.getMapName();
         boolean participant = field.getType() instanceof SppClass model && model.getType() != null;
         if (field.isStoredArray() || field.isSnapshotStorageFact() && participant) {
-            if (!participant || mapping != null || !property.equals(field.getName())
-                    || field.getArrayDimension() != 0 && !field.isParticipantCollection())
+            if (mapping != null || !property.equals(field.getName()) || field.getArrayDimension() > 1)
                 throw unsupported("mapped or multidimensional stored snapshot " + property);
             columns.add(new Column(field, property, sqlIdentifier(name), "TEXT", false));
             return;
@@ -1186,8 +1189,11 @@ final class SpringDomainEmitter {
             definitions.add("    " + REVISION_COLUMN + " VARCHAR(36) DEFAULT '0' NOT NULL");
         }
         for (var column : table.columns()) {
-            if (snapshotColumn(column))
-                emitJsonHandler(column.field().getType().getName(), snapshotHandler(column), column.field().isParticipantCollection());
+            if (!snapshotColumn(column)) continue;
+            var field = column.field();
+            boolean participantCollection = field.isParticipantCollection();
+            String type = participantCollection ? field.getType().getName() : javaType(field);
+            emitJsonHandler(type, snapshotHandler(column), participantCollection);
         }
         var inline = table.performer();
         if (inline != null) {
@@ -1327,6 +1333,8 @@ final class SpringDomainEmitter {
         project.useJsonColumns();
         String type = collection ? "java.util.List<" + model + ">" : model;
         project.javaFile(pkg, name, """
+                import java.math.BigDecimal;
+                import java.time.LocalDate;
                 import %s.JsonColumnHandler;
 
                 public final class %s extends JsonColumnHandler<%s> {
@@ -3578,7 +3586,16 @@ final class SpringDomainEmitter {
 
     private record Endpoint(Table table, Column column, SppParameter argument, String keyProperty, String balanceProperty,
                             String mapper, String modelType, SpringDomainEmitter owner, String receiver) {
-        String key() throws CompilationException { return getter(receiver(), keyProperty); }
+        String key() {
+            if (keyProperty != null) return getter(receiver, keyProperty);
+            return table.keys().stream().map(column -> getter(receiver, column)).collect(Collectors.joining(", "));
+        }
+
+        String rowIdentity() {
+            return keyProperty == null
+                    ? owner.project.basePackage() + ".SppScalarSettlement.compositeKey(" + key() + ")"
+                    : key();
+        }
 
         String attribute() { return table.model().getName() + "." + column.property(); }
     }
@@ -3848,11 +3865,96 @@ final class SpringDomainEmitter {
         }
         if (statements == null || statements.isEmpty())
             throw unsupported("non-scalar multi-leg quantum update in " + call.getCallee().getFuncName());
+        if (statements.size() == 1 && statements.getFirst() instanceof CalculationControl loop
+                && loop.kind == CalculationControl.Kind.EACH) {
+            emitLoopSettlement(java, scenario, call, loop);
+            return;
+        }
         emitScalarSettlement(java, scenario, call, statements);
     }
 
     private record ScalarPosition(String variable, Endpoint endpoint, int scale) { }
     private record PickedMember(Table table, SppParameter collection, String receiver) { }
+
+    private void emitLoopSettlement(StringBuilder java, SppScenario scenario, SppServiceCall call,
+                                    CalculationControl loop) throws CompilationException {
+        var atomic = call.getCallee();
+        var aliases = new LinkedHashMap<String, String>();
+        var collections = new LinkedHashMap<String, SppParameter>();
+        var formals = atomic.getServiceBody().getSppLocalVarList();
+        line(java, 2, "{");
+        for (int index = 0; index < formals.size(); index++) {
+            var formal = formals.get(index);
+            var actual = call.getSppParameterList().get(index);
+            String name = actual.getName();
+            if (name.contains(".")) {
+                name = "$settlementArgument" + index;
+                line(java, 3, "var " + name + " = " + participantArgument(scenario, actual.getName()) + ";");
+            }
+            aliases.put(formal.getName(), name);
+            if (formal.isParticipantCollection()) collections.put(formal.getName(), actual);
+        }
+        var expressions = SpringExpressions.collectionSettlement(atomic, aliases);
+        var picks = new LinkedHashMap<String, PickedMember>();
+        String member = "$local_" + plainName(loop.local.getName());
+        String type = project.basePackage() + ".SppScalarSettlement";
+        line(java, 3, "var $settlement = new " + type + "();");
+        line(java, 3, "for (var " + member + " : SppCollections.iterable(" + expressions.value(loop.condition) + ")) {");
+        if (loop.condition instanceof Reference reference && collections.containsKey(reference.getValue())) {
+            picks.put(loop.local.getName(), settlementMember(atomic, loop.local, collections.get(reference.getValue()), member));
+        }
+        var body = loop.body;
+        if (body.size() == 1 && body.getFirst() instanceof CalculationControl block
+                && block.kind == CalculationControl.Kind.BLOCK && block.appendTarget == null) {
+            body = block.body;
+        }
+        int start = 0;
+        while (start < body.size() && body.get(start) instanceof CalculationControl pick
+                && pick.kind == CalculationControl.Kind.PICK && pick.pickMode == CalculationControl.PickMode.ONE
+                && pick.condition instanceof Reference reference && collections.containsKey(reference.getValue())) {
+            emitCalculationPick(java, 4, atomic, expressions, pick);
+            String receiver = "$picked" + start++;
+            line(java, 4, "var " + receiver + " = $local_" + plainName(pick.local.getName()) + ";");
+            picks.put(pick.local.getName(), settlementMember(atomic, pick.local, collections.get(reference.getValue()), receiver));
+        }
+        var transfers = body.subList(start, body.size());
+        if (transfers.isEmpty() || transfers.stream().anyMatch(statement -> !(statement instanceof QuantumTransferStatement)))
+            throw unsupported("collection quantum loop without direct transfer legs in " + atomic.getFuncName());
+        var positions = new LinkedHashMap<String, ScalarPosition>();
+        var staging = new StringBuilder();
+        emitScalarStages(staging, 4, call, transfers, expressions, positions, picks);
+        var bounds = new LinkedHashMap<String, QuantumCallBound>();
+        for (var bound : call.getQuantumBounds())
+            if (bounds.putIfAbsent(bound.path, bound) != null)
+                throw unsupported("repeated transfer bound in " + scenario.getFuncName());
+        var remaining = new HashSet<>(bounds.keySet());
+        var scenarioExpressions = SpringExpressions.collectionSettlement(scenario);
+        for (var position : positions.values()) {
+            var endpoint = position.endpoint();
+            String path = endpoint.argument().getName() + "." + endpoint.balanceProperty();
+            var bound = bounds.get(path);
+            remaining.remove(path);
+            String minimum = bound == null ? "null" : scenarioExpressions.memberBound(bound.minimum, endpoint.receiver());
+            String maximum = bound == null ? "null" : scenarioExpressions.memberBound(bound.maximum, endpoint.receiver());
+            emitSettlementPosition(java, 4, type, position, minimum, maximum, true);
+        }
+        if (!remaining.isEmpty()) throw unsupported("bound on a fact outside the transfer in " + scenario.getFuncName());
+        java.append(staging);
+        line(java, 3, "}");
+        line(java, 3, "$settlement.lock();");
+        line(java, 3, "$settlement.apply();");
+        line(java, 2, "}");
+        project.useScalarSettlement();
+        project.useTransferJournal();
+    }
+
+    private PickedMember settlementMember(SppService atomic, SppLocalVar member, SppParameter collection, String receiver)
+            throws CompilationException {
+        var table = tables.get(member.getType().getName());
+        if (table == null || table.keys().isEmpty() || table.model() != member.getType())
+            throw unsupported("unbound settlement member on " + atomic.getFuncName());
+        return new PickedMember(table, collection, receiver);
+    }
 
     private void emitScalarSettlement(StringBuilder java, SppScenario scenario, SppServiceCall call,
                                       List<IJavaStatement> statements) throws CompilationException {
@@ -3894,21 +3996,7 @@ final class SpringDomainEmitter {
             var bound = bounds.get(endpoint.argument().getName() + "." + endpoint.balanceProperty());
             var minimum = scenarioExpressions.bound(bound == null ? null : bound.minimum);
             var maximum = scenarioExpressions.bound(bound == null ? null : bound.maximum);
-            boolean integer = position.scale() == 0 && Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
-            String value = getter("$row", endpoint.column());
-            String hydrate = integer ? "$value." + (endpoint.column().type().equals("INTEGER")
-                    ? "intValueExact()" : "longValueExact()") : "$value";
-            line(java, 3, "var " + position.variable() + " = $settlement.include(" + quote(endpoint.table().name())
-                    + ", " + endpoint.key() + ", " + quote(endpoint.attribute()) + ", " + position.scale()
-                    + ", new " + type + ".Bounds(" + minimum + ", " + maximum + "),");
-            line(java, 4, "() -> {");
-            lockBalance(java, 5, endpoint, "$row", true);
-            line(java, 5, "return $row == null ? null : " + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ";");
-            line(java, 4, "},");
-            for (boolean debit : List.of(true, false))
-                line(java, 4, "($amount, $bounds) -> " + endpoint.mapper() + "." + movement(endpoint.column(), debit)
-                        + "(" + endpoint.key() + ", $amount, $bounds.minimum(), $bounds.maximum()),");
-            line(java, 4, "$value -> " + setter(endpoint, hydrate).replaceFirst(";$", "") + ");");
+            emitSettlementPosition(java, 3, type, position, minimum, maximum, false);
         }
         for (var position : positions.values()) {
             var endpoint = position.endpoint();
@@ -3921,6 +4009,27 @@ final class SpringDomainEmitter {
         line(java, 2, "}");
         project.useScalarSettlement();
         project.useTransferJournal();
+    }
+
+    private void emitSettlementPosition(StringBuilder java, int depth, String type, ScalarPosition position,
+                                        String minimum, String maximum, boolean loop) throws CompilationException {
+        var endpoint = position.endpoint();
+        boolean integer = Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
+        String value = getter("$row", endpoint.column());
+        String hydrate = integer ? "$value." + (endpoint.column().type().equals("INTEGER")
+                ? "intValueExact()" : "longValueExact()") : "$value";
+        String register = loop ? "includeMember(" + endpoint.receiver() + ", " : "include(";
+        line(java, depth, "var " + position.variable() + " = $settlement." + register + quote(endpoint.table().name())
+                + ", " + endpoint.rowIdentity() + ", " + quote(endpoint.attribute()) + ", " + position.scale()
+                + ", new " + type + ".Bounds(" + minimum + ", " + maximum + "),");
+        line(java, depth + 1, "() -> {");
+        lockBalance(java, depth + 2, endpoint, "$row", true);
+        line(java, depth + 2, "return $row == null ? null : " + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ";");
+        line(java, depth + 1, "},");
+        for (boolean debit : List.of(true, false))
+            line(java, depth + 1, "($amount, $bounds) -> " + endpoint.mapper() + "." + movement(endpoint.column(), debit)
+                    + "(" + endpoint.key() + ", $amount, $bounds.minimum(), $bounds.maximum()),");
+        line(java, depth + 1, "$value -> " + setter(endpoint, hydrate).replaceFirst(";$", "") + ");");
     }
 
     private void emitScalarStages(StringBuilder java, int depth, SppServiceCall call, List<IJavaStatement> statements,
@@ -3938,7 +4047,7 @@ final class SpringDomainEmitter {
                 line(java, depth, "$settlement.stage(" + source.variable() + ", " + destination.variable() + ", "
                         + expressions.decimal(transfer.amount()) + ", $amount ->");
                 line(java, depth + 1, from.mapper() + ".recordTransfer(" + quote(from.attribute()) + ", "
-                        + from.key() + ".toString(), " + quote(to.attribute()) + ", " + to.key()
+                        + from.rowIdentity() + ".toString(), " + quote(to.attribute()) + ", " + to.rowIdentity()
                         + ".toString(), $amount.toPlainString()));");
             } else if (statement instanceof CalculationRule rule) {
                 line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
@@ -3970,7 +4079,8 @@ final class SpringDomainEmitter {
             var column = path.length == 2 ? pick.table().column(path[1]) : null;
             if (column == null || !quantumColumn(column)) throw unsupported("picked balance " + reference.getValue());
             var table = pick.table();
-            endpoint = new Endpoint(table, column, pick.collection(), table.key().property(), path[1],
+            String keyProperty = table.keys().size() == 1 ? table.key().property() : null;
+            endpoint = new Endpoint(table, column, pick.collection(), keyProperty, path[1],
                     table.variable(), table.model().getName(), this, pick.receiver());
         }
         String sqlType = endpoint.column().type();
