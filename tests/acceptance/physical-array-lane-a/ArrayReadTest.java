@@ -1,3 +1,4 @@
+import com.servpp.service.test.GeneratedApp;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.*;
@@ -10,9 +11,9 @@ public class ArrayReadTest {
     @Test public void samePhysicalRowVisibleToBothQueries() throws Exception {
         String url="jdbc:h2:mem:physical_array;DB_CLOSE_DELAY=-1";
         System.setProperty("spp.bankdeposit.cash-voucher-lane-a-url",url);
-        var runtime=LocalGeneratedServiceRuntime.jsonSnapshots(new DriverManagerJdbcDataSource("org.h2.Driver",url,null,null),new ObjectMapper(),ignored->null);
-        GeneratedApplicationDeployment.install(runtime,"arrayExample");
-        runtime.getPhysicalRuntime().setQuantumJournalStore(new JdbcQuantumJournalStore((javax.sql.DataSource)runtime.getRepository().transactionResourceIdentity()));
+        var runtime=GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver",url,null,null),new ObjectMapper());
+        runtime.install("arrayExample");
+        runtime.resources().getPhysicalRuntime().setQuantumJournalStore(new JdbcQuantumJournalStore((javax.sql.DataSource)runtime.repository().transactionResourceIdentity()));
         try(var conn=java.sql.DriverManager.getConnection(url);var stmt=conn.createStatement()){
             stmt.executeUpdate("INSERT INTO PHYSICAL_ENTRIES(itemCode,sector) VALUES('1','A')");
         }
@@ -23,7 +24,7 @@ public class ArrayReadTest {
         for(int index=0;index<2;index++){var row=new Entry();row.setItemCode("stale"+index);stale.add(row);}
         request.setRows(stale);
         request.setBefore(new ExternalCount());request.setInside(new TransactionalCount());
-        runtime.executeGeneratedService("physicalarray.compareReads",request);
+        runtime.execute("physicalarray.compareReads",request);
         assertEquals(Integer.valueOf(1),request.getBefore().getObserved());
         assertEquals(Integer.valueOf(1),request.getInside().getObserved());
     }

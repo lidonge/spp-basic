@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.GeneratedApplication;
 import com.servpp.service.runtime.GeneratedApplications;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.runtime.LocalResources;
 import com.servpp.service.server.DefaultServiceContainer;
 import java.util.UUID;
 
@@ -19,7 +19,7 @@ public final class SppTestApp implements AutoCloseable {
             new ObjectMapper().findAndRegisterModules());
     public final String domain;
     public final String jdbcUrl;
-    public final LocalGeneratedServiceRuntime runtime;
+    public final LocalResources runtime;
     /** The generated application under test. */
     public final GeneratedApplication application;
     /** Every generated service of the project, in every domain (fake diagnostics). */
@@ -40,7 +40,7 @@ public final class SppTestApp implements AutoCloseable {
         this.previousUrl = System.getProperty(this.urlProperty);
         System.setProperty(this.urlProperty, jdbcUrl);
         DefaultServiceContainer.getInstance().clear();
-        runtime = LocalGeneratedServiceRuntime.forLocalTests(
+        runtime = LocalResources.forLocalTests(
                 new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper);
         try {
             this.application = index.bootLocal(selected, runtime);
@@ -53,6 +53,15 @@ public final class SppTestApp implements AutoCloseable {
         }
         this.sourceServices = index.sourceServices();
         this.deployedDomains = index.domainCatalogs() ? this.application.domains() : null;
+    }
+
+    com.servpp.service.repository.ObjectRepository repository() {
+        return runtime.getGeneratedServiceRuntime().getRepository();
+    }
+
+    com.servpp.service.transaction.JdbcQuantumJournalStore journal() {
+        runtime.install();
+        return runtime.getPhysicalRuntime().getQuantumJournalStore();
     }
 
     public static SppTestApp start(String domain, String application, String urlProperty) {

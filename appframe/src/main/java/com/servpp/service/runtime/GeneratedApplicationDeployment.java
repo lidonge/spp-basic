@@ -1,6 +1,6 @@
 package com.servpp.service.runtime;
 
-/** Installs the application selected from the generated index. */
+/** Source adapter for existing callers. All application selection goes through the generated index. */
 public final class GeneratedApplicationDeployment {
     private GeneratedApplicationDeployment() { }
 
@@ -11,13 +11,8 @@ public final class GeneratedApplicationDeployment {
         throw new UnsupportedOperationException("Domain catalogs must be merged by DeploymentCompiler during generation.");
     }
 
+    @SuppressWarnings("removal")
     public static GeneratedApplication install(LocalGeneratedServiceRuntime runtime, String applicationName) {
-        var index = GeneratedApplications.load();
-        String name = applicationName == null ? index.applicationOf(null) : applicationName;
-        if (!index.applications().containsKey(name))
-            throw new IllegalStateException("APP_APPLICATION_NOT_DECLARED: " + name);
-        var application = index.bootLocal(name, runtime);
-        runtime.install(application);
-        return application;
+        return runtime.install(applicationName).application();
     }
 }

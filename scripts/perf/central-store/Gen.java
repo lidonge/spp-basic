@@ -1,8 +1,7 @@
 package cqs;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import demo.carddemo.carddemo.model.*;
 import java.math.BigDecimal;
 import java.sql.*;
@@ -22,15 +21,15 @@ public class Gen implements Bench.Workload {
     final int legs = Bench.iarg("legs", 2), accounts = Bench.iarg("accounts", 10000);
     final boolean hot = Bench.arg("dist", "spread").equals("hot");
     final DataSource ds = Bench.rawDataSource(url);
-    final LocalGeneratedServiceRuntime runtime;
+    final GeneratedApp runtime;
     final String accountAttr, legAttr;
     final String[] accountAttrs, legAttrs;
     BigDecimal seededTotal;
 
     public Gen() {
         var mapper = new ObjectMapper();
-        runtime = LocalGeneratedServiceRuntime.jsonSnapshots(ds, mapper, ignored -> null);
-        GeneratedApplicationDeployment.install(runtime, "cardDemo");
+        runtime = GeneratedApp.boot(ds, mapper);
+        runtime.install("cardDemo");
         if (legs == 2) {
             accountAttr = "BillPaymentAccount.%"; legAttr = "BillPaymentLeg.%";
             accountAttrs = new String[]{"BillPaymentAccount.balance"}; legAttrs = new String[]{"BillPaymentLeg.clearing"};
@@ -93,7 +92,7 @@ public class Gen implements Bench.Workload {
             var l = new BillPaymentLeg(); l.setPositionId(leg);
             var plan = new BillPaymentPlan(); plan.setOutcome(BillOutcome.ATTEMPT_PAYMENT); plan.setAmount(1L); plan.setTransactionId(seq);
             req.setBillPaymentAccount(acc); req.setBillPaymentLeg(l); req.setBillPaymentPlan(plan);
-            runtime.executeGeneratedService("carddemo.settleBillPayment", req);
+            runtime.execute("carddemo.settleBillPayment", req);
         } else {
             var req = new PostCardTransactionRequest();
             var f = new PostingFacts(); f.setPositionId(account); f.setCardFound(true); f.setAccountFound(true); f.setExpired(false);
@@ -103,7 +102,7 @@ public class Gen implements Bench.Workload {
             f.setBalance(seed); f.setCycleCredit(seed); f.setCycleDebit(seed); f.setCategoryBalance(seed);
             var l = new PostingLegs(); l.setPositionId(leg);
             req.setPostingFacts(f); req.setPostingPlan(new PostingPlan()); req.setPostingLegs(l);
-            runtime.executeGeneratedService("carddemo.postCardTransaction", req);
+            runtime.execute("carddemo.postCardTransaction", req);
             if (req.getPostingPlan().getOutcome() != PostingOutcome.POSTED)
                 throw new IllegalStateException("not posted: " + req.getPostingPlan().getOutcome());
         }

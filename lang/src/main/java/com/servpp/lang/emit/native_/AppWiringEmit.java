@@ -110,7 +110,7 @@ public final class AppWiringEmit {
                     + " was not generated: " + String.join("; ", problems))).append(");\n");
         }
         out.append("            default -> throw new IllegalStateException(\"APP_APPLICATION_NOT_DECLARED: \" + name);\n        };\n    }\n\n");
-        out.append("    @Override public com.servpp.service.runtime.GeneratedApplication bootLocal(String name, com.servpp.service.runtime.LocalGeneratedServiceRuntime host) {\n");
+        out.append("    @Override public com.servpp.service.runtime.GeneratedApplication bootLocal(String name, com.servpp.service.runtime.LocalResources host) {\n");
         out.append("        return switch (name) {\n");
         for (var application : applications) {
             var problems = failed.get(application.name());
@@ -257,7 +257,7 @@ public final class AppWiringEmit {
         out.append("    public static final java.util.List<String> DOMAINS = java.util.List.of(")
                 .append(domains.stream().map(unit -> literal(unit.domain().getName())).collect(Collectors.joining(", "))).append(");\n\n");
         out.append(deploymentMembers);
-        out.append("    static ").append(className).append(" local(com.servpp.service.runtime.LocalGeneratedServiceRuntime host) {\n");
+        out.append("    static ").append(className).append(" local(com.servpp.service.runtime.LocalResources host) {\n");
         out.append("        var sources = new DataSources(host.testDataSource());\n");
         if (deployment != null) out.append("        configure(host, sources);\n");
         out.append("        return new ").append(className).append("(sources, host.wiring());\n    }\n\n");
@@ -354,10 +354,10 @@ public final class AppWiringEmit {
             for (var field : txFields.reversed())
                 out.append("        if (").append(field.name()).append(" != null) ").append(field.name()).append(".close();\n");
             out.append("    }\n\n");
-            out.append("    public static com.servpp.service.runtime.LocalGeneratedServiceRuntime createRuntime() {\n")
-                    .append("        return com.servpp.service.runtime.LocalGeneratedServiceRuntime.jsonSnapshots(\n")
+            out.append("    public static com.servpp.service.test.GeneratedApp createRuntime() {\n")
+                    .append("        return com.servpp.service.test.GeneratedApp.boot(\n")
                     .append("                new DataSources().").append(transactionSource)
-                    .append(", new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules(), ignored -> null);\n    }\n\n");
+                    .append(", new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());\n    }\n\n");
         }
         out.append("    private static String prop(String key, String fallback) { return com.servpp.service.runtime.PhyValue.prop(key, fallback); }\n\n");
         out.append("    public static void main(String[] args) throws Exception {\n");

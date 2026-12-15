@@ -15,7 +15,12 @@ public interface GeneratedApplications {
     Map<String, List<String>> applications();
 
     /** Constructs the application with its generated JDBC bindings and the host's technical handles. */
-    GeneratedApplication bootLocal(String name, LocalGeneratedServiceRuntime runtime);
+    GeneratedApplication bootLocal(String name, LocalResources runtime);
+
+    /** Hosts that keep the test entry point can supply its JDBC handles directly. */
+    default GeneratedApplication bootLocal(String name, com.servpp.service.test.GeneratedApp app) {
+        return bootLocal(name, app.resources());
+    }
 
     GeneratedExamples examples(String name);
 

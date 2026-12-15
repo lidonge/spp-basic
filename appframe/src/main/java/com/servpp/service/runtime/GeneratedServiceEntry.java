@@ -35,6 +35,13 @@ public final class GeneratedServiceEntry {
         finally { ENTRY.remove(); }
     }
 
+    /** Execute the selected application's scenario with the request as its current object. */
+    public static Object executeLocal(Service service, Object request) {
+        if (service instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
+        return dispatch(service, () -> com.servpp.service.repository.CurrentObjectContext.withObjects(
+                new Object[] { request }, () -> service.execute(request)));
+    }
+
     public static Object executeHttp(String name, Object... arguments) {
         Service service = com.servpp.service.server.DefaultServiceContainer.getInstance().getService(name);
         return dispatch(service, () -> service.execute(arguments));

@@ -169,7 +169,7 @@ public final class SppTestRun implements AutoCloseable {
         catch (IllegalArgumentException bad) {
             throw fail("given " + entity + ": unknown or mistyped field", "fields of " + found.model().getSimpleName(), rootMessage(bad));
         }
-        var repository = app.runtime.objectRepository();
+        var repository = app.repository();
         try {
             GeneratedServiceEntry.inTestScenario(() -> {
                 try {
@@ -284,7 +284,7 @@ public final class SppTestRun implements AutoCloseable {
         if (keys.stream().anyMatch(java.util.Objects::isNull)) return;
         String objectId = keys.size() == 1 ? keys.getFirst().toString()
                 : com.servpp.service.repository.CompositeObjectId.encode(keys);
-        var repository = (JdbcObjectRepository) app.runtime.objectRepository();
+        var repository = (JdbcObjectRepository) app.repository();
         repository.find(type, objectId).ifPresent(snapshot ->
                 com.servpp.service.repository.RepositoryParticipantSnapshots.loaded(participant, repository, snapshot));
     }
@@ -440,7 +440,7 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private void markJournalSeen() {
-        for (var entry : app.runtime.findQuantumJournalEntries()) seenJournal.add(entry.getTransactionId() + "#" + entry.getSequence());
+        for (var entry : app.journal().findAll()) seenJournal.add(entry.getTransactionId() + "#" + entry.getSequence());
     }
 
     private void execute(String qualified, Object request, boolean atomic) {
@@ -535,7 +535,7 @@ public final class SppTestRun implements AutoCloseable {
                 }
                 reply = rendered;
             }
-            var all = app.runtime.findQuantumJournalEntries();
+            var all = app.journal().findAll();
             var fresh = new ArrayList<QuantumJournalEntry>();
             for (var entry : all) if (!seenJournal.contains(entry.getTransactionId() + "#" + entry.getSequence())
                     && entry.getStatus() == QuantumEntanglementBoundary.Status.COMMITTED) fresh.add(entry);
@@ -661,7 +661,7 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private JsonNode storedEntity(String entity, String key, String firstPath) {
-        var repository = (JdbcObjectRepository) app.runtime.objectRepository();
+        var repository = (JdbcObjectRepository) app.repository();
         var snapshots = new ArrayList<>(repository.storedSnapshots(canonicalType(entity)));
         if (snapshots.isEmpty()) throw fail("expect " + entity + (key == null ? "" : " " + key) + "." + firstPath,
                 "a stored " + entity, "no stored " + entity + " at all");
@@ -681,7 +681,7 @@ public final class SppTestRun implements AutoCloseable {
                 matches + " stored");
         // quantum attributes live in the ledger, not in the snapshot
         String top = firstPath.split("\\.")[0];
-        for (QuantumAttributeValue value : app.runtime.findCurrentQuantumValues()) {
+        for (QuantumAttributeValue value : app.journal().findCurrentValues()) {
             if (value.attributeId().equalsIgnoreCase(canonicalType(entity) + "." + top) && objectId.equals(value.objectId())) {
                 ObjectNode copy = ((ObjectNode) chosen).deepCopy();
                 copy.put(top, value.currentValue());
@@ -692,7 +692,7 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private String canonicalType(String entity) {
-        return ((JdbcObjectRepository) app.runtime.objectRepository()).storedTypeName(entity);
+        return ((JdbcObjectRepository) app.repository()).storedTypeName(entity);
     }
 
     private static boolean compare(JsonNode actual, String op, Object expected) {
@@ -776,7 +776,7 @@ public final class SppTestRun implements AutoCloseable {
 
     private Map<Position, BigDecimal> quantumValues() {
         var values = new HashMap<Position, BigDecimal>();
-        for (var value : app.runtime.findCurrentQuantumValues())
+        for (var value : app.journal().findCurrentValues())
             if (value.currentValue() != null)
                 values.put(new Position(value.attributeId(), value.objectId()), value.currentValue());
         return values;
@@ -814,7 +814,7 @@ public final class SppTestRun implements AutoCloseable {
     public void finish() {
         if (closed || !requested) return;
         Map<String, BigDecimal> perGroup = new LinkedHashMap<>();
-        for (var entry : app.runtime.findQuantumJournalEntries())
+        for (var entry : app.journal().findAll())
             if (entry.getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
                     && !baselineJournal.contains(entry.getTransactionId() + "#" + entry.getSequence()))
                 perGroup.merge(entry.getTransactionId() + " group " + entry.getGroupId(), entry.getDeltaValue(), BigDecimal::add);

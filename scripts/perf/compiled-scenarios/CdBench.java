@@ -5,8 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 
 import javax.sql.DataSource;
 import java.nio.file.Files;
@@ -28,7 +27,7 @@ public final class CdBench {
     static final String MODEL = "demo.carddemo.carddemo.model.";
     static String wl, mode, db;
     static JsonNode tpl;
-    static LocalGeneratedServiceRuntime runtime;
+    static GeneratedApp runtime;
     static DataSource ds;
     static Floor floor;
     /** Starts above the captured difftest position ids (e.g. 00000000001/1) so generated positions never reuse the verify position. */
@@ -47,8 +46,8 @@ public final class CdBench {
         ds = new DriverManagerJdbcDataSource("org.postgresql.Driver", System.getProperty("pgurl",
                 "jdbc:postgresql://127.0.0.1:55432/carddemo"), "perfcs", "perfcs");
         if (mode.equals("gen")) {
-            runtime = LocalGeneratedServiceRuntime.jsonSnapshots(ds, M, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "cardDemo");
+            runtime = GeneratedApp.boot(ds, M);
+            runtime.install("cardDemo");
         } else {
             floor = Floor.create(wl, db);
         }
@@ -78,7 +77,7 @@ public final class CdBench {
         var outs = new ArrayList<JsonNode>();
         Object[] reqs = build(0, 0, true);
         for (int k = 0; k < reqs.length; k++) {
-            runtime.executeGeneratedService("carddemo." + tpl.get(k).get("scenario").asText(), reqs[k]);
+            runtime.execute("carddemo." + tpl.get(k).get("scenario").asText(), reqs[k]);
             outs.add(M.valueToTree(reqs[k]));
         }
         for (int k = 0; k < reqs.length; k++) {
@@ -175,7 +174,7 @@ public final class CdBench {
                             for (int i = 0; i < batch; i++) {
                                 long s = System.nanoTime();
                                 for (int k = 0; k < reqs[i].length; k++)
-                                    runtime.executeGeneratedService("carddemo." + tpl.get(k).get("scenario").asText(), reqs[i][k]);
+                                    runtime.execute("carddemo." + tpl.get(k).get("scenario").asText(), reqs[i][k]);
                                 long d = System.nanoTime() - s;
                                 check(reqs[i]);
                                 if (wl.equals("acctupd")) AcctState.committed(tid);

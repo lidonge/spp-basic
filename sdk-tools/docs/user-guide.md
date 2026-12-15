@@ -328,9 +328,9 @@ entry points. Dependencies on Spring APIs alone do not start a server.
 For a concrete local Java host/test, follow the complete
 [custom-services example](../samples/custom-services/README.md). Its
 [`BasicPersistenceTest`](../samples/custom-services/src/test/java/example/technical/BasicPersistenceTest.java)
-creates a data source, constructs `LocalGeneratedServiceRuntime`, installs
-`GeneratedApplicationDeployment`, and calls generated scenarios. This is also a
-reference for checking database effects rather than just method-call counts.
+creates a data source and calls `GeneratedApp.boot(dataSource, mapper).install("basicLedger")`.
+The generated application wires its services and JDBC resources. The test runs
+its scenarios and checks the rows they write.
 
 For Maven-based source generation, the same example's POM configures
 `com.servpp:generator` and its `sppcompile` goal with `sppSourceDirectory`,
@@ -1054,17 +1054,18 @@ Install the SDK and add the appframe testing artifact to the test module.
 </dependency>
 ```
 
-Install the generated deployment on the local runtime and pass the generated request
-to the test entry. The call uses the registered service and its configured wrappers.
+Select the generated application and pass the generated request to the atomic
+test entry. Here `applicationName` is the name declared in APP.
 
 ```java
-import com.servpp.service.runtime.AtomicServiceTesting;
+import com.servpp.service.test.GeneratedApp;
 
 // In src/test/java
-AtomicServiceTesting.invokeAtomic(runtime, "orders.calculateTotal", request);
+var app = GeneratedApp.boot(dataSource, mapper).install(applicationName);
+app.invokeAtomic("orders.calculateTotal", request);
 ```
 
-Production bridges invoke a scenario through `runtime.executeGeneratedService`.
+Use `app.execute(scenarioName, request)` to test a scenario through its entry point.
 The scenario owns the business checks and transaction boundary. Use a scenario
 test to verify those guarantees across multiple atomic calls.
 

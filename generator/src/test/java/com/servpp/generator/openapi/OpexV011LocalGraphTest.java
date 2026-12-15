@@ -3,8 +3,7 @@ package com.servpp.generator.openapi;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.BusinessChecks;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,7 +41,7 @@ public class OpexV011LocalGraphTest {
 
     public static class Fixture {
         private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-        private final LocalGeneratedServiceRuntime runtime;
+        private final GeneratedApp runtime;
         private final Map<String, Object> market = new HashMap<>();
 
         public static void main(String[] args) throws Exception {
@@ -69,8 +68,8 @@ public class OpexV011LocalGraphTest {
             try (var connection = ds.getConnection(); var statement = connection.createStatement()) {
                 statement.execute("DROP ALL OBJECTS");
             }
-            runtime = LocalGeneratedServiceRuntime.jsonSnapshots(ds, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "opexv11App");
+            runtime = GeneratedApp.boot(ds, mapper);
+            runtime.install("opexv11App");
             market.putAll(Map.of("symbol", "BTC_USDT", "cash", "0",
                     "baseFee", Map.of("account", "fee|BTC", "trader", "fee"),
                     "quoteFee", Map.of("account", "fee|USDT", "trader", "fee"),
@@ -81,11 +80,11 @@ public class OpexV011LocalGraphTest {
                 "fee|BTC", "fee|USDT"));
 
         void seed(String account, String balance) {
-            runtime.getQuantumJournalStore().seedCurrentValue("localValues", "Position.balance", account, new BigDecimal(balance));
+            runtime.journal().seedCurrentValue("localValues", "Position.balance", account, new BigDecimal(balance));
         }
 
         BigDecimal value(String attribute, String key) {
-            return runtime.getQuantumJournalStore().findCurrentValue(attribute, key).orElse(BigDecimal.ZERO);
+            return runtime.journal().findCurrentValue(attribute, key).orElse(BigDecimal.ZERO);
         }
 
         BigDecimal total() {
@@ -152,7 +151,7 @@ public class OpexV011LocalGraphTest {
                 scope.bind("opexv11", "OrderBook", type, "BTC_USDT", mapper.convertValue(Map.of("baseScale", 8, "quoteScale", 8,
                         "available", true, "limitEnabled", true, "marketEnabled", true, "priceTick", "0.01",
                         "quantityTick", "0.001", "minOrder", "0", "maxOrder", "1000000"), type));
-                runtime.executeGeneratedService(service, input);
+                runtime.execute(service, input);
                 var check = BusinessChecks.scenarioResult();
                 System.out.println("RUN " + service + " " + (check == null || check.passed() ? "ok" : check.code()));
             } catch (RuntimeException | ClassNotFoundException failure) {

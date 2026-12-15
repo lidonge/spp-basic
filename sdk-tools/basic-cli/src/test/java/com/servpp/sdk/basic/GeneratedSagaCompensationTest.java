@@ -3,7 +3,7 @@ package com.servpp.sdk.basic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.ngr.LocalBlocks;
 import com.servpp.service.ngr.LocalTx;
@@ -100,8 +100,8 @@ public class GeneratedSagaCompensationTest {
         try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()},
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
+            var runtime = GeneratedApp.boot(dataSource, new ObjectMapper());
+            runtime.installOnlyApplication();
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.executeUpdate("insert into SHELVES (code, qty) values ('S1', 5)");
                 statement.executeUpdate("insert into TICKETS (code, qty) values ('T1', 1)");
@@ -113,7 +113,7 @@ public class GeneratedSagaCompensationTest {
             request.getClass().getMethod("setItem", item.getClass()).invoke(request, item);
             request.getClass().getMethod("setShelf", shelf.getClass()).invoke(request, shelf);
             request.getClass().getMethod("setTicket", ticket.getClass()).invoke(request, ticket);
-            assertThrows(RuntimeException.class, () -> runtime.executeGeneratedService("place", request));
+            assertThrows(RuntimeException.class, () -> runtime.execute("place", request));
             assertEquals("the AT block rolls back as one", 0, count(dataSource, "select count(*) from ITEMS"));
             assertEquals(5, count(dataSource, "select qty from SHELVES where code = 'S1'"));
 
