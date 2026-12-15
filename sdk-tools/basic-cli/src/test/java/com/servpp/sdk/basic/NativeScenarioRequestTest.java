@@ -106,6 +106,50 @@ public class NativeScenarioRequestTest {
         assertEquals(4, runNativeSuite(source, suite));
     }
 
+    @Test public void parenthesizedDecimalOperandsUseTheSameDefaultsAsBareOperands() throws Throwable {
+        var source = temporary.newFolder().toPath();
+        Files.writeString(source.resolve("amounts.spp"), """
+                domain amounts;
+                Contract Bag {
+                    decimal(10,2) total;
+                    decimal(10,2)? delta;
+                    decimal(10,2)? copied;
+                    boolean positive;
+                }
+                atomic calculate addUp(Bag) {
+                    bag.total += ((bag.delta));
+                    bag.positive = (bag.delta) > 0;
+                    bag.copied = (bag.delta);
+                }
+                Scenario sumUp = addUp;
+                """);
+        Files.writeString(source.resolve("amounts.app"), """
+                domain amounts;
+                application amountsApp { environment testing { deploy amounts; } }
+                """);
+        var suite = temporary.newFile("amounts.spptest").toPath();
+        Files.writeString(suite, """
+                domain amounts;
+                application amountsApp;
+                test "Missing operands and nullable copy" scenario sumUp {
+                    request { bag = {} }
+                    expect accepted;
+                    expect reply.bag.total == 0;
+                    expect reply.bag.positive == false;
+                    expect reply.bag.delta == null;
+                    expect reply.bag.copied == null;
+                }
+                test "Add a present decimal" scenario sumUp {
+                    request { bag = { total = 2.00; delta = 1.25 } }
+                    expect accepted;
+                    expect reply.bag.total == 3.25;
+                    expect reply.bag.positive == true;
+                    expect reply.bag.copied == 1.25;
+                }
+                """);
+        assertEquals(2, runNativeSuite(source, suite));
+    }
+
     /** A Date column on an APP table must not fail the stored-image check of a later update (PERSISTENCE_VERSION_CONFLICT). */
     @Test public void entityWithDateUpdatesWithoutVersionConflict() throws Throwable {
         runDateVersionCase("/date-version-update/");

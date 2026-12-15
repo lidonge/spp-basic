@@ -685,7 +685,10 @@ public final class NumericJavaRenderer {
                 SppLocalVar target = resolve(reference);
                 String adapter = target.getNumericAdapter();
                 if (adapter == null) { adapter = findAdapter(right); }
-                String value = adapter == null ? decimal(right) : adapted(right, adapter);
+                String compound = assignment.getAssocOperation();
+                boolean compoundAssignment = compound != null && !compound.isBlank();
+                String value = adapter != null ? adapted(right, adapter)
+                        : compoundAssignment ? operand(right) : decimal(right);
                 String direct = adapter == null && !checked() ? directDivision(right, target, assignment) : null;
                 if (direct != null) value = direct;
                 if (containsTextNumber(right) && integralType(target)) {
@@ -693,17 +696,17 @@ public final class NumericJavaRenderer {
                     String exact = TEXT + ".integral(" + decimal(right) + ")";
                     value = adapter == null ? exact : adapterCall(adapter) + ".literal((" + exact + ").toPlainString())";
                 }
-                String compound = assignment.getAssocOperation();
-                if (compound != null && !compound.isBlank()) {
-                    value = adapter == null ? arithmetic(compound, operand(left), right instanceof Reference ? operand(right) : value)
+                if (compoundAssignment) {
+                    value = adapter == null ? arithmetic(compound, operand(left), value)
                             : adapterCall(adapter) + "." + arithmeticMethod(compound) + "(" + adapted(left, adapter) + ", " + value + ")";
                 }
                 String converted = assignmentValue(value, adapter, target);
                 if (reference.getValue().contains(".") && "short".equals(target.getJavaType())) {
                     converted = "(int) (" + converted + ")";
                 }
-                if (compound == null && target instanceof SppField dest && dest.isNullableNumeric()
-                        && right instanceof Reference source && resolve(source) instanceof SppField fact && fact.isNullableNumeric())
+                if (!compoundAssignment && target instanceof SppField dest && dest.isNullableNumeric()
+                        && BlankLiteral.unwrap(right) instanceof Reference source
+                        && resolve(source) instanceof SppField fact && fact.isNullableNumeric())
                     converted = source.getExpr() + " == null ? null : " + converted;
                 return reference.getValue().contains(".")
                         ? NameUtil.getNameCall(referenceName(reference), true) + "(" + converted + ")"
@@ -919,7 +922,8 @@ public final class NumericJavaRenderer {
      * included, exactly like long/int. A plain copy (assignment of the bare field) keeps null and does not use this.
      */
     private String operand(IExpression expression) {
-        if (expression instanceof Reference reference && !(startValues != null && startValues.containsKey(reference.getValue()))) {
+        if (BlankLiteral.unwrap(expression) instanceof Reference reference
+                && !(startValues != null && startValues.containsKey(reference.getValue()))) {
             var field = resolve(reference);
             String value = reference.getExpr();
             if (field.getNumericAdapter() == null && "java.math.BigDecimal".equals(field.getJavaType()) && value.endsWith(")")) {
