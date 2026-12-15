@@ -53,7 +53,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | df26e476 | NGR h (ngr/s11-no-reflect 445f6b79): query proxy -> generated BoundQuery, runtime decorator chain -> generated sppWire, per-call Method.invoke -> generated GeneratedCall.$call, record interceptors -> Impl::new. 34 files +360/-487; -2 tests (GeneratedServiceSignaturesTest with its deleted class); no .spp changes; epyc gate 20/0/3 incl. opex-replay 14; reflection hits 31 -> 22; spp-examples #72/#80 green, #81 build + load smoke OK | -166 |
 | 2e5697e1 | ngr/staged-mixed (8fa08c48): LOCAL/XA stages share one LocalTx; committed AT stages compensated by row images (LocalBlocks.staged, SagaStageImages, WriteImage, JdbcTransactionScope.resume). 10 files +549/-43; +12 tests, 1 replaced (pinned the old AT behaviour, now StagedMixedModeTest); no .spp changes; epyc gate 20/0/3 incl. opex-replay 14; spp-examples #72/#80 green, #81 build + load smoke OK | +140 |
 
-Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: QueryBindingServiceProxy and the decorate chain deleted in ngr/s11-no-reflect, TransactionParticipantProxy in ngr/s10-no-proxy; META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
+Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the (now deleted: LocalGeneratedServiceRuntime and GeneratedApplicationDeployment, ngr/remove-local-runtime) remnants: QueryBindingServiceProxy and the decorate chain deleted in ngr/s11-no-reflect, TransactionParticipantProxy in ngr/s10-no-proxy; META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
 
 ## How a merge is done
@@ -89,5 +89,5 @@ overwrote each other's appframe.
   HEAVY_EXIT= line to wait on). Two epyc checkouts: `~/sppj/work/ngr-gate-main` and the worktree
   `/ssd/sppj/work/ngr-gate-main2`. Never move a checkout while a gate (running or queued) points at it; a queued heavy
   job builds whatever the checkout holds when its slot frees.
-* Next: LocalTx step (b) and later (owner a4eff7bbfa0b9d8cf, via the lead; order in /ssd/sppj/work/ngr-localtx-RESUME.md on epyc), then removing the LocalGeneratedServiceRuntime remnants (33 forbidden-pattern hits, 6 false
+* Next: LocalTx step (b) and later (owner a4eff7bbfa0b9d8cf, via the lead; order in /ssd/sppj/work/ngr-localtx-RESUME.md on epyc), then removing the LocalGeneratedServiceRuntime remnants (done in ngr/remove-local-runtime; was 33 forbidden-pattern hits, 6 false
   positives); spp-basic main merge after the freeze.

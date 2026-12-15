@@ -27,7 +27,7 @@ commercial source and private performance fixtures do not.
 ## PERF-REFLECT-1: structural service signatures
 
 The same investigation captured repeated `Class.getDeclaredMethods/getMethods`
-allocation during `LocalGeneratedServiceRuntime.install` metadata assembly.
+allocation during the former runtime-decoration metadata assembly (deleted by NGR).
 Cache immutable method parameter names by Java class with ClassValue. Preserve
 declared-method precedence, inherited fallback, synthetic-method exclusion and
 ambiguous overload behavior. Resolve the current service name on every call;

@@ -106,7 +106,7 @@ Replacement map for the participant protocol:
 | `RepositoryHydratingServiceProxy` / `JdbcAppDdlObject*` | S3: typed DAO per APP table |
 | `GeneratedRoleIdentityContextBinder` / `MaterializedRolePerformers` / `FastAccess` | S4: direct mapper and accessor calls |
 | `SagaExecutionContext` / `Compensation*Participant` / `Tcc*Participant` | S6: emitted saga rows, compensation calls, Try/Confirm/Cancel methods |
-| `LocalGeneratedServiceRuntime` / `GeneratedServiceCatalog` / properties catalog | S7: emitted `<App>Application` |
+| `LocalGeneratedServiceRuntime` (deleted) / `GeneratedApplicationDeployment` (deleted) / `GeneratedServiceCatalog` / properties catalog | S7: emitted `<App>Application` |
 | `ExecutionTrace.enter(sppTraceSite(), ...)` | S5: emitted only when trace on; `trace/*` keeps data collection only |
 
 Per-request data handling (allowed): numeric/date/text/JSON functions, the `LocalTx` handle, spp.lib stores.
@@ -163,7 +163,9 @@ snapshot payload" check (needs APP queryService reference-only mode).
       callees' `$body(LocalTx, ...)` and S1/S3 reading `tx.connection()`. Custom (cross-process) saga coordinators are
       rejected at run time in Community (`SAGA_COORDINATOR_UNSUPPORTED`); staged in-process plans are emitted.
 - [x] S6 e4917de4 + S7 00d9e717 (owner aa77c0d947936f6a1): TCC/remote/catalog runtime deleted; JDBC/failure/idempotency reflection removed.
-- [ ] LocalTx switch + LocalGeneratedServiceRuntime remnants (owner ab4c9e5a2f341445d for step 1 a-d; slice 1 by a5c8c4f6f98133966; branch ngr/s8-localtx): QueryBindingServiceProxy (TransactionParticipantProxy deleted in ngr/s10-no-proxy),
+- [x] LocalGeneratedServiceRuntime + GeneratedApplicationDeployment deleted (ngr/remove-local-runtime); open: the LocalTx switch and
+      the items below, formerly listed with it:
+- [ ] LocalTx switch + remaining remnants (owner ab4c9e5a2f341445d for step 1 a-d; slice 1 by a5c8c4f6f98133966; branch ngr/s8-localtx): QueryBindingServiceProxy (TransactionParticipantProxy deleted in ngr/s10-no-proxy),
       META-INF/spp reads, GeneratedExampleRunner setters, S3-writes role remnants).
 - [x] ngr/s11-no-reflect (ngr-h): QueryBindingServiceProxy deleted (query bindings emitted: BoundQuery fields + fill
       after requireAtomicCaller); GeneratedServiceRuntime.decorate chain replaced by generated `sppWire(ServiceWiring)`
@@ -207,9 +209,10 @@ snapshot payload" check (needs APP queryService reference-only mode).
 * Typed wiring (NGR i): `<App>Application(DataSources, ServiceWiring wiring)` constructs every service with its
   callees and calls the generated `sppWire(wiring)` of each service whose APP rules take runtime resources (null:
   unwired). The application implements `GeneratedApplication` (`services()` by deployment name, `requestType()`); a
-  host installs those services as they are (`LocalGeneratedServiceRuntime.install(application)`: A-433 check +
+  host installs those services as they are (`GeneratedApp.install(application)`: A-433 check +
   registration) and cannot substitute or decorate them. The former `UnaryOperator<Service> deploy` constructor and
-  `LocalGeneratedServiceRuntime.deploy` are deleted.
+  `LocalGeneratedServiceRuntime.deploy` are deleted; the interface itself and `GeneratedApplicationDeployment` are deleted
+  too (the generated `main` runs `local(host.resources())` and `host.install(application)` directly).
 * Hosts not compiled against the generated code (spptest, APP examples, `GeneratedApp.install(name)`) load the generated
   index `<basePackage>.SppApplications` (`GeneratedApplications`: application names, domains, one typed constructor
   call each), named by the one-line boot pointer `META-INF/spp/application-index`, once at boot; services are no longer discovered from `META-INF/spp/services.properties` or

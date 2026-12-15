@@ -7,13 +7,11 @@ import com.servpp.service.runtime.GeneratedApplication;
 import com.servpp.service.runtime.GeneratedApplications;
 import com.servpp.service.runtime.GeneratedServiceEntry;
 import com.servpp.service.runtime.LocalResources;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import javax.sql.DataSource;
 
 /** In-process entry point for tests and demos. Each call belongs to the selected generated application. */
-@SuppressWarnings("removal")
-public final class GeneratedApp implements LocalGeneratedServiceRuntime {
+public final class GeneratedApp {
     private final LocalResources resources;
     private GeneratedApplication application;
 

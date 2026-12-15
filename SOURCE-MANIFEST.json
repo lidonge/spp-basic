@@ -429,11 +429,6 @@
       "bytes": 1270
     },
     {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedApplicationDeployment.java",
-      "sha256": "bb253f024dbc8f59f646fde14b806b9f4a2e057551902869e02117ca9b7d5784",
-      "bytes": 6077
-    },
-    {
       "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedExampleRunner.java",
       "sha256": "fa4a566a3441b432b5a67708b22bed38575a26d6c033fa3719f184bfca6859d2",
       "bytes": 8075
@@ -472,11 +467,6 @@
       "path": "appframe/src/main/java/com/servpp/service/runtime/LocalDomainServices.java",
       "sha256": "db884d9a8df061d95de8e869f71ce49009da052b1767f1c39a9844bbb70af845",
       "bytes": 17930
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/LocalGeneratedServiceRuntime.java",
-      "sha256": "ac98d53a05210ee19f86716a5a2dd029e7f742f9dca08e656e6b484e895697f5",
-      "bytes": 1692816
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/LocalJdbcPhysicalBackendAdapter.java",
@@ -1049,11 +1039,6 @@
       "bytes": 6222
     },
     {
-      "path": "appframe/src/test/java/com/servpp/service/runtime/GeneratedApplicationDeploymentMergeTest.java",
-      "sha256": "03bd6288b9328b20950599a6356bfff5e53a9098cedc4a23836e8ccf1490dfe8",
-      "bytes": 1623
-    },
-    {
       "path": "appframe/src/test/java/com/servpp/service/runtime/GeneratedExampleRunnerTest.java",
       "sha256": "ac9d726b05f6d583990f3f16b7e309baef44b5638806bc8608f83f54d21a6fdb",
       "bytes": 11709
@@ -1067,11 +1052,6 @@
       "path": "appframe/src/test/java/com/servpp/service/runtime/LocalDomainPrivateIdentityTest.java",
       "sha256": "a610b19bd115c24c4ef244a6cbeb1fa3db6e87855507f2244d40bf697e8f042d",
       "bytes": 6865
-    },
-    {
-      "path": "appframe/src/test/java/com/servpp/service/runtime/LocalGeneratedServiceRuntimeTest.java",
-      "sha256": "e422f1e59d850addcc624f395f759f52c3683691a1bd8a952d458d5ec782d294",
-      "bytes": 50128
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ParticipantAssignmentIdentityTest.java",

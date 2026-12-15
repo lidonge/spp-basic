@@ -118,7 +118,7 @@ collections in the scenario before iterating over them in a calculation.
 Supply a scalar enum value as the rejection code of an SPP `require`.
 
 P0-b exposes scenarios as front-end operations. Use
-`LocalGeneratedServiceRuntime.executeGeneratedService` or the transport entry
+`GeneratedApp.execute` (tests), the generated `<App>Application` route or the transport entry
 to invoke a scenario. Each invocation may enter one scenario.
 
 For a staged migration, start the compiler JVM with
