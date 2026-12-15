@@ -1,6 +1,9 @@
 package com.servpp.service.runtime;
 
 import com.servpp.service.Service;
+import com.servpp.service.test.GeneratedApp;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.h2.jdbcx.JdbcDataSource;
 import java.nio.file.*;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
@@ -91,10 +94,31 @@ public class GeneratedExampleRunnerTest {
         public GeneratedServiceKind serviceKind(String name) { return GeneratedServiceKind.SCENARIO; }
         public Class<?> requestType(String service) { return services.containsKey(service) ? Request.class : null; }
     }
+    @Test public void sameNameInAnotherApplicationCannotRedirectLocalCalls() {
+        var first = new Fixture();
+        var second = new Fixture();
+        first.services().put("sample", new Sample() {
+            @Override public Object execute(Object... args) { return first; }
+        });
+        second.services().put("sample", new Sample() {
+            @Override public Object execute(Object... args) { return second; }
+        });
+        first.services().remove("resume");
+        var source = new JdbcDataSource();
+        source.setURL("jdbc:h2:mem:examples");
+        try {
+            var a = GeneratedApp.boot(source, new ObjectMapper()).install(first);
+            var b = GeneratedApp.boot(source, new ObjectMapper()).install(second);
+            assertSame(first, a.execute("sample", new Request()));
+            assertSame(second, b.execute("sample", new Request()));
+            assertThrows(IllegalStateException.class, () -> a.execute("resume", new Request()));
+        } finally { GeneratedApp.reset(); }
+    }
+
     public static class Index implements GeneratedApplications {
         public java.util.Map<String, java.util.List<String>> applications() { return java.util.Map.of("fixture", java.util.List.of("fixture")); }
         public GeneratedApplication boot(String name, com.servpp.service.repository.ServiceWiring wiring) { return new Fixture(); }
-        public GeneratedApplication bootLocal(String name, LocalGeneratedServiceRuntime runtime) { return new Fixture(); }
+        public GeneratedApplication bootLocal(String name, LocalResources runtime) { return new Fixture(); }
         static GeneratedExamples.Stage stage(String name) {
             return new GeneratedExamples.Stage(name, () -> {
                 var request = new Request();

@@ -9,7 +9,10 @@ import static org.junit.Assert.*;
 @SuppressWarnings("removal")
 public class RetiredCatalogApiTest {
     @Test public void streamIsRejectedBeforeReading() {
-        var runtime = new LocalGeneratedServiceRuntime(null, null);
+        var source = new org.h2.jdbcx.JdbcDataSource();
+        source.setURL("jdbc:h2:mem:catalog");
+        var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(
+                source, new com.fasterxml.jackson.databind.ObjectMapper(), ignored -> null);
         var input = new ByteArrayInputStream(new byte[]{42});
         assertThrows(UnsupportedOperationException.class, () -> runtime.loadPhysicalRuntimeCatalog(input));
         assertEquals(1, input.available());

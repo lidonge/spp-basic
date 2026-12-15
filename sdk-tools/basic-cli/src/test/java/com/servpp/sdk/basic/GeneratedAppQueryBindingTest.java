@@ -6,7 +6,7 @@ import com.servpp.service.technical.ReadSource;
 import com.servpp.service.technical.TechnicalInvocation;
 import com.servpp.service.technical.TechnicalService;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.server.DefaultServiceContainer;
 
 import java.net.URL;
@@ -127,8 +127,8 @@ public class GeneratedAppQueryBindingTest {
         try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()},
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
+            var runtime = GeneratedApp.boot(dataSource, new ObjectMapper());
+            runtime.installOnlyApplication();
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.executeUpdate("insert into TRADES (market, seq, qty, bizDate) values "
                         + "('A', 1, 5, '2026-12-01'), ('A', 2, 7, '2026-12-02'), ('B', 1, 20, '2026-12-02'), ('C', 1, 1, '2026-12-03')");
@@ -142,7 +142,7 @@ public class GeneratedAppQueryBindingTest {
             var request = listType.getConstructor().newInstance();
             listType.getMethod("setFilter", filterClass).invoke(request, filter);
             listType.getMethod("setStats", List.class).invoke(request, new ArrayList<>());
-            runtime.executeGeneratedService("readStats", request);
+            runtime.execute("readStats", request);
             assertEquals(split ? List.of("B:30:1", "A:4:1") : List.of("B:20:1", "A:12:2", "C:1:1"), stats((List<?>) listType.getMethod("getStats").invoke(request)));
 
             // optional filter, date range and pagination are mapper SQL
@@ -151,7 +151,7 @@ public class GeneratedAppQueryBindingTest {
             set(filter, "setPageSize", Integer.class, 1);
             set(filter, "setOffset", Integer.class, 1);
             listType.getMethod("setStats", List.class).invoke(request, new ArrayList<>());
-            runtime.executeGeneratedService("readStats", request);
+            runtime.execute("readStats", request);
             assertEquals(List.of(split ? "A:4:1" : "A:7:1"), stats((List<?>) listType.getMethod("getStats").invoke(request)));
 
             // a single row
@@ -162,7 +162,7 @@ public class GeneratedAppQueryBindingTest {
             totalType.getMethod("setFilter", filterClass).invoke(total, filter);
             var stat = statClass.getConstructor().newInstance();
             totalType.getMethod("setStat", statClass).invoke(total, stat);
-            runtime.executeGeneratedService("readTotal", total);
+            runtime.execute("readTotal", total);
             assertEquals("A:12:2", stats(List.of(stat)).getFirst());
         } finally {
             Thread.currentThread().setContextClassLoader(previousLoader);
@@ -209,14 +209,14 @@ public class GeneratedAppQueryBindingTest {
         try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()},
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
+            var runtime = GeneratedApp.boot(dataSource, new ObjectMapper());
+            runtime.installOnlyApplication();
             var type = loader.loadClass("com.servpp.generated.stats.model.ReadStatsRequest");
             var request = type.getConstructor().newInstance();
             var filterClass = loader.loadClass("com.servpp.generated.stats.model.Filter");
             type.getMethod("setFilter", filterClass).invoke(request, filterClass.getConstructor().newInstance());
             type.getMethod("setStats", List.class).invoke(request, new ArrayList<>());
-            runtime.executeGeneratedService("readStats", request);
+            runtime.execute("readStats", request);
             assertEquals(List.of("ZZ:42:null"), stats((List<?>) type.getMethod("getStats").invoke(request)));
         }
     }

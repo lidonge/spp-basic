@@ -31,7 +31,7 @@ public class BulkGeneratedServiceRegistrationTest {
     @Test public void bulkAndSingleRegistrationNeverReadMetadata() {
         DefaultServiceContainer container = DefaultServiceContainer.getInstance(); container.clear();
         JdbcDataSource source = new JdbcDataSource(); source.setURL("jdbc:h2:mem:"+java.util.UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
-        var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, new ObjectMapper(), ignored -> null);
+        var runtime = new LocalResources(source, new ObjectMapper(), ignored -> null);
         try {
             metadataReads = 0;
             var services = runtime.installServices(List.of(new One(), new Two(), new Three(), new Four(), new Five(), new Six(), new Seven(), new Eight()));
@@ -42,7 +42,7 @@ public class BulkGeneratedServiceRegistrationTest {
             assertEquals("One", replacement.getName());
             assertEquals(0, metadataReads);
             assertSame(replacement, container.getService("One"));
-            assertEquals(TYPES.size(), runtime.getRegisteredGeneratedServices().size());
+            for (var type : TYPES) assertSame(type, container.getService(type.getSimpleName()).getClass());
         } finally { container.clear(); runtime.clear(); }
     }
 }

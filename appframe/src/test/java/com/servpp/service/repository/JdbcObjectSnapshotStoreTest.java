@@ -37,7 +37,7 @@ import com.servpp.service.repository.RepositoryHydratingServiceProxy.HydrationRu
 import com.servpp.service.runtime.AppDdlCatalog;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import com.servpp.service.runtime.GeneratedServiceKindProvider;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.runtime.LocalResources;
 import com.servpp.service.runtime.PhysicalBackendAdapter;
 import com.servpp.service.runtime.PhysicalBackendAssignment;
 import com.servpp.service.runtime.PhysicalBackendPlan;
@@ -747,28 +747,28 @@ public class JdbcObjectSnapshotStoreTest {
 
     @Test
     public void basicRuntimeExposesTraceDiagnosticsWithoutAnInstalledRequestImplementation() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
+        LocalResources runtime =
+                new LocalResources(h2DataSource(), new ObjectMapper(), type -> null);
         HeaderRequest request = new HeaderRequest(new TestHeader("REQ-LOCAL-IDEMPOTENCY", ""));
 
         assertEquals("snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY",
                 com.servpp.service.idempotency.BusinessIdempotencyManager.idempotencyKey("snapshotScenario", request).orElseThrow());
-        assertEquals(false, runtime.getIdempotencyStore().contains("snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY"));
+        assertEquals(false, runtime.getPhysicalRuntime().getIdempotencyStore().contains("snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY"));
 
-        assertThrows(IllegalStateException.class, () -> runtime.getIdempotencyStore().execute(
+        assertThrows(IllegalStateException.class, () -> runtime.getPhysicalRuntime().getIdempotencyStore().execute(
                 "snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY", () -> new TestQueryResponse()));
-        assertEquals(false, runtime.getIdempotencyStore().contains("snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY"));
+        assertEquals(false, runtime.getPhysicalRuntime().getIdempotencyStore().contains("snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY"));
     }
 
     @Test
     public void localGeneratedRuntimeRegistersGeneratedServices() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.getObjectRepository().save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
+        LocalResources runtime =
+                new LocalResources(h2DataSource(), new ObjectMapper(), type -> null);
+        runtime.getGeneratedServiceRuntime().getObjectRepository().save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
         List<Service> services = runtime.installServices(List.of(new ReadingSnapshotQueryService()));
 
         assertEquals(1, services.size());
-        assertSame(runtime.getIdempotencyStore(), BusinessIdempotencyManager.getStore());
+        assertSame(runtime.getPhysicalRuntime().getIdempotencyStore(), BusinessIdempotencyManager.getStore());
         Service service = DefaultServiceContainer.getInstance().getService("querySnapshot");
         assertTrue(service instanceof SnapshotQueryService);
         MutableSnapshotObject query = new MutableSnapshotObject();
@@ -885,24 +885,24 @@ public class JdbcObjectSnapshotStoreTest {
     @Test
     public void physicalObjectSnapshotRepositoryInstallsConfiguredRuntimeStore() {
         String repositoryUrl = "jdbc:h2:mem:runtime-object-store-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1";
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
+        LocalResources runtime =
+                new LocalResources(h2DataSource(), new ObjectMapper(), type -> null);
 
         runtime.snapshots(new DriverManagerJdbcDataSource("org.h2.Driver", repositoryUrl, null, null),
                 "spp_object_snapshot_runtime");
 
-        assertEquals("spp_object_snapshot_runtime", runtime.getSnapshotStore().getTableName());
+        assertEquals("spp_object_snapshot_runtime", runtime.getGeneratedServiceRuntime().getSnapshotStore().getTableName());
         DriverManagerJdbcDataSource dataSource =
-                (DriverManagerJdbcDataSource) runtime.getSnapshotStore().getDataSource();
+                (DriverManagerJdbcDataSource) runtime.getGeneratedServiceRuntime().getSnapshotStore().getDataSource();
         assertEquals(repositoryUrl, dataSource.getUrl());
 
         MutableSnapshotObject snapshot = new MutableSnapshotObject();
         snapshot.id = "C-9";
         snapshot.name = "configured";
-        runtime.getRepository().save("SnapshotObject", "C-9", snapshot);
+        runtime.getGeneratedServiceRuntime().getRepository().save("SnapshotObject", "C-9", snapshot);
 
         MutableSnapshotObject hydrated =
-                runtime.getObjectRepository().require("SnapshotObject", "C-9", MutableSnapshotObject.class);
+                runtime.getGeneratedServiceRuntime().getObjectRepository().require("SnapshotObject", "C-9", MutableSnapshotObject.class);
         assertEquals("configured", hydrated.name);
     }
 
@@ -1083,17 +1083,17 @@ public class JdbcObjectSnapshotStoreTest {
 
     @Test
     public void localGeneratedRuntimeExecutesRegisteredGeneratedService() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.getObjectRepository().save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
+        LocalResources runtime =
+                new LocalResources(h2DataSource(), new ObjectMapper(), type -> null);
+        runtime.getGeneratedServiceRuntime().getObjectRepository().save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
         runtime.installServices(List.of(new ReadingSnapshotQueryService()));
         runtime.installServices(List.of(new ScenarioDependingOnQuery()));
 
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
-        TestQueryResponse response = (TestQueryResponse) runtime.executeGeneratedService("snapshotScenario", query);
+        TestQueryResponse response = (TestQueryResponse) com.servpp.service.runtime.GeneratedServiceEntry.executeLocal(DefaultServiceContainer.getInstance().getService("snapshotScenario"), query);
 
-        assertSame(runtime.getIdempotencyStore(), BusinessIdempotencyManager.getStore());
+        assertSame(runtime.getPhysicalRuntime().getIdempotencyStore(), BusinessIdempotencyManager.getStore());
         assertEquals("Alice", query.name);
         assertEquals("Alice", response.snapshotObject.name);
     }

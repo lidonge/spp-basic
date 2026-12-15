@@ -65,7 +65,7 @@ public final class GeneratedExampleRunner {
                 }
                 if (application == null) {
                     var source = child ? example.restart().database() : examples.database();
-                    var host = LocalGeneratedServiceRuntime.forLocalTests(source.get(), new ObjectMapper().findAndRegisterModules());
+                    var host = LocalResources.forLocalTests(source.get(), new ObjectMapper().findAndRegisterModules());
                     application = applications.bootLocal(deployment, host);
                     host.install(application);
                 }

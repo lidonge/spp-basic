@@ -2,7 +2,7 @@ package com.servpp.sdk.basic;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.server.DefaultServiceContainer;
 
 import java.net.URL;
@@ -92,8 +92,8 @@ public class GeneratedAppRepositoryQueryTest {
             var cursor = cursorClass.getConstructor().newInstance();
             cursorClass.getMethod("setGroupCode", String.class).invoke(cursor, "A");
             cursorClass.getMethod("setSequence", Integer.class).invoke(cursor, 1);
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
+            var runtime = GeneratedApp.boot(dataSource, new ObjectMapper());
+            runtime.installOnlyApplication();
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.executeUpdate("insert into ENTRIES (groupCode, sequence, price, label) values "
                         + "('A', 4, 9, 'fourth'), ('B', 2, 10, 'other group'), ('A', 2, 9, 'second'), ('A', 3, 7, 'third')");
@@ -103,7 +103,7 @@ public class GeneratedAppRepositoryQueryTest {
             var request = pageType.getConstructor().newInstance();
             pageType.getMethod("setStart", cursorClass).invoke(request, cursor);
             pageType.getMethod("setRows", List.class).invoke(request, new ArrayList<>());
-            runtime.executeGeneratedService("readPage", request);
+            runtime.execute("readPage", request);
             var rows = (List<?>) pageType.getMethod("getRows").invoke(request);
             assertEquals(2, rows.size());
             var label = rows.getFirst().getClass().getMethod("getLabel");
@@ -113,7 +113,7 @@ public class GeneratedAppRepositoryQueryTest {
             var bidRequest = bidsType.getConstructor().newInstance();
             bidsType.getMethod("setStart", cursorClass).invoke(bidRequest, cursor);
             bidsType.getMethod("setRows", List.class).invoke(bidRequest, new ArrayList<>());
-            runtime.executeGeneratedService("readBids", bidRequest);
+            runtime.execute("readBids", bidRequest);
             var bidRows = (List<?>) bidsType.getMethod("getRows").invoke(bidRequest);
             assertEquals(2, bidRows.size());
             assertEquals("second", label.invoke(bidRows.getFirst()));
@@ -122,13 +122,13 @@ public class GeneratedAppRepositoryQueryTest {
             var tupleRequest = tupleType.getConstructor().newInstance();
             tupleType.getMethod("setStart", cursorClass).invoke(tupleRequest, cursor);
             tupleType.getMethod("setRows", List.class).invoke(tupleRequest, new ArrayList<>());
-            runtime.executeGeneratedService("readTuple", tupleRequest);
+            runtime.execute("readTuple", tupleRequest);
             var tupleRows = (List<?>) tupleType.getMethod("getRows").invoke(tupleRequest);
             assertEquals(List.of("second", "third", "fourth"), tupleRows.stream().map(row -> {
                 try { return label.invoke(row); } catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
             }).toList());
             cursorClass.getMethod("setGroupCode", String.class).invoke(cursor, "  ");
-            runtime.executeGeneratedService("readPage", request);
+            runtime.execute("readPage", request);
             assertTrue(rows.isEmpty());
 
             var selectionType = loader.loadClass("com.servpp.generated.records.model.Selection");
@@ -138,7 +138,7 @@ public class GeneratedAppRepositoryQueryTest {
             var membership = membershipType.getConstructor().newInstance();
             membershipType.getMethod("setSelection", selectionType).invoke(membership, selection);
             membershipType.getMethod("setRows", List.class).invoke(membership, new ArrayList<>());
-            runtime.executeGeneratedService("readMembership", membership);
+            runtime.execute("readMembership", membership);
             var matches = (List<?>) membershipType.getMethod("getRows").invoke(membership);
             assertEquals(3, matches.size());
             assertEquals("second", label.invoke(matches.getFirst()));

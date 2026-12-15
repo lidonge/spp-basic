@@ -126,7 +126,7 @@ final class LocalWiringCompiler {
                     String message = "Local QService client for " + store.name() + " was unavailable at generation time. "
                             + "Add qservice-client to the spp-maven-plugin dependencies and regenerate to enable local startup.";
                     new org.apache.maven.plugin.logging.SystemStreamLog().warn(message);
-                    return out.append("    private static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime host, DataSources sources) {\n")
+                    return out.append("    private static void configure(com.servpp.service.runtime.LocalResources host, DataSources sources) {\n")
                             .append("        throw new UnsupportedOperationException(")
                             .append(emit(message)).append(");\n    }\n").toString();
                 }
@@ -138,7 +138,7 @@ final class LocalWiringCompiler {
         repository(sources, body, out, domains, basePackage, List.copyOf(attributes), ledger);
         out.append("    private static final java.util.List<String> BYPASS = ").append(emit(List.copyOf(bypass))).append(";\n")
                 .append(identities.methods())
-                .append("    private static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime host, DataSources sources) {\n")
+                .append("    private static void configure(com.servpp.service.runtime.LocalResources host, DataSources sources) {\n")
                 .append("        var physical = host.getPhysicalRuntime();\n")
                 .append("        host.bypassServices(BYPASS);\n")
                 .append("        host.getGeneratedServiceRuntime().resolveRepositoryRoleIdentities((type, args) -> identity(type, args));\n")

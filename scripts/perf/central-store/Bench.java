@@ -13,7 +13,7 @@ import javax.sql.DataSource;
  * Central quantum store benchmark harness.
  *
  * impl=floor : hand-written raw JDBC floor, same schema as JdbcQuantumJournalStore (carddemo_positions / carddemo_movements).
- * impl=gen   : generated CardDemo services through LocalGeneratedServiceRuntime (PHY decides the database).
+ * impl=gen   : generated CardDemo services through GeneratedApp (PHY decides the database).
  *
  * Every point prints one TSV line: BENCH impl db legs dist callers ops tps p50 p99 p999 max errors conservation load.
  */
