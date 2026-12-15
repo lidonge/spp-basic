@@ -147,6 +147,60 @@ public class RepairCliTest {
         assertEquals("shop.spp", rows.get(1).get("file").asText());
     }
 
+    @Test public void calculationBeforeQuantumHasItsOwnCodeAtTheCalculateCall() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Files.writeString(root.resolve("ledger.spp"), """
+                domain ledger;
+                Entity Wallet { String code; quantum long cash; quantum long held; }
+                Contract Slip { long amount; }
+                atomic calculate price(Slip) { slip.amount += 1; }
+                quantum update move(Wallet, Slip) { wallet.cash -> wallet.held : slip.amount; }
+                Scenario settle(Wallet, Slip) {
+                    transaction {
+                        price;
+                        move bounds { wallet.cash: [0, null]; };
+                    }
+                }
+                """);
+        Files.writeString(root.resolve("ledger.app"), """
+                domain ledger;
+                quantumStore ledgerStore { attribute Wallet.cash; attribute Wallet.held; }
+                scope { local { quantum resource(funds, Wallet.cash, Wallet.held) move; } }
+                """);
+        Files.writeString(root.resolve("ledger.phy"), """
+                domain ledger;
+                phy {
+                    quantumStore ledgerStore {
+                        adapter jdbcQuantum;
+                        config datasourceUrl = "jdbc:h2:mem:ledger";
+                        config driverClassName = "org.h2.Driver";
+                        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+                        config journalTable = "journal";
+                        config valueTable = "vals";
+                    }
+                }
+                """);
+        var result = cli("check", "--source", root.toString(), "--format", "json");
+        assertEquals(result.stdout, 0, result.status);
+        var warning = quantumOrderDiagnostic(result);
+        assertEquals("warning", warning.path("severity").asText());
+        var strict = cli("check", "--source", root.toString(), "--format", "json", "--strict");
+        assertEquals(strict.stdout, 2, strict.status);
+        var error = quantumOrderDiagnostic(strict);
+        assertEquals("error", error.path("severity").asText());
+        assertEquals(error.get("message"), warning.get("message"));
+        assertEquals(error.get("column"), warning.get("column"));
+    }
+
+    private JsonNode quantumOrderDiagnostic(Output result) throws Exception {
+        var diagnostic = new ObjectMapper().readTree(result.stdout.lines()
+                .filter(line -> line.contains("SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION")).findFirst().orElseThrow());
+        assertEquals("SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION", diagnostic.path("code").asText());
+        assertEquals("ledger.spp", diagnostic.path("file").asText());
+        assertEquals(8, diagnostic.path("line").intValue());
+        return diagnostic;
+    }
+
     @Test public void syntaxFailureCarriesOriginalLocation() throws Exception {
         Path root = temporary.newFolder().toPath();
         Files.writeString(root.resolve("broken.spp"), "domain shop;\nRole Item { int ; }\n");
