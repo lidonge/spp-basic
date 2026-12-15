@@ -88,6 +88,53 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void preservesNullableNumericBranchesInLocalAssignments() throws Exception {
+        Path source = temporary.newFolder("nullable-choice").toPath();
+        Files.writeString(source.resolve("limits.spp"), """
+                domain limits;
+                Contract Quote {
+                    boolean capped;
+                    decimal(10,2)? ceiling;
+                    decimal(10,2)? chosen;
+                    decimal(10,2) applied;
+                }
+                atomic calculate choose(Quote) {
+                    decimal(10,2) cap = quote.capped ? 5 : quote.ceiling;
+                    quote.chosen = cap;
+                    quote.applied = cap == null ? 1 : cap;
+                }
+                readonly Scenario preview = choose;
+                """);
+        Files.writeString(source.resolve("limits.app"), """
+                domain limits;
+                application limitsApp { environment develop { deploy limits; } }
+                """);
+        Files.writeString(source.resolve("limits.spptest"), """
+                domain limits;
+                application limitsApp;
+                test "A missing ceiling stays null through the local decimal" scenario preview {
+                    request { quote = { capped = false } }
+                    expect accepted;
+                    expect reply.quote.chosen == null;
+                    expect reply.quote.applied == 1;
+                    request { quote = { capped = false; ceiling = 0 } }
+                    expect accepted;
+                    expect reply.quote.chosen == 0;
+                    expect reply.quote.applied == 0;
+                    request { quote = { capped = true } }
+                    expect accepted;
+                    expect reply.quote.chosen == 5;
+                    expect reply.quote.applied == 5;
+                }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("nullable-choice-output");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        String rules = Files.readString(output.resolve("src/main/java/com/servpp/generated/limits/BusinessRules.java"));
+        assertTrue(rules.contains("quote.getCeiling() == null"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void settlesRepeatedCollectionLegsWithMemberBounds() throws Exception {
         Path source = temporary.newFolder("collection-settlement").toPath();
         Files.writeString(source.resolve("settlement.spp"), """

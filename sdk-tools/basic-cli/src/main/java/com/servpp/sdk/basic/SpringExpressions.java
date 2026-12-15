@@ -149,6 +149,12 @@ final class SpringExpressions {
             return projection(projection, value(right), "new " + identifier(target.getName()) + "()");
         }
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
+        boolean preservesNull = !(field instanceof SppField fact) || fact.isNullableNumeric();
+        var expression = unparenthesized(right);
+        if (number && preservesNull && expression instanceof ConditionalExpression choice && passesNull(choice)) {
+            return "(" + condition(choice.getCondition()) + " ? " + assignedValue(field, choice.getWhenTrue())
+                    + " : " + assignedValue(field, choice.getWhenFalse()) + ")";
+        }
         String result = number ? decimal(right) : value(right);
         if (number && field instanceof SppLocalVar && unparenthesized(right) instanceof OperationExpression divide
                 && "/".equals(divide.getOperation().getOperator()) && divide.getLeft() != null && !divide.isDateDivision()) {
@@ -165,10 +171,18 @@ final class SpringExpressions {
             result = "SppText.integral(" + result + ")";
         if (!number) return result;
         String converted = convertNumber(field, result);
-        if (field instanceof SppField dest && dest.isNullableNumeric()
-                && unparenthesized(right) instanceof Reference source && field(source) instanceof SppField fact && fact.isNullableNumeric())
+        if (preservesNull && expression instanceof Reference source && passesNull(source))
             return value(source) + " == null ? null : " + converted;
         return converted;
+    }
+
+    private boolean passesNull(IExpression expression) throws CompilationException {
+        return switch (unparenthesized(expression)) {
+            case ConditionalExpression choice -> passesNull(choice.getWhenTrue()) || passesNull(choice.getWhenFalse());
+            case Reference reference -> field(reference) instanceof SppField fact
+                    ? fact.isNullableNumeric() : reference instanceof CalculationReference local && local.local;
+            default -> isNull(expression);
+        };
     }
 
     private String dateDivision(OperationExpression operation) throws CompilationException {
