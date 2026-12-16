@@ -16,10 +16,10 @@ Scenario confirm(Receipt, Handover, Till, Intake, Accepted) {
     identify(till);
     prepareIntake;
     stageAccepted;
+    prepare;
     transaction {
         insertAccepted;
         insertIntake;
-        prepare;
         receive bounds { handover.cash: [0, 0]; till.cash: [0, null]; };
     }
 }

@@ -127,46 +127,46 @@ public class QuantumLoopRuntimeTest {
                 }
             }
             Scenario transfer(Slip, Giving[], Receiving[]) {
+                keySlip(slip, givings, receivings);
                 transaction {
-                    keySlip(slip, givings, receivings);
                     findGivings(givings);
                     findReceivings(receivings);
                     moveSlip(slip, givings, receivings) bounds { givings.pieces: [null, null]; };
                 }
             }
             Scenario transferStrict(Slip, Giving[], Receiving[]) {
+                keySlip(slip, givings, receivings);
                 transaction {
-                    keySlip(slip, givings, receivings);
                     findGivings(givings);
                     findReceivings(receivings);
                     moveSlip(slip, givings, receivings) bounds { givings.pieces: [0, null]; };
                 }
             }
             Scenario transferDuplicate(Slip, Giving[], Receiving[]) {
+                keySlipAll(slip, givings, receivings);
                 transaction {
-                    keySlipAll(slip, givings, receivings);
                     findGivings(givings);
                     findReceivings(receivings);
                     moveSlip(slip, givings, receivings) bounds { givings.pieces: [null, null]; };
                 }
             }
             Scenario overdrawAndRepay(Slip, Slot[]) {
+                keySlots(slip, slots);
                 transaction {
-                    keySlots(slip, slots);
                     findSlots(slots);
                     moveBoth(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario overdrawAndRepayBounded(Slip, Slot[]) {
+                keySlots(slip, slots);
                 transaction {
-                    keySlots(slip, slots);
                     findSlots(slots);
                     moveBoth(slip, slots) bounds { slots.pieces: [0, null]; };
                 }
             }
             Scenario shuffle(Slip, Slot[]) {
+                keySlots(slip, slots);
                 transaction {
-                    keySlots(slip, slots);
                     findSlots(slots);
                     moveWithin(slip, slots) bounds { slots.pieces: [null, null]; };
                 }

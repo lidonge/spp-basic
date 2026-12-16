@@ -55,15 +55,15 @@ public class QuantumMemberBoundRuntimeTest {
                 }
             }
             Scenario shuffleReserve(Slip, Slot[]) {
+                keySlots(slip, slots);
                 transaction {
-                    keySlots(slip, slots);
                     findSlots(slots);
                     moveWithin(slip, slots) bounds { slots.pieces: [slots.reserve, null]; };
                 }
             }
             Scenario shuffleBand(Slip, Slot[]) {
+                keySlots(slip, slots);
                 transaction {
-                    keySlots(slip, slots);
                     findSlots(slots);
                     moveWithin(slip, slots) bounds { slots.pieces: [slots.reserve, slots.ceiling]; };
                 }

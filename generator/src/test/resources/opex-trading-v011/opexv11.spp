@@ -402,8 +402,8 @@ atomic check checkCanceled(CancelTicket) {
 // Order entry only; reconcile is its own transaction, scheduled by the APP
 // (schedule reconcile after recordBuy, recordSell;). Fills, cancels and kills arrive in MatchReport.
 Scenario submitBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
+    marketBuyLimit(request);
     transaction {
-        marketBuyLimit(request);
         checkOrderMarket(request, config), breakTransaction;
         checkBuyFunding(request, pay), breakTransaction;
         checkOrderTicks(request, config), breakTransaction;
@@ -414,8 +414,8 @@ Scenario submitBuy(OrderRequest, TraderContract, Position, Settlement, MarketAcc
 }
 
 Scenario submitSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
+    marketSellLimit(request, config);
     transaction {
-        marketSellLimit(request, config);
         checkOrderMarket(request, config), breakTransaction;
         checkSellFunding(request, pay), breakTransaction;
         checkOrderTicks(request, config), breakTransaction;

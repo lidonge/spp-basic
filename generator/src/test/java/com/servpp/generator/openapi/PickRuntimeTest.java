@@ -176,52 +176,89 @@ public class PickRuntimeTest {
                 }
             }
             Scenario transfer(Slip, Giving[], Receiving[]) {
+                keySlip(slip, givings, receivings);
                 transaction {
-                    keySlip(slip, givings, receivings);
                     findGivings(givings);
                     findReceivings(receivings);
                     moveSlip(slip, givings, receivings);
                 }
             }
             Scenario transferStrict(Slip, Giving[], Receiving[]) {
+                keySlip(slip, givings, receivings);
                 transaction {
-                    keySlip(slip, givings, receivings);
                     findGivings(givings);
                     findReceivings(receivings);
                     moveSlip(slip, givings, receivings) bounds { givings.pieces: [0, null]; };
                 }
             }
             Scenario transferShort(Slip, Giving[], Receiving[]) {
+                keyFirstLine(slip, givings, receivings);
                 transaction {
-                    keyFirstLine(slip, givings, receivings);
                     findGivings(givings);
                     findReceivings(receivings);
                     moveSlip(slip, givings, receivings);
                 }
             }
             Scenario rankDefault(Slip, Slot[]) {
-                transaction { keySlots(slip, slots); findSlots(slots); moveByRank(slip, slots); }
+                keySlots(slip, slots);
+                transaction {
+                    findSlots(slots);
+                    moveByRank(slip, slots);
+                }
             }
             Scenario rankFirst(Slip, Slot[]) {
-                transaction { keySlots(slip, slots); findSlots(slots); moveByFirstRank(slip, slots); }
+                keySlots(slip, slots);
+                transaction {
+                    findSlots(slots);
+                    moveByFirstRank(slip, slots);
+                }
             }
             Scenario rankLast(Slip, Slot[]) {
-                transaction { keySlots(slip, slots); findSlots(slots); moveByLastRank(slip, slots); }
+                keySlots(slip, slots);
+                transaction {
+                    findSlots(slots);
+                    moveByLastRank(slip, slots);
+                }
             }
             Scenario total(Slip, Slot[]) {
-                transaction { keySlots(slip, slots); findSlots(slots); tally(slip, slots); moveTotal(slip, slots); }
+                keySlots(slip, slots);
+                findSlots(slots);
+                tally(slip, slots);
+                transaction {
+                    moveTotal(slip, slots);
+                }
             }
             Scenario totalShort(Slip, Slot[]) {
-                transaction { keyFirstSlot(slip, slots); findSlots(slots); tally(slip, slots); moveTotal(slip, slots); }
+                keyFirstSlot(slip, slots);
+                findSlots(slots);
+                tally(slip, slots);
+                transaction {
+                    moveTotal(slip, slots);
+                }
             }
             Scenario totalAny(Slip, Slot[]) {
-                transaction { keySlots(slip, slots); findSlots(slots); tallyAny(slip, slots); moveTotal(slip, slots); }
+                keySlots(slip, slots);
+                findSlots(slots);
+                tallyAny(slip, slots);
+                transaction {
+                    moveTotal(slip, slots);
+                }
             }
             Scenario totalFirst(Slip, Slot[]) {
-                transaction { keySlots(slip, slots); findSlots(slots); tallyFirst(slip, slots); moveTotal(slip, slots); }
+                keySlots(slip, slots);
+                findSlots(slots);
+                tallyFirst(slip, slots);
+                transaction {
+                    moveTotal(slip, slots);
+                }
             }
             Scenario totalLast(Slip, Slot[]) {
-                transaction { keySlots(slip, slots); findSlots(slots); tallyLast(slip, slots); moveTotal(slip, slots); }
+                keySlots(slip, slots);
+                findSlots(slots);
+                tallyLast(slip, slots);
+                transaction {
+                    moveTotal(slip, slots);
+                }
             }
             """;
 

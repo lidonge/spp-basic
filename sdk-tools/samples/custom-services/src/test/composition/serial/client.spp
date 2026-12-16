@@ -36,10 +36,10 @@ Scenario confirmAbsent(Receipt, Handover, Till, Intake, Accepted) {
     identify(till);
     prepareIntake;
     stageAccepted;
+    chooseMissingReceipt;
+    prepare;
     transaction {
         insertIntake;
-        chooseMissingReceipt;
-        prepare;
         receive bounds { handover.cash: [null, null]; };
         insertAccepted;
     }
@@ -49,9 +49,9 @@ Scenario confirmSkipped(Receipt, Handover, Till, Intake, Accepted) {
     identify(till);
     prepareIntake;
     stageAccepted;
+    chooseMissingReceipt;
     transaction {
         insertIntake;
-        chooseMissingReceipt;
         findHandover by receipt;
         identify(handover);
         receive bounds { handover.cash: [null, null]; };
