@@ -65,12 +65,13 @@ public final class Main {
         if(arguments.length==0 || Arrays.equals(arguments,new String[]{"--help"})) {
             var info=new LinkedHashMap<>(version());
             info.put("usage", "spp test [--unit|--functional] [--file FILE] [--name NAME] [--java-frames]"
-                    + " | spp run [--source DIR] [--verifier FILE] [--package NAME] [--profile NAME] [--environment NAME]"
+                    + " | spp run [--verbose] [--source DIR] [--verifier FILE] [--package NAME] [--profile NAME] [--environment NAME]"
                     + " | spp trace diff A B | spp-basic explain CODE | i18n extract --locale TAG [--source DIR]"
                     + " | calc deploy --url URL [--token-file FILE] [--insecure]"
                     + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
                     + " | fix (--code CODE|--all-safe)"
                     + " | build --target spring-mybatis|ts|ts-nest --out DIR [--group-id NAME] [--tests DIR]"
+                    + " | spp check [--verbose] [--format json|text] [--source DIR]"
                     + " | <status|check|generate> [--format json|text] [--strict] [--allow-quantum-intercept] [--source DIR] [--output DIR]"
                     + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");
             return info;
@@ -90,10 +91,12 @@ public final class Main {
         boolean build = arguments[0].equals("build");
         boolean fix = arguments[0].equals("fix");
         boolean running = arguments[0].equals("run");
+        boolean checking = arguments[0].equals("check");
         if(!Set.of("check","generate","fix","build","run").contains(arguments[0]))throw invalid("Unknown command; use --help.");
         var options=new LinkedHashMap<String,String>();
         for(int i=1;i<arguments.length;i++) {
             String option=arguments[i];
+            if ((running || checking) && option.equals("--verbose") && options.putIfAbsent(option, "true") == null) continue;
             if ((option.equals("--strict") || option.equals("--allow-quantum-intercept") || (fix && option.equals("--all-safe"))) && options.put(option, "true") == null) continue;
             if ((option.equals("--format") && !arguments[0].equals("check")) || (option.equals("--code") && !fix))
                 throw invalid("Invalid option for this command.");
@@ -134,6 +137,7 @@ public final class Main {
                 "strict", options.containsKey("--strict") || Boolean.getBoolean("spp.lint.strict"),
                 "allowQuantumIntercept", options.containsKey("--allow-quantum-intercept") || Boolean.getBoolean("spp.allowQuantumIntercept"),
                 "diagnostics", fix || format.equals("json"), "target", target,
+                "quietOptionalEnhancements", (running || checking) && !options.containsKey("--verbose"),
                 "groupId", groupId, "tests", options.getOrDefault("--tests", ""));
         if (running) {
             SppRunCommand.run(options.get("--verifier"), output ->

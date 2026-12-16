@@ -10,9 +10,18 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import org.openapitools.codegen.DefaultGenerator;
 import org.openapitools.codegen.config.CodegenConfigurator;
+import org.openapitools.codegen.languages.SpringCodegen;
 
 public final class JavaProjectWriter {
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** OpenAPI Generator 6.5.0 uses this Spring hook solely for the donation banner. */
+    public static final class QuietSpringCodegen extends SpringCodegen {
+        @Override
+        public void postProcess() {
+            // Omit the console banner. Attribution is packaged with the SDK.
+        }
+    }
 
     public record RuntimeDependency(String groupId, String artifactId, String version) {
         public RuntimeDependency {
@@ -57,7 +66,7 @@ public final class JavaProjectWriter {
             CodegenConfigurator configuration = Files.isRegularFile(numeric)
                     ? CodegenConfigurator.fromFile(numeric.toString()) : new CodegenConfigurator();
             if (configuration == null) throw new IOException("Cannot read generated numeric codegen configuration.");
-            configuration.setGeneratorName("spring").setInputSpec(input.toString()).setOutputDir(root.toString())
+            configuration.setGeneratorName(QuietSpringCodegen.class.getName()).setInputSpec(input.toString()).setOutputDir(root.toString())
                     .setApiPackage(basePackage + "." + domain + ".handler")
                     .setModelPackage(basePackage + "." + domain + ".model")
                     .setInvokerPackage(basePackage + "." + domain + ".handler")

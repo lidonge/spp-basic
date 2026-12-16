@@ -88,6 +88,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
     private boolean propertyTracking;
     private Map<String, Integer> rejectionStatuses = Map.of();
     private Integer rejectionFallback;
+    public static final String QUIET_OPTIONAL_ENHANCEMENTS = "spp.quietOptionalEnhancements";
     private final OptionalEnhancements optionalEnhancements = new OptionalEnhancements();
 
     public OpenAPI generate(SppDomain sppDomain, File domainPath, String basePackage)
@@ -102,7 +103,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             }
         }
         for (String warning : optionalEnhancementWarnings(sppDomain)) {
-            new org.apache.maven.plugin.logging.SystemStreamLog().warn(warning);
+            if (!Boolean.getBoolean(QUIET_OPTIONAL_ENHANCEMENTS))
+                new org.apache.maven.plugin.logging.SystemStreamLog().warn(warning);
             if (com.servpp.lang.lint.CompilerDiagnostics.observed())
                 com.servpp.lang.lint.CompilerDiagnostics.report(new com.servpp.lang.lint.RepairDiagnostic(
                         "SPP_OPTIONAL_ENHANCEMENT_UNAVAILABLE", "warning", "", 0, 0, warning, warning,

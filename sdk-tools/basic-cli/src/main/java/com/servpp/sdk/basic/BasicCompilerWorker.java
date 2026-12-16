@@ -32,6 +32,8 @@ public final class BasicCompilerWorker {
             System.setProperty("spp.environment",environment);
             System.setProperty("spp.lint.strict", Boolean.toString(request.path("strict").asBoolean()));
             System.setProperty("spp.allowQuantumIntercept", Boolean.toString(request.path("allowQuantumIntercept").asBoolean()));
+            if (request.path("quietOptionalEnhancements").asBoolean())
+                System.setProperty(com.servpp.generator.openapi.OpenApiGenerator.QUIET_OPTIONAL_ENHANCEMENTS, "true");
             Path snapshot=SourceSnapshot.capture(source,staging.resolve(".spp-input"));
             try(var files=Files.walk(snapshot)){if(files.noneMatch(path->path.toString().endsWith(".spp") && Files.isRegularFile(path)))throw new CompilationException("INVALID_SOURCE","Source contains no .spp files.");}
             var project=new java.util.LinkedHashMap<String,Object>();

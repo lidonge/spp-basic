@@ -13,6 +13,8 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class SppRunCommandTest {
+    private static final String OPTIONAL_ENHANCEMENT = "SPP_OPTIONAL_ENHANCEMENT_UNAVAILABLE";
+
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test
@@ -23,7 +25,33 @@ public class SppRunCommandTest {
         assertTrue(result.output(), result.output().contains("PASS preview"));
         assertTrue(result.output(), result.output().contains("APP examples: 1 passed, 0 failed"));
         assertTrue(result.output(), result.output().endsWith("PASS" + System.lineSeparator()));
+        assertFalse(result.output(), result.output().contains(OPTIONAL_ENHANCEMENT));
+        assertFalse(result.output(), result.output().contains("opencollective.com/openapi_generator/donate"));
         assertFalse(Files.exists(project.resolve("target")));
+    }
+
+    @Test
+    public void keepsCheckJsonAndShowsOptionalEnhancementsOnRequest() throws Exception {
+        Path project = tutorialProject();
+        Result defaultCheck = cli(project, "check");
+        assertEquals(defaultCheck.output(), 0, defaultCheck.status());
+        assertTrue(defaultCheck.output(), defaultCheck.output().contains("\"checked\":true"));
+        assertTrue(defaultCheck.output(), defaultCheck.output().contains("SPP_MISSING_READONLY"));
+        assertFalse(defaultCheck.output(), defaultCheck.output().contains(OPTIONAL_ENHANCEMENT));
+
+        Result verboseCheck = cli(project, "check", "--verbose");
+        assertEquals(verboseCheck.output(), 0, verboseCheck.status());
+        assertTrue(verboseCheck.output(), verboseCheck.output().contains("[warn] " + OPTIONAL_ENHANCEMENT));
+
+        Result jsonCheck = cli(project, "check", "--format", "json");
+        assertEquals(jsonCheck.output(), 0, jsonCheck.status());
+        assertTrue(jsonCheck.output(), jsonCheck.output().contains("\"code\":\"" + OPTIONAL_ENHANCEMENT + "\""));
+        assertFalse(jsonCheck.output(), jsonCheck.output().contains("[warn] " + OPTIONAL_ENHANCEMENT));
+
+        Result verboseRun = cli(project, "run", "--verbose");
+        assertEquals(verboseRun.output(), 0, verboseRun.status());
+        assertTrue(verboseRun.output(), verboseRun.output().contains("[warn] " + OPTIONAL_ENHANCEMENT));
+        assertFalse(verboseRun.output(), verboseRun.output().contains("opencollective.com/openapi_generator/donate"));
     }
 
     @Test
