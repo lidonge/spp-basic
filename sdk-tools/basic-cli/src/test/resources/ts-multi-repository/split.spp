@@ -1,0 +1,34 @@
+domain split;
+
+Entity Entry {
+    String code;
+    quantum long balance;
+}
+Role Source { String code; quantum long balance; }
+Role Target { String code; quantum long balance; }
+take Entry as Source { mapsame; }
+take Entry as Target { mapsame; }
+Entity Deposit {
+    String code;
+    quantum long free;
+    quantum long held;
+}
+Contract Amount { long units; }
+
+quantum update moveEntry(Source, Target, Amount) {
+    source.balance -> target.balance : amount.units;
+}
+quantum update holdDeposit(Deposit, Amount) {
+    deposit.free -> deposit.held : amount.units;
+}
+
+Scenario transferEntry(Source, Target, Amount) {
+    transaction {
+        moveEntry bounds { source.balance: [0, null]; target.balance: [0, null]; };
+    }
+}
+Scenario holdFunds(Deposit, Amount) {
+    transaction {
+        holdDeposit bounds { deposit.free: [0, null]; deposit.held: [0, null]; };
+    }
+}

@@ -1,0 +1,40 @@
+domain carry;
+
+Entity Band short balance, balances {
+    String bucket;
+    long[] tiers;
+    quantum long energy;
+    quantum long spent;
+}
+Role Move {
+    String fromBucket;
+    String toBucket;
+    long wh;
+}
+Contract Plan { Move[] moves; }
+Contract Batch { Plan plan; }
+Contract Gift { long wh; }
+
+quantum update moveAllowance(Plan, Band[]) {
+    for (Move move : plan.moves) {
+        Band source = balances[bucket == move.fromBucket].one;
+        Band target = balances[bucket == move.toBucket].one;
+        source.energy -> target.energy : move.wh;
+    }
+}
+
+quantum update spendEnergy(Band, Gift) {
+    balance.energy -> balance.spent : gift.wh;
+}
+
+Scenario spend(Band, Gift) {
+    transaction {
+        spendEnergy bounds { balance.energy: [0, null]; balance.spent: [0, null]; };
+    }
+}
+
+Scenario carryAll(Batch, Band[]) {
+    transaction {
+        moveAllowance(batch.plan, balances) bounds { balances.energy: [0, null]; };
+    }
+}

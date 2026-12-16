@@ -1,0 +1,25 @@
+domain wallet;
+
+Enum Side { BUY, SELL }
+
+Entity Position {
+    String uid;
+    String currency;
+    quantum long balance;
+}
+Entity Escrow {
+    long seq;
+    Position pay;
+    quantum long held;
+}
+Contract Reservation { long amount; }
+
+quantum update holdEscrow(Position, Escrow, Reservation) {
+    position.balance -> escrow.held : reservation.amount;
+}
+
+Scenario reserveFunds(Position, Escrow, Reservation) {
+    transaction {
+        holdEscrow bounds { position.balance: [0, null]; };
+    }
+}

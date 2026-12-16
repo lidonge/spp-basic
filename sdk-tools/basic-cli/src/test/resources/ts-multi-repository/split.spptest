@@ -1,0 +1,24 @@
+domain split;
+application splitApp;
+
+fixture books {
+    given Entry "a" { balance = 9 }
+    given Entry "b" { balance = 1 }
+    given Deposit "d" { free = 5; held = 0 }
+}
+
+test "Entries and deposits live in different PHY repositories on one datasource" scenario transferEntry {
+    use books;
+    request { source = { code = "a" }; target = { code = "b" }; amount = { units = 4 } }
+    expect accepted;
+    expect Entry "a".balance == 5;
+    expect Entry "b".balance == 5;
+}
+
+test "The second repository settles in the same database" scenario holdFunds {
+    use books;
+    request { deposit = { code = "d" }; amount = { units = 3 } }
+    expect accepted;
+    expect Deposit "d".free == 2;
+    expect Deposit "d".held == 3;
+}

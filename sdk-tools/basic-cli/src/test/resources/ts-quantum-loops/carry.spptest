@@ -1,0 +1,33 @@
+domain carry;
+application carryApp;
+
+fixture bands {
+    given Band "A" { tiers = [3, 4]; energy = 10 }
+    given Band "B" { tiers = []; energy = 0 }
+}
+
+test "Picked holders inside a loop are locked and staged, and a nested plan is passed" scenario carryAll {
+    use bands;
+    request { batch = { plan = { moves = [{ fromBucket = "A"; toBucket = "B"; wh = 7 }] } };
+              balances = [{ bucket = "A" }, { bucket = "B" }] }
+    expect accepted;
+    expect Band "A".energy == 3;
+    expect Band "B".energy == 7;
+}
+
+test "The floor rejects the whole carry" scenario carryAll {
+    use bands;
+    request { batch = { plan = { moves = [{ fromBucket = "A"; toBucket = "B"; wh = 11 }] } };
+              balances = [{ bucket = "A" }, { bucket = "B" }] }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect Band "A".energy == 10;
+}
+
+test "A participant named like the hydrated balance parameter still receives its balances" scenario spend {
+    use bands;
+    request { balance = { bucket = "A" }; gift = { wh = 4 } }
+    expect accepted;
+    expect reply.balance.energy == 6;
+    expect reply.balance.spent == 4;
+    expect Band "A".spent == 4;
+}

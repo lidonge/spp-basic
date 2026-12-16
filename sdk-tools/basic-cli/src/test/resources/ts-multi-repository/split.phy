@@ -1,0 +1,44 @@
+domain split;
+
+phy {
+    repository records {
+        adapter jdbcObjectRepository;
+        config default = true;
+        config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:split;DB_CLOSE_DELAY=-1";
+        config driverClassName = "org.h2.Driver";
+        config table = "split_records";
+    }
+    repository depositRecords {
+        adapter jdbcObjectRepository;
+        config default = false;
+        config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:split;DB_CLOSE_DELAY=-1";
+        config driverClassName = "org.h2.Driver";
+        config table = "deposit_records";
+    }
+    backend ledgerBackend {
+        adapter localJdbc;
+        at ledgerResource;
+        repository records;
+        quantumStore values;
+        config datasourceUrl = "jdbc:h2:mem:split;DB_CLOSE_DELAY=-1";
+        config driverClassName = "org.h2.Driver";
+    }
+    backend depositBackend {
+        adapter localJdbc;
+        at depositResource;
+        repository depositRecords;
+        quantumStore values;
+        config datasourceUrl = "jdbc:h2:mem:split;DB_CLOSE_DELAY=-1";
+        config driverClassName = "org.h2.Driver";
+    }
+    quantumStore values {
+        adapter jdbcQuantum;
+        config datasourceUrl = "jdbc:h2:mem:split;DB_CLOSE_DELAY=-1";
+        config driverClassName = "org.h2.Driver";
+        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+        config journalTable = "split_journal";
+        config valueTable = "split_values";
+    }
+}

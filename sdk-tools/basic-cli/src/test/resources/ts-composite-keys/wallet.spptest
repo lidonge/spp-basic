@@ -1,0 +1,26 @@
+domain wallet;
+application walletApp;
+
+fixture funds {
+    given Position "spp-composite:dTE.VVNE" { balance = 10 }
+    given Position "spp-composite:dTE.RVVS" { balance = 10 }
+    given Escrow "7" { held = 0 }
+}
+
+test "A composite-key balance feeds a single-key holder" scenario reserveFunds {
+    use funds;
+    request { position = { uid = "u1"; currency = "USD" }; escrow = { seq = 7 }; reservation = { amount = 4 } }
+    expect accepted;
+    expect Position "spp-composite:dTE.VVNE".balance == 6;
+    expect Position "spp-composite:dTE.RVVS".balance == 10;
+    expect Escrow "7".held == 4;
+    expect journal count 1;
+}
+
+test "The floor of the composite-key balance rejects the whole transfer" scenario reserveFunds {
+    use funds;
+    request { position = { uid = "u1"; currency = "EUR" }; escrow = { seq = 7 }; reservation = { amount = 11 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect Position "spp-composite:dTE.RVVS".balance == 10;
+    expect Escrow "7".held == 0;
+}
