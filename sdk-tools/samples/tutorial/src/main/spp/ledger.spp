@@ -4,8 +4,13 @@ Enum RejectionCode {
     THE_AMOUNT_MUST_BE_14:"The amount must be 14"
 }
 
-Role Facts {
+Reference PreviewFacts {
     int amount;
+}
+
+Role Facts;
+take PreviewFacts as Facts {
+    takeall;
 }
 
 atomic calculate prepare(Facts) {
@@ -20,7 +25,7 @@ atomic check verifyAmount(Facts) {
     require(facts.amount == 14, RejectionCode.THE_AMOUNT_MUST_BE_14);
 }
 
-Scenario preview(Facts) {
+readonly Scenario preview(Facts) {
     prepare;
     twice;
     verifyAmount;

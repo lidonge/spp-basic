@@ -64,8 +64,13 @@ Enum RejectionCode {
     THE_AMOUNT_MUST_BE_14:"The amount must be 14"
 }
 
-Role Facts {
+Reference PreviewFacts {
     int amount;
+}
+
+Role Facts;
+take PreviewFacts as Facts {
+    takeall;
 }
 
 atomic calculate prepare(Facts) {
@@ -80,19 +85,20 @@ atomic check verifyAmount(Facts) {
     require(facts.amount == 14, RejectionCode.THE_AMOUNT_MUST_BE_14);
 }
 
-Scenario preview(Facts) {
+readonly Scenario preview(Facts) {
     prepare;
     twice;
     verifyAmount;
 }
 ```
 
-`domain` groups the model and services. `Facts` is the participant passed through
-the scenario; a service parameter lists only the type, and the body writes the
-participant by its short name `facts`. A rejection code is an `Enum` member. A `calculate` service changes its in-memory business facts; it does
+`domain` groups the model and services. `PreviewFacts` defines the `amount`
+field, and `take` makes it available through the `Facts` role. A service
+parameter lists only the type, and the body uses its short name `facts`. A rejection code is an `Enum` member. A `calculate` service changes its in-memory business facts; it does
 not by itself save those facts to a database. A `check` service confirms a
-condition with `require` and must not modify the participant. A scenario
-runs the named services in order: initialize 7, double it, then check 14.
+condition with `require` and must not modify the participant. The `readonly`
+scenario runs those services in order without writing to storage: initialize 7,
+double it, then check 14.
 
 The `prepare` service is an example fixture. A real application would normally
 receive or query the starting facts, rather than reset every request to 7.
