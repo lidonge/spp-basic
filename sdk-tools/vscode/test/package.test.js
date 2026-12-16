@@ -93,12 +93,12 @@ test('normal bundle rejects a real default-deny development SDK', { skip: !exist
 
 
 const basicJar = path.resolve(__dirname, '../../basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar');
-test('basic bundle rejects an embedded official scheduling implementation without Maven metadata', { skip: !existsSync(basicJar) }, async () => {
+test('basic bundle rejects an embedded commercial technical service without Maven metadata', { skip: !existsSync(basicJar) }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'spp-basic-contamination-'));
   try {
     const contaminated = path.join(directory, 'contaminated.jar');
     await fs.copyFile(basicJar, contaminated);
-    const entry = 'com/servpp/service/transaction/OfficialUpdateScheduling.class';
+    const entry = 'com/servpp/service/technical/OfficialSystemTechnicalServices.class';
     await fs.mkdir(path.dirname(path.join(directory, entry)), { recursive: true });
     await fs.writeFile(path.join(directory, entry), 'test-only class marker');
     const patched = spawnSync('jar', ['uf', contaminated, '-C', directory, entry], { encoding: 'utf8' });

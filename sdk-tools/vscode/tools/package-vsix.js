@@ -11,7 +11,7 @@ function rejectCommercialEntries(entries) {
   const classes = [
     'com/servpp/sdk/OnlineAuthorizer', 'com/servpp/sdk/LicensedCompiler',
     'com/servpp/service/runtime/OfficialPropertyChanges',
-    'com/servpp/service/transaction/OfficialUpdateScheduling', 'com/servpp/service/transaction/TransactionTasks',
+    // Community appframe includes the default update scheduler and its executor.
     'com/servpp/service/idempotency/DeclaredRequestIdempotency', 'com/servpp/service/idempotency/RequestClaimExecution',
     'com/servpp/service/idempotency/RequestParticipantReferences',
     'com/servpp/service/technical/OfficialSystemTechnicalServices', 'com/servpp/service/technical/InvocationTraceService',
