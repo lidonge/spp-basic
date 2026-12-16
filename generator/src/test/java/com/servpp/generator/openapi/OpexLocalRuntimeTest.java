@@ -50,6 +50,8 @@ public class OpexLocalRuntimeTest {
             assertEquals("sell second 110 1", last.path("fills").get(1).asText());
             assertEquals("sell low 100 0.5", last.path("fills").get(2).asText());
             assertEquals("BID 100 low:0.5", last.path("depth").get(0).asText());
+            assertEquals("3 / 0", last.path("balances").path("alice|BTC").asText());
+            assertEquals("350 / 50", last.path("balances").path("alice|USDT").asText());
         }
     }
 

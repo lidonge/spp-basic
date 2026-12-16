@@ -146,7 +146,7 @@ public final class QuantumCall {
 
     /**
      * Transfers whose endpoints are reached through paths or created rows: positions reached twice are one position
-     * (aliases), each transfer must connect distinct positions, and a new row's position is recorded once the row has its key.
+     * (aliases), and a new row's position is recorded once the row has its key.
      */
     public QuantumCall aggregate() { aggregate = true; return this; }
 
@@ -223,9 +223,37 @@ public final class QuantumCall {
     private record Staged(Position position, int precision, int scale, BigDecimal delta) { }
     private java.util.Map<String, Staged> staged;
 
+    private boolean aliasedLeg, distinctLeg;
+
     /**
-     * A pushdown transfer: the movement is staged per position and applied once, after the body, from the balance the
-     * position held at lock time.
+     * One aggregate update nets as a group. A leg between aliases cancels, but cannot constitute a transfer
+     * by itself. Defer that decision until all branches and loop iterations have run.
+     */
+    public boolean netLeg(BigDecimal amount, Position source, Position destination) {
+        com.servpp.service.transaction.QuantumConstraintProvider.check(amount != null && amount.signum() >= 0,
+                "QUANTUM_TRANSFER_INVALID_AMOUNT");
+        if (same(source.attributeId, source.objectId, destination.attributeId, destination.objectId)) {
+            aliasedLeg = true;
+            return false;
+        }
+        if (amount.signum() == 0) return false;
+        distinctLeg = true;
+        return true;
+    }
+
+    private void checkAggregate() {
+        if (aliasedLeg && !distinctLeg) throw selfTransfer();
+    }
+
+    /** A generated pushdown update nets its executed legs before applying any balance. */
+    public void stageLeg(com.servpp.calc.CalcBudget budget, BigDecimal amount, Position source, int sourcePrecision, int sourceScale,
+                         Position destination, int destinationPrecision, int destinationScale) {
+        if (netLeg(amount, source, destination))
+            stageMovement(budget, amount, source, sourcePrecision, sourceScale, destination, destinationPrecision, destinationScale);
+    }
+
+    /**
+     * A standalone pushdown transfer must connect distinct positions, even for a zero amount.
      */
     public void stage(com.servpp.calc.CalcBudget budget, BigDecimal amount, Position source, int sourcePrecision, int sourceScale,
                       Position destination, int destinationPrecision, int destinationScale) {
@@ -233,6 +261,11 @@ public final class QuantumCall {
                 "QUANTUM_TRANSFER_INVALID_AMOUNT");
         requireDistinct(source.attributeId, source.objectId, destination.attributeId, destination.objectId);
         if (amount.signum() == 0) return;
+        stageMovement(budget, amount, source, sourcePrecision, sourceScale, destination, destinationPrecision, destinationScale);
+    }
+
+    private void stageMovement(com.servpp.calc.CalcBudget budget, BigDecimal amount, Position source, int sourcePrecision, int sourceScale,
+                               Position destination, int destinationPrecision, int destinationScale) {
         budget.transfer();
         com.servpp.calc.CalcNumbers.storage(amount, sourcePrecision, sourceScale, true);
         com.servpp.calc.CalcNumbers.storage(amount, destinationPrecision, destinationScale, true);
@@ -246,6 +279,7 @@ public final class QuantumCall {
 
     /** Applies the staged movements: each position takes its lock-time balance plus its net movement. */
     public void applyStaged() {
+        checkAggregate();
         if (staged == null) return;
         java.util.Map<Staged, BigDecimal> values = new java.util.LinkedHashMap<>();
         for (Staged entry : staged.values()) {
@@ -408,6 +442,7 @@ public final class QuantumCall {
 
     /** One record per position: the movements of its aliases add up; their bounds intersect. */
     private void bookAggregate() {
+        checkAggregate();
         List<Position> order = new ArrayList<>(positions);
         order.sort(java.util.Comparator.comparing((Position p) -> p.attributeId).thenComparing(p -> p.objectId));
         java.util.Map<String, List<Position>> keyed = new java.util.LinkedHashMap<>();
@@ -492,7 +527,11 @@ public final class QuantumCall {
 
     public static void requireDistinct(String attributeA, String idA, String attributeB, String idB) {
         if (same(attributeA, idA, attributeB, idB))
-            throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
+            throw selfTransfer();
+    }
+
+    private static IllegalStateException selfTransfer() {
+        return rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
     }
 
     public static void check(boolean condition, String code) {

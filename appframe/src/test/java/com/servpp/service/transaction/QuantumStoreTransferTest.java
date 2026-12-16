@@ -1,6 +1,7 @@
 package com.servpp.service.transaction;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -102,6 +103,73 @@ public class QuantumStoreTransferTest {
             assertEquals(10, store.findCurrentValue("Account.amount", "A").orElseThrow().intValueExact());
             assertTrue(store.findAll().isEmpty());
         }
+    }
+
+    @Test
+    public void aggregateRejectsAnAliasWithoutAnotherMovement() throws SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        store.seedCurrentValue("transfer", "Account.amount", "A", BigDecimal.TEN);
+        var stores = jdbc(store);
+        var from = new Balance(10);
+        var alias = new Balance(10);
+        for (boolean staged : List.of(false, true)) {
+            for (var amount : List.of(BigDecimal.ZERO, BigDecimal.ONE)) {
+                var failure = assertThrows(IllegalStateException.class, () -> QuantumStores.with(stores,
+                        () -> EmittedBlock.quantumOnly(new Object[]{from, alias}, "transfer", tx -> {
+                            var call = QuantumCall.open(tx).aggregate();
+                            for (var b : List.of(from, alias))
+                                call.add("transfer", "Account.amount", "A", b, "amount", () -> b.amount,
+                                        v -> b.amount = v, false, false, false);
+                            call.lockPositions();
+                            var debit = call.position(from, "amount");
+                            var credit = call.position(alias, "amount");
+                            if (staged) {
+                                call.stageLeg(new com.servpp.calc.CalcBudget(100, 10), amount, debit, 10, 0, credit, 10, 0);
+                                call.applyStaged();
+                            } else {
+                                assertFalse(call.netLeg(amount, debit, credit));
+                            }
+                            call.bookPositions();
+                            call.conserve();
+                        })));
+                assertTrue(failure.getMessage().contains("QUANTUM_SELF_TRANSFER"));
+                assertEquals(10, store.findCurrentValue("Account.amount", "A").orElseThrow().intValueExact());
+                assertTrue(store.findAll().isEmpty());
+            }
+        }
+    }
+
+    @Test
+    public void stagedGroupNetsAliasesAndAnIntermediatePositionWithoutJournalNoise() throws SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        var stores = jdbc(store);
+        var a = new Balance(10);
+        var alias = new Balance(10);
+        var b = new Balance(0);
+        var c = new Balance(0);
+        QuantumStores.with(stores, () -> EmittedBlock.quantumOnly(new Object[]{a, alias, b, c}, "transfer", tx -> {
+            var call = QuantumCall.open(tx).aggregate();
+            for (var balance : List.of(a, alias, b, c)) {
+                String key = balance == b ? "B" : balance == c ? "C" : "A";
+                call.add("transfer", "Account.amount", key, balance, "amount", () -> balance.amount,
+                        v -> balance.amount = v, false, false, false);
+            }
+            call.lockPositions();
+            var budget = new com.servpp.calc.CalcBudget(100, 10);
+            var source = call.position(a, "amount");
+            var middle = call.position(b, "amount");
+            call.stageLeg(budget, BigDecimal.ONE, source, 10, 0, call.position(alias, "amount"), 10, 0);
+            call.stageLeg(budget, BigDecimal.ONE, source, 10, 0, middle, 10, 0);
+            call.stageLeg(budget, BigDecimal.ONE, middle, 10, 0, call.position(c, "amount"), 10, 0);
+            call.applyStaged();
+            call.bookPositions();
+            call.conserve();
+        }));
+        assertEquals(9, a.value());
+        assertEquals(9, alias.value());
+        assertEquals(0, b.value());
+        assertEquals(1, c.value());
+        assertEquals(2, store.findAll().size());
     }
 
     @Test

@@ -103,7 +103,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             }
         }
         for (String warning : optionalEnhancementWarnings(sppDomain)) {
-            if (!Boolean.getBoolean(QUIET_OPTIONAL_ENHANCEMENTS))
+            if (!Boolean.getBoolean("spp.quietOptionalEnhancements"))
                 new org.apache.maven.plugin.logging.SystemStreamLog().warn(warning);
             if (com.servpp.lang.lint.CompilerDiagnostics.observed())
                 com.servpp.lang.lint.CompilerDiagnostics.report(new com.servpp.lang.lint.RepairDiagnostic(

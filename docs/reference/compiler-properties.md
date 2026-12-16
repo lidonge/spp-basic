@@ -11,6 +11,7 @@ in `app-performance-keys.md`.
 | Property | Effect |
 | --- | --- |
 | `spp.environment` | Selects the deployment environment of APP `environment` blocks. Default `develop`. Also the CLI option `--environment`. |
+| `spp.quietOptionalEnhancements` | Default `false`. The Basic CLI sets this to `true` for `run` and `check` unless `--verbose` is given. Suppresses optional enhancement warnings on the console while preserving structured diagnostics. |
 | `spp.allowQuantumIntercept` | Default `false`. Set `true` (CLI `--allow-quantum-intercept`, Maven generator `allowQuantumIntercept`) to allow explicit APP bindings to observe quantum updates and their delegates. Hooks must be noncritical and declare `QUANTUM_OBSERVER`. |
 | `spp.spring.skipUnsupportedTests` | Spring target only. Set to `true` or set `SPP_SPRING_SKIP_UNSUPPORTED_TESTS=true` to omit unsupported test cases and list their names and reasons in `skippedTests` in the emit report. By default, unsupported tests fail the build. |
 | `spp.rule.` | Prefix: `spp.rule.<rule>=warning` turns a named migration rule error into a warning. |

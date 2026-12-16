@@ -42,10 +42,12 @@ statement reads, because the legs of the command net as one group and the bounds
 moves the old `b.cash` into `a.hold`, and `b.cash` ends at its old value plus 10 minus its old value. To use the result of a
 transfer, read it after the update. This is the intended semantics, not a limitation to work around.
 
-Writing the same endpoint on both sides is a compile error. If two distinct
-endpoints resolve to the same stored attribute and key at execution time, the
-runtime rejects the statement with `QUANTUM_SELF_TRANSFER` and rolls back the
-transaction, including for a zero amount. Different fields on the same object
+Writing the same endpoint on both sides is a compile error. A single transfer
+whose endpoints resolve to the same stored attribute and key is rejected with
+`QUANTUM_SELF_TRANSFER`, even for a zero amount. An update that aggregates
+aliases across associated rows can net such a leg to zero when the same update
+executes a nonzero transfer between distinct positions. Ordinary transfers
+still check each statement independently. Different fields on the same object
 remain distinct positions. Endpoints can also be elements bound by a participant
 collection loop. An explicit APP conservation selection must include the field
 of each endpoint. A shared field is listed once.

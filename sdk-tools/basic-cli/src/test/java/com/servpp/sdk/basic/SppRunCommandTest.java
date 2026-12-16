@@ -36,7 +36,8 @@ public class SppRunCommandTest {
         Result defaultCheck = cli(project, "check");
         assertEquals(defaultCheck.output(), 0, defaultCheck.status());
         assertTrue(defaultCheck.output(), defaultCheck.output().contains("\"checked\":true"));
-        assertTrue(defaultCheck.output(), defaultCheck.output().contains("SPP_MISSING_READONLY"));
+        assertFalse(defaultCheck.output(), defaultCheck.output().contains("SPP_MISSING_READONLY"));
+        assertFalse(defaultCheck.output(), defaultCheck.output().contains("[warn]"));
         assertFalse(defaultCheck.output(), defaultCheck.output().contains(OPTIONAL_ENHANCEMENT));
 
         Result verboseCheck = cli(project, "check", "--verbose");

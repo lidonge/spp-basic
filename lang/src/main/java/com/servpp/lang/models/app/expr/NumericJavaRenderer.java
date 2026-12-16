@@ -176,11 +176,16 @@ public final class NumericJavaRenderer {
         boolean aggregate = com.servpp.lang.emit.native_.QuantumEmit.aggregates(service);
         String opened = com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.source(), referenceName(transfer.source()))
                 + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.destination(), referenceName(transfer.destination()));
-        return "{\n" + opened + "java.math.BigDecimal " + name + " = " + amount + ";\n"
-                + "com.servpp.service.transaction.QuantumConstraintProvider.check("
-                + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
-                + "com.servpp.service.ngr.QuantumCall.requireDistinct(" + from[0] + ", " + from[1] + ", " + to[0] + ", " + to[1] + ");\n"
-                + (aggregate ? "if (" + name + ".signum() != 0) {\n" : "")
+        // Graph binding requires unique keyed positions. Only associated rows can alias through different paths.
+        boolean net = aggregate && !com.servpp.lang.emit.native_.QuantumEmit.graph(service);
+        String guard = net
+                ? "if ($q.netLeg(" + name + ", " + com.servpp.lang.emit.native_.QuantumEmit.position(service, referenceName(transfer.source()))
+                        + ", " + com.servpp.lang.emit.native_.QuantumEmit.position(service, referenceName(transfer.destination())) + ")) {\n"
+                : "com.servpp.service.transaction.QuantumConstraintProvider.check("
+                        + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
+                        + "com.servpp.service.ngr.QuantumCall.requireDistinct(" + from[0] + ", " + from[1] + ", " + to[0] + ", " + to[1] + ");\n"
+                        + (aggregate ? "if (" + name + ".signum() != 0) {\n" : "");
+        return "{\n" + opened + "java.math.BigDecimal " + name + " = " + amount + ";\n" + guard
                 + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
                 + (aggregate ? "" : "\n$q.applied();") + record + (aggregate ? "\n}" : "") + "\n}";
     }
@@ -198,7 +203,7 @@ public final class NumericJavaRenderer {
         int[] to = NumericBinding.dimensions(resolve(transfer.destination()).getDeclaredNumericSpecification());
         return "{\n" + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.source(), source)
                 + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.destination(), destination)
-                + "$q.stage($sppBudget, " + decimal(transfer.amount()) + ", "
+                + "$q.stageLeg($sppBudget, " + decimal(transfer.amount()) + ", "
                 + com.servpp.lang.emit.native_.QuantumEmit.position(service, source) + ", " + from[0] + ", " + from[1] + ", "
                 + com.servpp.lang.emit.native_.QuantumEmit.position(service, destination) + ", " + to[0] + ", " + to[1] + ");\n}";
     }
