@@ -85,10 +85,32 @@ public final class QuantumInvocationBounds {
                 Object minimum = bound.minimum() instanceof PerMember<?> function ? function.at(member) : bound.minimum();
                 Object maximum = bound.maximum() instanceof PerMember<?> function ? function.at(member) : bound.maximum();
                 if (perMember) checkInterval(minimum, maximum, bound.adapter());
-                captured.add(new Bound(member, bound.property(), minimum, maximum, bound.adapter()));
+                if (bound.property().indexOf('.') < 0) { captured.add(new Bound(member, bound.property(), minimum, maximum, bound.adapter())); continue; }
+                // a graph path such as receive.balance: the position is the last field of the object the path reaches
+                int cut = bound.property().lastIndexOf('.');
+                Object holder = member;
+                for (String step : bound.property().substring(0, cut).split("\\.")) {
+                    if (holder == null) break;
+                    holder = step(holder, step);
+                }
+                // an absent link holds no position, so nothing can be debited there
+                if (holder != null) for (Object leaf : members(holder))
+                    if (leaf != null) captured.add(new Bound(leaf, bound.property().substring(cut + 1), minimum, maximum, bound.adapter()));
             }
         }
         return List.copyOf(captured);
+    }
+    private static Object step(Object holder, String field) {
+        String name = Character.toUpperCase(field.charAt(0)) + field.substring(1);
+        for (String getter : new String[]{"get" + name, "is" + name, field}) {
+            try {
+                var method = holder.getClass().getMethod(getter);
+                method.setAccessible(true);
+                return method.invoke(holder);
+            } catch (NoSuchMethodException skip) { continue; }
+            catch (ReflectiveOperationException failure) { throw new IllegalStateException("QUANTUM_BOUND_PATH_UNREADABLE: " + field, failure); }
+        }
+        throw new IllegalStateException("QUANTUM_BOUND_PATH_UNREADABLE: " + holder.getClass().getSimpleName() + "." + field);
     }
     private static void checkInterval(Object minimum, Object maximum, com.servpp.service.numeric.NumericAdapter<?> adapter) {
         if (minimum != null && maximum != null && compare(minimum, maximum, adapter) > 0)
