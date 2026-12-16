@@ -152,7 +152,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | Absent / present | `require(!payment, Rej.EXISTS);` `identify(account);` (scenario) | one-line presence checks |
 | Persist | `transaction { insertPayment; updateAccount; deleteAccount; }` | SQL, DB calls |
 | Null / default | `x == null` and `x != null` also work in filters. For `decimal(15,2)? amount;`, `xs[amount != null]` includes zero and excludes missing amounts. An omitted ordinary numeric field defaults to 0. An unset boolean defaults to false. An omitted participant list is empty. | |
-| Known gap in Basic `5e34bb28` | After `pack.pivot = new Spot();`, reading an unset `decimal` in `pack.pivot.x + 1` could throw a `NullPointerException`. On that build, assign `pack.pivot.x = 0;` first. Since `e02c6969`, arithmetic reads an unset ordinary decimal as zero. For HTTP requests to the older build, send `[]` for an omitted nested list and `0` for an omitted ordinary decimal in a list element. The reported HTTP failures did not reproduce in `.spptest`. | |
+| Unset lists and numbers | A list or number a request leaves out is not null: `for` over an unset list runs zero times, `+=` on an unset ordinary number reads it as 0, also on a nested participant (`bag.pivot.load += 3`) and in list elements. Native, Spring and TypeScript targets agree (fixture `unset-fields`). A nullable `decimal(15,2)?` stays null. | |
 | Call a calculate per element | `for (Item i : cart.items) { priceItem(i); }` (a call without an argument list binds only the caller's own parameters, by type; a loop variable is not a parameter, so pass it) | `priceItem;` inside the loop (`Calculation participant binding missing or ambiguous`) |
 | Total over two list levels | `for (Item i : cart.items) { cart.fees += i.details[kind == Kind.FEE].total.sum; }` (a projection reads a scalar field of a one-level array; `cart.items.details[..]` through an array-valued field is not supported) | `cart.items.details[kind == Kind.FEE].total.sum` |
 | Rejection code | `require(c, Rej.BAD)` or an enum value `require(c, req.code)` | `require(c, "BAD")` (rejected) |
@@ -163,12 +163,14 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - `->` is legal **only inside a `quantum update`**: not in a calculate (`QUANTUM_TRANSFER_IN_CALCULATE`), not in a scenario (syntax error). A calculate computes
   the amounts into facts; the quantum update moves them; the scenario calls it inside `transaction { }`.
 - Keep the transaction short. Compute inputs before entering it. On each path through a transaction, a `calculate` may run only after the last
-  `quantum update` (`SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION`). Query reads may precede the update. For example,
+  `quantum update` (`SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION`: a warning by default, an error with `--strict` or `-Dspp.lint.strict=true`). Query reads may precede the update. For example,
   `price; transaction { move bounds { origin.cash: [0, null]; }; summarize; }` prepares the amount outside and calculates the summary inside.
 - Multi-leg = several transfers, one per line (see the domain above). There is no multi-leg syntax.
 - **One update is one command; every read sees the positions as they were when it started.** A quantum amount that reads a quantum field (`dest.cash -> origin.hold : dest.cash`) reads the value the position held when the update began, whatever the statement order: an earlier transfer of the same update does not change what a later one reads (by design, so the whole update nets as one atomic group and bounds are checked once on the net result; the store evaluates it in its locked step). To act on the result of a transfer, read it after the update, in the scenario or a later update.
-- Every debited position needs a call-site bound: `bounds { origin.cash: [0, null]; }` (`[null, null]` = unlimited), else `SPP_QUANTUM_BOUND_REQUIRED`.
-- Two positions of one entity = two Roles of it. The same endpoint on both sides is an error; different fields of one object are fine (`origin.cash -> origin.hold`).
+- Every debited position needs a call-site bound: `bounds { origin.cash: [0, null]; }` (`[null, null]` = unlimited), else `SPP_QUANTUM_BOUND_REQUIRED`. This also covers a source reached through a pick (`Slot s = slots[code == k].one; s.pieces -> ...`, bound `slots.pieces`) or a longer graph path (`desk.slot.pieces`, `asks.receive.balance`): the bound names that path, is enforced on the position it reaches (overdraft = `QUANTUM_BOUND_REJECTED`, nothing moves).
+- One position reached by several paths in a call: every declared interval applies, the highest lower and lowest upper bound win, whatever the declaration order.
+- Idempotency on the JDBC store: same request key + same request (versioned SHA-256 fingerprint) replays the saved receipt; same key with a changed amount expression, operand or bound = `IDEMPOTENCY_PAYLOAD_MISMATCH`, nothing applied.
+- Two positions of one entity = two Roles of it. The same endpoint on both sides is an error; different fields of one object are fine (`origin.cash -> origin.hold`). Two endpoints that resolve to the same stored position at run time are rejected with `QUANTUM_SELF_TRANSFER`, even for amount 0 (an aggregate update may net such a leg to zero when it also moves between distinct positions).
 - Collections: `quantum update moveSlip(Slip, Giving[], Receiving[]) { for (SlipLine l : slip.lines) { Giving s = givings[owner == slip.giver && kind == l.kind].one; Receiving t = receivings[owner == slip.taker && kind == l.kind].one; s.pieces -> t.pieces : l.units; } }`
   with APP `scope { local { quantum resource(ledgerResource, Slot.pieces) moveSlip; } }` (`take Slot as Giving; take Slot as Receiving;`).
 - **Across domains** (one shared quantum store): the provider domain owns the position. The consumer declares a field-less role and plays it in APP, then
@@ -177,6 +179,8 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
   (verified in spp-credit-card: `check --source src --environment testing`, 12 domains, 77 scenarios).
 - **Rollback and reversal (冲正)**: no undo log, no two-phase. On failure the runtime reverses the executed transfers. A *business* reversal is its own
   quantum update with the arrows flipped: `quantum update payBack(Origin, Dest, Transfer) { dest.cash -> origin.cash : transfer.amount; }`.
+  The JDBC journal stores the limits of each settlement and an automatic reversal is checked against them; an older journal row without limits is refused with `ORIGINAL_BOUNDS_MISSING`. Upgrade a PostgreSQL journal first: `docs/quantum-journal-postgresql-upgrade.md`.
+- **Spring (`spring-mybatis`) and TypeScript (`ts-nest`) targets** lower only `->`, `if`, `each`, `pick` and blocks inside a quantum update. Assigning facts, creating participants or appending to collections there (exchange-core style matcher) is a build error naming the statement; use the native target. Composite foreign keys, composite-key transfer legs and several repositories on one datasource work (`docs/design/emit-typescript-nest.md`).
 
 ## 5b. Native tests (`.spptest`)
 
