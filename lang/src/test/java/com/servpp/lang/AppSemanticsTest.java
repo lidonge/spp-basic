@@ -14502,6 +14502,59 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
         assertTrue(com.servpp.lang.lint.DiagnosticPages.explain("SPP_QUANTUM_BOUND_REQUIRED").isPresent());
     }
 
+    private java.util.List<String> debitBoundErrors(String body, String bounds, String callArgs, String params) throws Exception {
+        String spp = """
+                domain bounded;
+                Entity Slot { String code; quantum decimal(15,0) pieces; }
+                Entity Desk { String code; Slot slot; }
+                Contract Slip { String key; decimal(15,0) units; }
+                quantum update move(%s) { %s }
+                Scenario run(%s) { transaction { move(%s)%s; } }
+                """.formatted(params, body, params, callArgs, bounds);
+        String app = """
+                domain bounded;
+                quantumStore ledger { attribute Slot.pieces; }
+                scope { local { quantum resource(pieces, Slot.pieces) move; } }
+                """;
+        return compileDomain(spp, app).validateAppDeclarations().stream()
+                .filter(error -> error.contains("SPP_QUANTUM_BOUND_REQUIRED") || error.contains("SPP_UNBOUNDED_TRANSFER") || error.contains("interval must target")).toList();
+    }
+
+    @Test
+    public void aPickedDebitSourceNeedsAnExplicitBoundAtTheCallSite() throws Exception {
+        String params = "Slip slip, Slot[] slots, Slot sink";
+        for (String pick : java.util.List.of("slots[code == slip.key].one", "slots[code == slip.key && code == slip.key].one")) {
+            String body = "Slot s = " + pick + "; s.pieces -> sink.pieces : slip.units;";
+            var missing = debitBoundErrors(body, "", "slip, slots, sink", params);
+            assertEquals(pick + " " + missing, 1, missing.stream().filter(e -> e.contains("debits slots.pieces")).count());
+            assertTrue(missing.toString(), debitBoundErrors(body, " bounds { slots.pieces: [null, null]; }", "slip, slots, sink", params).isEmpty());
+        }
+        String nested = "for (Slot a : slots) { Slot s = slots[code == a.code].one; s.pieces -> sink.pieces : slip.units; }";
+        assertEquals(1, debitBoundErrors(nested, "", "slip, slots, sink", params).size());
+    }
+
+    @Test
+    public void aLongerGraphPathDebitSourceNeedsAnExplicitBoundAtTheCallSite() throws Exception {
+        String params = "Slip slip, Desk desk, Slot sink";
+        var missing = debitBoundErrors("desk.slot.pieces -> sink.pieces : slip.units;", "", "slip, desk, sink", params);
+        assertEquals(missing.toString(), 1, missing.size());
+        assertTrue(missing.toString(), missing.get(0).contains("desk.slot.pieces"));
+        assertTrue(debitBoundErrors("desk.slot.pieces -> sink.pieces : slip.units;", " bounds { desk.slot.pieces: [null, null]; }", "slip, desk, sink", params).isEmpty());
+        String eachDesks = "for (Desk d : desks) { d.slot.pieces -> sink.pieces : slip.units; }";
+        assertEquals(1, debitBoundErrors(eachDesks, "", "slip, desks, sink", "Slip slip, Desk[] desks, Slot sink").size());
+    }
+
+    @Test
+    public void forEachAndDirectParameterDebitSourcesStillNeedBounds() throws Exception {
+        String params = "Slip slip, Slot[] slots, Slot sink";
+        var each = debitBoundErrors("for (Slot s : slots) { s.pieces -> sink.pieces : slip.units; }", "", "slip, slots, sink", params);
+        assertEquals(each.toString(), 1, each.size());
+        var direct = debitBoundErrors("sink.pieces -> sink.pieces : 0;", "", "slip, slots, sink", params);
+        assertEquals(direct.toString(), 1, direct.size());
+        assertTrue(debitBoundErrors("for (Slot s : slots) { s.pieces -> sink.pieces : slip.units; }",
+                " bounds { slots.pieces: [null, null]; }", "slip, slots, sink", params).isEmpty());
+    }
+
     @Test
     public void quantumTransferRejectsOrdinaryEndpointsUnconservedScopeAndIdenticalAttributes() throws Exception {
         var domain = compileDomain("""

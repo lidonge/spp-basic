@@ -125,6 +125,13 @@ public class SppClass extends SppCompilationUnit implements INamedObject {
     }
 
     public SppField getField(String fieldName) {
+        int dot = fieldName.indexOf('.');
+        if (dot > 0) {
+            // a graph path such as slot.pieces: walk single-valued fields to the last one
+            SppField head = getField(fieldName.substring(0, dot));
+            return head != null && head.getArrayDimension() == 0 && head.getType() instanceof SppClass next
+                    ? next.getField(fieldName.substring(dot + 1)) : null;
+        }
         SppField field = sppFieldMap.get(fieldName);
         if (field == null) for (SppField candidate : sppFieldList)
             if (candidate.isDefaultParticipantName() && com.servpp.lang.general.NameUtil.participantName(candidate.getType().getName(),candidate.getArrayDimension()).equals(fieldName)) return candidate;

@@ -180,7 +180,7 @@ public class PickRuntimeTest {
                 transaction {
                     findGivings(givings);
                     findReceivings(receivings);
-                    moveSlip(slip, givings, receivings);
+                    moveSlip(slip, givings, receivings) bounds { givings.pieces: [null, null]; };
                 }
             }
             Scenario transferStrict(Slip, Giving[], Receiving[]) {
@@ -196,28 +196,28 @@ public class PickRuntimeTest {
                 transaction {
                     findGivings(givings);
                     findReceivings(receivings);
-                    moveSlip(slip, givings, receivings);
+                    moveSlip(slip, givings, receivings) bounds { givings.pieces: [null, null]; };
                 }
             }
             Scenario rankDefault(Slip, Slot[]) {
                 keySlots(slip, slots);
                 transaction {
                     findSlots(slots);
-                    moveByRank(slip, slots);
+                    moveByRank(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario rankFirst(Slip, Slot[]) {
                 keySlots(slip, slots);
                 transaction {
                     findSlots(slots);
-                    moveByFirstRank(slip, slots);
+                    moveByFirstRank(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario rankLast(Slip, Slot[]) {
                 keySlots(slip, slots);
                 transaction {
                     findSlots(slots);
-                    moveByLastRank(slip, slots);
+                    moveByLastRank(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario total(Slip, Slot[]) {
@@ -225,7 +225,7 @@ public class PickRuntimeTest {
                 findSlots(slots);
                 tally(slip, slots);
                 transaction {
-                    moveTotal(slip, slots);
+                    moveTotal(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario totalShort(Slip, Slot[]) {
@@ -233,7 +233,7 @@ public class PickRuntimeTest {
                 findSlots(slots);
                 tally(slip, slots);
                 transaction {
-                    moveTotal(slip, slots);
+                    moveTotal(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario totalAny(Slip, Slot[]) {
@@ -241,7 +241,7 @@ public class PickRuntimeTest {
                 findSlots(slots);
                 tallyAny(slip, slots);
                 transaction {
-                    moveTotal(slip, slots);
+                    moveTotal(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario totalFirst(Slip, Slot[]) {
@@ -249,7 +249,7 @@ public class PickRuntimeTest {
                 findSlots(slots);
                 tallyFirst(slip, slots);
                 transaction {
-                    moveTotal(slip, slots);
+                    moveTotal(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario totalLast(Slip, Slot[]) {
@@ -257,7 +257,7 @@ public class PickRuntimeTest {
                 findSlots(slots);
                 tallyLast(slip, slots);
                 transaction {
-                    moveTotal(slip, slots);
+                    moveTotal(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             """;

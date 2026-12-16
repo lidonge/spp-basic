@@ -1101,8 +1101,11 @@ public class SppDomain {
                         // The field may be a plain fact of the caller role when the callee is bound to a provider quantum update.
                         boolean viaProvider = !field.isQuantum() && call.getCallee() != target;
                         if (!field.isQuantum() && !viaProvider) continue;
-                        if (target == null || target.getQuantumServiceAttributes().stream().noneMatch(attribute ->
-                                attribute.getArgumentIndex() == argumentIndex && attribute.getPropertyName().equals(property))) {
+                        // a graph path such as desk.slot.pieces is a conserved attribute of the call when the call debits it
+                        boolean graphDebit = property.contains(".") && field.isQuantum() && target != null
+                                && target.debitedQuantumPositions().getOrDefault(argumentIndex, Set.of()).contains(property);
+                        if (!graphDebit && (target == null || target.getQuantumServiceAttributes().stream().noneMatch(attribute ->
+                                attribute.getArgumentIndex() == argumentIndex && attribute.getPropertyName().equals(property)))) {
                             errors.add(label + "interval must target a conserved attribute of this quantum call: " + bound.path);
                             continue;
                         }

@@ -229,13 +229,23 @@ public class SppService extends SppClass{
 
     private void collectDebits(List<IJavaStatement> statements, Map<String, String> elements, Map<Integer, Set<String>> debited) {
         if (statements == null) return;
+        // a pick local is visible to the statements after it in the same list; restore the outer meaning at the end
+        Map<String, String> pickScope = new java.util.HashMap<>();
         for (IJavaStatement statement : statements) {
+            if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl pick
+                    && pick.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.PICK && pick.local != null
+                    && pick.condition instanceof com.servpp.lang.models.app.expr.Reference ref
+                    && !ref.getValue().contains(".") && getLocalVar(ref.getValue()) != null) {
+                pickScope.putIfAbsent(pick.local.getName(), elements.get(pick.local.getName()));
+                elements.put(pick.local.getName(), ref.getValue());
+            }
             if (statement instanceof com.servpp.lang.models.app.expr.QuantumTransferStatement transfer) {
                 String[] parts = transfer.source().getValue().split("\\.");
-                if (parts.length != 2) continue;
+                if (parts.length < 2) continue;
                 String parameter = getLocalVar(parts[0]) != null ? parts[0] : elements.get(parts[0]);
                 var local = parameter == null ? null : getLocalVar(parameter);
-                if (local != null) debited.computeIfAbsent(serviceBody.getSppLocalVarList().indexOf(local), k -> new LinkedHashSet<>()).add(parts[1]);
+                if (local != null) debited.computeIfAbsent(serviceBody.getSppLocalVarList().indexOf(local), k -> new LinkedHashSet<>())
+                        .add(String.join(".", java.util.Arrays.copyOfRange(parts, 1, parts.length)));
             } else if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control) {
                 String element = control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.EACH && control.local != null
                         && control.condition instanceof com.servpp.lang.models.app.expr.Reference ref
@@ -247,6 +257,7 @@ public class SppService extends SppClass{
                 collectDebits(rule.getWhenTrue(), elements, debited); collectDebits(rule.getWhenFalse(), elements, debited);
             }
         }
+        pickScope.forEach((name, outer) -> { if (outer == null) elements.remove(name); else elements.put(name, outer); });
     }
 
     private static SppCompilationUnit loopElementType(List<IJavaStatement> statements, String element) {
