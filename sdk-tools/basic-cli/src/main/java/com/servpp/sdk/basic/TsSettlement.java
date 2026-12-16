@@ -66,7 +66,7 @@ final class TsSettlement {
             var plan = new CallPlan(scenario, atomic, repository, aliases, bounds, new HashSet<>(),
                     new TsExpressions(atomic, aliases), fakeLegs);
             if (fake != null) transfers.stages.append(stageIndent).append("if (").append(fake).append(" === null) {\n");
-            lower(transfers, plan, stageIndent, fake == null ? stageIndent : stageIndent + "  ", statements, new HashMap<>(), Map.of());
+            lower(transfers, plan, stageIndent, fake == null ? stageIndent : stageIndent + "  ", statements, new HashMap<>(), Map.of(), false);
             if (fake != null) emitFakeStages(transfers.stages, stageIndent, fake, fakeLegs);
             if (!plan.usedBounds().containsAll(bounds.keySet()))
                 throw unsupported("a bound outside the transfer in " + scenario.getFuncName());
@@ -91,13 +91,15 @@ final class TsSettlement {
 
     private void lower(TransferPlan transfers, CallPlan call, String lockIndent, String stageIndent,
                        List<IJavaStatement> statements, Map<String, Position> positions,
-                       Map<String, Member> members) throws CompilationException {
+                       Map<String, Member> members, boolean looped) throws CompilationException {
         members = new HashMap<>(members);
         for (var statement : statements) {
             if (statement instanceof CalculationControl pick && pick.kind == CalculationControl.Kind.PICK
                     && pick.local.getType() instanceof SppClass picked) {
                 // A balance holder picked out of a collection by key: locked like a participant.
                 TsScenarios.lowerPick(transfers.locks, lockIndent, call.atomic(), call.expressions(), pick);
+                // Inside a loop the lock and stage passes are separate loops: each needs the picked holder in scope.
+                if (looped) TsScenarios.lowerPick(transfers.stages, stageIndent, call.atomic(), call.expressions(), pick);
                 members.put(pick.local.getName(), new Member("$local_" + SpringDomainEmitter.localName(pick.local.getName()) + "!",
                         picked, pick.condition instanceof Reference collection && call.aliases().get(collection.getValue()) != null
                         ? call.aliases().get(collection.getValue()) : pick.local.getName()));
@@ -112,10 +114,10 @@ final class TsSettlement {
             } else if (statement instanceof CalculationRule branch) {
                 transfers.stages.append(stageIndent).append("if (").append(call.expressions().ruleCondition(branch.getCondition()))
                         .append(") {\n");
-                lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenTrue(), positions, members);
+                lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenTrue(), positions, members, looped);
                 if (!branch.getWhenFalse().isEmpty()) {
                     transfers.stages.append(stageIndent).append("} else {\n");
-                    lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenFalse(), positions, members);
+                    lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenFalse(), positions, members, looped);
                 }
                 transfers.stages.append(stageIndent).append("}\n");
             } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH
@@ -127,12 +129,12 @@ final class TsSettlement {
                 transfers.stages.append(stageIndent).append(header);
                 var nested = new HashMap<>(members);
                 nested.put(loop.local.getName(), new Member(variable, model, call.aliases().get(reference.getValue())));
-                lower(transfers, call, lockIndent + "  ", stageIndent + "  ", loop.body, new HashMap<>(), nested);
+                lower(transfers, call, lockIndent + "  ", stageIndent + "  ", loop.body, new HashMap<>(), nested, true);
                 transfers.locks.append(lockIndent).append("}\n");
                 transfers.stages.append(stageIndent).append("}\n");
             } else if (statement instanceof CalculationControl block && block.kind == CalculationControl.Kind.BLOCK
                     && block.appendTarget == null) {
-                lower(transfers, call, lockIndent, stageIndent, block.body, positions, members);
+                lower(transfers, call, lockIndent, stageIndent, block.body, positions, members, looped);
             } else {
                 throw unsupported("quantum statement " + statement.getClass().getSimpleName()
                         + " in " + call.atomic().getFuncName());
@@ -152,6 +154,7 @@ final class TsSettlement {
                 .findFirst().orElse(null);
         var model = member == null ? formal == null || !(formal.getType() instanceof SppClass type) ? null : type : member.model();
         if (model == null || argument == null) throw unsupported("unbound transfer participant " + endpoint.getValue());
+        if (argument.contains(".")) throw unsupported("transfer endpoint on the nested participant " + argument);
         String name = "$leg" + transfers.legCount++;
         String participant = member == null ? variable(argument) : member.variable();
         String target = name;
@@ -205,23 +208,30 @@ final class TsSettlement {
             }
         }
         var column = table == null ? null : table.column(columnFact);
-        if (table == null || table.keys().size() != 1 || column == null || !column.field().isQuantum()
+        if (table == null || column == null || !column.field().isQuantum()
                 || !column.type().startsWith("DECIMAL(") && !Set.of("INTEGER", "BIGINT").contains(column.type())
-                || !Set.of("int", "long", "String").contains(table.key().field().getType().getName()))
+                || !table.keys().stream().allMatch(key -> (Set.of("int", "long", "String").contains(key.field().getType().getName())
+                        || key.field().getType() instanceof SppEnum) && key.field().getArrayDimension() == 0))
             throw unsupported("transfer endpoint without a scalar key and fixed-scale balance " + endpoint.getValue());
+        // A composite key is passed as the list of its parts, in key order; the journal names the row by their encoding.
+        if (table.keys().size() != 1 && keyFact != null)
+            throw unsupported("transfer endpoint on a composite key played by a role of another domain " + endpoint.getValue());
         String boundPath = argument + "." + fact;
         var bound = call.bounds().get(boundPath);
         if (bound != null) call.usedBounds().add(boundPath);
         var expressions = new TsExpressions(call.scenario(), name);
         ts.append(indent).append("const ").append(legName).append(": Leg = {\n");
         property(ts, indent, "table", table.name());
-        property(ts, indent, "keyColumn", table.key().name());
+        property(ts, indent, "keyColumns", "[" + String.join(", ", table.keys().stream().map(key -> key.name()).toList()) + "]");
         property(ts, indent, "balanceColumn", column.name());
         property(ts, indent, "attribute", quote(table.model().getName() + "." + column.property()));
-        property(ts, indent, "key", TsRepository.fact(name, keyFact == null ? table.key().property() : keyFact));
+        if (table.keys().size() == 1)
+            property(ts, indent, "key", TsRepository.fact(name, keyFact == null ? table.key().property() : keyFact));
+        else property(ts, indent, "key", "[" + String.join(", ", table.keys().stream()
+                .map(key -> TsRepository.fact(name, key.property())).toList()) + "]");
         property(ts, indent, "minimum", bound == null || bound.minimum == null ? "null" : expressions.value(bound.minimum));
         property(ts, indent, "maximum", bound == null || bound.maximum == null ? "null" : expressions.value(bound.maximum));
-        property(ts, indent, "hydrate", "(balance) => { " + name + "." + fact + " = balance; }");
+        property(ts, indent, "hydrate", "($balance) => { " + name + "." + fact + " = $balance; }");
         ts.append(indent).append("};\n");
         if (Set.of("INTEGER", "BIGINT").contains(column.type())) return 0;
         return Integer.parseInt(column.type().substring(column.type().indexOf(',') + 1, column.type().length() - 1).trim());

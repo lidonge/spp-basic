@@ -295,8 +295,6 @@ final class TsScenarios {
             } else if (queries.handles(callee)) {
                 queries.emitCall(ts, callIndent, call, transactional, identities, db);
             } else if (quantumCall(callee)) {
-                if (args.stream().anyMatch(arg -> arg.getName().contains(".")))
-                    throw unsupported("nested quantum call argument in " + name);
                 if (!transactional)
                     throw unsupported("quantum update outside the local transaction in " + name);
                 var transfers = new ArrayList<SppServiceCall>();
@@ -306,7 +304,7 @@ final class TsScenarios {
                     if (TsTrace.enabled(next.getCallee())) break;
                     if (next.getGuardStatements() != null || next.getResultTarget() != null || !next.getReadKeys().isEmpty()
                             || next.isBreaksTransaction() || !next.getSharedPlayerBindings().isEmpty()
-                            || next.getSppParameterList().stream().anyMatch(argument -> !argument.getName().matches("[A-Za-z_][A-Za-z_0-9]*")))
+                            || !next.getSppParameterList().stream().allMatch(argument -> argument.getName().matches("[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*")))
                         throw unsupported("scenario statement in quantum settlement on " + name);
                     transfers.add(next);
                     index++;

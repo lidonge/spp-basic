@@ -206,8 +206,14 @@ final class TsExpressions {
         String root = dot < 0 ? name : name.substring(0, dot);
         // The root is a participant or, behind \, a local; a local may be named like a Java keyword.
         String rooted = aliases.getOrDefault(root, root);
-        return (local ? SpringDomainEmitter.localName(rooted) : SpringDomainEmitter.variable(rooted))
-                + (dot < 0 ? "" : "." + name.substring(dot + 1).replace(".", "!."));
+        // An argument may be a member of a participant (a call such as post(batch.posting)): the alias is then a path.
+        int member = rooted.indexOf('.');
+        String head = member < 0 ? rooted : rooted.substring(0, member);
+        String tail = member < 0 ? "" : rooted.substring(member + 1);
+        String base = local ? SpringDomainEmitter.localName(head) : SpringDomainEmitter.variable(head);
+        if (!tail.isEmpty()) base += "." + tail.replace(".", "!.");
+        if (dot >= 0) base += (tail.isEmpty() ? "." : "!.") + name.substring(dot + 1).replace(".", "!.");
+        return base;
     }
 
     private String function(CalculationFunction function) throws CompilationException {

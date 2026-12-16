@@ -4,18 +4,47 @@ import { Rejection } from "./problem";
 import type { Database } from "./repository";
 import { storageError } from "./storage/errors";
 
+/** One part of a row key. */
+export type KeyPart = Decimal | string;
+
 export interface Leg {
   table: string;
-  keyColumn: string;
+  /** The key columns, in key order. */
+  keyColumns: string[];
   balanceColumn: string;
   attribute: string;
-  key: Decimal | string | null;
+  /** The key value, or for a composite key the list of its parts in key order. */
+  key: KeyPart | Array<KeyPart | null> | null;
   minimum: Decimal | null;
   maximum: Decimal | null;
   hydrate: (balance: Decimal) => void;
 }
 
-type LockedLeg = Leg & { key: Decimal | string };
+type LockedLeg = Leg & {
+  /** The key parts, one per key column. */
+  parts: KeyPart[];
+  /** The key as the transfer journal names it. */
+  identity: string;
+};
+
+/** The journal name of a composite key: the same encoding as the native transfer journal. */
+export function compositeKey(parts: KeyPart[]): string {
+  return (
+    "spp-composite:" +
+    parts
+      .map((part) => Buffer.from(part.toString(), "utf8").toString("base64url"))
+      .join(".")
+  );
+}
+
+function keyParts(leg: Leg): KeyPart[] | null {
+  const key = leg.key;
+  if (key === null) return null;
+  const parts = Array.isArray(key) ? key : [key];
+  if (parts.length !== leg.keyColumns.length || parts.some((part) => part === null))
+    return null;
+  return parts as KeyPart[];
+}
 
 type Position = {
   leg: LockedLeg;
@@ -37,13 +66,16 @@ export class Settlement {
 
   async lock(legs: Leg[]) {
     for (const leg of legs) {
-      if (leg.key === null) throw new Rejection("PERSISTENCE_NOT_FOUND");
-      const locked = { ...leg, key: leg.key };
+      const parts = keyParts(leg);
+      if (parts === null) throw new Rejection("PERSISTENCE_NOT_FOUND");
+      const identity =
+        parts.length === 1 ? parts[0].toString() : compositeKey(parts);
+      const locked = { ...leg, parts, identity };
       const key = JSON.stringify([
         leg.table,
-        leg.keyColumn,
+        leg.keyColumns,
         leg.balanceColumn,
-        leg.key.toString(),
+        identity,
       ]);
       let position = this.positions.get(key);
       if (!position) {
@@ -114,8 +146,8 @@ export class Settlement {
       for (const { debit, credit, amount } of this.transfers) {
         await sql`INSERT INTO "SPP_TRANSFER_JOURNAL"
           ("SOURCE_ATTRIBUTE", "SOURCE_KEY", "DESTINATION_ATTRIBUTE", "DESTINATION_KEY", "AMOUNT")
-          VALUES (${debit.attribute}, ${debit.key.toString()}, ${credit.attribute},
-                  ${credit.key.toString()}, ${amount.toString()})`.execute(
+          VALUES (${debit.attribute}, ${debit.identity}, ${credit.attribute},
+                  ${credit.identity}, ${amount.toString()})`.execute(
           this.trx,
         );
       }
@@ -140,10 +172,35 @@ function compareKeys(first: LockedLeg, second: LockedLeg): number {
     left === right ? 0 : left < right ? -1 : 1;
   return (
     compare(first.table, second.table) ||
-    (DecimalValue.isDecimal(first.key) && DecimalValue.isDecimal(second.key)
-      ? first.key.cmp(second.key)
-      : compare(first.key.toString(), second.key.toString())) ||
+    compareParts(first.parts, second.parts) ||
     compare(first.balanceColumn, second.balanceColumn)
+  );
+}
+
+function compareParts(first: KeyPart[], second: KeyPart[]): number {
+  for (let index = 0; index < Math.min(first.length, second.length); index++) {
+    const left = first[index];
+    const right = second[index];
+    const order =
+      DecimalValue.isDecimal(left) && DecimalValue.isDecimal(right)
+        ? left.cmp(right)
+        : left.toString() === right.toString()
+          ? 0
+          : left.toString() < right.toString()
+            ? -1
+            : 1;
+    if (order !== 0) return order;
+  }
+  return first.length - second.length;
+}
+
+function keyPredicate(leg: LockedLeg) {
+  return sql.join(
+    leg.keyColumns.map(
+      (column, index) =>
+        sql`${sql.ref(column)} = ${leg.parts[index].toString()}`,
+    ),
+    sql` AND `,
   );
 }
 
@@ -151,7 +208,7 @@ async function readBalance(trx: Transaction<Database>, leg: LockedLeg) {
   const { rows } = await sql<{ balance: string }>`
     SELECT ${sql.ref(leg.balanceColumn)} AS balance
     FROM ${sql.table(leg.table)}
-    WHERE ${sql.ref(leg.keyColumn)} = ${leg.key.toString()}
+    WHERE ${keyPredicate(leg)}
     FOR UPDATE`.execute(trx);
   if (rows.length !== 1) throw new Rejection("PERSISTENCE_NOT_FOUND");
   return decimal(rows[0].balance);
@@ -165,7 +222,7 @@ async function writeBalance(
   const result = await sql`
     UPDATE ${sql.table(leg.table)}
     SET ${sql.ref(leg.balanceColumn)} = ${balance.toString()}
-    WHERE ${sql.ref(leg.keyColumn)} = ${leg.key.toString()}`.execute(trx);
+    WHERE ${keyPredicate(leg)}`.execute(trx);
   if (result.numAffectedRows !== 1n)
     throw new Rejection("QUANTUM_GUARD_MISMATCH");
 }
