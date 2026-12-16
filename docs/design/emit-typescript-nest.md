@@ -77,3 +77,20 @@ General APP queries and payload projections, date operators, computed roles,
 multi-leg net settlement, APP request coordination, and unit or parameterized
 `.spptest` cases remain follow-up work. The public routes follow phase 1i
 without generating the Swagger UI.
+
+## Community key and storage shapes (TSGAP, 2026-12-16)
+
+These shapes work in the Community target (LOCAL mode, one PostgreSQL database). None of them is
+a tunable: each follows from what the APP and PHY already declare, so there is no new APP key.
+
+| Shape | TypeScript and PostgreSQL mapping |
+| --- | --- |
+| Foreign key to a composite key | One local column per key part of the referenced table, named `<property>_<part>` or by the APP mapping, in the referenced key order. Declared indexes over the foreign key cover all of its columns. No SQL FOREIGN KEY constraint is emitted. |
+| Composite key in a quantum transfer | The leg names every key column and passes the key parts in key order. The row is locked and updated by all parts. The transfer journal names the row as `spp-composite:` plus the base64url of each part joined with `.`, the encoding of the native transfer journal. Key parts are `int`, `long`, `String` or enum facts. |
+| Several PHY repositories and backends | Accepted when every repository, backend and quantum store resolves to the one JDBC datasource and schema. Tables from all of them share one `schema.sql`. A second datasource or schema is already refused by the LOCAL deployment check (`COMPILATION_FAILED`) and stays an Enterprise setting. |
+| Stored scalar array (`long[]`, `String[]`, ...) | One `TEXT` column holding the JSON array, read back through the same scalar decoder as a request. |
+| Quantum update argument that is a member of a participant | `move(batch.plan, balances)`: the alias is a path. Such a member can feed the update but cannot itself be a transfer endpoint. |
+| Pick inside an `each` loop of a quantum update | Lowered in the lock loop and again in the stage loop, so each member is locked once and staged against the same holder. |
+
+Open: a `quantum update` whose body assigns facts, creates participants or appends to collections
+(as the exchange-core matcher does) is outside both the Spring and the TypeScript targets.
