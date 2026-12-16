@@ -30,6 +30,8 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                 before_value decimal(38, 12) not null,
                 delta_value decimal(38, 12) not null,
                 after_value decimal(38, 12) not null,
+                minimum_value varchar(4096),
+                maximum_value varchar(4096),
                 primary key (transaction_id, sequence_no)
             )
             """;
@@ -47,19 +49,19 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     private static final String INSERT_TEMPLATE = """
             insert into %s (
                 transaction_id, boundary_service_id, status, sequence_no,
-                group_id, attribute_id, object_id, before_value, delta_value, after_value
-            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     private static final String SELECT_BY_TRANSACTION_TEMPLATE = """
             select transaction_id, boundary_service_id, status, sequence_no,
-                   group_id, attribute_id, object_id, before_value, delta_value, after_value
+                   group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value
               from %s
              where transaction_id = ?
              order by sequence_no
             """;
     private static final String SELECT_ALL_TEMPLATE = """
             select transaction_id, boundary_service_id, status, sequence_no,
-                   group_id, attribute_id, object_id, before_value, delta_value, after_value
+                   group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value
               from %s
              order by transaction_id, sequence_no
             """;
@@ -234,34 +236,73 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         }
     }
 
+    private record Position(String attribute, String object) {
+        Position(QuantumConservationRecord record) {
+            this(record.getAttributeId(), record.getObjectId());
+        }
+    }
+
+    private static final class ReversePosition {
+        BigDecimal current, minimum, maximum;
+        int remaining;
+
+        void include(QuantumConservationRecord source) {
+            remaining++;
+            if (source.getMinimum() != null)
+                minimum = minimum == null ? source.getMinimum() : minimum.max(source.getMinimum());
+            if (source.getMaximum() != null)
+                maximum = maximum == null ? source.getMaximum() : maximum.min(source.getMaximum());
+        }
+
+        QuantumConservationRecord reverse(QuantumConservationRecord source) {
+            BigDecimal before = current;
+            BigDecimal delta = source.getDeltaValue().negate();
+            current = before.add(delta);
+            // Preserve per-group evidence, checking the intersected interval at the final net value.
+            boolean finalLeg = --remaining == 0;
+            var record = new QuantumConservationRecord(source.getGroupId(), source.getAttributeId(), source.getObjectId(),
+                    before, delta, current, finalLeg ? minimum : null, finalLeg ? maximum : null);
+            // A caller can catch a rejection inside a shared transaction. Check under lock before any journal write.
+            if (finalLeg && (minimum != null && current.compareTo(minimum) < 0
+                    || maximum != null && current.compareTo(maximum) > 0)) throw new QuantumBoundRejection(record);
+            return record;
+        }
+    }
+
     /** Reverse committed deltas against current values, preserving all later settlements. */
     public void reverseDeltas(TransactionContext context, QuantumEntanglementBoundary original) {
         executeInTransaction(() -> {
-            List<QuantumJournalEntry> prior = findByTransactionId(context.getId());
+            // Lock once per physical position. A concurrent duplicate must see the first receipt
+            // before checking what would now be a second debit.
+            var records = original.getRecords();
+            var positions = new java.util.TreeMap<Position, ReversePosition>(
+                    java.util.Comparator.comparing(Position::attribute).thenComparing(Position::object));
+            for (var source : records)
+                positions.computeIfAbsent(new Position(source), key -> new ReversePosition()).include(source);
+            positions.forEach((key, position) -> position.current = findCurrentValueForUpdate(key.attribute(), key.object())
+                    .orElseThrow(() -> new IllegalStateException("QUANTUM_REVERSAL_VALUE_MISSING")));
+            List<QuantumJournalEntry> prior = findByTransactionIdInScope(context.getId());
             if (!prior.isEmpty()) {
-                if (prior.size() != original.getRecords().size()) throw new IllegalStateException("QUANTUM_REVERSAL_RETRY_MISMATCH");
+                if (prior.size() != records.size()) throw new IllegalStateException("QUANTUM_REVERSAL_RETRY_MISMATCH");
                 for (int index = 0; index < prior.size(); index++) {
-                    var done = prior.get(index); var source = original.getRecords().get(index);
-                    if (!done.getBoundaryServiceId().equals(original.getServiceId()) || !done.getAttributeId().equals(source.getAttributeId()) || !done.getObjectId().equals(source.getObjectId())
-                            || !done.getGroupId().equals(source.getGroupId()) || done.getDeltaValue().compareTo(source.getDeltaValue().negate()) != 0
+                    var done = prior.get(index);
+                    var source = records.get(index);
+                    if (!done.getBoundaryServiceId().equals(original.getServiceId())
+                            || !done.getAttributeId().equals(source.getAttributeId())
+                            || !done.getObjectId().equals(source.getObjectId())
+                            || !done.getGroupId().equals(source.getGroupId())
+                            || done.getDeltaValue().compareTo(source.getDeltaValue().negate()) != 0
                             || done.getStatus() != QuantumEntanglementBoundary.Status.ROLLED_BACK)
                         throw new IllegalStateException("QUANTUM_REVERSAL_RETRY_MISMATCH");
                 }
                 return;
             }
             var reversal = new QuantumEntanglementBoundary(original.getServiceId(), original.getResourceIds());
-            var pending = new java.util.HashMap<String,BigDecimal>();
-            for (var source : original.getRecords()) {
-                String key = source.getAttributeId() + ":" + source.getObjectId();
-                BigDecimal before = pending.containsKey(key) ? pending.get(key)
-                        : findCurrentValueForUpdate(source.getAttributeId(),source.getObjectId()).orElseThrow(
-                            () -> new IllegalStateException("QUANTUM_REVERSAL_VALUE_MISSING"));
-                BigDecimal delta = source.getDeltaValue().negate();
-                BigDecimal after = before.add(delta); pending.put(key,after);
-                // Forward bounds are not the business constraints of a reversal. Default reversal is unbounded.
-                reversal.addRecord(new QuantumConservationRecord(source.getGroupId(),source.getAttributeId(),source.getObjectId(),before,delta,after));
-            }
-            reversal.validateConservation(); reversal.markRolledBack(); append(context,reversal);
+            for (var source : records)
+                reversal.addRecord(positions.get(new Position(source)).reverse(source));
+            reversal.validateConservation();
+            reversal.markRolledBack();
+            appendChecked(context, reversal);
         });
     }
 
@@ -420,7 +461,9 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                     resultSet.getString("object_id"),
                     resultSet.getBigDecimal("before_value"),
                     resultSet.getBigDecimal("delta_value"),
-                    resultSet.getBigDecimal("after_value"));
+                    resultSet.getBigDecimal("after_value"),
+                    resultSet.getBigDecimal("minimum_value"),
+                    resultSet.getBigDecimal("maximum_value"));
             entries.add(new QuantumJournalEntry(
                     resultSet.getString("transaction_id"),
                     resultSet.getString("boundary_service_id"),
@@ -564,10 +607,24 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         }
     }
 
+    /** Add nullable columns to existing journals, leaving old rows visibly without bounds. */
+    private void ensureBoundColumns(Statement statement) throws SQLException {
+        var names = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        try (ResultSet columns = statement.executeQuery("select * from " + journalTable + " where 1 = 0")) {
+            var metadata = columns.getMetaData();
+            for (int i = 1; i <= metadata.getColumnCount(); i++) names.add(metadata.getColumnName(i));
+        }
+        for (String column : List.of("minimum_value", "maximum_value")) {
+            if (!names.contains(column))
+                statement.execute("alter table " + journalTable + " add column if not exists " + column + " varchar(4096)");
+        }
+    }
+
     private void ensureTable() {
         try (Connection connection = dataSource.getConnection();
             Statement statement = connection.createStatement()) {
             statement.execute(createTable);
+            ensureBoundColumns(statement);
             statement.execute(createValueTable);
             if (!journalStorage.isEmpty() || !valueStorage.isEmpty()) applyStorage(connection, statement);
             if (textDecimals) {
@@ -623,6 +680,9 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                 statement.setBigDecimal(8, record.getBeforeValue());
                 statement.setBigDecimal(9, record.getDeltaValue());
                 statement.setBigDecimal(10, record.getAfterValue());
+                // Invocation limits may have more fractional digits than the stored balances.
+                statement.setString(11, record.getMinimum() == null ? null : record.getMinimum().toString());
+                statement.setString(12, record.getMaximum() == null ? null : record.getMaximum().toString());
                 statement.addBatch();
             }
             statement.executeBatch();

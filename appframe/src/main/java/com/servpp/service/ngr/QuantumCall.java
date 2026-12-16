@@ -146,7 +146,7 @@ public final class QuantumCall {
 
     /**
      * Transfers whose endpoints are reached through paths or created rows: positions reached twice are one position
-     * (aliases), a zero or self transfer moves nothing, and a new row's position is recorded once the row has its key.
+     * (aliases), each transfer must connect distinct positions, and a new row's position is recorded once the row has its key.
      */
     public QuantumCall aggregate() { aggregate = true; return this; }
 
@@ -225,14 +225,14 @@ public final class QuantumCall {
 
     /**
      * A pushdown transfer: the movement is staged per position and applied once, after the body, from the balance the
-     * position held at lock time (a zero or self transfer moves nothing).
+     * position held at lock time.
      */
     public void stage(com.servpp.calc.CalcBudget budget, BigDecimal amount, Position source, int sourcePrecision, int sourceScale,
                       Position destination, int destinationPrecision, int destinationScale) {
         com.servpp.service.transaction.QuantumConstraintProvider.check(amount != null && amount.signum() >= 0,
                 "QUANTUM_TRANSFER_INVALID_AMOUNT");
+        requireDistinct(source.attributeId, source.objectId, destination.attributeId, destination.objectId);
         if (amount.signum() == 0) return;
-        if (same(source.attributeId, source.objectId, destination.attributeId, destination.objectId)) return;
         budget.transfer();
         com.servpp.calc.CalcNumbers.storage(amount, sourcePrecision, sourceScale, true);
         com.servpp.calc.CalcNumbers.storage(amount, destinationPrecision, destinationScale, true);
@@ -303,7 +303,7 @@ public final class QuantumCall {
         return created != null && created.contains(owner);
     }
 
-    /** Whether two endpoints select one position (an aggregated transfer between them moves nothing). */
+    /** Whether two endpoints select one position. */
     public static boolean same(String attributeA, String idA, String attributeB, String idB) {
         return attributeA.equals(attributeB) && idA.equals(idB);
     }
@@ -491,7 +491,7 @@ public final class QuantumCall {
     }
 
     public static void requireDistinct(String attributeA, String idA, String attributeB, String idB) {
-        if (attributeA.equals(attributeB) && idA.equals(idB))
+        if (same(attributeA, idA, attributeB, idB))
             throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
     }
 

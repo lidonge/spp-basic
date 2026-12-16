@@ -34,6 +34,10 @@ public class OpexV011LocalGraphTest {
                 Files.copy(input, source.resolve(filename));
             }
         GeneratedDatabaseFixture.run(root, source, "opexv11", Fixture.class, "");
+        // Graph transfers use the aggregate emitter. The endpoint guard must precede the zero-amount shortcut.
+        String generated = Files.readString(root.resolve("java/generated/opexv11/service/SimpleReconcile.java"));
+        assertTrue(generated.contains("QuantumCall.requireDistinct("));
+        assertFalse(generated.contains("QuantumCall.same("));
         String log = Files.readString(root.resolve("runtime.log"));
         System.out.println(log);
         assertTrue(log, log.contains("DONE"));

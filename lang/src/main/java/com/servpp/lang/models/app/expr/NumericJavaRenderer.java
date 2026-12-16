@@ -179,9 +179,8 @@ public final class NumericJavaRenderer {
         return "{\n" + opened + "java.math.BigDecimal " + name + " = " + amount + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
-                + (aggregate ? "if (" + name + ".signum() != 0 && !com.servpp.service.ngr.QuantumCall.same(" + from[0] + ", " + from[1]
-                        + ", " + to[0] + ", " + to[1] + ")) {\n"
-                        : "com.servpp.service.ngr.QuantumCall.requireDistinct(" + from[0] + ", " + from[1] + ", " + to[0] + ", " + to[1] + ");\n")
+                + "com.servpp.service.ngr.QuantumCall.requireDistinct(" + from[0] + ", " + from[1] + ", " + to[0] + ", " + to[1] + ");\n"
+                + (aggregate ? "if (" + name + ".signum() != 0) {\n" : "")
                 + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
                 + (aggregate ? "" : "\n$q.applied();") + record + (aggregate ? "\n}" : "") + "\n}";
     }

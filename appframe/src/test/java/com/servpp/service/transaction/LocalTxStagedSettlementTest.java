@@ -86,6 +86,10 @@ public class LocalTxStagedSettlementTest {
 
     /** The emitted quantum stage: its own LocalTx and quantum frame; the update books its two positions (QuantumCall). */
     private static LocalBlocks.Stage quantumStage(Stock stock) {
+        return quantumStage(stock, List.of());
+    }
+
+    private static LocalBlocks.Stage quantumStage(Stock stock, List<QuantumInvocationBounds.Bound> bounds) {
         return new LocalBlocks.Stage(TransactionMode.QUANTUM, new Service[]{RESERVE}, () -> stageBlock(TransactionMode.QUANTUM, tx -> {
             QuantumCall q = QuantumCall.open(tx);
             if (q.syncs()) {
@@ -101,8 +105,8 @@ public class LocalTxStagedSettlementTest {
             q.requireApplied();
             q.book("inventory", "Stock.available", null, stock, "available", BigDecimal.valueOf(availableBefore),
                     BigDecimal.valueOf(stock.available), false, v -> stock.available = v.intValue());
-            q.book("inventory", "Stock.reserved", null, stock, "reserved", BigDecimal.valueOf(reservedBefore),
-                    BigDecimal.valueOf(stock.reserved), false, v -> stock.reserved = v.intValue());
+            QuantumInvocationBounds.execute(bounds, () -> q.book("inventory", "Stock.reserved", null, stock, "reserved", BigDecimal.valueOf(reservedBefore),
+                    BigDecimal.valueOf(stock.reserved), false, v -> stock.reserved = v.intValue()));
             q.conserve();
         }));
     }
@@ -323,6 +327,42 @@ public class LocalTxStagedSettlementTest {
         assertEquals(Outcome.BUSINESS_FAILED, failure.getOutcome());
         assertEquals(List.of("settle"), events);
         assertEquals(TransactionOutcomes.Outcome.ROLLED_BACK, TransactionOutcomes.outcome(failure));
+    }
+
+    @Test
+    public void spentReservationRejectsAutomaticReversalAndNotifiesRecovery() {
+        var source = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver",
+                "jdbc:h2:mem:spent_" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        var store = new JdbcQuantumJournalStore(source, "journal", "quantum_values", "text");
+        store.seedCurrentValue("inventory", "Stock.available", BigDecimal.TEN);
+        store.seedCurrentValue("inventory", "Stock.reserved", BigDecimal.ZERO);
+        var stores = new QuantumStores();
+        stores.setQuantumJournalStore(store);
+        var stock = new Stock();
+        var bounded = quantumStage(stock, List.of(new QuantumInvocationBounds.Bound(stock, "reserved",
+                BigDecimal.ZERO, null, null)));
+        var failure = assertThrows(IllegalStateException.class, () -> run(stores, "TRACE-SPENT", bounded, ordinaryStage(() -> {
+            var spent = new QuantumEntanglementBoundary("spend", List.of("ledger"));
+            spent.addRecord(new QuantumConservationRecord("inventory", "Stock.reserved", BigDecimal.TWO,
+                    BigDecimal.TWO.negate(), BigDecimal.ZERO));
+            spent.addRecord(new QuantumConservationRecord("inventory", "Stock.used", BigDecimal.ZERO,
+                    BigDecimal.TWO, BigDecimal.TWO));
+            spent.markCommitted();
+            SourceTransactionBoundary.executeStage(TransactionMode.QUANTUM, () ->
+                    store.append(TransactionContext.reversal("spend", null, List.of("ledger"), store), spent));
+            assertEquals(0, store.findCurrentValue("Stock.reserved").orElseThrow().signum());
+            throw new IllegalStateException("RESERVATION_SAVE_FAILED");
+        })));
+        assertEquals("RESERVATION_SAVE_FAILED", failure.getMessage());
+        assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertTrue(java.util.Arrays.stream(failure.getSuppressed()).anyMatch(QuantumBoundRejection.class::isInstance));
+        assertTrue(SagaLogManager.getStore().findAll().stream().anyMatch(entry ->
+                "TRACE-SPENT".equals(entry.globalSerialNumber()) && "RECOVERY_REQUIRED".equals(entry.status())
+                        && entry.recoveryPayload() != null));
+        assertEquals(8, store.findCurrentValue("Stock.available").orElseThrow().intValueExact());
+        assertEquals(0, store.findCurrentValue("Stock.reserved").orElseThrow().signum());
+        assertEquals(2, store.findCurrentValue("Stock.used").orElseThrow().intValueExact());
+        assertEquals(4, store.findAll().size());
     }
 
     /**

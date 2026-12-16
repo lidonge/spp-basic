@@ -116,7 +116,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
                 // The idempotency lookup runs once, under the row locks: a concurrent same-key command waits here.
                 List<QuantumJournalEntry> prior = jdbc.findByTransactionIdInScope(transactionId);
                 if (!prior.isEmpty()) {
-                    replay[0] = response(command, Operation.SETTLE, sameDeltas(prior, command.mutations())
+                    replay[0] = response(command, Operation.SETTLE, sameDeltas(prior, command.mutations(), true)
                             && prior.get(0).getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
                             ? Outcome.SUCCESS : Outcome.BUSINESS_FAILED, transactionId,
                             reason("IDEMPOTENCY_PAYLOAD_MISMATCH"));
@@ -144,10 +144,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
                     BigDecimal delta = mutation.deltaValue().add(evaluated.getOrDefault(key.toString(), BigDecimal.ZERO));
                     boundary.addRecord(new QuantumConservationRecord(GROUP, key.attributeId(), key.objectId(),
                             before, delta, before.add(delta),
-                            mutation.invocationBounds().map(i -> i.min() == null ? null : new BigDecimal(i.min()))
-                                    .orElse(null),
-                            mutation.invocationBounds().map(i -> i.max() == null ? null : new BigDecimal(i.max()))
-                                    .orElse(null)));
+                            minimum(mutation), maximum(mutation)));
                 }
                 boundary.validateConservation();
                 boundary.markCommitted();
@@ -167,6 +164,21 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
                 : response(command, Operation.SETTLE, Outcome.BUSINESS_FAILED, null, failure[0]);
     }
 
+    // Binding limits are physical values, invocation limits are already in business units.
+    private static BigDecimal minimum(QuantumMutation mutation) {
+        var definition = mutation.definition();
+        var floor = new BigDecimal(definition.minValue()).movePointLeft(definition.scale());
+        return mutation.invocationBounds().map(QuantumMutation.Interval::min).map(BigDecimal::new)
+                .map(floor::max).orElse(floor);
+    }
+
+    private static BigDecimal maximum(QuantumMutation mutation) {
+        var definition = mutation.definition();
+        var ceiling = new BigDecimal(definition.maxValue()).movePointLeft(definition.scale());
+        return mutation.invocationBounds().map(QuantumMutation.Interval::max).map(BigDecimal::new)
+                .map(ceiling::min).orElse(ceiling);
+    }
+
     @Override
     public SettlementResponse reverse(SettlementCommand reversal) {
         reversal.requireReversal();
@@ -181,18 +193,29 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         if (original.get(0).getStatus() != QuantumEntanglementBoundary.Status.COMMITTED) {
             return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null, reason("ORIGINAL_NOT_SUCCESS"));
         }
-        if (!sameDeltas(original, reversal.mutations())) {
+        if (!sameDeltas(original, reversal.mutations(), false)) {
             return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null,
                     reason("ORIGINAL_PAYLOAD_MISMATCH"));
         }
         QuantumEntanglementBoundary boundary = new QuantumEntanglementBoundary(
                 original.get(0).getBoundaryServiceId(), List.of(reversal.resourceName()));
         for (QuantumJournalEntry entry : original) {
+            // Pre-upgrade command rows have no proof of their limits. Never infer an unlimited reversal.
+            if (entry.getMinimum() == null || entry.getMaximum() == null) {
+                return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null,
+                        reason("ORIGINAL_BOUNDS_MISSING"));
+            }
             boundary.addRecord(new QuantumConservationRecord(entry.getGroupId(), entry.getAttributeId(),
-                    entry.getObjectId(), entry.getBeforeValue(), entry.getDeltaValue(), entry.getAfterValue()));
+                    entry.getObjectId(), entry.getBeforeValue(), entry.getDeltaValue(), entry.getAfterValue(),
+                    entry.getMinimum(), entry.getMaximum()));
         }
         boundary.markCommitted();
-        reverseLedger(context(reversalId, reversal), boundary);
+        try {
+            reverseLedger(context(reversalId, reversal), boundary);
+        } catch (QuantumBoundRejection rejected) {
+            return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null,
+                    SettlementResponse.FailureReason.of("QUANTUM_BOUND_REJECTED", rejected.getFailureReason()));
+        }
         return response(reversal, Operation.REVERSE, Outcome.SUCCESS, reversalId, null);
     }
 
@@ -235,24 +258,20 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         return TransactionContext.reversal(transactionId, null, List.of(command.resourceName()), journalStore);
     }
 
-    private static boolean sameDeltas(List<QuantumJournalEntry> entries, List<QuantumMutation> mutations) {
-        Map<String, BigDecimal> journaled = new LinkedHashMap<>();
+    private static boolean sameDeltas(List<QuantumJournalEntry> entries, List<QuantumMutation> mutations, boolean checkBounds) {
+        Map<String, QuantumMutation> requested = new HashMap<>();
+        for (QuantumMutation mutation : mutations)
+            requested.put(mutation.key().attributeId() + "\u0000" + mutation.key().objectId(), mutation);
+        // Settlement commands are already netted. Only evaluated transfers can have zero entries.
         for (QuantumJournalEntry entry : entries) {
-            journaled.merge(entry.getAttributeId() + "\u0000" + entry.getObjectId(), entry.getDeltaValue(),
-                    BigDecimal::add);
+            if (entry.getDeltaValue().signum() == 0) continue;
+            var mutation = requested.remove(entry.getAttributeId() + "\u0000" + entry.getObjectId());
+            if (mutation == null || mutation.deltaValue().compareTo(entry.getDeltaValue()) != 0) return false;
+            if (checkBounds && (entry.getMinimum() == null || entry.getMaximum() == null
+                    || minimum(mutation).compareTo(entry.getMinimum()) != 0
+                    || maximum(mutation).compareTo(entry.getMaximum()) != 0)) return false;
         }
-        journaled.values().removeIf(value -> value.signum() == 0);
-        Map<String, BigDecimal> requested = new HashMap<>();
-        for (QuantumMutation mutation : mutations) {
-            requested.put(mutation.key().attributeId() + "\u0000" + mutation.key().objectId(),
-                    mutation.deltaValue());
-        }
-        if (journaled.size() != requested.size()) return false;
-        for (Map.Entry<String, BigDecimal> entry : journaled.entrySet()) {
-            BigDecimal other = requested.get(entry.getKey());
-            if (other == null || other.compareTo(entry.getValue()) != 0) return false;
-        }
-        return true;
+        return requested.isEmpty();
     }
 
     private static SettlementResponse.FailureReason reason(String code) {

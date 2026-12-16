@@ -24,7 +24,9 @@ final class QuantumJournalIdempotency {
                     && Objects.equals(entry.getObjectId(), record.getObjectId())
                     && decimalEquals(entry.getBeforeValue(), record.getBeforeValue())
                     && decimalEquals(entry.getDeltaValue(), record.getDeltaValue())
-                    && decimalEquals(entry.getAfterValue(), record.getAfterValue());
+                    && decimalEquals(entry.getAfterValue(), record.getAfterValue())
+                    && decimalEquals(entry.getMinimum(), record.getMinimum())
+                    && decimalEquals(entry.getMaximum(), record.getMaximum());
         }
         if (!matches) {
             throw new IllegalStateException("Quantum transaction " + context.getId()

@@ -411,9 +411,7 @@ public final class LocalBlocks {
                     compensated |= committed.images() != null;
                     com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "REVERSED", committed.stage().mode().name());
                 } catch (RuntimeException | Error recovery) {
-                    if (recovery != failure) failure.addSuppressed(recovery);
-                    TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
-                    com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "RECOVERY_REQUIRED", recovery.getMessage(), committed.quantumPayload());
+                    recoveryRequired(failure, recovery, committed.quantumPayload());
                 }
             }
             if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
@@ -521,6 +519,13 @@ public final class LocalBlocks {
                     sources.add(source);
             return sources;
         }
+    }
+
+    private static void recoveryRequired(Throwable failure, Throwable recovery, String payload) {
+        if (recovery != failure) failure.addSuppressed(recovery);
+        TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
+        com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan",
+                "RECOVERY_REQUIRED", recovery.getMessage(), payload);
     }
 
     private static void reverse(Committed committed) {
@@ -737,7 +742,13 @@ public final class LocalBlocks {
             List<Consumer<Throwable>> handed = new ArrayList<>(undo);
             pop();
             for (var action : handed) onRollback(action);
-            if (payload != null) onRollback(cause -> QuantumBoundaries.reverseCommitted(stores, payload, null));
+            if (payload != null) onRollback(cause -> {
+                try {
+                    QuantumBoundaries.reverseCommitted(stores, payload, null);
+                } catch (RuntimeException | Error recovery) {
+                    recoveryRequired(cause, recovery, payload);
+                }
+            });
         }
 
         /** The block failed: the boundary is reversed (the LocalTx has already reversed the request data). */

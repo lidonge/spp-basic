@@ -71,6 +71,30 @@ public class QuantumStoreTransferTest {
     }
 
     @Test
+    public void plainAndStagedTransfersRejectDistinctObjectsWithTheSameResolvedPosition() {
+        var from = new Balance(10);
+        var to = new Balance(10);
+        for (var amount : List.of(BigDecimal.ONE, BigDecimal.ZERO)) {
+            var plain = assertThrows(IllegalStateException.class,
+                    () -> QuantumCall.requireDistinct("Account.amount", "A", "Account.amount", "A"));
+            var staged = assertThrows(IllegalStateException.class, () -> QuantumStores.with(new QuantumStores(),
+                    () -> EmittedBlock.quantumOnly(new Object[]{from, to}, "transfer", tx -> {
+                        var call = QuantumCall.open(tx).aggregate();
+                        for (var b : List.of(from, to))
+                            call.add("transfer", "Account.amount", "A", b, "amount", () -> b.amount,
+                                    v -> b.amount = v, false, false, false);
+                        call.lockPositions();
+                        call.stage(new com.servpp.calc.CalcBudget(100, 10), amount,
+                                call.position(from, "amount"), 10, 0, call.position(to, "amount"), 10, 0);
+                    })));
+            assertTrue(plain.getMessage().contains("QUANTUM_SELF_TRANSFER"));
+            assertEquals(plain.getMessage(), staged.getMessage());
+            assertEquals(10, from.value());
+            assertEquals(10, to.value());
+        }
+    }
+
+    @Test
     public void balancedTransferCommitsAndRecordsDeltas() {
         QuantumStores stores = new QuantumStores();
         Balance source = new Balance(100), target = new Balance(20);

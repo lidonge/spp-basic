@@ -112,6 +112,107 @@ public class JournalQuantumSettlementTest {
         assertEquals(0, value("A").compareTo(new BigDecimal("100")));
     }
 
+    private static SettlementCommand pay(String id, String original, QuantumMutation.Interval floor) {
+        return new SettlementCommand(new SettlementKey("ns", id), Optional.ofNullable(original), "res",
+                SettlementCommand.AtomicGroupShape.NONE,
+                List.of(mutation("A", "-10", null), mutation("B", "10", floor)));
+    }
+
+    @Test
+    public void spentPayeeCannotBeOverdrawnEvenWhenRetryOmitsOriginalBounds() {
+        var floor = new QuantumMutation.Interval("0", null);
+        assertEquals(Outcome.SUCCESS, journal.settle(pay("pay", null, floor)).outcome());
+        var spend = new SettlementCommand(new SettlementKey("ns", "spend"), Optional.empty(), "res",
+                SettlementCommand.AtomicGroupShape.NONE,
+                List.of(mutation("B", "-15", floor), mutation("A", "15", null)));
+        assertEquals(Outcome.SUCCESS, journal.settle(spend).outcome());
+        var reopened = new JournalQuantumSettlement(new JdbcQuantumJournalStore(store.getDataSource()));
+        for (var reversal : List.of(pay("r", "pay", floor), pay("r2", "pay", null))) {
+            var result = reopened.reverse(reversal);
+            assertEquals(Outcome.BUSINESS_FAILED, result.outcome());
+            assertEquals("QUANTUM_BOUND_REJECTED", result.failureReason().orElseThrow().code());
+            assertEquals(0, value("A").compareTo(BigDecimal.valueOf(105)));
+            assertEquals(0, value("B").signum());
+            assertEquals(4, store.findAll().size());
+        }
+    }
+
+    @Test
+    public void originalScaledBindingAloneConstrainsTheReverseDebit() {
+        var cents = new QuantumDefinition(QuantumDefinition.NumberType.LONG, "500", "100000", 2);
+        var credit = new QuantumMutation(new LogicalQuantumKey("ns", "Account.balance", "B"), cents, "10");
+        var pay = new SettlementCommand(new SettlementKey("ns", "scaled"), Optional.empty(), "res",
+                SettlementCommand.AtomicGroupShape.NONE, List.of(mutation("A", "-10", null), credit));
+        assertEquals(Outcome.SUCCESS, journal.settle(pay).outcome());
+        store.seedCurrentValue("g", "Account.balance", "B", new BigDecimal("14.99"));
+        var result = journal.reverse(pay("r", "scaled", null));
+        assertEquals(Outcome.BUSINESS_FAILED, result.outcome());
+        assertEquals("QUANTUM_BOUND_REJECTED", result.failureReason().orElseThrow().code());
+        assertEquals(0, value("B").compareTo(new BigDecimal("14.99")));
+    }
+
+    @Test
+    public void aRefusedReversalInASharedScopeLeavesNoPartialWrites() {
+        // B starts below this invocation's floor. The original credit satisfies it, the reverse debit would not.
+        var floor = new QuantumMutation.Interval("5.0000000000001", null);
+        assertEquals(Outcome.SUCCESS, journal.settle(pay("pay", null, floor)).outcome());
+        assertEquals(Outcome.BUSINESS_FAILED, journal.settle(pay("pay", null, null)).outcome());
+        journal.executeInAccessScope(() ->
+                assertEquals(Outcome.BUSINESS_FAILED, journal.reverse(pay("r", "pay", floor)).outcome()));
+        assertEquals(0, value("A").compareTo(BigDecimal.valueOf(90)));
+        assertEquals(0, value("B").compareTo(BigDecimal.valueOf(15)));
+        assertEquals(2, store.findAll().size());
+    }
+
+    @Test
+    public void upgradeCannotInventMissingBoundsForOldCommandRows() throws Exception {
+        assertEquals(Outcome.SUCCESS, journal.settle(pay("old", null, null)).outcome());
+        try (var connection = store.getDataSource().getConnection(); var sql = connection.createStatement()) {
+            sql.execute("alter table quantum_journal drop column if exists minimum_value");
+            sql.execute("alter table quantum_journal drop column if exists maximum_value");
+        }
+        var migrated = new JournalQuantumSettlement(new JdbcQuantumJournalStore(store.getDataSource()));
+        var result = migrated.reverse(pay("r-old", "old", null));
+        assertEquals(Outcome.BUSINESS_FAILED, result.outcome());
+        assertEquals("ORIGINAL_BOUNDS_MISSING", result.failureReason().orElseThrow().code());
+        assertEquals(Outcome.SUCCESS, migrated.settle(pay("new", null, null)).outcome());
+        assertEquals(Outcome.SUCCESS, migrated.reverse(pay("r-new", "new", null)).outcome());
+        assertEquals(0, value("B").compareTo(BigDecimal.valueOf(15)));
+    }
+
+    @Test
+    public void repeatedPositionsCheckTheFinalNetAgainstAllDeclaredLimits() {
+        var original = new QuantumEntanglementBoundary("res", List.of("res"));
+        // B received 10 then paid 5. A reverse intermediate of -5 is legal when the final balance is 0.
+        original.addRecord(new QuantumConservationRecord("g", "Account.balance", "B", BigDecimal.ZERO,
+                BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO, null));
+        original.addRecord(new QuantumConservationRecord("g", "Account.balance", "B", BigDecimal.TEN,
+                BigDecimal.valueOf(-5), BigDecimal.valueOf(5)));
+        original.addRecord(new QuantumConservationRecord("g", "Account.balance", "A", BigDecimal.valueOf(105),
+                BigDecimal.valueOf(-5), BigDecimal.valueOf(100)));
+        original.markCommitted();
+        var reversal = TransactionContext.reversal("r", null, List.of("res"), store);
+        store.seedCurrentValue("g", "Account.balance", "B", BigDecimal.valueOf(4));
+        assertThrows(QuantumBoundRejection.class, () -> store.reverseDeltas(reversal, original));
+        assertTrue(store.findAll().isEmpty());
+        store.seedCurrentValue("g", "Account.balance", "B", BigDecimal.valueOf(5));
+        store.reverseDeltas(reversal, original);
+        assertEquals(0, value("B").signum());
+        assertEquals(0, value("A").compareTo(BigDecimal.valueOf(105)));
+    }
+
+    @Test
+    public void reverseToTheDeclaredFloorOnce() {
+        var floor = new QuantumMutation.Interval("5", null);
+        assertEquals(Outcome.SUCCESS, journal.settle(pay("pay", null, floor)).outcome());
+        var reverse = pay("r", "pay", floor);
+        assertEquals(Outcome.SUCCESS, journal.reverse(reverse).outcome());
+        assertEquals(Outcome.SUCCESS, journal.reverse(reverse).outcome());
+        assertEquals(0, value("A").compareTo(BigDecimal.valueOf(100)));
+        assertEquals(0, value("B").compareTo(BigDecimal.valueOf(5)));
+        assertEquals(4, store.findAll().size());
+    }
+
     @Test
     public void reversalOfAnUnknownOrDifferentOriginalFailsWithoutChange() {
         assertEquals(Outcome.BUSINESS_FAILED,

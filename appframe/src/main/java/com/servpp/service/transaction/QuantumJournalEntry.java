@@ -13,6 +13,8 @@ public class QuantumJournalEntry {
     private final BigDecimal beforeValue;
     private final BigDecimal deltaValue;
     private final BigDecimal afterValue;
+    private final BigDecimal minimum;
+    private final BigDecimal maximum;
 
     public QuantumJournalEntry(String transactionId, String boundaryServiceId,
                                QuantumEntanglementBoundary.Status status, int sequence,
@@ -27,6 +29,8 @@ public class QuantumJournalEntry {
         this.beforeValue = record.getBeforeValue();
         this.deltaValue = record.getDeltaValue();
         this.afterValue = record.getAfterValue();
+        this.minimum = record.getMinimum();
+        this.maximum = record.getMaximum();
     }
 
     public String getTransactionId() {
@@ -64,6 +68,9 @@ public class QuantumJournalEntry {
     public BigDecimal getDeltaValue() {
         return deltaValue;
     }
+
+    public BigDecimal getMinimum() { return minimum; }
+    public BigDecimal getMaximum() { return maximum; }
 
     public BigDecimal getAfterValue() {
         return afterValue;

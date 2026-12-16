@@ -177,6 +177,35 @@ public class LocalTxNestedQuantumTest {
     }
 
     @Test
+    public void refusalOfExternalNestedReversalRetainsEvidenceForRecovery() {
+        QuantumStores stores = new QuantumStores();
+        stores.setQuantumAccessAdapter(new QuantumAccessAdapter() {
+            public void commit(TransactionContext context, QuantumEntanglementBoundary boundary) {
+                boundary.markCommitted();
+            }
+
+            public void reverse(TransactionContext context, QuantumEntanglementBoundary boundary) {
+                throw new QuantumServiceOutcomeException(
+                        com.servpp.service.quantum.settlement.SettlementResponse.Outcome.BUSINESS_FAILED, "LOWER_BOUND");
+            }
+        });
+        DataSource repository = h2();
+        String[] nested = {null};
+        var failure = assertThrows(IllegalStateException.class, () -> QuantumStores.with(stores, () ->
+                block(TransactionPropagation.REQUIRED, () -> LocalTx.begin(repository), () -> {
+                    block(TransactionPropagation.NESTED, () -> LocalTx.begin(repository),
+                            () -> nested[0] = QuantumStores.lastContext().getId(),
+                            move("c.amount", new Balance(10), "d.amount", new Balance(0), 10));
+                    throw new IllegalStateException("OUTER");
+                }, move("a.amount", new Balance(30), "b.amount", new Balance(0), 30))));
+        assertEquals("OUTER", failure.getMessage());
+        assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertTrue(SagaLogManager.getStore().findAll().stream().anyMatch(entry ->
+                "RECOVERY_REQUIRED".equals(entry.status()) && "LOWER_BOUND".equals(entry.message())
+                        && entry.recoveryPayload().contains(nested[0])));
+    }
+
+    @Test
     public void nestedBlockConservesOnItsOwn() {
         QuantumStores stores = new QuantumStores();
         seeded(stores);
