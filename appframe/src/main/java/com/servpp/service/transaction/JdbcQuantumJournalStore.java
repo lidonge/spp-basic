@@ -32,6 +32,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                 after_value decimal(38, 12) not null,
                 minimum_value varchar(4096),
                 maximum_value varchar(4096),
+                request_fingerprint varchar(67),
                 primary key (transaction_id, sequence_no)
             )
             """;
@@ -49,19 +50,19 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     private static final String INSERT_TEMPLATE = """
             insert into %s (
                 transaction_id, boundary_service_id, status, sequence_no,
-                group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value
-            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value, request_fingerprint
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
     private static final String SELECT_BY_TRANSACTION_TEMPLATE = """
             select transaction_id, boundary_service_id, status, sequence_no,
-                   group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value
+                   group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value, request_fingerprint
               from %s
              where transaction_id = ?
              order by sequence_no
             """;
     private static final String SELECT_ALL_TEMPLATE = """
             select transaction_id, boundary_service_id, status, sequence_no,
-                   group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value
+                   group_id, attribute_id, object_id, before_value, delta_value, after_value, minimum_value, maximum_value, request_fingerprint
               from %s
              order by transaction_id, sequence_no
             """;
@@ -192,13 +193,49 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     void appendChecked(TransactionContext context, QuantumEntanglementBoundary boundary) {
         try {
             JdbcTransactionScope.execute(dataSource, connection -> {
-                insertJournal(connection, context, boundary);
+                insertJournal(connection, context, boundary, null);
                 upsertValues(connection, context, boundary, boundary.getRecords().subList(context.settledQuantumRecords(),
                         boundary.getRecords().size()));
                 return null;
             });
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot append quantum journal", e);
+        }
+    }
+
+    /**
+     * The primary key also arbitrates requests with the same key and disjoint position locks. A savepoint
+     * lets PostgreSQL read the winner after a duplicate insert without rolling back the owning transaction.
+     */
+    List<QuantumJournalEntry> appendSettlement(TransactionContext context, QuantumEntanglementBoundary boundary,
+                                               String requestFingerprint) {
+        try {
+            return JdbcTransactionScope.execute(dataSource, connection -> {
+                var beforeAppend = connection.setSavepoint();
+                boolean journalInserted = false;
+                try {
+                    insertJournal(connection, context, boundary, requestFingerprint);
+                    journalInserted = true;
+                    upsertValues(connection, context, boundary, boundary.getRecords());
+                } catch (SQLException | RuntimeException failure) {
+                    try {
+                        connection.rollback(beforeAppend);
+                        connection.releaseSavepoint(beforeAppend);
+                    } catch (SQLException rollbackFailure) {
+                        rollbackFailure.addSuppressed(failure);
+                        throw rollbackFailure;
+                    }
+                    if (!journalInserted && failure instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+                        var prior = findByTransactionId(connection, context.getId());
+                        if (!prior.isEmpty()) return prior;
+                    }
+                    throw failure;
+                }
+                connection.releaseSavepoint(beforeAppend);
+                return List.of();
+            });
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot append quantum settlement", e);
         }
     }
 
@@ -469,7 +506,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                     resultSet.getString("boundary_service_id"),
                     QuantumEntanglementBoundary.Status.valueOf(resultSet.getString("status")),
                     resultSet.getInt("sequence_no"),
-                    record));
+                    record, resultSet.getString("request_fingerprint")));
         }
         return entries;
     }
@@ -607,16 +644,17 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         }
     }
 
-    /** Add nullable columns to existing journals, leaving old rows visibly without bounds. */
-    private void ensureBoundColumns(Statement statement) throws SQLException {
+    /** Add nullable evidence columns to existing journals. */
+    private void ensureEvidenceColumns(Statement statement) throws SQLException {
         var names = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         try (ResultSet columns = statement.executeQuery("select * from " + journalTable + " where 1 = 0")) {
             var metadata = columns.getMetaData();
             for (int i = 1; i <= metadata.getColumnCount(); i++) names.add(metadata.getColumnName(i));
         }
-        for (String column : List.of("minimum_value", "maximum_value")) {
+        for (String column : List.of("minimum_value", "maximum_value", "request_fingerprint")) {
+            String type = column.equals("request_fingerprint") ? "varchar(67)" : "varchar(4096)";
             if (!names.contains(column))
-                statement.execute("alter table " + journalTable + " add column if not exists " + column + " varchar(4096)");
+                statement.execute("alter table " + journalTable + " add column if not exists " + column + " " + type);
         }
     }
 
@@ -624,7 +662,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         try (Connection connection = dataSource.getConnection();
             Statement statement = connection.createStatement()) {
             statement.execute(createTable);
-            ensureBoundColumns(statement);
+            ensureEvidenceColumns(statement);
             statement.execute(createValueTable);
             if (!journalStorage.isEmpty() || !valueStorage.isEmpty()) applyStorage(connection, statement);
             if (textDecimals) {
@@ -657,13 +695,13 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             }
         }
         context.journalAppended();
-        insertJournal(connection, context, boundary);
+        insertJournal(connection, context, boundary, null);
         List<QuantumConservationRecord> records = boundary.getRecords();
         upsertValues(connection, context, boundary, records.subList(context.settledQuantumRecords(), records.size()));
     }
 
     private void insertJournal(Connection connection, TransactionContext context,
-                               QuantumEntanglementBoundary boundary) throws SQLException {
+                               QuantumEntanglementBoundary boundary, String requestFingerprint) throws SQLException {
         List<QuantumConservationRecord> records = boundary.getRecords();
         // A transaction without quantum movements has nothing to journal (an empty batch still costs a driver round).
         if (records.isEmpty()) return;
@@ -683,6 +721,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                 // Invocation limits may have more fractional digits than the stored balances.
                 statement.setString(11, record.getMinimum() == null ? null : record.getMinimum().toString());
                 statement.setString(12, record.getMaximum() == null ? null : record.getMaximum().toString());
+                statement.setString(13, i == 0 ? requestFingerprint : null);
                 statement.addBatch();
             }
             statement.executeBatch();

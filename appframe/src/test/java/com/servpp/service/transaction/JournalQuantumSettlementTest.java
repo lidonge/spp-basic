@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import com.servpp.service.quantum.settlement.AmountTransfer;
 import com.servpp.service.quantum.settlement.LogicalQuantumKey;
 import com.servpp.service.quantum.settlement.ProvisionCommand;
 import com.servpp.service.quantum.settlement.ProvisionResponse;
@@ -19,7 +20,12 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -279,6 +285,180 @@ public class JournalQuantumSettlementTest {
         assertFalse(memory.capabilities().contains(Capability.PROVISIONING));
         assertFalse(memory.capabilities().contains(Capability.INVOCATION_BOUNDS));
         assertThrows(UnsupportedOperationException.class, () -> memory.settle(command("s", null, "1", null)));
+    }
+
+    private static SettlementCommand deferred(String requestKey, String expression, String operand,
+                                              QuantumMutation.Interval bounds) {
+        var source = mutation("A", "0", bounds);
+        var target = mutation("B", "0", null);
+        var read = operand.equals("A") ? source : mutation(operand, "0", null);
+        var mutations = read == source ? List.of(source, target) : List.of(source, target, read);
+        var transfer = new AmountTransfer(source.key(), target.key(), expression, Map.of("balance", read.key()), Map.of());
+        return new SettlementCommand(new SettlementKey("ns", requestKey), Optional.empty(), "res",
+                SettlementCommand.AtomicGroupShape.NONE, mutations, List.of(transfer));
+    }
+
+    @Test
+    public void deferredRetryReturnsTheSavedResultWithoutAnotherDebit() {
+        var first = journal.settle(deferred("half", "$balance * 0.5", "A", null));
+        assertEquals(Outcome.SUCCESS, first.outcome());
+        assertEquals(first, new JournalQuantumSettlement(store).settle(deferred("half", "$balance * 0.5", "A", null)));
+        assertEquals(0, value("A").compareTo(new BigDecimal("50")));
+        assertEquals(0, value("B").compareTo(new BigDecimal("55")));
+        assertEquals(2, store.findByTransactionId("ns/half").size());
+    }
+
+    @Test
+    public void aDifferentExpressionWithTheSameResultIsAChangedPayload() {
+        var first = journal.settle(deferred("zero-expr", "$balance * 0", "A", null));
+        assertEquals(Outcome.SUCCESS, first.outcome());
+        var drift = journal.settle(deferred("zero-expr", "$balance - $balance", "A", null));
+        assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", drift.failureReason().orElseThrow().code());
+        assertEquals(first, journal.settle(deferred("zero-expr", "$balance * 0", "A", null)));
+    }
+
+    @Test
+    public void aFixedRequestCannotReplayTheSameEvaluatedVector() {
+        assertEquals(Outcome.SUCCESS, journal.settle(deferred("fixed", "$balance * 0.5", "A", null)).outcome());
+        var drift = journal.settle(command("fixed", null, "50", null));
+        assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", drift.failureReason().orElseThrow().code());
+        assertEquals(2, store.findByTransactionId("ns/fixed").size());
+        assertEquals(0, value("A").compareTo(new BigDecimal("50")));
+    }
+
+    @Test
+    public void migratedRowsUseTheOriginalDeltaComparison() throws Exception {
+        var fixed = command("legacy-fixed", null, "10", null);
+        var deferred = deferred("legacy-deferred", "$balance * 0.5", "A", null);
+        var saved = journal.settle(fixed);
+        assertEquals(Outcome.SUCCESS, saved.outcome());
+        assertEquals(Outcome.SUCCESS, journal.settle(deferred).outcome());
+        try (var connection = store.getDataSource().getConnection(); var sql = connection.createStatement()) {
+            sql.execute("alter table quantum_journal drop column request_fingerprint");
+            if (database.usesPostgres()) {
+                try (var migration = getClass().getResourceAsStream(
+                        "/db/postgresql/quantum-journal-request-fingerprint.sql")) {
+                    String ddl = new String(migration.readAllBytes(), StandardCharsets.UTF_8);
+                    sql.execute(ddl);
+                    sql.execute(ddl);
+                }
+            }
+        }
+        var migrated = new JdbcQuantumJournalStore(store.getDataSource());
+        var service = new JournalQuantumSettlement(migrated);
+        assertEquals(4, migrated.findAll().size());
+        assertTrue(migrated.findAll().stream().allMatch(row -> row.requestFingerprint() == null));
+        assertEquals(saved, service.settle(fixed));
+        assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", service.settle(deferred).failureReason().orElseThrow().code());
+        assertEquals(0, value("A").compareTo(new BigDecimal("45")));
+        assertEquals(0, value("B").compareTo(new BigDecimal("60")));
+    }
+
+    @Test
+    public void deferredZeroNetRetryKeepsTheSavedReceipt() {
+        var command = deferred("net-zero", "$balance * 0.5", "A", null);
+        var transfer = command.transfers().getFirst();
+        var offset = new AmountTransfer(transfer.to(), transfer.from(), transfer.expr(), transfer.operands(), Map.of());
+        var zeroNet = new SettlementCommand(command.key(), Optional.empty(), command.resourceName(), command.shape(),
+                command.mutations(), List.of(transfer, offset));
+        var first = journal.settle(zeroNet);
+        assertEquals(Outcome.SUCCESS, first.outcome());
+        assertEquals(first, journal.settle(zeroNet));
+        assertEquals(0, value("A").compareTo(new BigDecimal("100")));
+        assertEquals(0, value("B").compareTo(new BigDecimal("5")));
+        assertEquals(2, store.findByTransactionId("ns/net-zero").size());
+    }
+
+    @Test
+    public void deferredRetryMatchesReadOnlyOperandIdentityAndBounds() {
+        provision("C", "10");
+        provision("D", "10");
+        var bounds = new QuantumMutation.Interval("0", null);
+        var first = journal.settle(deferred("read", "$balance", "C", bounds));
+        assertEquals(Outcome.SUCCESS, first.outcome());
+        assertEquals(first, journal.settle(deferred("read", "$balance", "C", bounds)));
+        assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", journal.settle(deferred("read", "$balance", "D", bounds))
+                .failureReason().orElseThrow().code());
+        assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", journal.settle(deferred("read", "$balance", "C", null))
+                .failureReason().orElseThrow().code());
+        assertEquals(0, value("C").compareTo(BigDecimal.TEN));
+        assertEquals(0, value("A").compareTo(new BigDecimal("90")));
+        assertEquals(3, store.findByTransactionId("ns/read").size());
+    }
+
+    @Test
+    public void aRefusedDeferredCommandDoesNotJournalSuccessInASharedScope() {
+        var refused = deferred("refused", "$balance * 0.5", "A", new QuantumMutation.Interval("60", null));
+        journal.executeInAccessScope(() -> {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                var result = journal.settle(refused);
+                assertEquals("QUANTUM_BOUND_REJECTED", result.failureReason().orElseThrow().code());
+            }
+        });
+        assertEquals(Outcome.NOT_RECEIVED, journal.query(refused.key()).outcome());
+        assertEquals(100, value("A").intValueExact());
+        assertEquals(5, value("B").intValueExact());
+    }
+
+    @Test
+    public void concurrentDeferredRetriesReturnTheSameReceipt() throws Exception {
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                start.await();
+                return journal.settle(deferred("deferred-race", "$balance * 0.5", "A", null));
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                return journal.settle(deferred("deferred-race", "$balance * 0.5", "A", null));
+            });
+            start.countDown();
+            var saved = first.get(15, TimeUnit.SECONDS);
+            assertEquals(Outcome.SUCCESS, saved.outcome());
+            assertEquals(saved, second.get(15, TimeUnit.SECONDS));
+        }
+        assertEquals(0, value("A").compareTo(new BigDecimal("50")));
+        assertEquals(0, value("B").compareTo(new BigDecimal("55")));
+        assertEquals(2, store.findByTransactionId("ns/deferred-race").size());
+    }
+
+    @Test
+    public void concurrentChangedPayloadOnDisjointPositionsReturnsMismatch() throws Exception {
+        provision("C", "100");
+        provision("D", "5");
+        var a = deferred("collision", "$balance * 0.5", "A", null);
+        var source = mutation("C", "0", null);
+        var target = mutation("D", "0", null);
+        var transfer = new AmountTransfer(source.key(), target.key(), "$balance * 0.5",
+                Map.of("balance", source.key()), Map.of());
+        var b = new SettlementCommand(a.key(), Optional.empty(), a.resourceName(), a.shape(),
+                List.of(source, target), List.of(transfer));
+        var insertRace = new CyclicBarrier(2);
+        var racingStore = new JdbcQuantumJournalStore(store.getDataSource()) {
+            @Override
+            List<QuantumJournalEntry> appendSettlement(TransactionContext context, QuantumEntanglementBoundary boundary,
+                                                       String fingerprint) {
+                try {
+                    insertRace.await(10, TimeUnit.SECONDS);
+                } catch (Exception failure) {
+                    throw new AssertionError(failure);
+                }
+                return super.appendSettlement(context, boundary, fingerprint);
+            }
+        };
+        var service = new JournalQuantumSettlement(racingStore);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var submitA = executor.submit(() -> service.settle(a));
+            var submitB = executor.submit(() -> service.settle(b));
+            var resultA = submitA.get(15, TimeUnit.SECONDS);
+            var resultB = submitB.get(15, TimeUnit.SECONDS);
+            boolean aWon = resultA.outcome() == Outcome.SUCCESS;
+            assertEquals(Outcome.SUCCESS, (aWon ? resultA : resultB).outcome());
+            assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", (aWon ? resultB : resultA).failureReason().orElseThrow().code());
+            assertEquals(aWon ? 50 : 100, value("A").intValueExact());
+            assertEquals(aWon ? 100 : 50, value("C").intValueExact());
+        }
+        assertEquals(2, store.findByTransactionId("ns/collision").size());
     }
 
     @Test

@@ -15,10 +15,17 @@ public class QuantumJournalEntry {
     private final BigDecimal afterValue;
     private final BigDecimal minimum;
     private final BigDecimal maximum;
+    private final String requestFingerprint;
 
     public QuantumJournalEntry(String transactionId, String boundaryServiceId,
                                QuantumEntanglementBoundary.Status status, int sequence,
                                QuantumConservationRecord record) {
+        this(transactionId, boundaryServiceId, status, sequence, record, null);
+    }
+
+    QuantumJournalEntry(String transactionId, String boundaryServiceId,
+                        QuantumEntanglementBoundary.Status status, int sequence,
+                        QuantumConservationRecord record, String requestFingerprint) {
         this.transactionId = transactionId;
         this.boundaryServiceId = boundaryServiceId;
         this.status = status;
@@ -31,6 +38,7 @@ public class QuantumJournalEntry {
         this.afterValue = record.getAfterValue();
         this.minimum = record.getMinimum();
         this.maximum = record.getMaximum();
+        this.requestFingerprint = requestFingerprint;
     }
 
     public String getTransactionId() {
@@ -71,6 +79,8 @@ public class QuantumJournalEntry {
 
     public BigDecimal getMinimum() { return minimum; }
     public BigDecimal getMaximum() { return maximum; }
+
+    String requestFingerprint() { return requestFingerprint; }
 
     public BigDecimal getAfterValue() {
         return afterValue;

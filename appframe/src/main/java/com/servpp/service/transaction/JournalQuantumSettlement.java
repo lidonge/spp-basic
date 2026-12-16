@@ -100,6 +100,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         command.requireForward();
         JdbcQuantumJournalStore jdbc = jdbc();
         String transactionId = transactionId(command.key());
+        String fingerprint = SettlementRequestFingerprint.of(command);
         SettlementResponse[] replay = new SettlementResponse[1];
         QuantumEntanglementBoundary boundary = new QuantumEntanglementBoundary(
                 command.resourceName(), List.of(command.resourceName()));
@@ -108,19 +109,19 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         try {
             jdbc.executeInTransaction(() -> {
                 Map<LogicalQuantumKey, BigDecimal> start = new LinkedHashMap<>();
-                for (QuantumMutation mutation : command.mutations()) {
-                    LogicalQuantumKey key = mutation.key();
-                    start.put(key, jdbc.findCurrentValueForUpdate(key.attributeId(), key.objectId())
-                            .orElseThrow(() -> new NotProvisioned(key)));
+                var lockOrder = command.mutations().stream()
+                        .map(QuantumMutation::key).sorted(SettlementRequestFingerprint.POSITION_ORDER).toList();
+                for (LogicalQuantumKey key : lockOrder) {
+                    start.put(key, jdbc.findCurrentValueForUpdate(key.attributeId(), key.objectId()).orElse(null));
                 }
                 // The idempotency lookup runs once, under the row locks: a concurrent same-key command waits here.
                 List<QuantumJournalEntry> prior = jdbc.findByTransactionIdInScope(transactionId);
                 if (!prior.isEmpty()) {
-                    replay[0] = response(command, Operation.SETTLE, sameDeltas(prior, command.mutations(), true)
-                            && prior.get(0).getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
-                            ? Outcome.SUCCESS : Outcome.BUSINESS_FAILED, transactionId,
-                            reason("IDEMPOTENCY_PAYLOAD_MISMATCH"));
+                    replay[0] = replay(command, transactionId, fingerprint, prior);
                     return;
+                }
+                for (var position : start.entrySet()) {
+                    if (position.getValue() == null) throw new NotProvisioned(position.getKey());
                 }
                 // The store evaluates the amount transfers itself, with the evaluator QService uses, on the locked balances.
                 Map<String, BigDecimal> evaluated = new HashMap<>();
@@ -148,7 +149,8 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
                 }
                 boundary.validateConservation();
                 boundary.markCommitted();
-                jdbc.appendChecked(context, boundary);
+                prior = jdbc.appendSettlement(context, boundary, fingerprint);
+                if (!prior.isEmpty()) replay[0] = replay(command, transactionId, fingerprint, prior);
             });
         } catch (QuantumBoundRejection rejected) {
             failure[0] = SettlementResponse.FailureReason.of("QUANTUM_BOUND_REJECTED", rejected.getFailureReason());
@@ -162,6 +164,17 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         return failure[0] == null
                 ? response(command, Operation.SETTLE, Outcome.SUCCESS, transactionId, null)
                 : response(command, Operation.SETTLE, Outcome.BUSINESS_FAILED, null, failure[0]);
+    }
+
+    private static SettlementResponse replay(SettlementCommand command, String transactionId, String fingerprint,
+                                             List<QuantumJournalEntry> prior) {
+        var first = prior.getFirst();
+        String saved = first.requestFingerprint();
+        boolean matches = saved == null ? sameDeltas(prior, command.mutations(), true) : saved.equals(fingerprint);
+        return response(command, Operation.SETTLE,
+                matches && first.getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
+                        ? Outcome.SUCCESS : Outcome.BUSINESS_FAILED,
+                transactionId, reason("IDEMPOTENCY_PAYLOAD_MISMATCH"));
     }
 
     // Binding limits are physical values, invocation limits are already in business units.
