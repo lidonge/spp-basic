@@ -85,10 +85,11 @@ public final class BasicCompilerWorker {
             else if (diagnostics.hasErrors()) throw new org.apache.maven.plugin.MojoFailureException("Compiler reported errors.");
             SourceSnapshot.remove(snapshot);if(Files.exists(assets))SourceSnapshot.remove(assets);
             if(operation.equals("generate") && !spring && !ts) {
-                new JavaProjectWriter().write(staging,basePackage);
+                String release = request.path("releaseVersion").asText();
+                new JavaProjectWriter().write(staging, basePackage, release, java.util.List.of());
                 var provenance=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(staging.resolve("spp-generation.json").toFile());
                 provenance.set("project",json.valueToTree(project));
-                provenance.put("edition","basic");provenance.put("sdkRelease",request.path("releaseVersion").asText());provenance.put("environment",environment);
+                provenance.put("edition","basic");provenance.put("sdkRelease",release);provenance.put("environment",environment);
                 if(request.path("profile").isTextual())provenance.put("physicalProfile",request.path("profile").asText());json.writerWithDefaultPrettyPrinter().writeValue(staging.resolve("spp-generation.json").toFile(),provenance);
             }
             response=Map.of("ok",true,"source",source.toString(),"environment",environment,"project",project);

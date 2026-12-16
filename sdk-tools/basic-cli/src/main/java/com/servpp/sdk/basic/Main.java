@@ -3,16 +3,20 @@ package com.servpp.sdk.basic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.sdk.CompilationException;
 import com.servpp.sdk.LocalCompiler;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
 
 /** Offline CLI using only the public compiler and basic runtime. */
 public final class Main {
+    private static final String RELEASE_VERSION = releaseVersion();
     public static void main(String[] arguments)throws Exception {
         var protocol=System.out;System.setOut(System.err);
         var json = new ObjectMapper();
         int status = 0;
+        boolean running = arguments.length > 0 && arguments[0].equals("run");
         boolean lines = arguments.length > 0 && arguments[0].equals("check")
                 && containsPair(arguments, "--format", "json");
         try {
@@ -40,6 +44,10 @@ public final class Main {
             String code = failure instanceof CompilationException known ? known.code() : "COMPILATION_FAILED";
             status = failure instanceof CompilationException ? 2 : 1;
             String message = Objects.toString(failure.getMessage(), "Compilation failed.");
+            if (running) {
+                protocol.println("FAIL " + message);
+                System.exit(status);
+            }
             Object error = lines ? com.servpp.lang.lint.RepairDiagnostic.error(code, "", 0, 0, message,
                     "Check the command arguments and source directory.")
                     : Map.of("ok", false, "error", Map.of("code", code, "message", message));
@@ -57,6 +65,7 @@ public final class Main {
         if(arguments.length==0 || Arrays.equals(arguments,new String[]{"--help"})) {
             var info=new LinkedHashMap<>(version());
             info.put("usage", "spp test [--unit|--functional] [--file FILE] [--name NAME] [--java-frames]"
+                    + " | spp run [--source DIR] [--verifier FILE] [--package NAME] [--profile NAME] [--environment NAME]"
                     + " | spp trace diff A B | spp-basic explain CODE | i18n extract --locale TAG [--source DIR]"
                     + " | calc deploy --url URL [--token-file FILE] [--insecure]"
                     + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
@@ -80,7 +89,8 @@ public final class Main {
                     + " deploy publishes to QService and requires spp-distributed (QService tools) on the class path.");
         boolean build = arguments[0].equals("build");
         boolean fix = arguments[0].equals("fix");
-        if(!Set.of("check","generate","fix","build").contains(arguments[0]))throw invalid("Unknown command; use --help.");
+        boolean running = arguments[0].equals("run");
+        if(!Set.of("check","generate","fix","build","run").contains(arguments[0]))throw invalid("Unknown command; use --help.");
         var options=new LinkedHashMap<String,String>();
         for(int i=1;i<arguments.length;i++) {
             String option=arguments[i];
@@ -89,7 +99,9 @@ public final class Main {
                 throw invalid("Invalid option for this command.");
             if (!build && Set.of("--target", "--out", "--group-id", "--tests").contains(option))
                 throw invalid("Use --target, --out, --group-id and --tests with build.");
-            if(!Set.of("--target","--out","--group-id","--tests","--format","--code","--source","--output","--package","--profile","--environment","--timeout-seconds").contains(option)
+            if ((!running && option.equals("--verifier")) || (running && option.equals("--output")))
+                throw invalid("Invalid option for this command.");
+            if(!Set.of("--verifier","--target","--out","--group-id","--tests","--format","--code","--source","--output","--package","--profile","--environment","--timeout-seconds").contains(option)
                     || options.containsKey(option) || i+1==arguments.length || arguments[i+1].startsWith("--"))
                 throw invalid("Unknown, duplicate option or missing value.");
             options.put(option,arguments[++i]);
@@ -116,16 +128,32 @@ public final class Main {
         if (fix && options.containsKey("--code") && com.servpp.lang.lint.DiagnosticPages.explain(options.get("--code")).isEmpty())
             throw invalid("Unknown diagnostic code.");
         Path source = Path.of(options.getOrDefault("--source","src/main/spp"));
+        String profile = options.get("--profile");
+        String environment = options.getOrDefault("--environment", System.getProperty("spp.environment", "develop"));
+        var workerOptions = Map.of("releaseVersion", RELEASE_VERSION,
+                "strict", options.containsKey("--strict") || Boolean.getBoolean("spp.lint.strict"),
+                "allowQuantumIntercept", options.containsKey("--allow-quantum-intercept") || Boolean.getBoolean("spp.allowQuantumIntercept"),
+                "diagnostics", fix || format.equals("json"), "target", target,
+                "groupId", groupId, "tests", options.getOrDefault("--tests", ""));
+        if (running) {
+            SppRunCommand.run(options.get("--verifier"), output ->
+                    compiler.execute("generate", source, output, basePackage, profile, environment, workerOptions));
+            return Map.of("page", "PASS" + System.lineSeparator());
+        }
         SafeFix.Check check = () -> compiler.execute(fix ? "check" : build ? "generate" : arguments[0], source,
-                Path.of(build ? options.get("--out") : options.getOrDefault("--output","target/spp-basic")),basePackage,
-                options.get("--profile"),options.getOrDefault("--environment",System.getProperty("spp.environment","develop")),
-                Map.of("releaseVersion","1.0-SNAPSHOT","strict",options.containsKey("--strict") || Boolean.getBoolean("spp.lint.strict"),
-                        "allowQuantumIntercept", options.containsKey("--allow-quantum-intercept") || Boolean.getBoolean("spp.allowQuantumIntercept"),
-                        "diagnostics",fix || format.equals("json"), "target", target,
-                        "groupId", groupId, "tests", options.getOrDefault("--tests", "")));
+                Path.of(build ? options.get("--out") : options.getOrDefault("--output","target/spp-basic")),
+                basePackage, profile, environment, workerOptions);
         var report = new LinkedHashMap<>(fix ? SafeFix.apply(source.toRealPath(), options.get("--code"), check) : check.run());
         report.put("edition","basic");return report;
     }
-    private static Map<String,Object> version(){return Map.of("version","1.0-SNAPSHOT","edition","basic","authorizationRequired",false);}
+    private static Map<String,Object> version(){return Map.of("version",RELEASE_VERSION,"edition","basic","authorizationRequired",false);}
+    private static String releaseVersion() {
+        try (var edition = Main.class.getResourceAsStream("/spp-edition.json")) {
+            return new ObjectMapper().readTree(edition).required("releaseVersion").asText();
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot read the CLI build version.", failure);
+        }
+    }
+
     private static CompilationException invalid(String message){return new CompilationException("INVALID_ARGUMENT",message);}
 }

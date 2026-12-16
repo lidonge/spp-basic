@@ -15,14 +15,14 @@ Website: [servpp.com](https://servpp.com/) · [Live demos](https://servpp.com/de
 Put JDK 25 or newer on your PATH, then install the CLI on macOS or Linux.
 
 ```sh
-curl -fsSLO https://github.com/lidonge/spp-basic/releases/download/26.12.2/install.sh && sh install.sh && export PATH="$HOME/.local/bin:$PATH"
+curl -fsSLO https://github.com/lidonge/spp-basic/releases/latest/download/install.sh && sh install.sh && export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Run `spp --version` to check the installation. The CLI checks S++ and generates
 code without Maven. If a new shell cannot find `spp`, add
 `export PATH="$HOME/.local/bin:$PATH"` to its startup file.
 
-See the [26.12.2 release](https://github.com/lidonge/spp-basic/releases/tag/26.12.2)
+See the [latest release](https://github.com/lidonge/spp-basic/releases/latest)
 for Windows installation, the VS Code extension and a five-minute quickstart.
 
 ## Start here
@@ -64,6 +64,14 @@ in `examples/pom.xml` to the same reactor. Maven regenerates and compiles their
 Java and runs their tests with the SDK built from this checkout. Set
 `MAVEN_OPTS=-Dmaven.repo.local=/path/to/repository` to use a separate local
 Maven repository.
+
+For Community release builds, use the exact Git tag as the Maven revision.
+The CLI version and generated runtime dependency both use that revision.
+
+```sh
+release=$(git describe --tags --exact-match --match '[0-9]*.[0-9]*.[0-9]*' HEAD) &&
+mvn -B -Drevision="$release" -Pbasic -pl sdk-tools/basic-cli,sdk-tools/language-server -am clean install
+```
 
 Before building generated Maven applications outside this source reactor, install
 the basic compiler/runtime artifacts into your local Maven repository:

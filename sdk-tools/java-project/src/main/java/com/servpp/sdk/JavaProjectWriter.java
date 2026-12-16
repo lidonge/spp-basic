@@ -28,6 +28,13 @@ public final class JavaProjectWriter {
 
     /** The selected edition or third-party distribution supplies its runtime dependencies. */
     public void write(Path root, String basePackage, java.util.List<RuntimeDependency> runtimeDependencies) throws IOException {
+        write(root, basePackage, "1.0-SNAPSHOT", runtimeDependencies);
+    }
+
+    public void write(Path root, String basePackage, String runtimeVersion,
+                      java.util.List<RuntimeDependency> runtimeDependencies) throws IOException {
+        if (runtimeVersion == null || !runtimeVersion.matches("[A-Za-z0-9][A-Za-z0-9._-]*"))
+            throw new IOException("Invalid runtime version.");
         runtimeDependencies = java.util.List.copyOf(runtimeDependencies);
         if (!isValidPackage(basePackage))
             throw new IOException("Invalid generated Java package.");
@@ -66,15 +73,15 @@ public final class JavaProjectWriter {
             generator.setGenerateMetadata(false);
             for (java.io.File file : generator.opts(configuration.toClientOptInput()).generate()) dropSpringDateImport(file.toPath());
         }
-        Files.writeString(root.resolve("pom.xml"), pom(basePackage, runtimeDependencies));
+        Files.writeString(root.resolve("pom.xml"), pom(basePackage, runtimeVersion, runtimeDependencies));
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(root.resolve("spp-generation.json").toFile(),
-                provenance(basePackage, domains, runtimeDependencies));
+                provenance(basePackage, domains, runtimeVersion, runtimeDependencies));
         Files.writeString(root.resolve("README.md"), """
                 # Generated S++ Java project
 
                 Java 25 Maven library project with generated models, API handlers,
                 S++ service implementations and runtime catalogs. Run `mvn verify`
-                after installing the matching `com.servpp:appframe:1.0-SNAPSHOT`.
+                after installing the matching `com.servpp:appframe:%s`.
 
                 The generated project does not depend on the CLI or an SDK subscription
                 for compilation or execution. The reference runtime has its own license
@@ -82,7 +89,7 @@ public final class JavaProjectWriter {
                 library, not a configured production server or a data migration tool.
                 Further conversion follows the selected compiler edition: the open basic
                 compiler works offline; official member components use their own authorization.
-                """);
+                """.formatted(runtimeVersion));
     }
 
     /**
@@ -98,12 +105,13 @@ public final class JavaProjectWriter {
     }
 
     /** Fixed key order: Map.of iterates in a per-JVM random order, which made the file differ run to run. */
-    private static Map<String, Object> provenance(String basePackage, Object domains, Object runtimeDependencies) {
+    private static Map<String, Object> provenance(String basePackage, Object domains, String runtimeVersion,
+                                                   Object runtimeDependencies) {
         var values = new java.util.LinkedHashMap<String, Object>();
         values.put("schemaVersion", 1);
         values.put("sdkVersion", "0.1.0");
         values.put("openapiGeneratorVersion", "6.5.0");
-        values.put("runtimeVersion", "1.0-SNAPSHOT");
+        values.put("runtimeVersion", runtimeVersion);
         values.put("basePackage", basePackage);
         values.put("domains", domains);
         values.put("runtimeExtensions", runtimeDependencies);
@@ -115,7 +123,7 @@ public final class JavaProjectWriter {
                 && javax.lang.model.SourceVersion.isName(name, javax.lang.model.SourceVersion.RELEASE_25);
     }
 
-    private String pom(String basePackage, java.util.List<RuntimeDependency> runtimeDependencies) {
+    private String pom(String basePackage, String runtimeVersion, java.util.List<RuntimeDependency> runtimeDependencies) {
         String extensions = runtimeDependencies.stream().map(dependency ->
                 "    <dependency><groupId>" + dependency.groupId() + "</groupId><artifactId>" + dependency.artifactId()
                 + "</artifactId><version>" + dependency.version() + "</version></dependency>\n").collect(java.util.stream.Collectors.joining());
@@ -127,7 +135,7 @@ public final class JavaProjectWriter {
                   <groupId>%s</groupId><artifactId>spp-generated-project</artifactId><version>1.0-SNAPSHOT</version>
                   <properties><maven.compiler.release>25</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
                   <dependencies>
-                    <dependency><groupId>com.servpp</groupId><artifactId>appframe</artifactId><version>1.0-SNAPSHOT</version></dependency>
+                    <dependency><groupId>com.servpp</groupId><artifactId>appframe</artifactId><version>%s</version></dependency>
                     <dependency><groupId>org.mybatis</groupId><artifactId>mybatis</artifactId><version>3.5.15</version></dependency>
                     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId><version>3.1.5</version></dependency>
                     <dependency><groupId>org.openapitools</groupId><artifactId>jackson-databind-nullable</artifactId><version>0.2.6</version></dependency>
@@ -141,6 +149,6 @@ public final class JavaProjectWriter {
                     <plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.4</version></plugin>
                   </plugins></build>
                 </project>
-                """.formatted(basePackage, extensions);
+                """.formatted(basePackage, runtimeVersion, extensions);
     }
 }

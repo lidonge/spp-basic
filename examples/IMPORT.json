@@ -11,7 +11,8 @@
     "Original MIT scope and book reserved-rights retained",
     "English A-E capability tutorials and source-checked excerpts; navigation-only legacy documents removed, with references updated to substantive guides or immutable historical evidence",
     "Renamed a bank-deposit loop variable for the reserved other keyword and updated Petstore enum aliases to the colon syntax",
-    "Moved the Petstore Buyer, Merchant and Goods performer bindings to the composing APP"
+    "Moved the Petstore Buyer, Merchant and Goods performer bindings to the composing APP",
+    "Use the selected Community Maven revision for the integrated SDK dependencies"
   ],
   "files": [
     {
@@ -1859,7 +1860,7 @@
     {
       "path": "pom.xml",
       "sourceSha256": "ead4e2a4735640a272dd8eed8ce99019b65e8cfb33527101fa4b39e4f20117bd",
-      "importedSha256": "ead4e2a4735640a272dd8eed8ce99019b65e8cfb33527101fa4b39e4f20117bd",
+      "importedSha256": "dda19915f933683452bde2b05c726b402c0c31da5d2191dcbffbdddbcdb5df7c",
       "executable": false
     },
     {

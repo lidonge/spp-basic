@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <parent><groupId>com.servpp</groupId><artifactId>spplang</artifactId><version>1.0-SNAPSHOT</version><relativePath>../../../pom.xml</relativePath></parent>
+  <parent><groupId>com.servpp</groupId><artifactId>spplang</artifactId><version>${revision}</version><relativePath>../../../pom.xml</relativePath></parent>
   <artifactId>spp-custom-services-example</artifactId>
   <name>S++ basic custom technical service example</name>
   <properties><sample.spp.source>${project.basedir}/src/main/spp</sample.spp.source></properties>
   <dependencies>
-    <dependency><groupId>com.servpp</groupId><artifactId>generator</artifactId><version>1.0-SNAPSHOT</version></dependency>
-    <dependency><groupId>com.servpp</groupId><artifactId>appframe</artifactId><version>1.0-SNAPSHOT</version></dependency>
+    <dependency><groupId>com.servpp</groupId><artifactId>generator</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>com.servpp</groupId><artifactId>appframe</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>com.servpp</groupId><artifactId>spp-sdk-java-project</artifactId><version>${project.version}</version><scope>test</scope></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId><version>3.1.5</version></dependency>
     <dependency><groupId>org.openapitools</groupId><artifactId>jackson-databind-nullable</artifactId><version>0.2.6</version></dependency>
@@ -26,7 +26,7 @@
     </resources>
     <plugins>
       <plugin>
-        <groupId>com.servpp</groupId><artifactId>generator</artifactId><version>1.0-SNAPSHOT</version>
+        <groupId>com.servpp</groupId><artifactId>generator</artifactId><version>${project.version}</version>
         <configuration>
           <sppSourceDirectory>${sample.spp.source}</sppSourceDirectory>
           <yamlOutputDirectory>${project.build.directory}/spp/src/main/resources</yamlOutputDirectory>

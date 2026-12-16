@@ -14,7 +14,8 @@
   <properties>
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <spp.sdk.version>1.0-SNAPSHOT</spp.sdk.version>
+    <revision>1.0-SNAPSHOT</revision>
+    <spp.sdk.version>${revision}</spp.sdk.version>
     <jackson.version>2.18.3</jackson.version>
     <spp.examples.enhanced>false</spp.examples.enhanced>
   </properties>

@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.servpp</groupId>
         <artifactId>spplang</artifactId>
-        <version>1.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
 
     <artifactId>appframe-serial-cosid</artifactId>
@@ -24,7 +24,7 @@
         <dependency>
             <groupId>com.servpp</groupId>
             <artifactId>appframe</artifactId>
-            <version>1.0-SNAPSHOT</version>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>me.ahoo.cosid</groupId>
