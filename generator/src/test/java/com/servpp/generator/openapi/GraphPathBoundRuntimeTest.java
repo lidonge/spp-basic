@@ -92,6 +92,18 @@ public class GraphPathBoundRuntimeTest {
                 }
                 """.formatted(JDBC));
         GeneratedDatabaseFixture.run(root, source, "g", Fixture.class, "run");
+        // The path is a generated, typed, null-safe accessor with the leaf field name: no reflection, no path string at runtime.
+        String generated;
+        try (var files = Files.walk(root.resolve("java"))) {
+            generated = files.filter(path -> path.toString().endsWith(".java")).map(path -> {
+                try { return Files.readString(path); } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+            }).filter(text -> text.contains("QuantumInvocationBounds.Bound(")).findFirst().orElseThrow();
+        }
+        assertTrue(generated, generated.contains("QuantumInvocationBounds.via(("));
+        assertTrue(generated, generated.contains("== null ? null : $m.getReceive()"));
+        assertTrue(generated, generated.contains(", \"balance\", "));
+        assertFalse(generated, generated.contains("receive.balance"));
+        assertFalse(generated, generated.contains("java.lang.reflect"));
     }
 
     public static class Fixture {

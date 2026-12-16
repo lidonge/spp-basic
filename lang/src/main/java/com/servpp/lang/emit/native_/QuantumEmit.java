@@ -197,9 +197,27 @@ public final class QuantumEmit {
         return "com.servpp.service.transaction.QuantumInvocationBounds.perMember((" + renderer.elementJavaType(element) + " " + com.servpp.lang.models.app.expr.BusinessCalculationValidator.BOUND_MEMBER + ") -> (Object) (" + value + "))";
     }
 
+    /** For a graph-path bound, the typed, null-safe accessor from a member to the object holding the position; otherwise nothing. */
+    private static String pathAccessor(com.servpp.lang.models.app.expr.NumericJavaRenderer renderer, QuantumCallBound bound) {
+        int cut = bound.property.lastIndexOf('.');
+        if (cut < 0) return "";
+        var element = (SppClass) bound.participant.getType();
+        StringBuilder body = new StringBuilder();
+        String previous = "$m";
+        int n = 0;
+        for (String step : bound.property.substring(0, cut).split("\\.")) {
+            String next = "$p" + (++n);
+            body.append("var ").append(next).append(" = ").append(previous).append(" == null ? null : ")
+                    .append(NameUtil.getNameCall(previous + "." + step)).append("; ");
+            previous = next;
+        }
+        return ", com.servpp.service.transaction.QuantumInvocationBounds.via((" + renderer.elementJavaType(element) + " $m) -> { "
+                + body + "return " + previous + "; })";
+    }
+
     public static String quantumBoundsExpression(SppService self, SppServiceCall call) {
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(self);
-        String intervals = call.getQuantumBounds().stream().map(bound -> "new com.servpp.service.transaction.QuantumInvocationBounds.Bound(" + NameUtil.getNameCall(bound.participantPath) + ", \"" + bound.property + "\", " + QuantumEmit.perMember(renderer, bound, bound.minimum, bound.perMemberMinimum) + ", " + QuantumEmit.perMember(renderer, bound, bound.maximum, bound.perMemberMaximum) + ", " + renderer.boundAdapter(((SppClass) bound.participant.getType()).getField(bound.property)) + ")").collect(Collectors.joining(", "));
+        String intervals = call.getQuantumBounds().stream().map(bound -> "new com.servpp.service.transaction.QuantumInvocationBounds.Bound(" + NameUtil.getNameCall(bound.participantPath) + ", \"" + bound.property.substring(bound.property.lastIndexOf('.') + 1) + "\", " + QuantumEmit.perMember(renderer, bound, bound.minimum, bound.perMemberMinimum) + ", " + QuantumEmit.perMember(renderer, bound, bound.maximum, bound.perMemberMaximum) + ", " + renderer.boundAdapter(((SppClass) bound.participant.getType()).getField(bound.property)) + pathAccessor(renderer, bound) + ")").collect(Collectors.joining(", "));
         return "java.util.List.of(" + intervals + ")";
     }
 

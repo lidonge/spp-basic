@@ -11,8 +11,21 @@ import java.util.List;
 public final class QuantumInvocationBounds {
     private static final ThreadLocal<List<Bound>> CURRENT = new ThreadLocal<>();
     private QuantumInvocationBounds() { }
+    /**
+     * {@code via}, when present, is the generated accessor from a member of the participant to the object that holds
+     * {@code property} (a graph path such as {@code asks.receive.balance}); it returns null when a link of the path is absent.
+     */
     public record Bound(Object participant, String property, Object minimum, Object maximum,
-                        com.servpp.service.numeric.NumericAdapter<?> adapter) { }
+                        com.servpp.service.numeric.NumericAdapter<?> adapter, java.util.function.Function<Object, Object> via) {
+        public Bound(Object participant, String property, Object minimum, Object maximum, com.servpp.service.numeric.NumericAdapter<?> adapter) {
+            this(participant, property, minimum, maximum, adapter, null);
+        }
+    }
+    /** Types the generated path accessor of a graph-path bound. */
+    @SuppressWarnings("unchecked")
+    public static <T> java.util.function.Function<Object, Object> via(java.util.function.Function<T, Object> accessor) {
+        return member -> accessor.apply((T) member);
+    }
     /**
      * An endpoint that depends on the member it is checked for ({@code accounts.balance: [accounts.floor, null]}).
      * Applied to each member of a collection participant when the bounds are captured; it may return null (no limit).
@@ -85,32 +98,12 @@ public final class QuantumInvocationBounds {
                 Object minimum = bound.minimum() instanceof PerMember<?> function ? function.at(member) : bound.minimum();
                 Object maximum = bound.maximum() instanceof PerMember<?> function ? function.at(member) : bound.maximum();
                 if (perMember) checkInterval(minimum, maximum, bound.adapter());
-                if (bound.property().indexOf('.') < 0) { captured.add(new Bound(member, bound.property(), minimum, maximum, bound.adapter())); continue; }
-                // a graph path such as receive.balance: the position is the last field of the object the path reaches
-                int cut = bound.property().lastIndexOf('.');
-                Object holder = member;
-                for (String step : bound.property().substring(0, cut).split("\\.")) {
-                    if (holder == null) break;
-                    holder = step(holder, step);
-                }
-                // an absent link holds no position, so nothing can be debited there
-                if (holder != null) for (Object leaf : members(holder))
-                    if (leaf != null) captured.add(new Bound(leaf, bound.property().substring(cut + 1), minimum, maximum, bound.adapter()));
+                // a graph path: the position is the field of the object the generated accessor reaches; an absent link holds none
+                Object holder = bound.via() == null ? member : bound.via().apply(member);
+                if (holder != null) captured.add(new Bound(holder, bound.property(), minimum, maximum, bound.adapter()));
             }
         }
         return List.copyOf(captured);
-    }
-    private static Object step(Object holder, String field) {
-        String name = Character.toUpperCase(field.charAt(0)) + field.substring(1);
-        for (String getter : new String[]{"get" + name, "is" + name, field}) {
-            try {
-                var method = holder.getClass().getMethod(getter);
-                method.setAccessible(true);
-                return method.invoke(holder);
-            } catch (NoSuchMethodException skip) { continue; }
-            catch (ReflectiveOperationException failure) { throw new IllegalStateException("QUANTUM_BOUND_PATH_UNREADABLE: " + field, failure); }
-        }
-        throw new IllegalStateException("QUANTUM_BOUND_PATH_UNREADABLE: " + holder.getClass().getSimpleName() + "." + field);
     }
     private static void checkInterval(Object minimum, Object maximum, com.servpp.service.numeric.NumericAdapter<?> adapter) {
         if (minimum != null && maximum != null && compare(minimum, maximum, adapter) > 0)
