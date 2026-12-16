@@ -92,5 +92,9 @@ a tunable: each follows from what the APP and PHY already declare, so there is n
 | Quantum update argument that is a member of a participant | `move(batch.plan, balances)`: the alias is a path. Such a member can feed the update but cannot itself be a transfer endpoint. |
 | Pick inside an `each` loop of a quantum update | Lowered in the lock loop and again in the stage loop, so each member is locked once and staged against the same holder. |
 
-Open: a `quantum update` whose body assigns facts, creates participants or appends to collections
-(as the exchange-core matcher does) is outside both the Spring and the TypeScript targets.
+Limit: the Community `ts-nest` and `spring-mybatis` targets lower only pure `transfer`, `if`, `each`,
+`pick` and `block` statements inside a `quantum update`. A `quantum update` that also assigns facts,
+creates participants, appends to collections, or uses local variables (as the exchange-core matcher does)
+is rejected at build time with an explicit "does not support" error that names the statement, the quantum
+update and, on `ts-nest`, the scenario. Such programs need the native target. Full lowering of general
+statements is a separate, later task.

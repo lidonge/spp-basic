@@ -136,8 +136,9 @@ final class TsSettlement {
                     && block.appendTarget == null) {
                 lower(transfers, call, lockIndent, stageIndent, block.body, positions, members, looped);
             } else {
-                throw unsupported("quantum statement " + statement.getClass().getSimpleName()
-                        + " in " + call.atomic().getFuncName());
+                throw unsupported("the statement " + statement.getClass().getSimpleName() + " in quantum update "
+                        + call.atomic().getFuncName() + " called from scenario " + call.scenario().getFuncName()
+                        + " (this target lowers only transfer, if, each, pick and block statements in a quantum update; use the native target for this program, see docs/design/emit-typescript-nest.md, section Community key and storage shapes)");
             }
         }
     }

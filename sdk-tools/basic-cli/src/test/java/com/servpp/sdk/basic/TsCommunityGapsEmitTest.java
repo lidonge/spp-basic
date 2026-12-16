@@ -67,6 +67,29 @@ public class TsCommunityGapsEmitTest {
         }
     }
 
+    @Test public void generalStatementsInAQuantumUpdateFailWithTheDocumentedMessage() throws Exception {
+        Path source = temporary.newFolder("general-statements").toPath();
+        Path original = Path.of("src", "test", "resources", "ts-quantum-loops").toAbsolutePath();
+        for (String name : new String[]{"carry.app", "carry.phy", "carry.spp"}) {
+            String text = Files.readString(original.resolve(name));
+            text = text.replace("balance.energy -> balance.spent : gift.wh;",
+                    "balance.energy -> balance.spent : gift.wh;\n    balance.bucket = \"used\";");
+            Files.writeString(source.resolve(name), text);
+        }
+        for (String target : new String[]{"ts-nest", "spring-mybatis"}) {
+            try {
+                Main.run(new String[]{"build", "--target", target, "--source", source.toString(),
+                        "--out", temporary.getRoot().toPath().resolve("general-" + target).toString()});
+                fail("A general statement in a quantum update must be rejected on " + target);
+            } catch (Exception expected) {
+                String message = String.valueOf(expected.getMessage());
+                assertTrue(target + ": " + message, message.contains("spendEnergy"));
+                assertTrue(target + ": " + message, message.contains("use the native target"));
+                assertTrue(target + ": " + message, message.contains("docs/design/emit-typescript-nest.md"));
+            }
+        }
+    }
+
     @Test public void pickedHoldersInsideALoopAreAlsoInScopeWhenStaging() throws Exception {
         String service = Files.readString(emit("ts-quantum-loops").resolve("src/service.ts"));
         // The pick is emitted once in the lock loop and once in the stage loop.

@@ -4077,8 +4077,9 @@ final class SpringDomainEmitter {
                     && control.kind == CalculationControl.Kind.BLOCK) {
                 emitScalarStages(java, depth, call, control.body, expressions, positions, picks);
             } else {
-                throw unsupported("multi-leg quantum statement " + statement.getClass().getSimpleName()
-                        + " in " + call.getCallee().getFuncName());
+                throw unsupported("the statement " + statement.getClass().getSimpleName() + " in quantum update "
+                        + call.getCallee().getFuncName()
+                        + " (this target lowers only transfer, if, each, pick and block statements in a quantum update; use the native target for this program, see docs/design/emit-typescript-nest.md, section Community key and storage shapes)");
             }
         }
     }
