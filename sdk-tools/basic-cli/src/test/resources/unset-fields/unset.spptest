@@ -1,0 +1,26 @@
+domain unset;
+application unsetDemo;
+
+test "A request that leaves out every list and number: for iterates zero times, += reads the unset field as 0" scenario sumUp {
+    request { bag = { } }
+    expect accepted;
+    expect reply.bag.total == 1;
+    expect reply.bag.n == 0;
+    expect reply.bag.k == 0;
+    expect reply.bag.pivot.load == 3;
+}
+
+test "An unset decimal total accumulates the list" scenario sumUp {
+    request { bag = { marks = [1.50, 2.25] } }
+    expect accepted;
+    expect reply.bag.total == 8.50;
+    expect reply.bag.n == 2;
+    expect reply.bag.k == -2;
+}
+
+test "Elements with unset lists and unset decimals" scenario sumUp {
+    request { bag = { crates = [ { }, { placed = [2, 3]; tags = [1.5] } ] } }
+    expect accepted;
+    expect reply.bag.total == 4.50;
+    expect reply.bag.k == 5;
+}

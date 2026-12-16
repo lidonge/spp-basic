@@ -134,6 +134,33 @@ public class SdkGapsNativeTest {
         }
     }
 
+    /** Wave 6 gaps 1 and 2: a request that leaves out a list and unset numbers (G5). */
+    private Path unsetFields() { return Path.of("src", "test", "resources", "unset-fields").toAbsolutePath(); }
+
+    @Test public void nativeLoopOverAnUnsetListIsEmptyAndCompoundAssignmentReadsAnUnsetNumberAsZero() throws Throwable {
+        assertEquals(3, runNativeSuite(unsetFields(), unsetFields().resolve("unset.spptest"), "develop"));
+    }
+
+    @Test public void springLoopsOverAnUnsetListAsEmptyAndReadsAnUnsetNumberAsZeroInCompoundAssignment() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("spring-unset");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", unsetFields().toString(), "--out",
+                output.toString(), "--package", "ex.unset", "--group-id", "ex", "--environment", "develop"});
+        String rules = Files.readString(output.resolve("src/main/java/ex/unset/unset/BusinessRules.java"));
+        assertTrue(rules, rules.contains("SppCollections.iterable(bag.getMarks())")
+                && rules.contains("SppCollections.iterable(bag.getCrates())") && rules.contains("SppCollections.iterable(localC.getPlaced())"));
+        assertTrue(rules, rules.contains("SppMath.decimal(bag.getTotal())") && rules.contains("SppMath.decimal(localC.getLoad())"));
+        assertFalse(rules, rules.contains("bag.getTotal().add("));
+    }
+
+    @Test public void typeScriptLoopsOverAnUnsetListAsEmptyAndReadsAnUnsetNumberAsZeroInCompoundAssignment() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("ts-unset");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", unsetFields().toString(), "--out",
+                output.toString(), "--tests", unsetFields().toString(), "--environment", "develop"});
+        String rules = Files.readString(output.resolve("src/rules.ts"));
+        assertTrue(rules, rules.contains("of bag.marks ?? []") && rules.contains("of bag.crates ?? []") && rules.contains("of $local_c!.placed ?? []"));
+        assertTrue(rules, rules.contains("add(decimal(bag.total),") && rules.contains("add(decimal($local_c!.load),"));
+    }
+
     private int runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite, String environment) throws Throwable {
         var output = temporary.getRoot().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),

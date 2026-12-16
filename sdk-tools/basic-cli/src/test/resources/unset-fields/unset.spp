@@ -1,0 +1,29 @@
+domain unset;
+
+Role Crate { decimal(10,2) load; int[] placed; decimal(10,2)[] tags; }
+Contract Bag {
+    decimal(10,2) total;
+    long n;
+    int k;
+    decimal(10,2)? opt;
+    decimal(10,2)[] marks;
+    Crate[] crates;
+    Crate pivot;
+}
+
+atomic calculate addUp(Bag) {
+    for (decimal(10,2) mark : bag.marks) { bag.total += mark; bag.n += 1; bag.k -= 1; }
+    bag.total -= 1;
+    bag.total *= 2;
+    for (Crate c : bag.crates) {
+        for (int p : c.placed) { bag.k += p; }
+        for (decimal(10,2) t : c.tags) { c.load += t; }
+        c.load += 1;
+        bag.total += c.load;
+    }
+    bag.pivot = new Crate();
+    bag.pivot.load += 3;
+    bag.total += bag.pivot.load;
+}
+
+Scenario sumUp = addUp;
