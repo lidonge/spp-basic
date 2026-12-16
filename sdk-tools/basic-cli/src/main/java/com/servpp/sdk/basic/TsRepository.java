@@ -431,6 +431,9 @@ final class TsRepository {
         String read = row + "[" + column.name() + "]";
         if (encodesJdbcText(table, column)) return "decodeStoredText(" + read + ")";
         if (snapshot(column)) {
+            if (!(column.field().getType() instanceof SppClass participant && participant.getType() != null))
+                return read + " === null ? [] : readStoredJson(" + read + ", (input) => "
+                        + decodeScalarArray(column.field()) + ")";
             String decode = "model.read" + column.field().getType().getName();
             if (column.field().getArrayDimension() == 1)
                 return read + " === null ? [] : readStoredJson(" + read + ", (input) => model.inputList(input, " + decode + "))";
@@ -453,8 +456,18 @@ final class TsRepository {
         return value + (nullable ? "?." + conversion + " ?? null" : "." + conversion);
     }
 
+    /** A stored participant snapshot, or a stored array of scalar facts: both live in one TEXT column as JSON. */
     private static boolean snapshot(Column column) {
-        return "TEXT".equals(column.type()) && column.field().getType() instanceof SppClass model && model.getType() != null;
+        return "TEXT".equals(column.type()) && (column.field().getType() instanceof SppClass model && model.getType() != null
+                || column.field().isStoredArray());
+    }
+
+    private static String decodeScalarArray(SppField field) {
+        try {
+            return decode(field, "input", "model.");
+        } catch (CompilationException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     static String fact(String target, String property) {

@@ -870,7 +870,8 @@ final class SpringDomainEmitter {
         String handler() { return type + "JsonHandler"; }
     }
 
-    private record ForeignKey(String property, String targetModel, String targetKey, Column column) { }
+    /** One column of a foreign key; a composite target key contributes one record per target key part, all with {@code composite} set. */
+    private record ForeignKey(String property, String targetModel, String targetKey, Column column, boolean composite) { }
 
     record PerformerLink(String slot, String property, String type, String key) {
         String handler() { return type + "JsonHandler"; }
@@ -924,12 +925,12 @@ final class SpringDomainEmitter {
         for (var foreign : table.getForeignKeys()) {
             var target = domain.getRuleBlock().getAllTables().values().stream()
                     .filter(candidate -> candidate.getEntity() == foreign.getForeignReference()).findFirst().orElse(null);
-            if (target == null || target.getPrimaryKeys().size() != 1 || foreign.getKeys().size() != 1)
-                throw unsupported("foreign key without a single local identity on " + table.getName());
+            if (target == null || target.getPrimaryKeys().isEmpty() || foreign.getKeys().size() != 1)
+                throw unsupported("foreign key without a local identity on " + table.getName());
             var reference = foreign.getKeys().getFirst();
             if (reference.getObjectPath().contains(".") || reference.getSppField().getArrayDimension() != 0
                     || reference.getSppField().getType() != target.getEntity()
-                    || target.getPrimaryKeys().getFirst().getObjectPath().contains(".")
+                    || target.getPrimaryKeys().stream().anyMatch(part -> part.getObjectPath().contains("."))
                     || associations.putIfAbsent(reference.getObjectPath(), target) != null)
                 throw unsupported("non-scalar foreign key " + reference.getObjectPath() + " on " + table.getName());
         }
@@ -946,15 +947,18 @@ final class SpringDomainEmitter {
             String property = field.getName();
             var foreign = associations.get(property);
             if (foreign != null) {
-                var targetKey = foreign.getPrimaryKeys().getFirst();
-                String path = property + "." + targetKey.getObjectPath();
-                boolean primary = keys.containsKey(property) || keys.containsKey(path);
-                var mapping = mappings.remove(path);
-                String columnName = mapping == null ? property + "_" + targetKey.getObjectPath() : mapping.getMapName();
-                var column = new Column(targetKey.getSppField(), path, sqlIdentifier(columnName),
-                        sqlType(targetKey.getSppField(), mapping == null ? null : mapping.getSqlType()), primary);
-                columns.add(column);
-                foreignKeys.add(new ForeignKey(property, foreign.getEntity().getName(), targetKey.getObjectPath(), column));
+                // The local columns repeat the targets key parts, one column per part, in the targets key order.
+                boolean composite = foreign.getPrimaryKeys().size() > 1;
+                for (var targetKey : foreign.getPrimaryKeys()) {
+                    String path = property + "." + targetKey.getObjectPath();
+                    boolean primary = keys.containsKey(property) || keys.containsKey(path);
+                    var mapping = mappings.remove(path);
+                    String columnName = mapping == null ? property + "_" + targetKey.getObjectPath() : mapping.getMapName();
+                    var column = new Column(targetKey.getSppField(), path, sqlIdentifier(columnName),
+                            sqlType(targetKey.getSppField(), mapping == null ? null : mapping.getSqlType()), primary);
+                    columns.add(column);
+                    foreignKeys.add(new ForeignKey(property, foreign.getEntity().getName(), targetKey.getObjectPath(), column, composite));
+                }
                 continue;
             }
             var nestedKeys = keys.keySet().stream().filter(path -> path.startsWith(property + ".")).toList();
@@ -983,13 +987,20 @@ final class SpringDomainEmitter {
             }
         }
         var keyColumns = new ArrayList<Column>();
+        int expectedKeyColumns = 0;
         for (String path : keys.keySet()) {
-            var column = columns.stream().filter(candidate -> candidate.property().equals(path)).findFirst()
-                    .orElseGet(() -> foreignKeys.stream().filter(foreign -> foreign.property().equals(path))
-                            .findFirst().map(ForeignKey::column).orElse(null));
-            if (column != null && !column.field().isQuantum()) keyColumns.add(column);
+            var column = columns.stream().filter(candidate -> candidate.property().equals(path)).findFirst().orElse(null);
+            if (column != null) {
+                expectedKeyColumns++;
+                if (!column.field().isQuantum()) keyColumns.add(column);
+                continue;
+            }
+            // A foreign key that is itself a primary key part contributes every column of the referenced key.
+            var parts = foreignKeys.stream().filter(foreign -> foreign.property().equals(path)).map(ForeignKey::column).toList();
+            expectedKeyColumns += Math.max(parts.size(), 1);
+            keyColumns.addAll(parts);
         }
-        if (keyColumns.size() != keys.size() || !mappings.isEmpty())
+        if (keyColumns.size() != expectedKeyColumns || !mappings.isEmpty())
             throw unsupported("nested or unmapped columns in " + table.getName());
         if (table.getPerformerTable() != null && relationships == null && inline == null)
             throw unsupported("inline APP performers without a single nested key on " + table.getName());
@@ -1005,11 +1016,14 @@ final class SpringDomainEmitter {
             var indexedColumns = new ArrayList<String>();
             for (var path : index.getPaths()) {
                 var column = columns.stream().filter(c -> (prefix + c.property()).equals(path)).findFirst().orElse(null);
-                if (column == null) column = foreignKeys.stream()
-                        .filter(foreign -> (prefix + foreign.property()).equals(path))
-                        .findFirst().map(ForeignKey::column).orElse(null);
-                if (column == null) throw unsupported("index path " + path + " on " + table.getName());
-                indexedColumns.add(column.name());
+                if (column != null) {
+                    indexedColumns.add(column.name());
+                    continue;
+                }
+                var parts = foreignKeys.stream().filter(foreign -> (prefix + foreign.property()).equals(path))
+                        .map(foreign -> foreign.column().name()).toList();
+                if (parts.isEmpty()) throw unsupported("index path " + path + " on " + table.getName());
+                indexedColumns.addAll(parts);
             }
             String suffix = Objects.toString(index.getName(), Integer.toString(indexes.size() + 1));
             indexes.add(new Index(sqlIdentifier("idx_" + table.getName() + "_" + suffix), index.isUnique(), indexedColumns));
@@ -2694,7 +2708,9 @@ final class SpringDomainEmitter {
                     .findFirst().orElse(null);
             if (column.property().contains(".") && (association == null || !tables.containsKey(association.targetModel())))
                 throw unsupported("nested APP query path without a mapped foreign key on " + name + ": " + column.property());
-            inputs.add(new QueryInput(index, property, column, association, key.op(), key.tuple(), null));
+            // A composite foreign key keeps its values in its own columns, so no join to the referenced table is needed.
+            inputs.add(new QueryInput(index, property, column, association != null && association.composite() ? null : association,
+                    key.op(), key.tuple(), null));
         }
         String method = "select" + upper(plainName(name)) + (ordinal == 0 ? "" : ordinal + 1);
         return new RepositoryQuery(table, method, result, member, collection, binding, inputs, resultType, projection, identityBatch);

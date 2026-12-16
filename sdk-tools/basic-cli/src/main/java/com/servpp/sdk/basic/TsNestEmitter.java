@@ -290,8 +290,9 @@ final class TsNestEmitter {
                         !"jdbcQuantum".equals(adapter.getAdapterName())
                         && (!distributed || !extension.supportsQuantumStore(adapter.getAdapterName()))))
             throw unsupported("quantum storage outside a single local JDBC store");
-        if (!distributed && (rules.getAppRepositoryAdapters().size() > 1 || rules.getAppPhysicalBackends().size() > 1)
-                || rules.getAppRepositoryAdapters().stream().anyMatch(adapter ->
+        // Several repositories or backends are fine while they share the one JDBC datasource: enterpriseSettings()
+        // already rejects a second datasource or schema, so here only the adapter kinds are checked.
+        if (rules.getAppRepositoryAdapters().stream().anyMatch(adapter ->
                         !"jdbcObjectRepository".equals(adapter.getAdapterName()))
                 || rules.getAppPhysicalBackends().stream().anyMatch(adapter ->
                         !"localJdbc".equals(adapter.getAdapterName()) || adapter.getBindings().stream().anyMatch(binding ->
