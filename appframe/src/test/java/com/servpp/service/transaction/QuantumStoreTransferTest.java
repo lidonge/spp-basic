@@ -6,11 +6,13 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.After;
+import org.junit.Rule;
 import org.junit.Test;
 
 import com.servpp.service.ngr.EmittedBlock;
@@ -32,6 +34,8 @@ public class QuantumStoreTransferTest {
     }
 
     record Leg(String attribute, Balance balance, long delta) { }
+
+    @Rule public final JournalTestDatabase database = new JournalTestDatabase();
 
     @After public void clear() { QuantumStores.clearLastContext(); }
 
@@ -71,13 +75,17 @@ public class QuantumStoreTransferTest {
     }
 
     @Test
-    public void plainAndStagedTransfersRejectDistinctObjectsWithTheSameResolvedPosition() {
+    public void plainAndStagedTransfersRejectDistinctObjectsWithTheSameResolvedPosition() throws SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        store.seedCurrentValue("transfer", "Account.amount", "A", BigDecimal.TEN);
+        var stores = jdbc(store);
         var from = new Balance(10);
         var to = new Balance(10);
         for (var amount : List.of(BigDecimal.ONE, BigDecimal.ZERO)) {
-            var plain = assertThrows(IllegalStateException.class,
-                    () -> QuantumCall.requireDistinct("Account.amount", "A", "Account.amount", "A"));
-            var staged = assertThrows(IllegalStateException.class, () -> QuantumStores.with(new QuantumStores(),
+            var plain = assertThrows(IllegalStateException.class, () -> QuantumStores.with(stores,
+                    () -> EmittedBlock.quantumOnly(new Object[]{from, to}, "transfer",
+                            tx -> QuantumCall.requireDistinct("Account.amount", "A", "Account.amount", "A"))));
+            var staged = assertThrows(IllegalStateException.class, () -> QuantumStores.with(stores,
                     () -> EmittedBlock.quantumOnly(new Object[]{from, to}, "transfer", tx -> {
                         var call = QuantumCall.open(tx).aggregate();
                         for (var b : List.of(from, to))
@@ -91,6 +99,8 @@ public class QuantumStoreTransferTest {
             assertEquals(plain.getMessage(), staged.getMessage());
             assertEquals(10, from.value());
             assertEquals(10, to.value());
+            assertEquals(10, store.findCurrentValue("Account.amount", "A").orElseThrow().intValueExact());
+            assertTrue(store.findAll().isEmpty());
         }
     }
 

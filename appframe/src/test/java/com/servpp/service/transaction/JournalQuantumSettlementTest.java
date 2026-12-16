@@ -16,25 +16,26 @@ import com.servpp.service.quantum.settlement.SettlementKey;
 import com.servpp.service.quantum.settlement.SettlementResponse;
 import com.servpp.service.quantum.settlement.SettlementResponse.Outcome;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
-import org.h2.jdbcx.JdbcDataSource;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 
 public class JournalQuantumSettlementTest {
     private static final QuantumDefinition DEFINITION =
             new QuantumDefinition(QuantumDefinition.NumberType.LONG, "-1000000", "1000000", 0);
 
+    @Rule public final JournalTestDatabase database = new JournalTestDatabase();
+
     private JdbcQuantumJournalStore store;
     private JournalQuantumSettlement journal;
 
     @Before
-    public void setUp() {
-        JdbcDataSource source = new JdbcDataSource();
-        source.setURL("jdbc:h2:mem:settle_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
-        store = new JdbcQuantumJournalStore(source);
+    public void setUp() throws SQLException {
+        store = new JdbcQuantumJournalStore(database.open());
         journal = new JournalQuantumSettlement("localQuantum", store);
         provision("A", "100");
         provision("B", "5");
@@ -168,13 +169,28 @@ public class JournalQuantumSettlementTest {
     public void upgradeCannotInventMissingBoundsForOldCommandRows() throws Exception {
         assertEquals(Outcome.SUCCESS, journal.settle(pay("old", null, null)).outcome());
         try (var connection = store.getDataSource().getConnection(); var sql = connection.createStatement()) {
-            sql.execute("alter table quantum_journal drop column if exists minimum_value");
-            sql.execute("alter table quantum_journal drop column if exists maximum_value");
+            // Restore the pre-b27e9a07 schema while keeping the committed payment and positions.
+            sql.execute("alter table quantum_journal drop column minimum_value");
+            sql.execute("alter table quantum_journal drop column maximum_value");
+            if (database.usesPostgres()) {
+                try (var resource = getClass().getResourceAsStream("/db/postgresql/quantum-journal-reversal-bounds.sql")) {
+                    String migration = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+                    sql.execute(migration);
+                    sql.execute(migration);
+                }
+            }
         }
-        var migrated = new JournalQuantumSettlement(new JdbcQuantumJournalStore(store.getDataSource()));
+        var migratedStore = new JdbcQuantumJournalStore(store.getDataSource());
+        var oldRows = migratedStore.findAll();
+        assertEquals(2, oldRows.size());
+        assertTrue(oldRows.stream().allMatch(row -> row.getMinimum() == null && row.getMaximum() == null));
+        var migrated = new JournalQuantumSettlement(migratedStore);
         var result = migrated.reverse(pay("r-old", "old", null));
         assertEquals(Outcome.BUSINESS_FAILED, result.outcome());
         assertEquals("ORIGINAL_BOUNDS_MISSING", result.failureReason().orElseThrow().code());
+        assertEquals(2, migratedStore.findAll().size());
+        assertEquals(0, value("A").compareTo(BigDecimal.valueOf(90)));
+        assertEquals(0, value("B").compareTo(BigDecimal.valueOf(15)));
         assertEquals(Outcome.SUCCESS, migrated.settle(pay("new", null, null)).outcome());
         assertEquals(Outcome.SUCCESS, migrated.reverse(pay("r-new", "new", null)).outcome());
         assertEquals(0, value("B").compareTo(BigDecimal.valueOf(15)));

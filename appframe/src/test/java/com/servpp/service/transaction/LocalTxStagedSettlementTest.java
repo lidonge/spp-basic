@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.junit.After;
+import org.junit.Rule;
 import org.junit.Test;
 
 /**
@@ -54,6 +55,8 @@ public class LocalTxStagedSettlementTest {
     private final List<SettlementCommand> settled = new ArrayList<>();
     private final List<SettlementCommand> reversed = new ArrayList<>();
     private Outcome settleOutcome = Outcome.SUCCESS;
+
+    @Rule public final JournalTestDatabase database = new JournalTestDatabase();
 
     @After public void clear() { QuantumStores.clearLastContext(); }
 
@@ -330,10 +333,8 @@ public class LocalTxStagedSettlementTest {
     }
 
     @Test
-    public void spentReservationRejectsAutomaticReversalAndNotifiesRecovery() {
-        var source = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver",
-                "jdbc:h2:mem:spent_" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        var store = new JdbcQuantumJournalStore(source, "journal", "quantum_values", "text");
+    public void spentReservationRejectsAutomaticReversalAndNotifiesRecovery() throws SQLException {
+        var store = new JdbcQuantumJournalStore(database.open(), "journal", "quantum_values", "text");
         store.seedCurrentValue("inventory", "Stock.available", BigDecimal.TEN);
         store.seedCurrentValue("inventory", "Stock.reserved", BigDecimal.ZERO);
         var stores = new QuantumStores();
@@ -370,10 +371,8 @@ public class LocalTxStagedSettlementTest {
      * JDBC journal, the committed quantum stage is reversed in the store before the fail block runs.
      */
     @Test
-    public void theCommittedQuantumStageIsReversedBeforeTheFailBlockRuns() {
-        var source = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver",
-                "jdbc:h2:mem:staged_fail_reversal_" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        var store = new JdbcQuantumJournalStore(source, "journal", "quantum_values", "text");
+    public void theCommittedQuantumStageIsReversedBeforeTheFailBlockRuns() throws SQLException {
+        var store = new JdbcQuantumJournalStore(database.open(), "journal", "quantum_values", "text");
         store.seedCurrentValue("inventory", "Stock.available", BigDecimal.TEN);
         store.seedCurrentValue("inventory", "Stock.reserved", BigDecimal.ZERO);
         QuantumStores stores = new QuantumStores();
