@@ -5114,7 +5114,6 @@ final class SpringDomainEmitter {
 
     static String identifier(String name) throws CompilationException {
         if (!SourceVersion.isIdentifier(name) || SourceVersion.isKeyword(name)) {
-            new Throwable("IDDBG " + name).printStackTrace();
             throw unsupported("Java identifier " + name);
         }
         return name;
