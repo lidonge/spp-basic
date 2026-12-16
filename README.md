@@ -6,11 +6,24 @@ The open-source compiler for S++, a language for business rules: you write the r
 - **Safe with value:** a balance changes only by a transfer, `a.balance -> b.clearing : amount;`, applied together or not at all.
 - **Checked:** AWS CardDemo, 44 COBOL programs converted, 3,558 cases compared with the original, 0 differences.
 
-Quick start (JDK 25, Maven 3.9+) is below; then the [tutorial](docs/tutorial/spp-tutorial.md). No install: live demos at [servpp.com/demos](https://servpp.com/demos/).
-
 This repository keeps the name spp-basic until the planned rename to spp-community.
 
 Website: [servpp.com](https://servpp.com/) · [Live demos](https://servpp.com/demos/) · [Read the book](https://servpp.com/book/) · [Get started](https://servpp.com/get-started/)
+
+## Install
+
+Put JDK 25 or newer on your PATH, then install the CLI on macOS or Linux.
+
+```sh
+curl -fsSLO https://github.com/lidonge/spp-basic/releases/download/26.12.2/install.sh && sh install.sh && export PATH="$HOME/.local/bin:$PATH"
+```
+
+Run `spp --version` to check the installation. The CLI checks S++ and generates
+code without Maven. If a new shell cannot find `spp`, add
+`export PATH="$HOME/.local/bin:$PATH"` to its startup file.
+
+See the [26.12.2 release](https://github.com/lidonge/spp-basic/releases/tag/26.12.2)
+for Windows installation, the VS Code extension and a five-minute quickstart.
 
 ## Start here
 
@@ -33,6 +46,8 @@ deployment (PHY). This source package contains the language tools, business
 generator, basic JDBC runtime, offline command line, local language server and
 VS Code extension source. Its own code is licensed under Apache-2.0; see
 [third-party notices](THIRD-PARTY.md) for the exceptions and external dependencies.
+
+## Build from source
 
 JDK 25 and Maven 3.9 or later are required (the build uses `maven.compiler.release=25`; the system default JDK or Maven may be older, so set `JAVA_HOME` and `PATH` accordingly). Maven downloads external dependencies
 from public repositories. The included `vendor/antlrmustache` modules build the
