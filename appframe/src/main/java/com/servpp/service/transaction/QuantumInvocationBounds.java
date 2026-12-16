@@ -1,5 +1,6 @@
 package com.servpp.service.transaction;
 
+import com.servpp.service.runtime.RoleArgumentAliases;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -36,9 +37,24 @@ public final class QuantumInvocationBounds {
     public static boolean hasLimits(List<Bound> bounds) {
         return bounds.stream().anyMatch(bound -> bound.minimum() != null || bound.maximum() != null);
     }
+    /** Intersect declarations from every path that reached this object and field. */
     public static Bound find(Object participant, String property) {
-        return current().stream().filter(bound -> bound.participant() == participant
-                && bound.property().equals(property)).findFirst().orElse(null);
+        Bound result = null;
+        for (Bound bound : current()) {
+            if (!RoleArgumentAliases.matches(participant, property, bound.participant(), bound.property())) continue;
+            if (result == null) {
+                result = bound;
+                continue;
+            }
+            Object minimum = result.minimum();
+            Object maximum = result.maximum();
+            if (bound.minimum() != null && (minimum == null || decimal(bound.minimum()).compareTo(decimal(minimum)) > 0))
+                minimum = bound.minimum();
+            if (bound.maximum() != null && (maximum == null || decimal(bound.maximum()).compareTo(decimal(maximum)) < 0))
+                maximum = bound.maximum();
+            result = new Bound(participant, property, minimum, maximum, result.adapter());
+        }
+        return result;
     }
     /** Local APP projection retains the bounds when the provider has a different Java model. */
     public static List<Bound> project(Object[] source, Object[] target) {

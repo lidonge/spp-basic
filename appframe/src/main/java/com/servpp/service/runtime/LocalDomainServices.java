@@ -42,7 +42,7 @@ public final class LocalDomainServices {
     public static void withRoleArguments(Object[] arguments, RoleArgument[] roles, boolean query,
                                          java.util.function.Consumer<Object[]> call) {
         Object[] actual = arguments.clone();
-        var original = new java.util.IdentityHashMap<Object, Object>();
+        var original = new java.util.IdentityHashMap<Object, RoleArgumentAliases.Alias>();
         for (int index = 0; index < actual.length; index++) {
             var role = roles[index];
             if (role == null || arguments[index] == null) continue;
@@ -66,14 +66,14 @@ public final class LocalDomainServices {
         }
     }
 
-    private static Object projectArgument(Object source, RoleArgument role, Map<Object, Object> originals) {
+    private static Object projectArgument(Object source, RoleArgument role, Map<Object, RoleArgumentAliases.Alias> originals) {
         if (source == null) return null;
         Object target = role.projector() == null ? projectRole(source, role.type(), role.fields()) : role.projector().apply(source);
         if (role.projector() != null) {
             projectMetadata(source, target);
             com.servpp.service.repository.RepositoryParticipantSnapshots.transfer(source, target, role.projector()::apply);
         }
-        originals.put(target, source);
+        originals.put(target, new RoleArgumentAliases.Alias(source, role.fields()));
         return target;
     }
 
@@ -139,18 +139,15 @@ public final class LocalDomainServices {
 
     @SuppressWarnings("unchecked")
     private static void mergeRoleArgumentList(List<?> original, List<?> members, RoleArgument role,
-                                              Map<Object, Object> originals, boolean query) {
+                                              Map<Object, RoleArgumentAliases.Alias> originals, boolean query) {
         var target = (List<Object>) original;
         var output = new ArrayList<>();
         for (Object member : members) {
             if (member == null) { output.add(null); continue; }
-            Object destination = originals.get(member);
-            if (destination == null) {
-                destination = MAPPER.convertValue(Map.of(), role.sourceType());
-                originals.put(member, destination);
-            }
-            mergeRoleArgument(destination, member, role, query);
-            output.add(destination);
+            var alias = originals.computeIfAbsent(member, ignored -> new RoleArgumentAliases.Alias(
+                    MAPPER.convertValue(Map.of(), role.sourceType()), role.fields()));
+            mergeRoleArgument(alias.participant(), member, role, query);
+            output.add(alias.participant());
         }
         if (target.size() != output.size() || java.util.stream.IntStream.range(0, target.size())
                 .anyMatch(index -> target.get(index) != output.get(index))) {

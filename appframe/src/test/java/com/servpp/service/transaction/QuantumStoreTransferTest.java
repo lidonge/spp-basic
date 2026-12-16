@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.After;
@@ -19,6 +20,7 @@ import org.junit.Test;
 import com.servpp.service.ngr.EmittedBlock;
 import com.servpp.service.ngr.QuantumCall;
 import com.servpp.service.ngr.QuantumStores;
+import com.servpp.service.runtime.LocalDomainServices;
 
 /**
  * The quantum store under a generated transfer (NGR LocalTx; formerly DefaultTransactionManagerTest, which drove the
@@ -170,6 +172,89 @@ public class QuantumStoreTransferTest {
         assertEquals(0, b.value());
         assertEquals(1, c.value());
         assertEquals(2, store.findAll().size());
+    }
+
+    @Test
+    public void oneObjectReceivesAllBoundsFromOverlappingCollections() throws SQLException {
+        assertAliasedFloor(true, true);
+    }
+
+    @Test
+    public void distinctObjectsForTheSamePositionKeepBothBounds() throws SQLException {
+        assertAliasedFloor(false, false);
+    }
+
+    public static final class BalanceRole extends com.servpp.service.ngr.TestModel {
+        private BigDecimal available;
+        public BigDecimal getAvailable() { return available; }
+        public void setAvailable(BigDecimal value) { available = value; }
+    }
+
+    @Test
+    public void boundsFollowOnePerformerIntoRolesWithRenamedFields() throws SQLException {
+        var source = new BalanceRole();
+        source.setAvailable(BigDecimal.valueOf(6));
+        var bounds = List.of(
+                new QuantumInvocationBounds.Bound(List.of(source), "available", 0, 8, null),
+                new QuantumInvocationBounds.Bound(source, "available", 5, 20, null));
+        var projection = new LocalDomainServices.RoleArgument(Projection.class, BalanceRole.class, Map.of("cash", "available"));
+        var arguments = new Object[]{source, source};
+        var roles = new LocalDomainServices.RoleArgument[]{projection, projection};
+        QuantumStores.with(jdbc(new JdbcQuantumJournalStore(database.open())),
+                () -> EmittedBlock.quantumOnly(arguments, "transfer",
+                        tx -> QuantumInvocationBounds.execute(bounds,
+                                () -> LocalDomainServices.withRoleArguments(arguments, roles, views -> {
+                                    for (Object view : views) {
+                                        var interval = QuantumInvocationBounds.find(view, "cash");
+                                        assertNotNull(interval);
+                                        assertEquals(5, interval.minimum());
+                                        assertEquals(8, interval.maximum());
+                                    }
+                                }))));
+    }
+
+    public static final class Projection extends com.servpp.service.ngr.TestModel {
+        private BigDecimal cash;
+        public BigDecimal getCash() { return cash; }
+        public void setCash(BigDecimal value) { cash = value; }
+    }
+
+    private void assertAliasedFloor(boolean sameObject, boolean collections) throws SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        store.seedCurrentValue("transfer", "Account.amount", "A", BigDecimal.valueOf(6));
+        store.seedCurrentValue("transfer", "Account.amount", "B", BigDecimal.ZERO);
+        var stores = jdbc(store);
+        var source = new Balance(6);
+        var alias = sameObject ? source : new Balance(6);
+        var target = new Balance(0);
+        Object firstPath = collections ? List.of(source) : source;
+        Object secondPath = collections ? new Balance[]{alias} : alias;
+        var loose = new QuantumInvocationBounds.Bound(firstPath, "amount", 0, 20, null);
+        var tight = new QuantumInvocationBounds.Bound(secondPath, "amount", 5, 8, null);
+        for (var declarations : List.of(List.of(loose, tight), List.of(tight, loose))) {
+            assertThrows(QuantumBoundRejection.class, () -> QuantumStores.with(stores,
+                    () -> EmittedBlock.quantumOnly(new Object[]{firstPath, secondPath, target}, "transfer",
+                            tx -> QuantumInvocationBounds.execute(declarations, () -> {
+                                var call = QuantumCall.open(tx).aggregate();
+                                for (var balance : List.of(source, alias, target)) {
+                                    call.add("transfer", "Account.amount", balance == target ? "B" : "A",
+                                            balance, "amount", () -> balance.amount, v -> balance.amount = v,
+                                            false, false, collections);
+                                }
+                                call.lockPositions();
+                                call.stageLeg(new com.servpp.calc.CalcBudget(100, 10), BigDecimal.valueOf(2),
+                                        call.position(source, "amount"), 10, 0, call.position(target, "amount"), 10, 0);
+                                call.applyStaged();
+                                call.bookPositions();
+                                call.conserve();
+                            }))));
+            assertEquals(6, source.value());
+            assertEquals(6, alias.value());
+            assertEquals(0, target.value());
+            assertEquals(6, store.findCurrentValue("Account.amount", "A").orElseThrow().intValueExact());
+            assertEquals(0, store.findCurrentValue("Account.amount", "B").orElseThrow().intValueExact());
+            assertTrue(store.findAll().isEmpty());
+        }
     }
 
     @Test
