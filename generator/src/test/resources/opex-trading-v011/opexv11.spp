@@ -47,6 +47,7 @@ Role QueueItem {
     decimal(32,14) left;       // open quantity: matchBooks decides on it, settleBooks moves qty
     decimal(32,14) gain;       // price improvement the order holds (the improvement position)
     decimal(32,14) release;    // quantity of a fresh IOC or FOK order that the round returns
+    decimal(18,0) doneAt;      // number (from 1) of this round's fill that completed a bid
     quantum decimal(32,14) qty;
     quantum decimal(32,14) claim;
     quantum decimal(32,14) improvement;
@@ -106,7 +107,6 @@ Role Fill {
     decimal(32,14) quantity;
     decimal(32,14) buyerFee;
     decimal(32,14) sellerFee;
-    boolean bidDone;
 }
 
 Role MatchReport short report {
@@ -142,6 +142,9 @@ quantum update recordBuy(OrderRequest, TraderContract, Position, Settlement, Mar
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
     item.left = request.quantity;
+    item.gain = 0;                    // hosted rows have no implicit zero for plain numbers
+    item.release = 0;
+    item.doneAt = 0;
     level.items += item;
     market.fresh += item;
     pay.balance -> market.cash : request.quantity * request.price;   // money to the market
@@ -168,6 +171,7 @@ quantum update recordSell(OrderRequest, TraderContract, Position, Settlement, Ma
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
     item.left = request.quantity;
+    item.release = 0;                 // hosted rows have no implicit zero for plain numbers
     level.items += item;
     market.fresh += item;
     pay.balance -> item.qty : request.quantity;                       // goods to the market
@@ -270,8 +274,9 @@ atomic calculate matchBooks(Market, MarketAccount, MatchReport) {
                     ask.left -= q;
                     if (p < bl.price) { bid.gain += q * (bl.price - p); }
                     if (bidBudget) { bid.budget -= q * p; }
+                    if (bid.left == 0) { bid.doneAt = report.fills.length + 1; }
                     if (askBudget) { ask.budget -= q * p; }
-                    report.fills += {bidId: bid.orderId, askId: ask.orderId, price: p, quantity: q, bidDone: bid.left == 0,
+                    report.fills += {bidId: bid.orderId, askId: ask.orderId, price: p, quantity: q,
                         buyerFee: (q * (bidFirst ? bid.makerRate : bid.takerRate)).roundUp(config.baseScale),
                         sellerFee: (q * p * (bidFirst ? ask.takerRate : ask.makerRate)).roundUp(config.quoteScale)};
                 }
@@ -318,7 +323,7 @@ quantum update settleBooks(MarketAccount, MatchReport) {
                     ask.claim -> ask.receive.balance : askNotional - feeFromClaim;
                     ask.claim -> market.quoteFee.balance : feeFromClaim;
                     if (fill.price < bl.price) { market.cash -> bid.improvement : q * (bl.price - fill.price); }
-                    if (fill.bidDone && bid.gain > 0) { bid.improvement -> bid.pay.balance : bid.gain; }
+                    if (bid.left == 0 && bid.doneAt == k + 1 && bid.gain > 0) { bid.improvement -> bid.pay.balance : bid.gain; }
                     if (fill.price > al.price) {
                         decimal feeFromCash = fill.sellerFee - feeFromClaim;
                         market.cash -> ask.receive.balance : q * (fill.price - al.price) - feeFromCash;

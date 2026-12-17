@@ -173,12 +173,12 @@ public class OpexV011RuntimeTest {
         String absolute = String.join("\n",
                 "long local_need_hi, local_need_lo;",
                 "{",
-                "long $q78 = local_incoming.field_qty_hi;",
-                "long $h79 = $q78 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q78; long $l80 = $q78 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
-                "boolean $n81 = $h79 < 0;",
-                "long $h82 = $n81 ? HostedPushNumbers.negateHighChecked($h79, $l80) : $h79; long $l83 = $n81 ? -$l80 : $l80;",
-                "HostedPushNumbers.checkWideHigh($h82, $l83, 32);",
-                "local_need_hi = $h82; local_need_lo = $l83;",
+                "long $q86 = local_incoming.field_qty_hi;",
+                "long $h87 = $q86 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q86; long $l88 = $q86 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
+                "boolean $n89 = $h87 < 0;",
+                "long $h90 = $n89 ? HostedPushNumbers.negateHighChecked($h87, $l88) : $h87; long $l91 = $n89 ? -$l88 : $l88;",
+                "HostedPushNumbers.checkWideHigh($h90, $l91, 32);",
+                "local_need_hi = $h90; local_need_lo = $l91;",
                 "}");
         assertTrue(java, java.contains(absolute));
     }
