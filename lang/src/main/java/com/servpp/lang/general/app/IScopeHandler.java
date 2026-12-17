@@ -856,8 +856,9 @@ public interface IScopeHandler extends IApplicationHandler {
     }
 
     private void queryError(ParserRuleContext ctx, String code, String message) {
-        int line = ctx.getStart().getLine();
-        int column = ctx.getStart().getCharPositionInLine() + 1;
+        var token = ctx == null ? null : ctx.getStart();
+        int line = token == null ? 1 : Math.max(1, token.getLine());
+        int column = token == null ? 1 : Math.max(1, token.getCharPositionInLine() + 1);
         CompilerDiagnostics.error(code, getAntlrFile(), line, column, message, "Check the APP declaration and SPP signature.");
         String diagnostic = getAntlrFile() + ":" + line + ":" + column + " [" + code + "] " + message;
         getSppDomian().addAppParseError(diagnostic);
