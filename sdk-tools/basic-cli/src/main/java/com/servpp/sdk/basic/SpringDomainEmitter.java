@@ -4689,6 +4689,8 @@ final class SpringDomainEmitter {
                 import org.springframework.http.ResponseEntity;
                 """);
         java.append("\n/** HTTP endpoint for ").append(description(name).toLowerCase(Locale.ROOT)).append(". */\n");
+        line(java, 0, "@io.swagger.v3.oas.annotations.tags.Tag(name = "
+                + quote(InterfaceDeclarations.tag(scenario, domain.getName())) + ")");
         java.append("@RestController\npublic class ").append(controller).append(" {\n");
         line(java, 1, "private final " + serviceName + " service;");
         if (usesProjection || localized || coordinates) line(java, 1, "private final ObjectMapper json;");

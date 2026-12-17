@@ -9,6 +9,7 @@ import com.servpp.lang.general.IConstance;
 import com.servpp.lang.general.IFileGenerator;
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.AnnotationDefine;
+import com.servpp.lang.models.app.InterfaceDeclarations;
 import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.AppIndex;
 import com.servpp.lang.models.app.AppColumn;
@@ -1290,9 +1291,12 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         IConstance.ServiceType serviceType = sppService.getServiceType();
         PathItem pathItem = new PathItem();
         var declared = com.servpp.lang.models.app.InterfaceDeclarations.operation(sppService);
+        String tag = InterfaceDeclarations.tag(sppService, domainName);
+        if (openAPI.getTags().stream().noneMatch(existing -> tag.equals(existing.getName())))
+            openAPI.addTagsItem(new Tag().name(tag));
         String declaredMethod = declared == null ? null : declared.method();
         Operation operation = (declaredMethod != null ? declaredOperation(declaredMethod, pathItem)
-                : findMethod(serviceType, sppService, pathItem)).addTagsItem(domainName);
+                : findMethod(serviceType, sppService, pathItem)).addTagsItem(tag);
         operation.setOperationId(sppService.getFuncName());
         addARequestBody(operation, sppService, openAPI);
         if ("GET".equals(declaredMethod) || "DELETE".equals(declaredMethod)) operation.setRequestBody(null);
