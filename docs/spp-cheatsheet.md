@@ -241,3 +241,7 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 ### Native optimistic writes
 
 APP `@optimisticRetry(retries="3") { }` sets the retries after a rolled-back serial read/compute/write conflict (three by default, zero disables replay). Map exhaustion with `@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }`. See [query and persist](app-query-and-persist.md) for scope and target support.
+
+### Named test replies (native)
+
+In a functional `.spptest`, write `request { ... } as opened;` and use `reply opened.order.id` in a later request or comparison. Each name denotes a snapshot local to one test. Duplicate and forward references are compile errors. Plain `reply.order.id` still uses the latest response. Spring and Nest test generation currently reject named replies.

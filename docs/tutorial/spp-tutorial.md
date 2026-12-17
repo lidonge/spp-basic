@@ -986,3 +986,18 @@ test "Loan receipt in Chinese" scenario issueLoan {
 
 Run `spp-basic explain SPP_INLINE_STRING_LITERAL` and
 `spp-basic explain SPP_DISPLAY_CONCAT` for the calculation lint rules.
+
+### Keeping an earlier reply in a native functional test
+
+Name the request result when a later call needs its generated identifier.
+The name lasts for one test case. Each request still updates the plain
+`reply` reference. Spring and TypeScript test generation reject named replies.
+
+```spp
+request openOrder { order = { qty = 2 } } as opened;
+expect accepted;
+request listOrders { orders = [] }
+expect accepted;
+request readOrder { order = { id = reply opened.order.id } }
+expect reply.order.id == reply opened.order.id;
+```

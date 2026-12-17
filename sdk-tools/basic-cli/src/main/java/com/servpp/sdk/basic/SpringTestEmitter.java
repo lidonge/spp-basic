@@ -138,6 +138,7 @@ final class SpringTestEmitter {
                     switch (statement) {
                         case LocaleContext next -> locale = readString(next.STRING().getText());
                         case RequestContext request -> {
+                            if (request.alias != null) throw limitation(request, "named replies");
                             Entry name = request.qualified() == null ? scenario : scenario(request.qualified());
                             if (journal && project.hasTransfers())
                                 line(java, 2, "journalStart = db.queryForObject("
@@ -724,6 +725,7 @@ final class SpringTestEmitter {
 
     private JsonNode value(ValueContext value, Map<JsonNode, String> replyValues) throws IOException, CompilationException {
         if (value.replyValue() != null) {
+            if (value.replyValue().alias != null) throw limitation(value, "named replies");
             if (replyValues == null) throw limitation(value, "reply-dependent values outside a test request");
             var placeholder = new com.fasterxml.jackson.databind.node.TextNode("");
             String path = value.replyValue().path().getText().replace(".", "/").replace("[", "/").replace("]", "");

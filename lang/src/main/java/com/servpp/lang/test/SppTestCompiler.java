@@ -31,6 +31,7 @@ public final class SppTestCompiler {
     private final String file;
     private final Map<String, FixtureContext> fixtures = new LinkedHashMap<>();
     private final StringBuilder java = new StringBuilder();
+    private final HashSet<String> replyNames = new HashSet<>();
     private String domain;
     private String application;
     private String datasource;
@@ -132,6 +133,7 @@ public final class SppTestCompiler {
                 && request.qualified() != null && request.qualified().identifier().size() > 1
                 && !quote(request.qualified().identifier(0).getText()).equals(domain)))
             java.append("            t.journey();\n");
+        replyNames.clear();
         for (var statement : statements) {
             java.append("            t.at(").append(statement.getStart().getLine()).append(").")
                     .append(statement(statement, service, parameters)).append(";\n");
@@ -192,9 +194,14 @@ public final class SppTestCompiler {
                     throw error(fake, "Expected fake <domain>.<service>");
                 yield call("fake", quote(fake.qualified().getText()), object(fake.object(), parameters));
             }
-            case RequestContext request -> call("request",
-                    request.qualified() == null ? service : quote(request.qualified().getText()),
-                    object(request.object(), parameters));
+            case RequestContext request -> {
+                String target = request.qualified() == null ? service : quote(request.qualified().getText());
+                String payload = object(request.object(), parameters);
+                if (request.alias == null) yield call("request", target, payload);
+                String alias = request.alias.getText();
+                if (!replyNames.add(alias)) throw error(request, "Duplicate reply " + alias);
+                yield call("request", target, payload, quote(alias));
+            }
             case AcceptedContext ignored -> call("expectAccepted");
             case RejectedContext rejected -> call("expectRejected",
                     rejected.ID() == null ? "null" : quote(rejected.ID().getText()));
@@ -216,6 +223,9 @@ public final class SppTestCompiler {
     }
 
     private String reference(ReferenceContext reference) {
+        if ("reply".equals(reference.identifier().getText()) && reference.key() != null
+                && !replyNames.contains(reference.key().getText()))
+            throw error(reference, "Unknown reply " + reference.key().getText());
         return String.join(", ", quote(reference.identifier().getText()), key(reference.key()),
                 quote(path(reference.path())));
     }
@@ -249,7 +259,14 @@ public final class SppTestCompiler {
 
     private String value(ValueContext value, Map<String, String> parameters) {
         String text = value.getText();
-        if (value.replyValue() != null) return "t.replyValue(" + quote(path(value.replyValue().path())) + ")";
+        if (value.replyValue() != null) {
+            var reply = value.replyValue();
+            String path = quote(path(reply.path()));
+            if (reply.alias == null) return call("t.replyValue", path);
+            String alias = reply.alias.getText();
+            if (!replyNames.contains(alias)) throw error(reply, "Unknown reply " + alias);
+            return call("t.replyValue", quote(alias), path);
+        }
         if (value.STRING() != null) return literal(text);
         if (value.NUMBER() != null) {
             try { return "new java.math.BigDecimal(" + quote(new BigDecimal(text).toString()) + ")"; }

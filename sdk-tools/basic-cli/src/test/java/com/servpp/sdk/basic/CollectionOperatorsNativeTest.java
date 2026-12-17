@@ -20,6 +20,23 @@ import static org.junit.Assert.assertEquals;
 /** Runtime check of set-literal membership and array chains a[cond].field.terminal on the native Java target. */
 public class CollectionOperatorsNativeTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void namedRepliesSurviveAnInterveningRequest() throws Throwable {
+        Path suite = temporary.newFile("named.spptest").toPath();
+        Files.writeString(suite, """
+                domain ops;
+                application opsApp;
+                test "keep the first reply" scenario classifyOrder {
+                    request { order = { qty = 7 } } as original;
+                    request { order = { qty = 9 } }
+                    expect reply.order.qty == 9;
+                    request { order = { qty = reply original.order.qty } }
+                    expect reply.order.qty == 7;
+                    expect reply original.order.qty == 7;
+                }
+                """);
+        assertEquals(1, runNativeSuite(fixture(), suite));
+    }
     @Test public void filteredRowsCanInitializeANestedLocal() throws Throwable {
         Path source = temporary.newFolder("shelf").toPath();
         Files.writeString(source.resolve("shelf.spp"), """
