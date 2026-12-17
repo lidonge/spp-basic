@@ -20,11 +20,13 @@ import org.junit.rules.TemporaryFolder;
 public class TsParityGapsTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
-    private Path emit(String fixture) throws Exception {
+    private Path emit(String fixture) throws Exception { return emit(fixture, "testing"); }
+
+    private Path emit(String fixture, String environment) throws Exception {
         var source = Path.of("src", "test", "resources", fixture).toAbsolutePath();
         var output = temporary.getRoot().toPath().resolve(fixture.replace('/', '-') + "-ts");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
-                "--out", output.toString(), "--environment", "testing"});
+                "--out", output.toString(), "--environment", environment});
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (url != null) run(output, url);
         return output;
@@ -52,6 +54,18 @@ public class TsParityGapsTest {
         String queries = Files.readString(emit("ngr-gaps/keyed-lock").resolve("src/queries.ts"));
         assertTrue(queries, queries.contains("$ordered") && queries.contains("forUpdate()")
                 && queries.contains("isIdentified($item)"));
+    }
+
+    /** A call with a body runs the body only if the check passes or the participant is identified. */
+    @Test public void scopedGuardsRunTheirBodyOnlyWhenThePrecedingCallPasses() throws Exception {
+        String code = service(emit("ts-scoped-guards", "develop"));
+        assertTrue(code, code.contains("let $passed = true;") && code.contains("if ($passed) {"));
+    }
+
+    /** An explicit APP write or read through a role view of a stored player reads and writes the player row. */
+    @Test public void projectedWritesAndReadsGoThroughTheRoleView() throws Exception {
+        String code = service(emit("spring-projected-writes", "develop"));
+        assertTrue(code, code.contains("repository.insertEntry(trx, item)") && code.contains("repository.deleteEntry(trx, item)"));
     }
 
     private void run(Path project, String url) throws Exception {

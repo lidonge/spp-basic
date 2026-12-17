@@ -1,0 +1,24 @@
+domain scoped;
+application scopedApp;
+test "Guard success executes its body" scenario guard {
+    request { command = { allowed = true; steps = 0 } }
+    expect accepted;
+    expect reply.command.steps == 2;
+}
+test "Guard failure skips its body and keeps running" scenario guard {
+    request { command = { allowed = false; steps = 0 } }
+    expect accepted;
+    expect reply.command.steps == 1;
+}
+test "A literal read key overrides the participant input" scenario readItem {
+    given Item "expected" { label = "stored" }
+    request { item = { id = "ignored" } }
+    expect accepted;
+    expect reply.item.id == "expected";
+    expect reply.item.label == "found";
+}
+test "An unidentified participant skips the guarded body" scenario readItem {
+    request { item = { id = "ignored" } }
+    expect accepted;
+    expect reply.item.label != "found";
+}
