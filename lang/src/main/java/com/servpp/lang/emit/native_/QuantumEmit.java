@@ -395,6 +395,49 @@ public final class QuantumEmit {
         };
     }
 
+    /** Bound SQL returns ordinary facts. Project the provider's separately stored balances by mapped key. */
+    static String queryBalances(SppService service, com.servpp.lang.models.app.QueryBindingRule rule, String root) {
+        var domain = service.getDeclaringDomain();
+        var role = rule.rowClass();
+        if (domain == null || role == null || !"mybatis".equals(rule.provider())) return "";
+        var plays = domain.getRuleBlock().getRolePlays().stream().filter(p -> p.role().equals(role.getName())).toList();
+        if (plays.size() != 1) return "";
+        var play = plays.getFirst();
+        var owner = domain.getProject().getDomain(play.providerDomain());
+        if (owner == null || !(owner.getSppClass(play.providerType()) instanceof SppClass player)) return "";
+        var fields = role.getSppFieldList().stream().filter(SppField::isQuantum)
+                .filter(f -> play.fields().containsKey(f.getName())).toList();
+        if (fields.isEmpty()) return "";
+        var keys = new ArrayList<String>();
+        for (String key : ParticipantRoleBindings.primaryKeys(owner, player)) {
+            var mapped = play.fields().entrySet().stream().filter(e -> key.equals(e.getValue())).toList();
+            if (mapped.size() != 1 || play.codeTables().containsKey(mapped.getFirst().getKey()))
+                throw new IllegalStateException("QUERY_QUANTUM_KEY: " + role.getName() + "." + key);
+            keys.add(read("$row", mapped.getFirst().getKey()));
+        }
+        if (keys.isEmpty()) throw new IllegalStateException("QUERY_QUANTUM_KEY: " + role.getName());
+        String rows = rule.member().isEmpty() ? root : read(root, rule.member());
+        String attributes = fields.stream().map(f -> "\"" + player.getName() + "." + play.fields().get(f.getName()) + "\"")
+                .collect(Collectors.joining(", "));
+        var java = new StringBuilder("\n        {\n");
+        java.append("            if (!(com.servpp.service.ngr.QuantumStores.current().getQuantumJournalStore() instanceof ")
+                .append("com.servpp.service.transaction.QuantumFactLedger $ledger)) throw new IllegalStateException(\"QUERY_QUANTUM_LEDGER_REQUIRED\");\n");
+        if (rule.collection()) java.append("            for (var $row : ").append(rows).append(") {\n");
+        else java.append("            var $row = ").append(rows).append(";\n")
+                .append("            if ($row != null && com.servpp.service.runtime.ParticipantIdentity.isIdentified($row)) {\n");
+        java.append("                var $id = ").append(CALL).append(".composite(").append(String.join(", ", keys)).append(");\n")
+                .append("                if ($id == null) throw new IllegalStateException(\"QUERY_QUANTUM_KEY_REQUIRED\");\n")
+                .append("                var $values = $ledger.findCurrentValues(java.util.List.of(").append(attributes).append("), $id);\n");
+        for (var field : fields) {
+            String value = "$values.get(\"" + player.getName() + "." + play.fields().get(field.getName()) + "\")";
+            java.append("                if (").append(value)
+                    .append(" == null) throw new IllegalStateException(\"QUANTUM_FACT_NOT_PROVISIONED\");\n");
+            java.append("                $row.set").append(cap(field.getName())).append("(")
+                    .append(fromDecimal(decimalType(field.getJavaType()), value)).append(");\n");
+        }
+        return java.append("            }\n        }\n").toString();
+    }
+
     private static String fromDecimal(String type, String value) {
         return switch (type) {
             case "Long" -> value + ".longValueExact()";

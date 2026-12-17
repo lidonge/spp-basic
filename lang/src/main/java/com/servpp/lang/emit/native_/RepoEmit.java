@@ -174,6 +174,7 @@ public final class RepoEmit {
                     .append(intercepted ? "$lease.repository()" : "$sppQueryRepository").append(", $sppQueryParameters, ")
                     .append(parameters.get(rule.argumentIndex()).getName()).append(", ")
                     .append(rule.collection()).append(", ").append(modelType(rule.rowClass())).append(".class);").append(i < rules.size() - 1 ? "\n" : "");
+            j.append(QuantumEmit.queryBalances(self, rule, parameters.get(rule.argumentIndex()).getName()));
         }
         if (intercepted) j.append("\n        }");
         return j.toString();

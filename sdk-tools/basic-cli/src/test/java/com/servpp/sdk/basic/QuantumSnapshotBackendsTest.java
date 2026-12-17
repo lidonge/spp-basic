@@ -86,6 +86,40 @@ public class QuantumSnapshotBackendsTest {
         assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
     }
 
+    @Test public void mybatisRoleArrayReadsThePlayersLedger() throws Throwable {
+        Path source = temporary.newFolder("mapped").toPath();
+        Files.copy(Path.of("src/test/resources/quantum-snapshot/snap.phy"), source.resolve("snap.phy"));
+        Files.writeString(source.resolve("mapped.spp"), """
+                domain snap;
+                Entity Account { String code; quantum long cash; }
+                Role Balance { String code; quantum long available; }
+                Contract Filter { String code; }
+                atomic query load(Filter, Balance[]);
+                readonly Scenario browse(Filter, Balance[]) { load; }
+                Scenario openAccount(Account, Filter) { transaction { insertAccount; } }
+                """);
+        Files.writeString(source.resolve("mapped.app"), """
+                domain snap;
+                application snapApp { environment testing { deploy snap; transactions { mode: LOCAL; resource: snapResource; } } }
+                tables entities { table ACCOUNT(Account) { primarykey(Account.code); } }
+                transactions { default at resource snapResource; }
+                play Balance by snap.Account { code = code; available = cash; }
+                scope { local { query balances using mybatis "balance.xml#list" load; } }
+                """);
+        Path suite = Files.writeString(source.resolve("mapped.spptest"), """
+                domain snap;
+                application snapApp;
+                test "ordinary SQL returns only the player key" scenario browse {
+                    given Account "A" { code = "A"; cash = 25 }
+                    request { filter = {code = "A"}; balances = [] }
+                    expect accepted;
+                    expect reply.balances[0].available == 25;
+                }
+                """);
+        var results = runNativeSuite(source, suite, "testing");
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
     @Test public void optionalAndAliasedPlayedEndpoints() throws Throwable {
         var results = runMove("""
                 origin.cash -> dest.cash : transfer.amount;

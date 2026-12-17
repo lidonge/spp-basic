@@ -241,3 +241,9 @@ The default is three retries after the initial attempt. Set the domain APP budge
 ```
 
 Spring MyBatis and TypeScript Nest reject explicit positive budgets at build time with their target-specific `TARGET_UNSUPPORTED` diagnostic. Without the annotation these targets retain their existing single-attempt behavior.
+
+### Played rows and explicit writes
+
+A local repository query returning a played collection uses the single mapped player's APP table and index. Declare predicates on stored columns. The provider APP can be loaded after the consumer. A declared `take ... as ... { mapsame; }` can supply a query's Reference input.
+
+For native MyBatis results with one APP player, select the entire player key under its mapped role property names. Generated code reads mapped quantum fields from the local JDBC ledger using that key. This path requires a ledger-backed journal and direct key mappings. An explicit persist service with no transaction modifier inherits the domain's `default at resource` even when no implicit CRUD service uses it. An unprovisioned ledger value raises `QUANTUM_FACT_NOT_PROVISIONED`.

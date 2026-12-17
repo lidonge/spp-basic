@@ -1,0 +1,5 @@
+<mapper namespace="balances">
+    <select id="list" resultType="result">
+        SELECT code FROM ACCOUNT WHERE code = #{filter.code}
+    </select>
+</mapper>

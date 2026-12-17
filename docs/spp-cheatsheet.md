@@ -238,6 +238,12 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | scenario `view` next to `Role View` | names differing only in first-letter case clash: rename |
 | aggregate as calculate over found rows | `atomic query` + APP `query .. using mybatis` |
 
+### Native played queries
+
+- A local repository returning a role array uses its mapped player's indexed table. A declared `take` can supply a cross-domain query Reference.
+- For MyBatis, select every directly mapped player key. The generated query fills mapped quantum fields from the ledger for a single APP player.
+- A persist-only domain can use `transactions { default at resource records; }`. See [query and persist](app-query-and-persist.md).
+
 ### Native optimistic writes
 
 APP `@optimisticRetry(retries="3") { }` sets the retries after a rolled-back serial read/compute/write conflict (three by default, zero disables replay). Map exhaustion with `@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }`. See [query and persist](app-query-and-persist.md) for scope and target support.
