@@ -1435,8 +1435,7 @@ public final class BusinessCalculationValidator {
         if (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update
                 || service.getDeclaredJavaStatements() == null) return false;
         var probe = new BusinessCalculationValidator(service);
-        if (!probe.hostedPushGroupMember() && !"warning".equals(System.getProperty("spp.rule.QUANTUM_UPDATE_STATEMENT")))
-            return false;
+        if (!probe.hostedPushGroupMember() && strictQuantumUpdates()) return false;
         probe.detected = 0;
         probe.quantumUpdateStatements(service.getDeclaredJavaStatements());
         return probe.detected > 0;
@@ -1456,9 +1455,21 @@ public final class BusinessCalculationValidator {
                 + " (a calculate or update after the quantum update). Run spp-basic explain QUANTUM_UPDATE_STATEMENT.");
     }
 
+    /**
+     * A-534/A-536: until every corpus member is migrated, QUANTUM_UPDATE_STATEMENT is a migration warning by default
+     * (the body keeps its legacy running reads); -Dspp.rule.QUANTUM_UPDATE_STATEMENT=error makes it a compile error.
+     */
+    static boolean strictQuantumUpdates() {
+        return "error".equals(System.getProperty("spp.rule.QUANTUM_UPDATE_STATEMENT"));
+    }
+
     private void rule(String rule, String location, String message) {
         String diagnostic = location + " [" + rule + "] " + message;
-        if ((rule.equals("require-enum") || rule.equals("P0-a") || rule.equals("QUANTUM_UPDATE_STATEMENT"))
+        if (rule.equals("QUANTUM_UPDATE_STATEMENT") && !strictQuantumUpdates()) {
+            if (migrationWarnings != null) migrationWarnings.add(diagnostic);
+            return;
+        }
+        if ((rule.equals("require-enum") || rule.equals("P0-a"))
                 && "warning".equals(System.getProperty("spp.rule." + rule))) {
             if (migrationWarnings != null) migrationWarnings.add(diagnostic);
         } else {

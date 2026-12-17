@@ -40,6 +40,7 @@ quantum update release(Order, Report) {
 }
 ```
 
-Members of an APP `push group` (the QService-hosted matcher round) are still accepted with a migration warning
-until that matcher is migrated. For a staged migration, `-Dspp.rule.QUANTUM_UPDATE_STATEMENT=warning` reports the
-rule as a warning.
+Until every program in the corpus is migrated the rule is reported as a migration warning, and such a body keeps
+the legacy running reads (every read sees the snapshot only once the body holds transfers only).
+`-Dspp.rule.QUANTUM_UPDATE_STATEMENT=error` makes it a compile error. Members of an APP `push group` (the
+QService-hosted matcher round) stay a warning in both modes until that matcher is migrated.

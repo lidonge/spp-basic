@@ -67,7 +67,7 @@ public class TsCommunityGapsEmitTest {
         }
     }
 
-    @Test public void aFactWriteInAQuantumUpdateIsRefusedOnEveryTarget() throws Exception {
+    @Test public void generalStatementsInAQuantumUpdateFailWithTheDocumentedMessage() throws Exception {
         Path source = temporary.newFolder("general-statements").toPath();
         Path original = Path.of("src", "test", "resources", "ts-quantum-loops").toAbsolutePath();
         for (String name : new String[]{"carry.app", "carry.phy", "carry.spp"}) {
@@ -82,10 +82,10 @@ public class TsCommunityGapsEmitTest {
                         "--out", temporary.getRoot().toPath().resolve("general-" + target).toString()});
                 fail("A general statement in a quantum update must be rejected on " + target);
             } catch (Exception expected) {
-                // A-534: a write that is not a transfer is refused by the language
-                // (QUANTUM_UPDATE_STATEMENT) before any emitter runs, on every target.
                 String message = String.valueOf(expected.getMessage());
-                assertTrue(target + ": " + message, message.contains("Check local compiler diagnostics"));
+                assertTrue(target + ": " + message, message.contains("spendEnergy"));
+                assertTrue(target + ": " + message, message.contains("use the native target"));
+                assertTrue(target + ": " + message, message.contains("docs/design/emit-typescript-nest.md"));
             }
         }
     }

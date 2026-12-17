@@ -18,7 +18,6 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class TwoBooksRuntimeTest {
-    @org.junit.ClassRule public static final MatcherMigrationPending A534_MATCHER_PENDING = new MatcherMigrationPending();
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void compilesAndRunsTwoBooksOnTheGenericRuntime() throws Exception { run("memory"); }

@@ -38,7 +38,8 @@ entry.
 A `quantum update` is one command. It holds only transfers, the control flow that selects them (for-each, `if`,
 `switch`, `break`, `continue`, picks), block-local variables and `new` rows that are transfer endpoints; any other
 statement (a write to a request, report or entity fact, an appended line, a row no transfer reaches, a call) is
-`QUANTUM_UPDATE_STATEMENT` (decision A-534): compute such facts in a calculate before the transaction or after the
+`QUANTUM_UPDATE_STATEMENT` (decision A-534; a migration warning until the corpus is migrated, a compile error with
+`-Dspp.rule.QUANTUM_UPDATE_STATEMENT=error`): compute such facts in a calculate before the transaction or after the
 update. Every read in the body (amount, condition, block-local initialiser) sees the balance the position held when the
 command started, whatever the statement order; block-local variables read their own running value: an earlier transfer of the same update does not change what a later
 statement reads, because the legs of the command net as one group and the bounds are checked once on that net result

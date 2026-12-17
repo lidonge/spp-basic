@@ -34,7 +34,6 @@ import static com.servpp.calc.CalcTree.*;
 import static org.junit.Assert.*;
 
 public class PushdownCompilerTest {
-    @org.junit.ClassRule public static final MatcherMigrationPending A534_MATCHER_PENDING = new MatcherMigrationPending();
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
     private static final String LOOP = "for (Cell cell : cells) { break; }";

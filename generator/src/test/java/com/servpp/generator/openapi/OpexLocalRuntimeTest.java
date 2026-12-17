@@ -31,7 +31,6 @@ import static java.math.BigDecimal.ZERO;
 import static org.junit.Assert.*;
 
 public class OpexLocalRuntimeTest {
-    @org.junit.ClassRule public static final MatcherMigrationPending A534_MATCHER_PENDING = new MatcherMigrationPending();
     private static final String JDBC = "jdbc:h2:mem:opex_local;DB_CLOSE_DELAY=-1";
     private static final String MODEL = "generated.opex.model.";
     @Rule public TemporaryFolder temporary = new TemporaryFolder();

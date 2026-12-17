@@ -48,6 +48,24 @@ public class QuantumUpdateStatementTest {
     }
 
     @Test public void rejectsEveryOtherStatement() throws Exception {
+        String previous = System.setProperty("spp.rule.QUANTUM_UPDATE_STATEMENT", "error");
+        try {
+            rejectsEveryOtherStatementWhenStrict();
+        } finally {
+            if (previous == null) System.clearProperty("spp.rule.QUANTUM_UPDATE_STATEMENT");
+            else System.setProperty("spp.rule.QUANTUM_UPDATE_STATEMENT", previous);
+        }
+    }
+
+    /** Default (until the corpus is migrated): the same statements are a migration warning, not an error. */
+    @Test public void defaultSeverityIsAMigrationWarning() throws Exception {
+        var domain = compile("quantum update work(Account a, Account b, Outcome outcome) { a.cash -> b.cash : 1; outcome.status = Status.OK; }");
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("QUANTUM_UPDATE_STATEMENT")));
+        assertTrue(domain.migrationWarnings().stream().anyMatch(w -> w.contains("[QUANTUM_UPDATE_STATEMENT]")));
+    }
+
+    private void rejectsEveryOtherStatementWhenStrict() throws Exception {
         for (String statement : List.of(
                 "outcome.status = Status.OK;",                 // report write
                 "outcome.moved += 1;",                         // report accumulation
