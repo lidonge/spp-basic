@@ -508,6 +508,9 @@ final class SpringDomainEmitter {
         if (scope == null) return;
         for (var number : scope.getBusinessNumbers()) {
             var target = number.target();
+            if (needsExplicitPersistence(service) && scope.getPersistenceRules().stream().anyMatch(rule ->
+                    rule.argumentIndex() == target.argumentIndex() && rule.objectType().equals(target.getObjectType())
+                    && "insert".equals(rule.operation()))) continue;
             var model = service.getImplicitCrudTarget();
             var parameters = service.getServiceBody().getSppLocalVarList();
             var field = model == null ? null : model.getField(target.getObjectIdPath());
@@ -3049,7 +3052,7 @@ final class SpringDomainEmitter {
         String detail = "explicit APP persistence rule on " + service.getFuncName();
         if (service.hasBusinessImplementation() || service.hasLocalServiceBinding()
                 || service.getServiceType() != update || !scope.isLocal() || scope.isAsync()
-                || !scope.getPersistenceVersions().isEmpty() || !scope.getBusinessNumbers().isEmpty()
+                || !scope.getPersistenceVersions().isEmpty()
                 || !service.getOwnedRoleWrites().isEmpty())
             throw unsupported(detail + " with a business body, delegated storage or custom versioning");
         var formals = service.getServiceBody().getSppLocalVarList();
@@ -3117,6 +3120,13 @@ final class SpringDomainEmitter {
             var adapter = call.getSharedPlayerBindings().get(write.argument());
             String target = write.projection() == null && adapter == null ? source
                     : emitPersistenceProjection(row, callee, write, adapter, (SppClass) actual.getType(), source);
+            if ("insert".equals(write.operation())) {
+                for (var number : callee.getScopeItem().getBusinessNumbers()) {
+                    if (number.target().argumentIndex() != write.argument()) continue;
+                    if (!source.equals(target)) throw unsupported("projected APP business number on " + callee.getFuncName());
+                    emitNumber(row, write.table(), target, number);
+                }
+            }
             for (var column : write.table().keys()) {
                 String key = getter(target, column);
                 String effective = canonicalKey(write.table(), column, key);
@@ -3260,6 +3270,15 @@ final class SpringDomainEmitter {
         line(java, depth, "}");
     }
 
+    private void emitNumber(StringBuilder java, Table table, String argument,
+                            com.servpp.lang.models.app.ScopeItem.BusinessNumber number) throws CompilationException {
+        var column = table.column(number.target().getObjectIdPath());
+        if (column == null || !"String".equals(javaType(column.field())) || column.property().contains("."))
+            throw unsupported("unmapped APP business number " + number.target().objectPath());
+        line(java, 2, argument + ".set" + upper(column.property()) + "(NumberService.assign("
+                + getter(argument, column) + ", " + quote(number.prefix()) + "));");
+    }
+
     private void emitCrudRow(StringBuilder java, SppService callee, String writable, Table table, String argument,
                              boolean recordInsertRevision) throws CompilationException {
         emitCrudRow(java, callee, writable, table, argument, recordInsertRevision,
@@ -3287,16 +3306,8 @@ final class SpringDomainEmitter {
             throw unsupported("update with no ordinary fields in " + callee.getFuncName());
         if ("delete".equals(operation) && table.hasQuantum())
             throw unsupported("deletion of a row containing quantum balances on " + callee.getFuncName());
-        if ("insert".equals(operation) && callee.getScopeItem() != null) {
-            for (var number : callee.getScopeItem().getBusinessNumbers()) {
-                var column = table.column(number.target().getObjectIdPath());
-                if (column == null)
-                    throw unsupported("unmapped APP business number " + number.target().objectPath());
-                String property = upper(column.property());
-                line(java, 2, argument + ".set" + property + "(NumberService.assign("
-                        + getter(argument, column) + ", " + quote(number.prefix()) + "));");
-            }
-        }
+        if ("insert".equals(operation) && callee.isImplicitParticipantCrud() && callee.getScopeItem() != null)
+            for (var number : callee.getScopeItem().getBusinessNumbers()) emitNumber(java, table, argument, number);
         if ("update".equals(operation)) emitOptimisticCheck(java, table, argument, key);
         if (table.relationships() != null) {
             if ("insert".equals(operation)) {

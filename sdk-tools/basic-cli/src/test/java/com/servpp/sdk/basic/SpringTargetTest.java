@@ -15,6 +15,42 @@ import static org.junit.Assert.*;
 public class SpringTargetTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void explicitNumberedInsertAssignsBeforeKeyValidation() throws Exception {
+        Path source = temporary.newFolder("tickets").toPath();
+        Files.writeString(source.resolve("tickets.phy"), """
+                domain transfercase;
+                phy {
+                    repository records { adapter jdbcObjectRepository; config default = true;
+                        config datasourceUrl = "jdbc:h2:mem:tickets"; config driverClassName = "org.h2.Driver"; }
+                    backend ticketDb { adapter localJdbc; at localDatabase; repository records;
+                        config datasourceUrl = "jdbc:h2:mem:tickets"; config driverClassName = "org.h2.Driver"; }
+                }
+                """);
+        Files.writeString(source.resolve("tickets.spp"), """
+                domain transfercase;
+                Entity Ticket { business("Ticket number") String code; String title; }
+                Contract Order { String title; }
+                atomic update issue(Ticket);
+                Scenario register(Ticket, Order) { transaction { issue; } }
+                """);
+        Files.writeString(source.resolve("tickets.app"), """
+                domain transfercase;
+                application transferApp { environment develop { deploy transfercase; transactions { mode: LOCAL; resource: localDatabase; } } }
+                tables entities { table TICKETS(Ticket) { primarykey(Ticket.code); } }
+                transactions { default at resource localDatabase; }
+                scope { local { persist ticket insert keys (code) number(ticket.code, "TK") issue; } }
+                web { expose register; }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("tickets-out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()});
+        try (var files = Files.walk(output)) {
+            var service = files.filter(file -> file.toString().endsWith("RegisterWrites.java")).findFirst().orElseThrow();
+            String code = Files.readString(service);
+            int assign = code.indexOf("NumberService.assign(");
+            assertTrue(code, assign >= 0 && assign < code.indexOf("PERSISTENCE_MISSING_KEY"));
+        }
+    }
+
     @Test public void emitsStandaloneServiceMapperAndTranslatedSuite() throws Exception {
         Path source = temporary.newFolder("source").toPath();
         for (String name : List.of("transfercase.spp", "transfercase.app", "transfercase.phy", "transfer.spptest")) {
