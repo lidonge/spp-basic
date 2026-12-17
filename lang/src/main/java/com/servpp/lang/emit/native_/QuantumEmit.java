@@ -530,7 +530,7 @@ public final class QuantumEmit {
         java.append("        final ").append(CALL).append(" $q = ").append(CALL).append(".open();\n");
         java.append(dynamicPrologue(s, plan));
         java.append("        $q.envelope($body);\n");
-        if (!plan.aggregate() && plan.transfers()) java.append("        $q.requireApplied();\n");
+        if (!plan.aggregate() && plan.transfers()) java.append("        if (!$q.hasAppliedTransfer()) return;\n");
         java.append("        $q.bookPositions();\n        $q.conserve();\n    }\n");
         return java.toString();
     }
@@ -627,10 +627,9 @@ public final class QuantumEmit {
                 if (statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.capturesLocal())
                     java.append("        ").append(renderer.statement(require)).append("\n");
         }
+        if (!plan.aggregate() && plan.transfers()) java.append("        if (!$q.hasAppliedTransfer()) return;\n");
         if (plan.dynamic()) return java.toString()
-                + (plan.aggregate() || !plan.transfers() ? "" : "        $q.requireApplied();\n")
                 + "        $q.bookPositions();\n        $q.conserve();\n";
-        if (plan.transfers()) java.append("        $q.requireApplied();\n");
         for (var position : plan.positions())
             java.append("        $q.book(\"").append(position.group()).append("\", ").append(position.attr()).append(", ").append(position.id())
                     .append(", ").append(position.variable()).append(", \"").append(position.property()).append("\", ").append(position.before())

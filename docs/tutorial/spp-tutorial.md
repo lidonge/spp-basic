@@ -768,8 +768,8 @@ local copy, an element of a local collection or of a collection that is a fact
 of another participant is refused with `SPP_QUANTUM_LOOP_ENDPOINT`. Run
 `spp-basic explain` with that code, or with
 `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED` or `QUANTUM_BOUND_REJECTED`,
-to read the rule and an example. An empty slip applies no transfer and is
-rejected. A boolean fact that nothing set is `false` in a generated model.
+to read the rule and an example. An empty slip completes without moving funds or
+creating a transfer journal entry. A boolean fact that nothing set is `false` in a generated model.
 
 #### One update, one snapshot
 

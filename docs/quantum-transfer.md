@@ -47,6 +47,11 @@ statement reads, because the legs of the command net as one group and the bounds
 moves the old `b.cash` into `a.hold`, and `b.cash` ends at its old value plus 10 minus its old value. To use the result of a
 transfer, read it after the update. This is the intended semantics, not a limitation to work around.
 
+A command can reach the end without executing a transfer. For example, an empty
+input or a false guard can skip every leg. The net change is zero. The native
+generator skips the empty booking and the scenario can continue. An independent
+failed check still rejects the command.
+
 A native top-level `check(...)` can refer to a local declared earlier in the
 update. Its threshold stays in scope when the generated code evaluates the
 constraint after applying staged transfers and before booking.

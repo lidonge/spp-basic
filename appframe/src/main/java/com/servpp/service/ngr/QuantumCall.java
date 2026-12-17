@@ -315,7 +315,10 @@ public final class QuantumCall {
     /** A transfer of the body ran. */
     public void applied() { applied = true; }
 
-    /** A quantum update whose body ran no transfer moved nothing it declared: rejected. */
+    /** Generated updates can skip journal entries when no transfer branch ran. */
+    public boolean hasAppliedTransfer() { return applied; }
+
+    /** Explicit assertion for callers that require movement. */
     public void requireApplied() {
         if (!applied) throw rejection("QUANTUM_TRANSFER_NOT_APPLIED");
     }

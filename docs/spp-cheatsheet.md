@@ -168,6 +168,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - Keep the transaction short. Compute inputs before entering it. On each path through a transaction, a `calculate` may run only after the last
   `quantum update` (`CALC_BEFORE_QUANTUM` warns by default and becomes an error with `-Dspp.rule.CALC_BEFORE_QUANTUM=error`). Checks and query reads may precede the update. For example,
   `price; transaction { move bounds { origin.cash: [0, null]; }; summarize; }` prepares the amount outside and calculates the summary inside.
+- A guard or empty loop can skip every transfer. A native update then makes no booking. An independent failed check still rejects the command.
 - A native top-level `check(...)` in a quantum update can use a local threshold computed in the body. It sees the final balances before booking.
 - Multi-leg = several transfers, one per line (see the domain above). There is no multi-leg syntax.
 - **A quantum update holds only transfers, the control flow that selects them (for-each, if, switch, break, continue, picks), block-local variables and `new` rows that are transfer endpoints** (A-534). Writing a request/report/entity fact, appending a line, a `new` row no transfer reaches or a call there is `QUANTUM_UPDATE_STATEMENT`: compute those facts in a calculate before the transaction or after the update. (A migration warning until the corpus is migrated, with legacy running reads for such a body; `-Dspp.rule.QUANTUM_UPDATE_STATEMENT=error` makes it an error.)

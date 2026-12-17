@@ -28,6 +28,26 @@ public class QuantumSnapshotBackendsTest {
     @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void skippingAllTransfersIsConserved() throws Throwable {
+        var results = runMove("""
+                if (transfer.amount > 0) {
+                    origin.cash -> dest.cash : transfer.amount;
+                    origin.cash -> third.cash : 1;
+                }
+                """, """
+                test "nothing selected" scenario move {
+                    given Account "A" { code = "A"; cash = 20 }
+                    given Account "B" { code = "B"; cash = 0 }
+                    given Account "C" { code = "C"; cash = 0 }
+                    request { origin = {code = "A"}; dest = {code = "B"}; third = {code = "C"}; transfer = {amount = 0} }
+                    expect accepted;
+                    expect Account "A".cash == 20;
+                    expect journal count 0;
+                }
+                """);
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
     private java.util.Map<String, String> runMove(String body, String tests) throws Throwable {
         Path source = temporary.newFolder("moves").toPath();
         var storage = Path.of("src/test/resources/quantum-snapshot");
