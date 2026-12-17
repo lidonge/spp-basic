@@ -1,0 +1,9 @@
+domain pool;
+phy { environment develop {
+    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:p;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; config table = "records"; }
+    backend poolDb { adapter localJdbc; at poolResource; repository records; quantumStore q;
+        config datasourceUrl = "jdbc:h2:mem:p;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; }
+    quantumStore q { adapter jdbcQuantum; config datasourceUrl = "jdbc:h2:mem:p;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver";
+        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore"; config journalTable = "journal"; config valueTable = "vals"; }
+} }
