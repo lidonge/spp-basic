@@ -1,0 +1,20 @@
+domain ledger;
+application basicLedger;
+test "skipped transfer to an unfound role; take mapping of a quantum field" scenario transferCash {
+    given Account "A" { code = "A"; cash = 10; limit = 7 }
+    given Account "B" { code = "B"; cash = 0; limit = 0 }
+    request transferCash { transfer = { from = "A"; to = "B"; amount = 3; more = 0 } }
+    expect accepted;
+    expect Account "B".cash == 3;
+    request showAccount { account = { code = "A" } }
+    expect reply.view.limit == 7;
+    expect reply.view.cash == 7;
+}
+
+test "skipped transfer to a role whose key is unknown" scenario transferCash {
+    given Account "A" { code = "A"; cash = 10; limit = 7 }
+    given Account "B" { code = "B"; cash = 0; limit = 0 }
+    request transferCash { transfer = { from = "A"; to = "B"; other = "NOBODY"; amount = 3; more = 0 } }
+    expect accepted;
+    expect Account "B".cash == 3;
+}

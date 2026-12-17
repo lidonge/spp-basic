@@ -547,7 +547,7 @@ final class TsExpressions {
         for (var entry : fields.entrySet()) {
             var to = target.getField(entry.getKey());
             var from = source.getField(entry.getValue());
-            if (to == null || from == null || to.isQuantum() || from.isQuantum()
+            if (to == null || from == null || to.isQuantum()
                     || to.getArrayDimension() != from.getArrayDimension()
                     || !to.getType().getName().equals(from.getType().getName()))
                 throw unsupported("converted take projection fact " + entry.getKey());

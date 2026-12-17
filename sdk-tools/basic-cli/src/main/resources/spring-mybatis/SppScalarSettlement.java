@@ -30,10 +30,13 @@ public final class SppScalarSettlement {
         private BigDecimal balance;
         private BigDecimal movement = BigDecimal.ZERO;
         private boolean used;
+        private boolean active;
+        private final boolean identified;
 
         private Position(Key key, int scale, Bounds bounds, Supplier<BigDecimal> lock,
                          BiFunction<BigDecimal, Bounds, Integer> debit, BiFunction<BigDecimal, Bounds, Integer> credit,
-                         Consumer<BigDecimal> hydrate) {
+                         Consumer<BigDecimal> hydrate, boolean identified) {
+            this.identified = identified;
             this.key = key;
             this.scale = scale;
             this.bounds = bounds;
@@ -66,9 +69,9 @@ public final class SppScalarSettlement {
     public Position include(String table, Object key, String attribute, int scale, Bounds bounds,
                             Supplier<BigDecimal> lock, BiFunction<BigDecimal, Bounds, Integer> debit,
                             BiFunction<BigDecimal, Bounds, Integer> credit, Consumer<BigDecimal> hydrate) {
-        if (key == null) throw BusinessException.executionFailure("QUANTUM_IDENTITY_REQUIRED");
-        var identity = new Key(table, key, attribute);
-        var position = new Position(identity, scale, bounds, lock, debit, credit, hydrate);
+        // A missing identity is an error only for a transfer that executes (see use): a skipped one needs no player.
+        var identity = new Key(table, key == null ? new Object() : key, attribute);
+        var position = new Position(identity, scale, bounds, lock, debit, credit, hydrate, key != null);
         if (positions.putIfAbsent(identity, position) != null)
             throw BusinessException.executionFailure("QUANTUM_DUPLICATE_POSITION");
         return position;
@@ -80,12 +83,29 @@ public final class SppScalarSettlement {
         if (key == null) throw BusinessException.executionFailure("QUANTUM_IDENTITY_REQUIRED");
         var identity = new Key(table, key, attribute);
         var position = positions.computeIfAbsent(identity,
-                unused -> new Position(identity, scale, bounds, lock, debit, credit, hydrate));
+                unused -> new Position(identity, scale, bounds, lock, debit, credit, hydrate, true));
+        position.active = true;
         if (!position.bounds.equals(bounds))
             throw BusinessException.executionFailure("QUANTUM_DUPLICATE_POSITION");
         if (position.memberHydrators == null) position.memberHydrators = new IdentityHashMap<>();
         position.memberHydrators.putIfAbsent(member, hydrate);
         return position;
+    }
+
+    /** Marks the positions of a transfer that will execute: they need an identity, and only they are locked. */
+    public void use(Position... used) {
+        for (var position : used) {
+            if (!position.identified) throw BusinessException.executionFailure("QUANTUM_IDENTITY_REQUIRED");
+            position.active = true;
+        }
+    }
+
+    /**
+     * Marks the positions of a transfer whose guard reads a balance and so is decided after the lock; one without
+     * an identity stays unlocked and rejects the transfer if it does execute.
+     */
+    public void useIfIdentified(Position... used) {
+        for (var position : used) if (position.identified) position.active = true;
     }
 
     public void lock() {
@@ -98,6 +118,7 @@ public final class SppScalarSettlement {
 
     public void stage(Position source, Position destination, BigDecimal amount, Consumer<BigDecimal> append) {
         if (amount == null || amount.signum() < 0) throw new BusinessException("QUANTUM_TRANSFER_INVALID_AMOUNT");
+        if (!source.active || !destination.active) throw BusinessException.executionFailure("QUANTUM_IDENTITY_REQUIRED");
         if (source == destination)
             throw BusinessException.executionFailure("QUANTUM_SELF_TRANSFER");
         var exact = amount.setScale(source.scale, RoundingMode.UNNECESSARY);
@@ -141,7 +162,7 @@ public final class SppScalarSettlement {
     }
 
     private List<Position> ordered() {
-        return positions.values().stream().sorted(Comparator.comparing((Position value) -> value.key.table())
+        return positions.values().stream().filter(value -> value.active).sorted(Comparator.comparing((Position value) -> value.key.table())
                 .thenComparing(value -> value.key.row(), SppScalarSettlement::compareKeys)
                 .thenComparing(value -> value.key.attribute())).toList();
     }

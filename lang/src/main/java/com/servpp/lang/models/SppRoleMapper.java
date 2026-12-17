@@ -75,7 +75,7 @@ public class SppRoleMapper extends SppService{
             String sourceName = mapping instanceof SppRoleField renamed ? renamed.getEntityName()
                     : isMapSame() || isTakeAll() ? target.getName() : null;
             SppField origin = sourceName == null ? null : source.getField(sourceName);
-            if (origin != null && !origin.isQuantum() && target.getType().getName().equals(origin.getType().getName())
+            if (origin != null && target.getType().getName().equals(origin.getType().getName())
                     && target.getArrayDimension() == origin.getArrayDimension()) result.put(target, origin);
         }
         return result;
