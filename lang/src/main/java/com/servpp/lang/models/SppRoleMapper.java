@@ -103,6 +103,27 @@ public class SppRoleMapper extends SppService{
                 && !mapped.contains(field) && !hasExpression(field.getName())).map(SppField::getName).toList();
     }
 
+    /**
+     * Quantum facts of the target role this take would map by name (mapsame/takeall) or explicitly from a source fact.
+     * A value projection never copies them: a quantum fact of a role is a position of the role player itself.
+     * Returns "Source.fact -> Role.fact" descriptions, empty when nothing is lost.
+     */
+    public List<String> quantumTargetsNotMapped() {
+        SppClass source = valueSource();
+        if (source == null) return List.of();
+        var lost = new ArrayList<String>();
+        for (SppField target : role.getSppFieldList()) {
+            if (!target.isQuantum() || target.isSyntheticRolePerformer()) continue;
+            var mapping = getField(target.getName());
+            String sourceName = mapping instanceof SppRoleField renamed ? renamed.getEntityName()
+                    : isMapSame() || isTakeAll() ? target.getName() : null;
+            SppField origin = sourceName == null ? null : source.getField(sourceName);
+            if (origin != null && (mapping != null || origin.isQuantum()))
+                lost.add(source.getName() + "." + origin.getName() + " onto " + role.getName() + "." + target.getName());
+        }
+        return lost;
+    }
+
     List<String> validateExpressions(SppDomain domain) {
         setDeclaringDomain(domain);
         if (expressions.isEmpty()) return List.of();

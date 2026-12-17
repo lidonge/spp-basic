@@ -152,7 +152,8 @@ public class NgrCompletenessGapsTest {
         String spring = build("result-key", "spring-mybatis");
         String ts = build("result-key", "ts-nest");
         assertTrue(spring, spring.startsWith("SPRING_TARGET_UNSUPPORTED") && spring.contains("role lookup on findReadLink"));
-        assertTrue(ts, ts.startsWith("TS_TARGET_UNSUPPORTED") && ts.contains("role lookup"));
+        // A composite-key player is no longer the limit; the mapped lookup by a constant result column still is.
+        assertTrue(ts, ts.startsWith("TS_TARGET_UNSUPPORTED") && ts.contains("reportLinks"));
     }
 
     /**

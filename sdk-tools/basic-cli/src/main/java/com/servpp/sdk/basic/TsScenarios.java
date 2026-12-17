@@ -989,10 +989,14 @@ final class TsScenarios {
         var table = formal != null && formal.getArrayDimension() == 0 && formal.getType() instanceof SppClass model
                 ? repository.playerTable(model) : null;
         var column = table == null ? null : table.column(path[1]);
-        if (column == null || !column.field().isQuantum() || table.keys().size() != 1)
+        if (column == null || !column.field().isQuantum())
             throw unsupported("transfer endpoint " + reference.getValue() + " in " + service.getFuncName());
+        // A composite key is named as the transfer journal names it (see compositeKey in settlement.ts).
+        var parts = new ArrayList<String>();
+        for (var part : table.keys()) parts.add(TsRepository.fact(variable(path[0]), part.property()));
+        String key = parts.size() == 1 ? "String(" + parts.getFirst() + ")" : "compositeKey([" + String.join(", ", parts) + "])";
         ts.append(side).append(": ").append(quote(table.model().getName() + "." + column.property())).append(", ")
-                .append(side).append("Key: String(").append(TsRepository.fact(variable(path[0]), table.key().property())).append(")");
+                .append(side).append("Key: ").append(key);
     }
 
     private void registerRule(SppService rule) throws CompilationException {
@@ -1238,11 +1242,13 @@ final class TsScenarios {
 
     String rules() {
         String fakes = roles.providerFakes() ? "import { applyProviderFake } from '../../provider-fakes';\n" : "";
+        String body = String.join("", rules.values());
+        if (body.contains("compositeKey(")) fakes += "import { compositeKey } from './settlement';\n";
         return fakes + providerImports(ruleProviderImports) + EXPRESSION_IMPORTS + """
                 import * as model from './model';
                 import { Rejection } from './problem';
 
-                """ + String.join("", rules.values());
+                """ + body;
     }
 
     ResourceRoutes.FieldUse fieldUsage(SppServiceCall call, String participant, String field)
