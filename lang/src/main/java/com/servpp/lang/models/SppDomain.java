@@ -5560,10 +5560,16 @@ public class SppDomain {
         }
     }
 
+    private final List<Runnable> pendingRoleQueries = new ArrayList<>();
+
+    public void deferRoleQuery(Runnable resolve) { pendingRoleQueries.add(resolve); }
+
     /** Materialize standard bindings after all APP/PHY sources have been parsed. */
     public List<String> prepareDefaultParticipantBindings() {
         prepareImplicitParticipantServices();
         List<String> errors = bindDefaultLocalServices();
+        pendingRoleQueries.forEach(Runnable::run);
+        pendingRoleQueries.clear();
         // Explicit persist services also participate in the APP transaction policy.
         if ("AT".equals(ruleBlock.getDefaultUpdateMode())) {
             for (var local : ruleBlock.getAppScope().getScopelist()) if (local.isLocal()) {
@@ -9365,6 +9371,13 @@ public class SppDomain {
                                                    List<String> errors) {
         SppCompilationUnit targetType = mapsOfClass.get(rule.getObjectType());
         if (targetType != null && targetType.getType() == IConstance.CompilationUnitType.reference) {
+            // A played result may name the same external entity as a local Reference stub.
+            var result = service.getServiceBody().getQualifieField(rule.responseMethodName());
+            if (result != null && result.getType() instanceof SppClass role
+                    && role.getType() == IConstance.CompilationUnitType.role
+                    && SharedPlayerBinding.player(this, role) instanceof SppClass player
+                    && player.getType() == IConstance.CompilationUnitType.entity
+                    && player.getName().equals(rule.getObjectType())) return;
             errors.add("Repository hydration service " + service.getFuncName()
                     + " targets Reference " + rule.getObjectType()
                     + "; declare it in remote scope and bind a PHY remote adapter instead of local repository.");
@@ -10424,10 +10437,9 @@ public class SppDomain {
                 continue;
             }
             if (target.getType() == null || !rule.getObjectType().equals(target.getType().getName())) {
-                var stored = getSppClass(rule.getObjectType());
-                var projection = stored instanceof SppClass player && target.getType() instanceof SppClass role
-                        && SharedPlayerBinding.player(this, role) == player
-                        ? SharedPlayerBinding.resolve(this, player, role) : null;
+                var stored = target.getType() instanceof SppClass view ? SharedPlayerBinding.player(this, view) : null;
+                var projection = stored != null && stored.getName().equals(rule.getObjectType()) && target.getType() instanceof SppClass role
+                        ? SharedPlayerBinding.resolve(this, stored, role) : null;
                 if (projection == null) {
                     errors.add("Repository query target " + rule.responseMethodName() + " must have participant type "
                             + rule.getObjectType() + " or be a mapped role of that participant.");

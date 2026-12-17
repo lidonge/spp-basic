@@ -41,4 +41,24 @@ public class ExplicitStorageTest {
         assertTrue(errors.toString(), errors.isEmpty());
         assertEquals("inventory", ((SppService)domain.getSppClass("Save")).getScopeItem().getResourceId());
     }
+
+    @Test public void playedRowsUseProviderIndexEvenWhenOwnerAppIsParsedLast() throws Exception {
+        compile("domain stock; Entity Item { business(\"SKU\") String sku; long qty; }", ".spp");
+        compile("domain kiosk; Role Line { String sku; long qty; } Contract Filter { String sku; } "
+                + "atomic query listItems(Filter filter, Line[] lines);", ".spp");
+        compile("""
+                domain kiosk;
+                play Line by stock.Item { sku = sku; qty = qty; }
+                scope { local { repository lines where (sku == filter.sku) using records listItems; } }
+                phy { repository records { adapter jdbcObjectRepository; config default = true;
+                    config datasourceUrl = "jdbc:h2:mem:stock"; config driverClassName = "org.h2.Driver"; } }
+                """, ".app");
+        compile("domain stock; tables entities { table ITEMS(Item) { primarykey(Item.sku); } }", ".app");
+        var domain = project.getDomain("kiosk");
+        var errors = domain.validateAppDeclarations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var service = (SppService)domain.getSppClass("ListItems");
+        assertEquals("Item", service.getRepositoryResultProjection("lines").source().getName());
+        assertTrue(service.getObjectSnapshotRulesMethod().contains("Item"));
+    }
 }
