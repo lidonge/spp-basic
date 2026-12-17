@@ -333,7 +333,9 @@ scope {
 The `entry` parameter supplies the value of `entry.code`. APP compares it with
 the table's `code` column and populates the same participant from `records`.
 A list query names a collection result and can use a leading index prefix,
-an ascending range, or scalar membership. See the [APP repository guide](../app-query-and-persist.md).
+an ascending range, or scalar membership. To find a ticket by its owner's
+current email, use `where (owner.email == search.email)` and declare the
+[association and performer indexes](../app-query-and-persist.md#query-a-performer-fact-or-a-reference-path-a-552).
 
 The example verifies explicit-null updates and a real version conflict. Both
 requests read the same revision. The second writer rolls back, reads the new
