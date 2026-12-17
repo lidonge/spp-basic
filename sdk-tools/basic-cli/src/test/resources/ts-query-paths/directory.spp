@@ -1,0 +1,28 @@
+domain directory;
+Entity Person {
+    business("Directory number") String code;
+    String email;
+}
+Role Member { String code; String email; boolean active; }
+take Person as Member { mapsame; }
+Contract Ticket {
+    business("Ticket number") String number;
+    Member owner;
+    long visits;
+}
+Role Search { String email; }
+atomic query byEmail(Search, Member);
+atomic query byOwner(Search, Ticket);
+atomic calculate countVisit(Ticket) { ticket.visits += 1; }
+readonly Scenario locate(Search, Member) { byEmail; }
+Scenario visit(Search, Ticket) {
+    byOwner;
+    identify(ticket);
+    countVisit;
+    transaction { updateTicket; }
+}
+Scenario removeTicket(Search, Ticket) {
+    byOwner;
+    identify(ticket);
+    transaction { deleteTicket; }
+}

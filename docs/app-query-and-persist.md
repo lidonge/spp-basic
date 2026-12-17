@@ -78,7 +78,7 @@ generated identity in the existing link with the performer's key. The link
 is serialized text and has no additional reverse index. Spring MyBatis
 supports local foreign keys and mapped performer keys in its relational table
 model. External or independent performer joins are outside that model.
-TypeScript Nest reports `TS_TARGET_UNSUPPORTED` for joined predicates.
+TypeScript Nest emits joined predicates over local foreign keys and mapped performer keys as correlated `EXISTS` subqueries (equality and `in`); external or independent performer paths report `TS_TARGET_UNSUPPORTED`.
 
 ## Read an ordered collection
 
@@ -142,8 +142,7 @@ key it holds and filled in place (an identity batch, not one filter):
 - With `optional`, an element whose key matches no row stays unidentified and
   keeps its facts; the other elements are still read. Elements with the same key
   each read that one row. The collection keeps its order and size.
-- Native and `spring-mybatis` emit it; `ts-nest` reports `TS_TARGET_UNSUPPORTED`
-  (predicate of an APP repository query).
+- Native, `spring-mybatis` and `ts-nest` emit it (`ts-nest` reads each element by its own key in key order).
 
 This is the named form of the retired `repository(argument(i, Type.key), result)`.
 

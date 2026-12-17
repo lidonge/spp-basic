@@ -243,7 +243,30 @@ final class TsScenarios {
             }
             if (!(statement instanceof SppServiceCall call))
                 throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
-            if (call.getGuardStatements() != null) throw unsupported("call guard in " + name);
+            if (call.getGuardStatements() != null && !guarded.contains(call)) {
+                // The body runs only if the call passes: an unidentified participant or a failed check skips it.
+                var body = call.getGuardStatements();
+                if (body.size() == 1 && body.getFirst() instanceof ExecuteBlock group && group.getScenarioType() == serial
+                        && group.getParent() == call) body = group.getSppServiceCallList();
+                if (call.getIdentityTarget() != null) {
+                    ts.append(indent).append("if (").append(identityFlag(call.getIdentityTarget())).append(") {\n");
+                } else if (call.getCallee() != null && call.getCallee().getServiceType() == check && !call.isBreaksTransaction()) {
+                    guarded.add(call);
+                    ts.append(indent).append("{\n").append(indent).append("  let $passed = true;\n")
+                            .append(indent).append("  try {\n");
+                    emitSteps(ts, scenario, List.of(call), indent + "    ", transactional, identities, db, null);
+                    ts.append(indent).append("  } catch ($failure) {\n")
+                            .append(indent).append("    if (!($failure instanceof Rejection)) throw $failure;\n")
+                            .append(indent).append("    $passed = false;\n").append(indent).append("  }\n")
+                            .append(indent).append("  if ($passed) {\n");
+                    emitSteps(ts, scenario, body, indent + "    ", transactional, identities, db, null);
+                    ts.append(indent).append("  }\n").append(indent).append("}\n");
+                    continue;
+                } else throw unsupported("call guard in " + name);
+                emitSteps(ts, scenario, body, indent + "  ", transactional, identities, db, null);
+                ts.append(indent).append("}\n");
+                continue;
+            }
             if (call.getResultTarget() != null) throw unsupported("call result target in " + name);
             if (call.isBreaksTransaction() && (!transactional || call.getCallee() == null
                     || call.getCallee().getServiceType() != check))
@@ -263,7 +286,7 @@ final class TsScenarios {
                 throw unsupported("non-participant argument in " + name);
             if (!call.getSharedPlayerBindings().isEmpty() && !callee.hasLocalServiceBinding()
                     && (callee.getServiceType() != calculate && callee.getServiceType() != check
-                    || callee.isDeclaredQuantumService()))
+                    || callee.isDeclaredQuantumService()) && !roleLookup(call, callee))
                 throw unsupported("mapped storage or quantum call in " + name);
             boolean traced = TsTrace.enabled(callee);
             String callIndent = indent;
@@ -328,6 +351,24 @@ final class TsScenarios {
             }
             if (traced) ts.append(indent).append("});\n");
         }
+    }
+
+    /**
+     * A find or an explicit APP write of a stored player through a role view whose facts keep the player's names (and,
+     * for a write, are all of the player's facts): the player is read or written in place.
+     */
+    private static boolean roleLookup(SppServiceCall call, SppService callee) {
+        boolean find = callee.isImplicitParticipantCrud() && callee.getServiceType() == query;
+        boolean write = !find && callee.getServiceType() == update && callee.getScopeItem() != null
+                && !callee.getScopeItem().getPersistenceRules().isEmpty();
+        if (!find && !write || call.getSppParameterList().size() != 1 || call.getSharedPlayerBindings().size() != 1)
+            return false;
+        var binding = call.getSharedPlayerBindings().get(0);
+        if (binding == null || binding.projection() != null
+                || !binding.fields().entrySet().stream().allMatch(entry -> entry.getKey().equals(entry.getValue())))
+            return false;
+        return !write || call.getSppParameterList().getFirst().getType() instanceof SppClass player
+                && binding.fields().size() == player.getSppFieldList().size();
     }
 
     private static String providerImports(Set<String> domains) {
@@ -542,6 +583,8 @@ final class TsScenarios {
         if (roles.providerFakes()) ts.append(mergeIndent).append("}\n");
         ts.append(merged).append(indent).append("}\n");
     }
+
+    private final Set<SppServiceCall> guarded = new HashSet<>();
 
     private static boolean quantumCall(SppService service) {
         return service.isDeclaredQuantumService()

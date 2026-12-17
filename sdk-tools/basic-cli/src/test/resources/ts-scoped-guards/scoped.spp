@@ -1,0 +1,16 @@
+domain scoped;
+Enum ErrorCode { DENIED }
+Contract Command { boolean allowed; int steps; }
+Entity Item { business("Item identifier") String id; String label; }
+atomic check permitted(Command) { require(command.allowed, ErrorCode.DENIED); }
+atomic calculate step(Command) { command.steps += 1; }
+readonly Scenario guard(Command) {
+    permitted(command) { step(command); };
+    step(command);
+}
+readonly Scenario readItem(Item) {
+    findItem by item.id = "expected";
+    identify(item) { stepRead(item); };
+}
+atomic calculate stepRead(Item) { item.label = "found"; }
+Scenario touch(Command, Item) { transaction { findItem; stepRead(item); updateItem; } }

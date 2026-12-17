@@ -101,7 +101,7 @@ public class GeneratedQueryPathTest {
         }
     }
 
-    @Test public void springKeepsTheResultMapAndNestDiagnosesThePath() throws Exception {
+    @Test public void springKeepsTheResultMapAndNestJoinsThePath() throws Exception {
         Path out = temporary.getRoot().toPath().resolve("out");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", SOURCE.toString(),
                 "--environment", "testing", "--out", out.toString()});
@@ -115,9 +115,11 @@ public class GeneratedQueryPathTest {
             Files.copy(Path.of("src/test/resources/spring-mybatis/QueryPathSpringTest.java"), test);
             SpringTargetTest.verify(out);
         }
-        var error = assertThrows(CompilationException.class, () -> Main.run(new String[]{"build", "--target", "ts-nest",
-                "--source", SOURCE.toString(), "--environment", "testing", "--out", temporary.getRoot().toPath().resolve("ts").toString()}));
-        assertEquals("TS_TARGET_UNSUPPORTED", error.code());
-        assertTrue(error.getMessage(), error.getMessage().contains("path predicate"));
+        Path nest = temporary.getRoot().toPath().resolve("ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", SOURCE.toString(),
+                "--environment", "testing", "--out", nest.toString()});
+        String queries = Files.readString(nest.resolve("src/queries.ts"));
+        assertTrue(queries, queries.contains("eb.exists(eb.selectFrom(\"MEMBERS as q1\")")
+                && queries.contains("eb1.exists(eb1.selectFrom(\"PEOPLE as q2\")"));
     }
 }

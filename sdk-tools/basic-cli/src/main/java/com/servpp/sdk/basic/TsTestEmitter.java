@@ -469,8 +469,11 @@ final class TsTestEmitter {
                 if (keys.size() == 1) keyValues = List.of(key);
                 else {
                     var parts = CompositeObjectId.decode(key.asText(), keys.size());
-                    if (parts.isEmpty()) throw unsupported("test fixture key without " + keys.size() + " parts for " + table.name());
-                    keyValues = parts.stream().<JsonNode>map(JSON.getNodeFactory()::textNode).toList();
+                    // A label that is no encoded composite id only names the row; its key facts are then in the payload.
+                    if (!parts.isEmpty())
+                        keyValues = parts.stream().<JsonNode>map(JSON.getNodeFactory()::textNode).toList();
+                    else if (!keys.stream().allMatch(column -> payloadHas(facts, column.property())))
+                        throw unsupported("test fixture key without " + keys.size() + " parts for " + table.name());
                 }
             }
             for (int index = 0; index < keys.size(); index++) {
@@ -492,6 +495,12 @@ final class TsTestEmitter {
         } catch (IOException | IllegalArgumentException invalid) {
             throw unsupported("invalid test fixture key or payload for " + table.name());
         }
+    }
+
+    private static boolean payloadHas(ObjectNode facts, String property) {
+        JsonNode node = facts;
+        for (String part : property.split("\\.")) node = node == null ? null : node.get(part);
+        return node != null && !node.isNull();
     }
 
     private static boolean equivalentKey(SpringDomainEmitter.Column column, JsonNode first, JsonNode second) {

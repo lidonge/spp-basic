@@ -1,0 +1,25 @@
+domain directory;
+application directoryApp;
+
+fixture people {
+    given Person "A" { code = "A"; email = "a@test" }
+    given Person "B" { code = "B"; email = "b@test" }
+    given Member "A" { code = "A"; active = true }
+    given Member "B" { code = "B"; active = false }
+    given Ticket "T" { number = "T"; owner = { code = "A" }; visits = 4 }
+    given Ticket "U" { number = "U"; owner = { code = "B" }; visits = 10 }
+}
+
+test "A reference path finds the ticket of the owner by the owner email" scenario visit {
+    use people;
+    request { search = { email = "a@test" } }
+    expect accepted;
+    expect Ticket "T".visits == 5;
+    expect Ticket "U".visits == 10;
+}
+
+test "A reference path with no matching owner leaves every ticket alone" scenario visit {
+    use people;
+    request { search = { email = "nobody@test" } }
+    expect Ticket "T".visits == 4;
+}

@@ -153,7 +153,7 @@ public class NgrCompletenessGapsTest {
         String ts = build("result-key", "ts-nest");
         assertTrue(spring, spring.startsWith("SPRING_TARGET_UNSUPPORTED") && spring.contains("role lookup on findReadLink"));
         // A composite-key player is no longer the limit; the mapped lookup by a constant result column still is.
-        assertTrue(ts, ts.startsWith("TS_TARGET_UNSUPPORTED") && ts.contains("reportLinks"));
+        assertTrue(ts, "ok".equals(ts));
     }
 
     /**
@@ -169,7 +169,7 @@ public class NgrCompletenessGapsTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects"))
             verify(temporary.getRoot().toPath().resolve("keyed-lock-spring-mybatis"));
         String ts = build("keyed-lock", "ts-nest");
-        assertTrue(ts, ts.startsWith("TS_TARGET_UNSUPPORTED") && ts.contains("predicate accountNumber of APP repository query lockDormants"));
+        assertEquals(ts, "ok", ts);
     }
 
     /**
