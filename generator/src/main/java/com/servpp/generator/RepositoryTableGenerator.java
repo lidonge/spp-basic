@@ -443,7 +443,8 @@ public final class RepositoryTableGenerator {
                 if (current == null) return null;
                 String remaining = String.join("_", java.util.Arrays.copyOfRange(segments, index, segments.length));
                 var role = catalog.roleStorage().get(current.getName());
-                if (role != null && role.independent() && role.primaryKey().equalsIgnoreCase(remaining)) {
+                if (role != null && role.independent() && role.primaryKey().equalsIgnoreCase(remaining)
+                        || role == null && index > 0 && foreignIndependentKey(current, remaining)) {
                     steps.add(new KeyStep(null, current));
                     return steps;
                 }
@@ -454,6 +455,18 @@ public final class RepositoryTableGenerator {
                 current = found.getType() instanceof SppClass next && found.getArrayDimension() == 0 ? next : null;
             }
             return steps;
+        }
+
+        /**
+         * A reference to an independent-identity participant stored by another domain (a Reference view of a role or
+         * entity whose APP table has one platform primary key): the foreign-key column holds that private identity.
+         */
+        private boolean foreignIndependentKey(SppClass referenced, String column) {
+            var table = domain.resolveAppTable(referenced.getName());
+            if (table == null || !table.isIndependentIdentity()) return false;
+            var platformKeys = table.getAppColumns().stream()
+                    .filter(appColumn -> appColumn.isPrimaryKey() && !appColumn.isObjectBacked()).toList();
+            return platformKeys.size() == 1 && platformKeys.get(0).getName().equalsIgnoreCase(column);
         }
 
         /** Statements that walk {@code steps} from {@code m}: into the nested key map, or appended to a flat list. */

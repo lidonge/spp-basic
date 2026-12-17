@@ -5582,7 +5582,7 @@ public class SppDomain {
             if (ruleBlock.getLocalServiceBindings().stream().anyMatch(binding -> binding.getServiceName().equals(service.getFuncName()))) continue;
             var scope = service.getScopeItem();
             if (scope == null || !scope.isLocal() || !scope.getRepositoryHydrationRules().isEmpty()
-                    || !scope.getPersistenceRules().isEmpty()) continue;
+                    || !scope.getPersistenceRules().isEmpty() || !scope.getQueryBindings().isEmpty()) continue;
             var parameters = service.getServiceBody().getSppLocalVarList();
             if (parameters.stream().anyMatch(SppLocalVar::isQueryKey)) {
                 inferKeyParticipantQuery(service, repositories, errors);

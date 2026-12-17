@@ -151,7 +151,10 @@ public final class ParticipantRoleBindings {
                 binding.getParticipantIdentities().put(index, keys);
                 // A query's declared repository destination is its output collection.
                 boolean destination = provider.getScopeItem() != null && provider.getScopeItem().getRepositoryHydrationRules().stream()
-                        .anyMatch(rule -> rule.responseMethodName().equals(to.getName()));
+                        .anyMatch(rule -> rule.responseMethodName().equals(to.getName()))
+                        // ... or the collection an APP query provider fills (query ... using <provider> "<ref>" service;).
+                        || provider.getScopeItem() != null && provider.getScopeItem().getQueryBindings().stream()
+                        .anyMatch(rule -> rule.argumentIndex() == targets.indexOf(to) && rule.member().isEmpty());
                 // Calculations may create collection members; preserve matched instances but admit new ones.
                 if (provider.getServiceType() != IConstance.ServiceType.calculate
                         && (provider.getServiceType() != IConstance.ServiceType.query || !destination))
