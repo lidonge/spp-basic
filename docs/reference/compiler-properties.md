@@ -18,6 +18,7 @@ in `app-performance-keys.md`.
 | `spp.rule.QUANTUM_UPDATE_STATEMENT` | Default (until every corpus member is migrated): non-transfer statements inside a quantum update (A-534) are a migration warning and such a body keeps the legacy running reads. `error` makes them a compile error. |
 | `spp.lint.` | Prefix: `spp.lint.<key>` sets a numeric lint threshold of the review lint. |
 | `spp.lint.strict` | `true` makes lint findings errors. |
+| `spp.rule.CALC_BEFORE_QUANTUM` | `error` makes a calculate before a later quantum update in the same transaction a compile error. The default is a migration warning. |
 | `spp.migrate.allLiterals` | `spp-migrate` tool: rewrite every literal, not only the ambiguous ones. |
 
 Not compiler switches, and so not listed above: the JDK properties (`java.*`), the user-chosen names of `${name:default}`

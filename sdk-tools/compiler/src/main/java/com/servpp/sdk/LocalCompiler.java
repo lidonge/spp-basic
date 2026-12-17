@@ -30,7 +30,8 @@ public final class LocalCompiler {
         catch(java.net.URISyntaxException invalid){throw new IOException("Cannot locate the compiler worker.",invalid);}
         var command = new ArrayList<>(List.of(javaExecutable));
         command.addAll(jvmOptions);
-        for (String key : List.of("spp.lint.maxParticipants", "spp.lint.maxCalculateStatements", "spp.lint.maxNesting")) {
+        for (String key : List.of("spp.lint.maxParticipants", "spp.lint.maxCalculateStatements", "spp.lint.maxNesting",
+                "spp.rule.CALC_BEFORE_QUANTUM")) {
             String value = System.getProperty(key);
             if (value != null) command.add("-D" + key + "=" + value);
         }

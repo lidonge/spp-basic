@@ -308,7 +308,8 @@ public class GeneratorUtil {
         return new ParsedProject(project, sources, sppHandlers);
     }
 
-    private static final java.util.regex.Pattern MODEL_CODE = java.util.regex.Pattern.compile("^\\[((?:SPP|APP)_[A-Z_0-9]+)\\] (.*)$");
+    private static final java.util.regex.Pattern MODEL_CODE = java.util.regex.Pattern.compile(
+            "^\\[((?:SPP|APP)_[A-Z_0-9]+|CALC_BEFORE_QUANTUM)\\] (.*)$");
 
     private static void modelWarning(List<RedundancyLint.Source> sources, String domain, String warning, String code) {
         var matcher = MODEL_CODE.matcher(warning);
@@ -320,6 +321,7 @@ public class GeneratorUtil {
         String hint = switch (code) {
             case "SPP_UNUSED_PARTICIPANT" -> "Review callers and remove the unused participant from the service signature.";
             case "SPP_REDUNDANT_UNIQUE" -> "Remove unique from this primary-key lookup.";
+            case "CALC_BEFORE_QUANTUM" -> "Compute before transaction { ... } and pass the results in.";
             default -> "Review the declaration and its deployment settings.";
         };
         new org.apache.maven.plugin.logging.SystemStreamLog().warn(domain + ": [" + code + "] " + detail);

@@ -1273,12 +1273,12 @@ public class SppDomain {
                 nextQuantum = call;
             } else if (nextQuantum != null && callee.getServiceType() == IConstance.ServiceType.calculate) {
                 String location = call.sourceLocation == null ? "" : call.sourceLocation + " ";
-                String code = "[SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION] ";
+                String code = "[CALC_BEFORE_QUANTUM] ";
                 String message = "Scenario " + scenario.getFuncName()
                         + " calls calculate " + callee.getFuncName() + " before quantum update "
-                        + nextQuantum.getCallee().getFuncName() + " in the same transaction. Quantum input preparation "
-                        + "must be outside the transaction. Run other calculations after the last quantum update.";
-                if (Boolean.getBoolean("spp.lint.strict")) errors.add(location + code + message);
+                        + nextQuantum.getCallee().getFuncName() + " in the same transaction. "
+                        + "Compute the inputs before transaction { ... } and pass the results into the transaction.";
+                if ("error".equals(System.getProperty("spp.rule.CALC_BEFORE_QUANTUM"))) errors.add(location + code + message);
                 else migrationWarnings.add(code + location + message);
             }
         }

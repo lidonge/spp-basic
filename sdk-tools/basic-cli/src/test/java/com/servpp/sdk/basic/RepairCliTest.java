@@ -13,8 +13,14 @@ public class RepairCliTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private record Output(int status, String stdout) { }
     private Output cli(String... args) throws Exception {
-        var cmd = new java.util.ArrayList<>(java.util.List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-cp", System.getProperty("java.class.path"), Main.class.getName()));
+        return cli(java.util.List.of(), args);
+    }
+
+    private Output cli(java.util.List<String> jvmOptions, String... args) throws Exception {
+        var cmd = new java.util.ArrayList<String>();
+        cmd.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        cmd.addAll(jvmOptions);
+        java.util.Collections.addAll(cmd, "-cp", System.getProperty("java.class.path"), Main.class.getName());
         java.util.Collections.addAll(cmd, args);
         var p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         var text = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
@@ -188,8 +194,12 @@ public class RepairCliTest {
         var warning = quantumOrderDiagnostic(result);
         assertEquals("warning", warning.path("severity").asText());
         var strict = cli("check", "--source", root.toString(), "--format", "json", "--strict");
-        assertEquals(strict.stdout, 2, strict.status);
-        var error = quantumOrderDiagnostic(strict);
+        assertEquals(strict.stdout, 0, strict.status);
+        assertEquals("warning", quantumOrderDiagnostic(strict).path("severity").asText());
+        var optedIn = cli(java.util.List.of("-Dspp.rule.CALC_BEFORE_QUANTUM=error"),
+                "check", "--source", root.toString(), "--format", "json");
+        assertEquals(optedIn.stdout, 2, optedIn.status);
+        var error = quantumOrderDiagnostic(optedIn);
         assertEquals("error", error.path("severity").asText());
         assertEquals(error.get("message"), warning.get("message"));
         assertEquals(error.get("column"), warning.get("column"));
@@ -197,8 +207,8 @@ public class RepairCliTest {
 
     private JsonNode quantumOrderDiagnostic(Output result) throws Exception {
         var diagnostic = new ObjectMapper().readTree(result.stdout.lines()
-                .filter(line -> line.contains("SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION")).findFirst().orElseThrow());
-        assertEquals("SPP_CALC_BEFORE_QUANTUM_IN_TRANSACTION", diagnostic.path("code").asText());
+                .filter(line -> line.contains("CALC_BEFORE_QUANTUM")).findFirst().orElseThrow());
+        assertEquals("CALC_BEFORE_QUANTUM", diagnostic.path("code").asText());
         assertEquals("ledger.spp", diagnostic.path("file").asText());
         assertEquals(8, diagnostic.path("line").intValue());
         return diagnostic;
