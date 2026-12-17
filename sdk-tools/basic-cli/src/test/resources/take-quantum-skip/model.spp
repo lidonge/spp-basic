@@ -1,0 +1,18 @@
+domain ledger;
+Entity Account { String code; quantum long cash; long limit; }
+Role Origin short origin { String code; quantum long cash; }   Role Dest short dest { String code; quantum long cash; }   Role Extra short extra { String code; quantum long cash; }
+Role View short view { String code; long cash; long limit; }
+take Account as View { mapsame; }
+Contract Transfer short transfer { String from; String to; String other; long amount; long more; }
+quantum update move(Origin, Dest, Extra, Transfer) {
+    origin.cash -> dest.cash : transfer.amount;
+    if (transfer.more > 0) { origin.cash -> extra.cash : transfer.more; }
+}
+atomic calculate show(Account, View) { view = account; }
+atomic calculate key(Transfer, Origin, Dest, Extra) { origin.code = transfer.from; dest.code = transfer.to; extra.code = transfer.other; }
+Scenario transferCash(Transfer, Origin, Dest, Extra) {
+    key; findOrigin; findDest; findExtra;
+    transaction { move bounds { origin.cash: [null, null]; }; }
+}
+readonly Scenario showAccount(Account, View) { findAccount; show; }
+Scenario open(Transfer, Account) { transaction { insertAccount; } }
