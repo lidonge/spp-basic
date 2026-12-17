@@ -1,0 +1,11 @@
+domain links;
+phy { environment testing {
+    repository linkRecords {
+        adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:links;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver";
+    }
+    backend linksDatabase {
+        adapter localJdbc; at linkDb; repository linkRecords;
+        config datasourceUrl = "jdbc:h2:mem:links;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver";
+    }
+} }

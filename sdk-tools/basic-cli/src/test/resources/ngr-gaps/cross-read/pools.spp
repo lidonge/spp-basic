@@ -1,0 +1,12 @@
+domain pools;
+
+Enum PoolFault { CLOSED }
+Entity PoolEntry short entry { String(8) code; long size; }
+Role OpenFlag short flag { boolean open; }
+
+atomic check checkOpen(OpenFlag) { require(flag.open, PoolFault.CLOSED); }
+atomic query readPoolEntry(PoolEntry);
+atomic query holdPoolEntry(PoolEntry);
+
+Contract PoolOpening short opening { String(8) code; long size; }
+Scenario openPool(PoolOpening, PoolEntry) { transaction { insertPoolEntry; } }

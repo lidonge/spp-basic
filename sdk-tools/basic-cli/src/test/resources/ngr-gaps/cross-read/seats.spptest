@@ -1,0 +1,22 @@
+domain seats;
+application seatApp;
+
+test "Cross-domain bound reads in the block, plain and for update, see the row the block wrote" scenario recordEntry {
+    given SeatReport "R1" { code = "R1"; seenSize = 0 }
+    request { request = { reportCode = "R1" }; poolEntry = { code = "P1"; size = 5 }; openFlag = { open = true } }
+    expect accepted;
+    expect SeatReport "R1".seenSize == 10;
+    expect PoolEntry "P1".size == 5;
+    request pools.openPool { opening = { code = "P9"; size = 1 }; entry = { code = "P9"; size = 1 } }
+    expect accepted;
+}
+
+test "A cross-domain bound check that fails rolls back both domains" scenario recordEntry {
+    given SeatReport "R2" { code = "R2"; seenSize = 0 }
+    request { request = { reportCode = "R2" }; poolEntry = { code = "P2"; size = 7 }; openFlag = { open = false } }
+    expect rejected CLOSED;
+    expect SeatReport "R2".seenSize == 0;
+    request pools.openPool { opening = { code = "P2"; size = 1 }; entry = { code = "P2"; size = 1 } }
+    expect accepted;
+    expect PoolEntry "P2".size == 1;
+}

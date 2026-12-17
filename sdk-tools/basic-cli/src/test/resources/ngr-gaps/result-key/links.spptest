@@ -1,0 +1,14 @@
+domain links;
+application linkApp;
+
+test "The result column of a by-constant picks the row of each link role" scenario reportLinks {
+    given LinkRecord "P1" { productCode = "P1"; slot = "R"; target = "read-1" }
+    given LinkRecord "P1W" { productCode = "P1"; slot = "W"; target = "write-1" }
+    given LinkRecord "P2" { productCode = "P2"; slot = "R"; target = "read-2" }
+    given LinkReport "R1" { code = "R1"; readTarget = ""; writeTarget = ""; checkedTarget = "" }
+    request { request = { productCode = "P1"; reportCode = "R1" } }
+    expect accepted;
+    expect LinkReport "R1".readTarget == "read-1";
+    expect LinkReport "R1".writeTarget == "write-1";
+    expect LinkReport "R1".checkedTarget == "write-1";
+}

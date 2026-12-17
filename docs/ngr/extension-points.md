@@ -196,6 +196,10 @@ snapshot payload" check (needs APP queryService reference-only mode).
   injected field (`NumericJavaRenderer`). Scenario call sites are plain blocks (no `DomainServiceRouter.atCallSite`).
   S2: when `TxEmit` restructures `scenarioservice.mustache`, keep the `{{injectedConstructorJava}}` hook (or emit the
   same members) and add the `DataSource`/store parameters next to the callees.
+* A service whose constructor would take more than 250 parameters (the JVM allows 255 slots) takes its callees in
+  generated nested holders instead: `Simple<X>.Callees0`, `Callees1`, ... of up to 200 typed `final` fields each, built
+  by `<App>Application` in the same order (`AppWiringEmit.calleeParameters`/`calleeArguments`). Plain code, no lookup;
+  narrower services keep the flat constructor.
 * `<App>Application` (`AppWiringEmit.emit`) constructs every service in call-graph order through those constructors
   and serves typed routes via `HttpRouteServer` (appframe; `GeneratedWebServer` is deleted, section 4).
 * Entry point (ngr/web-entry): `<App>Application.main` is the process entry. The generator records it as

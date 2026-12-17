@@ -293,13 +293,20 @@ final class LocalWiringCompiler {
                             List<AppWiringEmit.DomainServices> domains, String basePackage, List<String> attributes, String ledger) {
         if (phy.repositoryAdapters().isEmpty()) return;
         var adapter = phy.defaultRepositoryAdapter().orElseGet(() -> {
-            // Composed domains may name the very same default JDBC repository independently.
+            // Composed domains may name the very same default JDBC repository independently (each domain's PHY declares
+            // its own): one adapter with one configuration is one store, whatever the names.
             var first = phy.repositoryAdapters().getFirst();
-            if (perDomainStores && phy.hasAmbiguousDefaultRepositoryAdapters()
+            if (phy.hasAmbiguousDefaultRepositoryAdapters()
                     && Set.of("jdbcObjectRepository", "jdbc-object-repository").contains(first.adapterName())
                     && phy.repositoryAdapters().stream().allMatch(other -> first.adapterName().equals(other.adapterName())
                     && first.configuration().equals(other.configuration()))) return first;
-            throw new IllegalStateException("APP_REPOSITORY_BINDING_REQUIRED");
+            String names = phy.repositoryAdapters().stream().map(PhysicalRuntimeCatalog.RepositoryAdapter::repositoryName)
+                    .collect(Collectors.joining(", "));
+            throw new IllegalStateException("APP_REPOSITORY_BINDING_REQUIRED: " + (phy.hasAmbiguousDefaultRepositoryAdapters()
+                    ? "the default repositories " + names + " differ in adapter or configuration"
+                    : "none of the repositories " + names + " is the default")
+                    + "; the application wires one JDBC object repository: give the domains' repositories the same adapter and"
+                    + " configuration (datasource, table), or mark exactly one default");
         });
         var config = adapter.configuration();
         var backend = phy.backendFor("repository", adapter.repositoryName());

@@ -1,0 +1,42 @@
+domain stockdesk;
+application deskApp;
+
+test "A passing checked block commits the item and its log together" scenario maintainItem {
+    given Item "A" { code = "A"; name = "old"; stamp = 1 }
+    given ItemLog "LA" { code = "LA"; writes = 0; lastName = "none" }
+    request { request = { code = "A"; logCode = "LA"; operation = UPDATE; expectedStamp = 1; newStamp = 2; name = "new" } }
+    expect accepted;
+    expect Item "A".name == "new";
+    expect Item "A".stamp == 2;
+    expect ItemLog "LA".writes == 1;
+    expect ItemLog "LA".lastName == "new";
+}
+
+test "A bound check that fails before the writes rejects the block" scenario maintainItem {
+    given Item "B" { code = "B"; name = "old"; stamp = 1 }
+    given ItemLog "LB" { code = "LB"; writes = 0; lastName = "none" }
+    request { request = { code = "B"; logCode = "LB"; operation = UPDATE; expectedStamp = 9; newStamp = 2; name = "new" } }
+    expect rejected STALE;
+    expect Item "B".name == "old";
+    expect ItemLog "LB".writes == 0;
+}
+
+test "A bound check that fails after the writes rolls the update and the log back" scenario maintainItem {
+    given Item "C" { code = "C"; name = "old"; stamp = 1 }
+    given ItemLog "LC" { code = "LC"; writes = 0; lastName = "none" }
+    request { request = { code = "C"; logCode = "LC"; operation = UPDATE; expectedStamp = 1; newStamp = 2; name = "BAD" } }
+    expect rejected NAME_REJECTED;
+    expect Item "C".name == "old";
+    expect Item "C".stamp == 1;
+    expect ItemLog "LC".writes == 0;
+    expect ItemLog "LC".lastName == "none";
+}
+
+test "A failing check after a delete keeps the row" scenario maintainItem {
+    given Item "D" { code = "D"; name = "old"; stamp = 1 }
+    given ItemLog "LD" { code = "LD"; writes = 0; lastName = "none" }
+    request { request = { code = "D"; logCode = "LD"; operation = DELETE; expectedStamp = 1; newStamp = 2; name = "BAD" } }
+    expect rejected NAME_REJECTED;
+    expect Item "D".name == "old";
+    expect ItemLog "LD".writes == 0;
+}

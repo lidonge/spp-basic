@@ -1,0 +1,14 @@
+domain dormancy;
+application dormancyApp;
+
+test "Each element is read by its own key in place; a missing key stays empty, a repeated key reads the row again" scenario sweepDormants {
+    given Dormant "A1" { accountNumber = "A1"; balance = 10 }
+    given Dormant "B2" { accountNumber = "B2"; balance = 20 }
+    given SweepSummary "S" { code = "S"; found = 0; first = 0; second = 0; third = 0 }
+    request { sweep = { summaryCode = "S"; first = "B2"; second = "Z9"; third = "B2" } }
+    expect accepted;
+    expect SweepSummary "S".found == 2;
+    expect SweepSummary "S".first == 20;
+    expect SweepSummary "S".second == 0;
+    expect SweepSummary "S".third == 20;
+}

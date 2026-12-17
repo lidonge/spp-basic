@@ -65,6 +65,30 @@ repository codes using referenceData listCodes;
 - Use an unfiltered declaration only for a small reference table, such as a set
   of codes. It fills a collection.
 
+## Read each element of a collection by its own key
+
+```app
+optional repository dormants where (accountNumber == dormants.accountNumber)
+    using dormantRecords for update lockDormants;
+```
+
+with `atomic query lockDormants(Dormant[]);`. When every where-term compares a
+column with a field of the result collection itself, each element is read by the
+key it holds and filled in place (an identity batch, not one filter):
+
+- The terms must name every primary-key column of the stored type
+  (`QUERY_KEYED_COLLECTION` otherwise); `first N` does not apply.
+- Elements are read in ascending key order, so `for update` takes the row locks
+  in that order (no lock-order deadlock between two such reads). The read runs in
+  the caller's transaction.
+- With `optional`, an element whose key matches no row stays unidentified and
+  keeps its facts; the other elements are still read. Elements with the same key
+  each read that one row. The collection keeps its order and size.
+- Native and `spring-mybatis` emit it; `ts-nest` reports `TS_TARGET_UNSUPPORTED`
+  (predicate of an APP repository query).
+
+This is the named form of the retired `repository(argument(i, Type.key), result)`.
+
 ## Bind a query to a query provider
 
 An atomic `query` service whose result is not a stored participant, such as a

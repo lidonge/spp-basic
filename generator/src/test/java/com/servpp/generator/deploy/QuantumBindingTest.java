@@ -44,7 +44,8 @@ public class QuantumBindingTest {
             assertTrue(code, code.contains("sources.store_left") && code.contains("sources.store_right"));
             assertFalse(code.contains("loadPhysicalRuntimeCatalog"));
             phy.setProperty("repository.right.config.datasourceUrl", "jdbc:h2:mem:other");
-            assertEquals("APP_REPOSITORY_BINDING_REQUIRED", assertThrows(IllegalStateException.class, compile::get).getMessage());
+            String unbound = assertThrows(IllegalStateException.class, compile::get).getMessage();
+            assertTrue(unbound, unbound.startsWith("APP_REPOSITORY_BINDING_REQUIRED: the default repositories left, right differ"));
             phy.setProperty("quantumStore.right.config.server", "different");
             assertTrue(assertThrows(IllegalStateException.class, compile::get).getMessage().contains("Incompatible coordinated store"));
         } finally {

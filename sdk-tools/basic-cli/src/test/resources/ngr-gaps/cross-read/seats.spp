@@ -1,0 +1,30 @@
+domain seats;
+
+Contract SeatRequest short request { String(8) reportCode; }
+Entity SeatReport short report { String(8) code; long seenSize; }
+Reference PoolEntry from pools.PoolEntry { String(8) code; long size; }
+Reference OpenFlag from pools.OpenFlag { boolean open; }
+take SeatRequest as SeatReport { String code = reportCode; }
+
+atomic check checkOpen(OpenFlag);
+atomic update addPoolEntry(PoolEntry);
+atomic query readPoolEntry(PoolEntry);
+atomic query lockPoolEntry(PoolEntry);
+
+atomic calculate forgetSize(PoolEntry) { poolEntry.size = 0; }
+atomic calculate noteSize(PoolEntry, SeatReport) { report.seenSize += poolEntry.size; }
+
+Scenario recordEntry(SeatRequest, OpenFlag, PoolEntry, SeatReport) {
+    findSeatReport by request;
+    transaction {
+        addPoolEntry(poolEntry);
+        forgetSize(poolEntry);
+        readPoolEntry(poolEntry);
+        noteSize(poolEntry, report);
+        forgetSize(poolEntry);
+        lockPoolEntry(poolEntry);
+        noteSize(poolEntry, report);
+        updateSeatReport(report);
+        checkOpen(openFlag),breakTransaction;
+    }
+}

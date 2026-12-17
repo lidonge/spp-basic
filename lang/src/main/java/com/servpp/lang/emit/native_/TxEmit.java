@@ -750,7 +750,10 @@ public final class TxEmit {
      * generation error, never a generic-engine fallback.
      */
     static IllegalStateException unsupported(SppService self, String what) {
-        return new IllegalStateException("NGR_TRANSACTION_FORM_UNSUPPORTED: " + what + " in " + self.getDomainName() + "." + self.getFuncName() + " has no generated LocalTx form");
+        String reason = REFUSAL.get();
+        REFUSAL.remove();
+        return new IllegalStateException("NGR_TRANSACTION_FORM_UNSUPPORTED: " + what + " in " + self.getDomainName() + "." + self.getFuncName() + " has no generated LocalTx form"
+                + (reason == null ? "" : " (" + reason + ")"));
     }
     private static final String MODE = "com.servpp.service.transaction.TransactionMode.";
 
@@ -898,6 +901,7 @@ public final class TxEmit {
     }
 
     static void appendTransactionGroupBody(SppService self, StringBuilder java, TransactionBlock block, int indent, boolean execute) {
+        REFUSAL.remove();
         var top = self.transactionStatementsInSourceOrder(block);
         boolean checks = TxEmit.containsChecks(self, top);
         List<TxEntry> entries = new ArrayList<>();
@@ -1149,13 +1153,15 @@ public final class TxEmit {
             if (statement instanceof SppServiceCall call) {
                 if (call.getIdentityTarget() == null) {
                     var callee = call.getCallee();
-                    if (callee == null || callee.getType() != IConstance.CompilationUnitType.atomicservice) return false;
+                    if (callee == null || callee.getType() != IConstance.CompilationUnitType.atomicservice)
+                        return refuse("call " + (callee == null ? "?" : callee.getFuncName()) + " is not an atomic service");
                     if (!isCheckCall(self, call) && (callee.getServiceType() == IConstance.ServiceType.update || quantumUpdate(self, call))) {
-                        if (!localUpdate(self, call, mode)) return false;
+                        if (!localUpdate(self, call, mode)) return refuse("update " + callee.getFuncName() + " has no LocalTx body of mode " + mode);
                         updates.add(call);
                     } else {
-                        if (callee.localServiceBinding != null || !getScheduleInterface(callee).isEmpty())
-                            return false;
+                        if (!getScheduleInterface(callee).isEmpty()) return refuse("read " + callee.getFuncName() + " runs APP schedules");
+                        if (callee.localServiceBinding != null && !localReadDelegate(callee))
+                            return refuse("read " + callee.getFuncName() + " is bound to " + callee.localServiceBinding.getTarget());
                         reads.add(call);
                     }
                 }
@@ -1163,13 +1169,43 @@ public final class TxEmit {
             } else if (statement instanceof ConditionalBlock branch) {
                 if (!localStatements(self, branch.getThenStatements(), updates, reads, mode) || !localStatements(self, branch.getElseStatements(), updates, reads, mode)) return false;
             } else if (statement instanceof ExecuteBlock group) {
-                if (!"Serial".equals(group.getUpperType()) || !localStatements(self, group.getExecuteCallList(), updates, reads, mode)) return false;
+                if (!"Serial".equals(group.getUpperType())) return refuse(group.getUpperType().toLowerCase(java.util.Locale.ROOT) + " group");
+                if (!localStatements(self, group.getExecuteCallList(), updates, reads, mode)) return false;
             } else if (statement instanceof TransactionBlock) {
                 // A nested block is emitted as a block of its own: REQUIRES_NEW / NESTED commit on their own, a
                 // REQUIRED one joins this block at run time (its frames and LocalTx join the open ones).
-            } else return false;
+            } else return refuse(statement.getClass().getSimpleName().replaceFirst("^Spp", "").toLowerCase(java.util.Locale.ROOT) + " statement");
         }
         return true;
+    }
+
+    /**
+     * A read bound to another service (APP {@code bind}) that a LocalTx block calls through its interface, as it calls an
+     * unbound read: a check or calculate whose provider (after its own bindings) is a check or calculate, or a query whose
+     * provider is a query. The provider's repository reads take the thread's connection of their data source (the
+     * block's when they share it); the block's restore of its objects covers what the delegate writes back.
+     */
+    static boolean localReadDelegate(SppService callee) {
+        SppService provider = callee;
+        for (int depth = 0; provider != null && provider.localServiceBinding != null && depth < 8; depth++) {
+            provider = provider.getLocalServiceProvider();
+        }
+        if (provider == null || provider.localServiceBinding != null) return false;
+        Set<String> pure = Set.of("ATOMIC_CHECK", "ATOMIC_CALCULATE");
+        String calleeKind = kind(callee), providerKind = kind(provider);
+        boolean read = pure.contains(calleeKind) && pure.contains(providerKind)
+                || "ATOMIC_QUERY".equals(calleeKind) && "ATOMIC_QUERY".equals(providerKind);
+        return read
+                && getScheduleInterface(provider).isEmpty() && provider.getTechnicalBindings().isEmpty()
+                && !quantumAttributeIds(provider);
+    }
+
+    /** Why the last LocalTx form was refused (the NGR_TRANSACTION_FORM_UNSUPPORTED message names it). */
+    private static final ThreadLocal<String> REFUSAL = new ThreadLocal<>();
+
+    static boolean refuse(String reason) {
+        REFUSAL.set(reason);
+        return false;
     }
 
     /** See {@link #localBlockUpdates}. */
@@ -1274,7 +1310,7 @@ public final class TxEmit {
         String kind = kind(callee);
         // A technical binding of the read runs in its interface method; a read of quantum positions opens the frame.
         return ("ATOMIC_QUERY".equals(kind) || "ATOMIC_CALCULATE".equals(kind))
-                && callee.localServiceBinding == null && !quantumUpdate(self, call) && call.getQuantumBounds().isEmpty()
+                && (callee.localServiceBinding == null || localReadDelegate(callee)) && !quantumUpdate(self, call) && call.getQuantumBounds().isEmpty()
                 && getScheduleInterface(callee).isEmpty();
     }
 

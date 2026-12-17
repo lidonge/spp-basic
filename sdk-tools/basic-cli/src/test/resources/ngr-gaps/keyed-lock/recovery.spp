@@ -1,0 +1,35 @@
+domain dormancy;
+
+Contract Sweep short sweep { String(12) summaryCode; String(12) first; String(12) second; String(12) third; }
+Entity Dormant short dormant, dormants { String(12) accountNumber; long balance; }
+Entity SweepSummary short summary { String(12) code; int found; long first; long second; long third; }
+take Sweep as SweepSummary { String code = summaryCode; }
+
+atomic query lockDormants(Dormant[]);
+
+atomic calculate pickDormants(Sweep, Dormant[]) {
+    dormants += {accountNumber: sweep.first};
+    dormants += {accountNumber: sweep.second};
+    dormants += {accountNumber: sweep.third};
+}
+
+atomic calculate tallyDormants(Dormant[], SweepSummary) {
+    int position = 0;
+    for (Dormant d : dormants) {
+        position += 1;
+        if (d.balance > 0) { summary.found += 1; }
+        if (position == 1) { summary.first = d.balance; }
+        if (position == 2) { summary.second = d.balance; }
+        if (position == 3) { summary.third = d.balance; }
+    }
+}
+
+Scenario sweepDormants(Sweep, Dormant[], SweepSummary) {
+    findSweepSummary by sweep;
+    pickDormants(sweep, dormants);
+    transaction {
+        lockDormants(dormants);
+        tallyDormants(dormants, summary);
+        updateSweepSummary(summary);
+    }
+}

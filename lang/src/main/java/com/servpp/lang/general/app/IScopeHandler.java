@@ -638,6 +638,10 @@ public interface IScopeHandler extends IApplicationHandler {
             return null;
         }
 
+        if (where != null && limit == 0 && resultPath.length == 1 && destination.getArrayDimension() == 1
+                && keyedByOwnElements(service, parameter, where))
+            return elementKeyedQuery(ctx, service, parameter, stored, table, where);
+
         List<KeyTarget> targets = new ArrayList<>();
         int equalityCount = 0;
         Op tail = null;
@@ -692,6 +696,67 @@ public interface IScopeHandler extends IApplicationHandler {
                 null, Map.of(), limit, true, descending);
         if (ctx.repositoryKeyInterception() != null)
             rule = rule.withKeyRewrites(repositoryKeyRewrites(ctx.repositoryKeyInterception(), rule));
+        return rule;
+    }
+
+    /** Every where-term compares a column with a field of the result collection itself: {@code where (k == rows.k)}. */
+    private static boolean keyedByOwnElements(SppService service, SppLocalVar result, AppParser.RepositoryWhereContext where) {
+        for (var term : where.queryTerm()) {
+            if (!(term instanceof AppParser.QueryComparisonContext comparison) || !"==".equals(comparison.op.getText())) return false;
+            String[] value = comparison.value.getText().split("\\.", 2);
+            if (value.length != 2 || namedParameter(service, value[0]) != result) return false;
+        }
+        return true;
+    }
+
+    /**
+     * {@code repository rows where (k == rows.k, ..) [for update] [optional]} on a participant collection: each element
+     * carries its own key, so each element is read by the primary key it holds (an identity batch, not one filter). The
+     * where-terms must name every primary-key column. At run time the elements are read in ascending key order (locks
+     * are taken in that order, {@code for update}); an element that matches no row stays unidentified ({@code optional});
+     * elements with the same key each read that one row.
+     */
+    private RepositoryHydrationRule elementKeyedQuery(AppParser.RepositoryQueryModifierContext ctx, SppService service,
+                                                      SppLocalVar result, SppClass stored, AppTable table,
+                                                      AppParser.RepositoryWhereContext where) {
+        if (table == null) {
+            queryError(ctx, "QUERY_KEYED_COLLECTION", "Repository " + stored.getName() + " must map to an APP DDL table with primary keys.");
+            return null;
+        }
+        List<String> primary = table.getPrimaryKeys().stream().map(this::primaryKeyObjectPath).toList();
+        Map<String, KeyTarget> byColumn = new LinkedHashMap<>();
+        int index = service.getServiceBody().getSppLocalVarList().indexOf(result);
+        for (var term : where.queryTerm()) {
+            var comparison = (AppParser.QueryComparisonContext) term;
+            String column = comparison.column.getText();
+            String path = comparison.value.getText().split("\\.", 2)[1];
+            SppField field = column.contains(".") ? null : stored.getField(column);
+            SppParameter input = queryField(result.getType(), path);
+            if (field == null || field.getArrayDimension() != 0 || !scalarQueryType(field.getType())) {
+                queryError(term, "QUERY_COLUMN_UNKNOWN", "Unknown result column " + column + " on " + stored.getName() + ".");
+                return null;
+            }
+            if (input == null || input.getArrayDimension() != 0 || !input.getType().getName().equals(field.getType().getName())) {
+                queryError(term, "QUERY_PARAMETER_TYPE", "Expected " + field.getType().getName() + " for " + comparison.value.getText() + ".");
+                return null;
+            }
+            if (byColumn.putIfAbsent(column, new KeyTarget(index, result.getType().getName() + "." + path,
+                    stored.getName() + "." + column)) != null) {
+                queryError(term, "QUERY_KEYED_COLLECTION", "Column " + column + " is compared twice.");
+                return null;
+            }
+        }
+        if (!byColumn.keySet().equals(new HashSet<>(primary))) {
+            queryError(ctx, "QUERY_KEYED_COLLECTION", "A collection read by the keys of its own elements must compare every primary-key column "
+                    + primary + " of " + stored.getName() + ", found " + byColumn.keySet() + ".");
+            return null;
+        }
+        String store = ctx.repositoryUsing() == null ? null : ctx.repositoryUsing().Identifier().getText();
+        var rule = new RepositoryHydrationRule(stored.getName(), primary.stream().map(byColumn::get).toList(),
+                result.getName(), store, false, null, Map.of());
+        if (ctx.repositoryKeyInterception() != null)
+            rule = rule.withKeyRewrites(repositoryKeyRewrites(ctx.repositoryKeyInterception(), rule));
+        validateRepositoryKeyObjectTypes(ctx, rule);
         return rule;
     }
 

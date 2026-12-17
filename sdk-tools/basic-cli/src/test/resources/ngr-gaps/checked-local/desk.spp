@@ -1,0 +1,55 @@
+domain stockdesk;
+
+const String REJECTED_NAME = "BAD";
+Enum Operation { UPDATE, DELETE }
+Enum Fault { STALE, NAME_REJECTED }
+
+Contract ItemRequest short request {
+    String(8) code;
+    String(8) logCode;
+    Operation operation;
+    long expectedStamp;
+    long newStamp;
+    String(20) name;
+}
+Entity Item short item { String(8) code; String(20) name; long stamp; }
+Entity ItemLog short log { String(8) code; long writes; String(20) lastName; }
+take ItemRequest as Item { String code = code; }
+take ItemRequest as ItemLog { String code = logCode; }
+
+Role StampExpected short expected { long stamp; }
+Role StampStored short stored { long stamp; }
+take ItemRequest as StampExpected { long stamp = expectedStamp; }
+take Item as StampStored { mapsame; }
+atomic check checkStamp(StampExpected, StampStored) { require(expected.stamp == stored.stamp, Fault.STALE); }
+atomic check checkItemStamp(ItemRequest, Item);
+
+Role NamedText short text { String(20) name; }
+take Item as NamedText { mapsame; }
+atomic check checkName(NamedText) { require(text.name != REJECTED_NAME, Fault.NAME_REJECTED); }
+atomic check checkItemName(Item);
+
+atomic calculate reviseItem(ItemRequest, Item, ItemLog) {
+    item.name = request.name;
+    item.stamp = request.newStamp;
+    log.writes += 1;
+    log.lastName = request.name;
+}
+
+Scenario maintainItem(ItemRequest, Item, ItemLog) {
+    findItem by request;
+    findItemLog by request;
+    transaction {
+        serial {
+            checkItemStamp(request, item),breakTransaction;
+            reviseItem(request, item, log);
+            if (request.operation == Operation.DELETE) {
+                deleteItem(item);
+            } else {
+                updateItem(item);
+            }
+            updateItemLog(log);
+            checkItemName(item),breakTransaction;
+        }
+    }
+}
