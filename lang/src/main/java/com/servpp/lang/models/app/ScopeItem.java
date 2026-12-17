@@ -283,6 +283,17 @@ public class ScopeItem {
         inferredObjectSnapshotRules.add(inferredObjectSnapshotRule);
     }
 
+    private final java.util.Map<RepositoryHydrationRule.KeyTarget, RepositoryQueryPath> queryPaths =
+            new java.util.IdentityHashMap<>();
+
+    public void bindQueryPath(RepositoryHydrationRule.KeyTarget key, RepositoryQueryPath path) {
+        queryPaths.put(key, path);
+    }
+
+    public RepositoryQueryPath queryPath(RepositoryHydrationRule.KeyTarget key) {
+        return queryPaths.get(key);
+    }
+
     public List<RepositoryHydrationRule> getRepositoryHydrationRules() {
         return repositoryHydrationRules;
     }

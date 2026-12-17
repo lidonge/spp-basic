@@ -91,6 +91,41 @@ public class AppRepositoryPredicateTest {
                 .getRepositoryHydrationRules().getFirst().firstKey().getObjectIdPath());
     }
 
+    @Test public void referenceKeysNeedAnAssociationAndIndexesAtBothEnds() throws Exception {
+        String signature = """
+                Contract Holder { String id; Entry entry; }
+                atomic query related(Cursor start, Holder[] rows);
+                """;
+        String storage = TABLE + """
+                tables contracts { table HOLDERS(Holder) {
+                    primarykey(Holder.id);
+                    foreignkey(Holder.entry) references Entry;
+                    index byEntry(Holder.entry);
+                } }
+                """;
+        String query = "repository rows where (entry.groupCode == start.groupCode) related;";
+        for (var item : Map.of(
+                storage, "",
+                storage.replace("index byEntry(Holder.entry);", ""), "QUERY_NOT_INDEXED",
+                storage.replace("foreignkey(Holder.entry) references Entry;", ""), "QUERY_COLUMN_UNKNOWN"
+        ).entrySet()) {
+            var diagnostics = new ArrayList<RepairDiagnostic>();
+            var domain = compile(item.getKey(), signature, query, diagnostics);
+            domain.validateAppDeclarations();
+            if (item.getValue().isEmpty()) {
+                assertTrue(domain.getAppParseErrors().toString(), domain.getAppParseErrors().isEmpty());
+                var scope = ((SppService) domain.getSppClass("Related")).getScopeItem();
+                var key = scope.getRepositoryHydrationRules().getFirst().firstKey();
+                assertEquals("groupCode", scope.queryPath(key).field());
+            } else assertTrue(domain.getAppParseErrors().toString(), domain.getAppParseErrors().stream()
+                    .anyMatch(message -> message.contains(item.getValue())));
+        }
+        var missing = compile(storage, signature, query.replace("entry.groupCode", "entry.memo"), new ArrayList<>());
+        missing.validateAppDeclarations();
+        assertTrue(missing.getAppParseErrors().toString(), missing.getAppParseErrors().stream()
+                .anyMatch(message -> message.contains("QUERY_NOT_INDEXED")));
+    }
+
     @Test public void usesStoredPlayerColumnsForAProjectedWrite() throws Exception {
         var diagnostics = new ArrayList<RepairDiagnostic>();
         var domain = compile("""

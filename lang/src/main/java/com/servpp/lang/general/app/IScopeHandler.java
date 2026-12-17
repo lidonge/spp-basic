@@ -24,6 +24,7 @@ import com.servpp.lang.models.app.ScopeDefine;
 import com.servpp.lang.models.app.ScopeItem;
 import com.servpp.lang.models.app.ObjectSnapshotRule;
 import com.servpp.lang.models.app.RepositoryHydrationRule;
+import com.servpp.lang.models.app.RepositoryQueryPath;
 import com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget;
 import com.servpp.lang.models.app.RepositoryHydrationRule.KeyTerm;
 import com.servpp.lang.models.app.RepositoryHydrationRule.Op;
@@ -701,7 +702,16 @@ public interface IScopeHandler extends IApplicationHandler {
                     "Descending order requires a range comparison.");
             return null;
         }
-        if (where != null && !hasQueryIndex(ctx, stored.getName(), table, targets, equalityCount)) return null;
+        if (where != null) {
+            // Reference owners and the distinction between current and snapshot facts are project-wide.
+            if (table != null && (targets.stream().anyMatch(key -> key.getRepositoryObjectIdPath().contains("."))
+                    || stored.getType() == IConstance.CompilationUnitType.role && getSppDomian().getMapsOfClass()
+                        .values().stream().anyMatch(unit -> unit instanceof SppRoleMapper mapper && mapper.getRole() == resultClass))) {
+                var root = table;
+                getSppDomian().deferQueryPath(() -> bindQueryPaths(ctx, service, root, targets));
+            } else if (!hasQueryIndex(ctx, stored.getName(), table,
+                    targets.stream().map(KeyTarget::getRepositoryObjectIdPath).toList(), equalityCount)) return null;
+        }
 
         String response = parameter.getName() + (resultPath.length == 1 ? "" : "." + resultPath[1]);
         String store = ctx.repositoryUsing() == null ? null : ctx.repositoryUsing().Identifier().getText();
@@ -775,7 +785,7 @@ public interface IScopeHandler extends IApplicationHandler {
 
     private KeyTarget repositoryQueryKey(ParserRuleContext ctx, SppService service, SppClass stored,
                                         String column, String value, Op op, boolean tuple) {
-        SppField field = column.contains(".") ? null : stored.getField(column);
+        SppField field = queryField(stored, column);
         if (field == null) {
             queryError(ctx, "QUERY_COLUMN_UNKNOWN", "Unknown result column " + column + " on " + stored.getName() + ".");
             return null;
@@ -830,7 +840,41 @@ public interface IScopeHandler extends IApplicationHandler {
         return field.getArrayDimension() == 0 ? queryField(field.getType(), parts[1]) : null;
     }
 
-    private boolean hasQueryIndex(ParserRuleContext ctx, String type, AppTable table, List<KeyTarget> targets,
+    private void bindQueryPaths(ParserRuleContext ctx, SppService service, AppTable root, List<KeyTarget> targets) {
+        var groups = new LinkedHashMap<List<RepositoryQueryPath.Step>, List<String>>();
+        var equalities = new LinkedHashMap<List<RepositoryQueryPath.Step>, Integer>();
+        for (var key : targets) {
+            RepositoryQueryPath path;
+            try {
+                path = RepositoryQueryPath.resolve(getSppDomian(), root, key.getRepositoryObjectIdPath());
+            } catch (IllegalArgumentException invalid) {
+                queryError(ctx, "QUERY_COLUMN_UNKNOWN", invalid.getMessage());
+                return;
+            }
+            if (!path.steps().isEmpty()) {
+                if (key.op() != Op.EQ && key.op() != Op.IN) {
+                    queryError(ctx, "QUERY_RANGE_TYPE", "Use equality or in for a joined query key.");
+                    return;
+                }
+                var source = root;
+                for (var step : path.steps()) {
+                    var keys = step.association() == null ? step.mappedKeys() : List.of(step.association());
+                    if (!keys.isEmpty() && !hasQueryIndex(ctx, source.getEntity().getName(), source, keys, keys.size())) return;
+                    source = step.table();
+                }
+                service.getScopeItem().bindQueryPath(key, path);
+            }
+            groups.computeIfAbsent(path.steps(), ignored -> new ArrayList<>()).add(path.field());
+            if (key.op() == Op.EQ) equalities.merge(path.steps(), 1, Integer::sum);
+        }
+        for (var group : groups.entrySet()) {
+            var steps = group.getKey();
+            var owner = steps.isEmpty() ? root : steps.getLast().table();
+            if (!hasQueryIndex(ctx, owner.getEntity().getName(), owner, group.getValue(), equalities.getOrDefault(steps, 0))) return;
+        }
+    }
+
+    private boolean hasQueryIndex(ParserRuleContext ctx, String type, AppTable table, List<String> columns,
                                   int equalities) {
         List<List<String>> indexes = new ArrayList<>();
         if (table != null) {
@@ -843,7 +887,6 @@ public interface IScopeHandler extends IApplicationHandler {
                     .map(path -> path.startsWith(type + ".") ? RepositoryHydrationRule.objectIdPath(path) : path)
                     .toList());
         }
-        var columns = targets.stream().map(KeyTarget::getRepositoryObjectIdPath).toList();
         var distinct = new HashSet<>(columns);
         var equalityColumns = new HashSet<>(columns.subList(0, equalities));
         if (distinct.size() == columns.size() && indexes.stream().anyMatch(index -> index.size() >= columns.size()

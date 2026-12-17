@@ -363,6 +363,8 @@ public class SppDomain {
         errors.addAll(prepareRoleCompositions());
         errors.addAll(validateRoleStorageConfiguration());
         errors.addAll(prepareDefaultParticipantBindings());
+        pendingQueryPaths.forEach(Runnable::run);
+        pendingQueryPaths.clear();
         errors.addAll(appParseErrors);
         errors.addAll(ruleBlock.getTechnicalServices().validate(this));
         var collation = StringCollation.resolve(this, errors);
@@ -5559,6 +5561,9 @@ public class SppDomain {
             }
         }
     }
+
+    private final List<Runnable> pendingQueryPaths = new ArrayList<>();
+    public void deferQueryPath(Runnable resolve) { pendingQueryPaths.add(resolve); }
 
     private final List<Runnable> pendingRoleQueries = new ArrayList<>();
 
