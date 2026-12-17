@@ -22,10 +22,17 @@ final class TsQueries {
 
     /** {@code constant} is the S++ literal of a named business constant the column is compared with (no argument is read), else null. */
     private record Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple,
-                            String constant) { }
+                            String constant, List<Hop> hops) {
+        Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple, String constant) {
+            this(column, formal, property, op, tuple, constant, List.of());
+        }
+    }
+    /** One correlated step of a joined predicate: the table reached and its key columns paired with the columns that name them. */
+    private record Hop(SpringDomainEmitter.Table table, List<SpringDomainEmitter.Column> locals) { }
     private record Query(SppService service, String name, SpringDomainEmitter.Table table, List<Argument> inputs,
                          SppLocalVar formal, String member, SppClass result, boolean collection,
-                         Map<String, String> fields, RepositoryHydrationRule rule, boolean hydrate) { }
+                         Map<String, String> fields, RepositoryHydrationRule rule, boolean hydrate,
+                         boolean identityBatch) { }
 
     TsQueries(TsRepository repository, TsRoles roles) {
         this.repository = repository;
@@ -42,8 +49,6 @@ final class TsQueries {
     private Query plan(SppService service, RepositoryHydrationRule rule) throws CompilationException {
         var table = repository.table(rule.objectType());
         String context = "APP repository query " + service.getFuncName();
-        if (rule.keyTargets().stream().anyMatch(key -> service.getScopeItem().queryPath(key) != null))
-            throw unsupported("performer or reference path predicate of " + context);
         if (table == null || !rule.keyRewrites().isEmpty())
             throw unsupported(context);
         var formals = parameters(service);
@@ -82,9 +87,39 @@ final class TsQueries {
                     && fields.values().containsAll(table.columns().stream().map(SpringDomainEmitter.Column::property).toList());
             hydrate |= !complete;
         }
+        // A collection filled in place, every element read by its own key (an identity batch, not one filter).
+        int formalIndex = formals.indexOf(formal);
+        boolean batch = collection && !rule.queryForm() && member.isEmpty() && !rule.keyTargets().isEmpty()
+                && rule.keyTargets().stream().allMatch(key -> !key.isConstant() && key.argumentIndex() == formalIndex);
+        if (batch && (hydrate || result != table.model() || rule.keyTargets().stream().anyMatch(key -> service.getScopeItem().queryPath(key) != null)))
+            throw unsupported("projected or hydrated identity batch of " + context);
         var arguments = new ArrayList<Argument>();
         for (var key : rule.keyTargets()) {
-            var column = table.column(key.getRepositoryObjectIdPath());
+            var plain = table.column(key.getRepositoryObjectIdPath());
+            var hops = new ArrayList<Hop>();
+            var joined = service.getScopeItem().queryPath(key);
+            if (joined != null) {
+                var from = table;
+                for (var step : joined.steps()) {
+                    var target = repository.table(step.table().getEntity().getName());
+                    if (target == null || !repository.domainName().equals(step.domain()) || step.slot() != null)
+                        throw unsupported("external or independent performer query path to " + step.table().getName()
+                                + " of " + context);
+                    var locals = new ArrayList<SpringDomainEmitter.Column>();
+                    for (int index = 0; index < target.keys().size(); index++) {
+                        String local = step.association() == null ? step.mappedKeys().get(index)
+                                : step.association() + "." + target.keys().get(index).property();
+                        var named = from.column(local);
+                        if (named == null) throw unsupported("unmapped join key " + local + " on " + from.name() + " of " + context);
+                        locals.add(named);
+                    }
+                    hops.add(new Hop(target, locals));
+                    from = target;
+                }
+                plain = from.column(joined.field());
+            }
+            final var column = plain;
+            if (key.isConstant() && joined != null) throw unsupported("constant joined predicate of " + context);
             if (key.isConstant()) {
                 var named = service.getDeclaringDomain().getConstants().values().stream()
                         .filter(constant -> constant.getJavaValue().equals(key.constant())
@@ -102,14 +137,15 @@ final class TsQueries {
             if (column == null || column.field().isQuantum() || value == null
                     || value.getArrayDimension() != (key.op() == Op.IN ? 1 : 0)
                     || !value.getType().getName().equals(column.field().getType().getName())
-                    || input.getArrayDimension() != 0 && !property.equals("@value"))
+                    || input.getArrayDimension() != 0 && !property.equals("@value") && !batch
+                    || joined != null && (key.tuple() || key.op() != Op.EQ && key.op() != Op.IN))
                 throw unsupported("predicate " + property + " of " + context);
-            arguments.add(new Argument(column, input, property, key.op(), key.tuple(), null));
+            arguments.add(new Argument(column, input, property, key.op(), key.tuple(), null, List.copyOf(hops)));
         }
-        if (collection && service.getScopeItem().isOptionalRepository())
+        if (collection && service.getScopeItem().isOptionalRepository() && !batch)
             throw unsupported("optional collection result of " + context);
         return new Query(service, service.getFuncName() + "Query" + (++nextQuery), table, arguments,
-                formal, member, result, collection, fields, rule, hydrate);
+                formal, member, result, collection, fields, rule, hydrate, batch);
     }
 
     void emitCall(StringBuilder ts, String indent, SppServiceCall call, boolean transactional,
@@ -172,7 +208,7 @@ final class TsQueries {
                 import * as model from './model';
                 import { Rejection } from './problem';
                 import { canonicalBlank, decodeStoredText, encodeStoredText } from './text';
-                import { confirmIdentity, readStoredJson, writeStoredJson } from './wire';
+                import { confirmIdentity, isIdentified, readStoredJson, writeStoredJson } from './wire';
                 import * as repository from './repository';
                 import type { Database } from './repository';
 
@@ -203,6 +239,10 @@ final class TsQueries {
         if (!query.collection())
             ts.append("  if (").append(target)
                     .append(" == null) throw new Rejection('QUERY_PARTICIPANT_INSTANCE_REQUIRED');\n");
+        if (query.identityBatch()) {
+            emitBatch(ts, query, target);
+            return;
+        }
         var predicates = new ArrayList<String>();
         var order = new LinkedHashMap<String, String>();
         var tupleColumns = new ArrayList<String>();
@@ -223,8 +263,9 @@ final class TsQueries {
                 ts.append(".filter((item) => item != null");
                 if (requireNonblank) ts.append(" && item.trim() !== ''");
                 ts.append(").map((item) => ").append(encodeValue(table, input.column(), "item", false)).append(");\n");
-                predicates.add(".where((eb) => " + key + ".length === 0 ? sql<boolean>`false` : eb("
-                        + column + ", 'in', " + key + "))");
+                predicates.add(".where((eb) => " + key + ".length === 0 ? sql<boolean>`false` : "
+                        + (input.hops().isEmpty() ? "eb(" + column + ", 'in', " + key + ")"
+                        : joined(table, input, "'in'", key)) + ")");
                 continue;
             }
             String raw = "$value" + (predicates.size() + tupleValues.size());
@@ -246,8 +287,9 @@ final class TsQueries {
             } else {
                 predicates.add(input.constant() != null
                         ? ".where((eb) => eb(" + column + ", '" + operator(input.op()) + "', " + key + "))"
-                        : ".where((eb) => " + key + " === null ? sql<boolean>`false` : eb("
-                        + column + ", '" + operator(input.op()) + "', " + key + "))");
+                        : ".where((eb) => " + key + " === null ? sql<boolean>`false` : "
+                        + (input.hops().isEmpty() ? "eb(" + column + ", '" + operator(input.op()) + "', " + key + ")"
+                        : joined(table, input, "'" + operator(input.op()) + "'", key)) + ")");
             }
         }
         if (tupleOp != null) predicates.add(".where((eb) => " + String.join(" || ", tupleKeys)
@@ -300,6 +342,85 @@ final class TsQueries {
             }
         }
         ts.append("  return true;\n}\n\n");
+    }
+
+    private void emitBatch(StringBuilder ts, Query query, String target) throws CompilationException {
+        var table = query.table();
+        var rule = query.rule();
+        ts.append("  if (").append(target).append(" == null) throw new Rejection('QUERY_PARTICIPANT_INSTANCE_REQUIRED');\n");
+        var keys = new ArrayList<String>();
+        for (var input : query.inputs()) {
+            String value = "$item." + input.property().replace(".", "?.");
+            keys.add("String(" + repository.keyValue(table, input.column(), "(" + value + " ?? null)") + " ?? '')"
+                    + (query.inputs().size() == 1 ? "" : ".replaceAll('%', '%25').replaceAll('|', '%7C')"));
+        }
+        String order = keys.size() == 1 ? keys.getFirst() : "[" + String.join(", ", keys) + "].join('|')";
+        // Elements are read in ascending key order, so FOR UPDATE takes the row locks in that order.
+        ts.append("  const $ordered = ").append(target).append(".filter(($item) => $item != null).map(($item) => ({ $item, $order: ")
+                .append(order).append(" }))\n")
+                .append("    .sort((a, b) => a.$order < b.$order ? -1 : a.$order > b.$order ? 1 : 0);\n")
+                .append("  for (const { $item } of $ordered) {\n");
+        var predicates = new ArrayList<String>();
+        for (int index = 0; index < query.inputs().size(); index++) {
+            var input = query.inputs().get(index);
+            String value = "$item." + input.property().replace(".", "?.");
+            boolean requireNonblank = isString(input) && repository.blankKey(table, input.column()) == null;
+            String raw = "$value" + index;
+            String key = "$key" + index;
+            ts.append("    const ").append(raw).append(" = ")
+                    .append(repository.keyValue(table, input.column(), value + " ?? null")).append(";\n");
+            String missing = raw + " == null" + (requireNonblank ? " || " + raw + ".trim() === ''" : "");
+            if (!rule.appDdlInferred())
+                ts.append("    if (").append(missing).append(") throw new Rejection(")
+                        .append(quote(input.property() + " is required for repository query")).append(");\n");
+            ts.append("    const ").append(key).append(" = ").append(missing).append(" ? null : ")
+                    .append(encodeValue(table, input.column(), raw, false)).append(";\n");
+            predicates.add(".where((eb) => " + key + " === null ? sql<boolean>`false` : eb(" + input.column().name()
+                    + ", '=', " + key + "))");
+        }
+        ts.append("    const $select = $db.selectFrom(").append(table.name()).append(").selectAll()\n");
+        for (var predicate : predicates) ts.append("      ").append(predicate).append("\n");
+        ts.append("      .limit(2);\n")
+                .append("    const $rows = await ($lock ? $select.forUpdate() : $select).execute();\n")
+                .append("    if ($rows.length > 1) throw new Rejection('REPOSITORY_SCALAR_QUERY_AMBIGUOUS');\n")
+                .append("    const [$row] = $rows;\n")
+                .append("    confirmIdentity($item, $row !== undefined);\n")
+                .append("    if ($row) repository.hydrate").append(query.result().getName()).append("($item, $row);\n")
+                .append("  }\n")
+                .append("  return ").append(target).append(".length > 0 && ").append(target)
+                .append(".every(($item) => isIdentified($item));\n}\n\n");
+    }
+
+    /** A correlated EXISTS per step, each aliased, the last one carrying the compared column. */
+    private static String joined(SpringDomainEmitter.Table root, Argument input, String operator, String key) {
+        var expression = new StringBuilder();
+        String outer = unquote(root.name());
+        var from = root;
+        int depth = input.hops().size();
+        for (int index = 0; index < depth; index++) {
+            var hop = input.hops().get(index);
+            String alias = "q" + (index + 1);
+            expression.append(index == 0 ? "eb" : "eb" + index).append(".exists(")
+                    .append(index == 0 ? "eb" : "eb" + index).append(".selectFrom(\"")
+                    .append(unquote(hop.table().name())).append(" as ").append(alias)
+                    .append("\").select(sql<number>`1`.as('one'))");
+            for (int link = 0; link < hop.locals().size(); link++)
+                expression.append(".whereRef(\"").append(alias).append('.').append(unquote(hop.table().keys().get(link).name()))
+                        .append("\", '=', \"").append(outer).append('.').append(unquote(hop.locals().get(link).name())).append("\")");
+            outer = alias;
+            if (index + 1 < depth) expression.append(".where((eb").append(index + 1).append(") => ");
+        }
+        expression.append(".where(\"").append(outer).append('.').append(unquote(input.column().name())).append("\", ")
+                .append(operator).append(", ").append(key).append(")");
+        for (int index = depth - 1; index >= 0; index--) {
+            if (index > 0) expression.append(")");
+            expression.append(")");
+        }
+        return expression.toString();
+    }
+
+    private static String unquote(String name) {
+        return name.startsWith("\"") && name.endsWith("\"") ? name.substring(1, name.length() - 1) : name;
     }
 
     private static boolean isString(Argument input) {

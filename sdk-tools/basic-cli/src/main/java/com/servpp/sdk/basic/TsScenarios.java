@@ -263,7 +263,7 @@ final class TsScenarios {
                 throw unsupported("non-participant argument in " + name);
             if (!call.getSharedPlayerBindings().isEmpty() && !callee.hasLocalServiceBinding()
                     && (callee.getServiceType() != calculate && callee.getServiceType() != check
-                    || callee.isDeclaredQuantumService()))
+                    || callee.isDeclaredQuantumService()) && !roleLookup(call, callee))
                 throw unsupported("mapped storage or quantum call in " + name);
             boolean traced = TsTrace.enabled(callee);
             String callIndent = indent;
@@ -328,6 +328,15 @@ final class TsScenarios {
             }
             if (traced) ts.append(indent).append("});\n");
         }
+    }
+
+    /** A find of a stored player through a role view whose facts keep the player's names: the role is read in place. */
+    private static boolean roleLookup(SppServiceCall call, SppService callee) {
+        if (!callee.isImplicitParticipantCrud() || callee.getServiceType() != query || call.getSppParameterList().size() != 1)
+            return false;
+        var binding = call.getSharedPlayerBindings().get(0);
+        return call.getSharedPlayerBindings().size() == 1 && binding != null && binding.projection() == null
+                && binding.fields().entrySet().stream().allMatch(entry -> entry.getKey().equals(entry.getValue()));
     }
 
     private static String providerImports(Set<String> domains) {
