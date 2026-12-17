@@ -4832,6 +4832,15 @@ final class SpringDomainEmitter {
             var table = tables.get(model);
             return table == null ? null : table.keys().stream().map(Column::property).toList();
         }, project.resourcePaths, this::ruleFieldUse).derive(scenario, override);
+        emitResourceHandler(java, scenario, endpoint, serviceRequest, hasHeader, coordinates, localized, false);
+        if (endpoint.legacyGet() != null)
+            emitResourceHandler(java, scenario, endpoint.legacyGet(), serviceRequest, hasHeader, coordinates, localized, true);
+        emitResourceErrors(java);
+    }
+
+    private void emitResourceHandler(StringBuilder java, SppScenario scenario, ResourceRoutes.Endpoint endpoint,
+                                     String serviceRequest, boolean hasHeader, boolean coordinates,
+                                     boolean localized, boolean legacy) throws CompilationException {
         var participants = scenario.getServiceBody().getSppLocalVarList();
         String scenarioName = scenario.getFuncName();
         String method = endpoint.method();
@@ -4845,7 +4854,8 @@ final class SpringDomainEmitter {
         String requestType = prefix + "Request";
         String replyType = prefix + "Response";
         if (!queryParameters && !input.isEmpty()) emitRequest(java, requestType, input);
-        emitRecord(java, replyType, response);
+        if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
+        else emitRecord(java, replyType, response);
         String mapping = switch (method) {
             case "GET" -> "@GetMapping(";
             case "POST" -> "@PostMapping(";
@@ -4864,7 +4874,7 @@ final class SpringDomainEmitter {
             args.add("HttpServletResponse response");
             if (localized) args.add("@RequestHeader(name = \"Accept-Language\", required = false) String language");
         }
-        line(java, 1, "public " + replyType + " " + identifier(scenarioName) + "Rest(" + String.join(", ", args) + ") {");
+        line(java, 1, "public " + replyType + " " + identifier(scenarioName) + (legacy ? "LegacyGet(" : "Rest(") + String.join(", ", args) + ") {");
         var callArguments = new ArrayList<String>();
         for (var participant : participants) {
             String local = "$" + variable(participant.getName()) + "_model";
@@ -4914,7 +4924,6 @@ final class SpringDomainEmitter {
             return fact.field() == null ? value : getter(value, fact.field().getName());
         }).collect(Collectors.joining(", ")) + ");");
         line(java, 1, "}");
-        emitResourceErrors(java);
     }
 
     private void emitResourceErrors(StringBuilder java) {

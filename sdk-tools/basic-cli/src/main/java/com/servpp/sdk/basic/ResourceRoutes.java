@@ -14,7 +14,7 @@ import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 /** The APP resource route and transport projection shared by standalone targets. */
 final class ResourceRoutes {
     record Endpoint(String method, String path, boolean queryParameters, boolean createsRoot,
-                    List<RestFact> pathFacts, List<RestFact> input, List<RestFact> response) { }
+                    List<RestFact> pathFacts, List<RestFact> input, List<RestFact> response, Endpoint legacyGet) { }
 
     @FunctionalInterface
     interface FieldUsage {
@@ -207,7 +207,19 @@ final class ResourceRoutes {
         pathFacts.replaceAll(renamed::get);
         input.replaceAll(renamed::get);
         response.replaceAll(renamed::get);
-        return new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response);
+        var original = new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response, null);
+        if (!read || input.isEmpty() || override != null && override.method() != null) return original;
+
+        // Allocate the old GET first, so later GET collisions keep their existing paths.
+        // Keep unkeyed collection POSTs free for creates regardless of scenario order.
+        String postPath = path;
+        if (overriddenKeys != null) paths.reserveResourcePath("POST", postPath);
+        else {
+            String suffix = "/" + kebab(scenarioName);
+            if (primary != null && !keyed && !postPath.endsWith(suffix)) postPath += suffix;
+            postPath = paths.resourcePath("POST", postPath, kebab(scenarioName), kebab(domain.getName()));
+        }
+        return new Endpoint("POST", postPath, false, false, pathFacts, input, response, original);
     }
 
     private static String factName(Set<String> names, SppParameter participant, String field) throws CompilationException {

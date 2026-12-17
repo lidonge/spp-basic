@@ -742,7 +742,12 @@ Spring and Nest use kebab-case model names and inflect the last word. A final
 `@parameter(path="...")` for irregular names or to pin a previous spelling.
 Declared paths have priority over inferred routes. APP primary key fields form
 the path in declared order, including composite keys. A read-only scenario or
-query entry uses GET and takes other inputs as query parameters. A mutation of
+query entry with only path keys (or no input) uses GET. With additional
+inputs, the public operation uses POST with a participant body. The original
+GET with its query parameters stays callable as a compatibility route and is
+hidden from Spring OpenAPI. An unkeyed collection read appends the scenario
+name to its POST path to leave the collection POST available for creation.
+An explicit APP method wins, including GET with query parameters. A mutation of
 an existing resource uses POST followed by its key and the kebab-case scenario
 verb. The emitter drops a trailing resource name from that verb. An `add`
 scenario that updates its parent and inserts a model named for a child of that

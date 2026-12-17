@@ -91,12 +91,19 @@ final class TsController {
             return;
         }
         var endpoint = routes.derive(scenario, declaration);
+        emitResource(ts, scenario, declaration, endpoint, scenario.getFuncName());
+        if (endpoint.legacyGet() != null)
+            emitResource(ts, scenario, declaration, endpoint.legacyGet(), scenario.getFuncName() + "LegacyGet");
+    }
+
+    private void emitResource(StringBuilder ts, SppScenario scenario, InterfaceDeclarations.Operation declaration,
+                              ResourceRoutes.Endpoint endpoint, String handler) throws CompilationException {
         String decorator = DECORATORS.get(endpoint.method());
         if (decorator == null) throw unsupported("HTTP method " + endpoint.method());
         ts.append("\n  @").append(decorator).append("(")
                 .append(quote(endpoint.path().replaceAll("\\{([^}]+)}", ":$1"))).append(")\n")
                 .append("  @HttpCode(").append(endpoint.createsRoot() && "POST".equals(endpoint.method()) ? 201 : 200)
-                .append(")\n  async ").append(scenario.getFuncName()).append("(");
+                .append(")\n  async ").append(handler).append("(");
         var args = new ArrayList<String>();
         if (!endpoint.pathFacts().isEmpty()) args.add("@Param() path: Record<string, string>");
         if (!endpoint.input().isEmpty()) args.add((endpoint.queryParameters() ? "@Query()" : "@Body()") + " input: unknown");
