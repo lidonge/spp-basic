@@ -16,7 +16,7 @@ create table {{appTable.name}} (
 {{/dbForeigns}}
 );
 {{#indexes}}
-create {{#unique}}unique {{/unique}}index {{name}} on {{appTable.name}} ({{#columns.arrayList}}{{^-first}},{{/-first}}{{name}}{{/columns.arrayList}});
+create {{indexKind}} {{name}} on {{appTable.name}} ({{#columns.arrayList}}{{^-first}},{{/-first}}{{name}}{{/columns.arrayList}});
 {{/indexes}}
 {{/tableList.arrayList}}
 
