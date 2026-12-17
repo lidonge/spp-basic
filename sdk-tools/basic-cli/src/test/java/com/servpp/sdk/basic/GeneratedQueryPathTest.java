@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.sdk.CompilationException;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.ExampleServiceBarrier;
+import com.servpp.service.runtime.LocalResources;
 import com.servpp.service.test.GeneratedApp;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -13,6 +14,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.tools.ToolProvider;
@@ -60,11 +62,11 @@ public class GeneratedQueryPathTest {
         }
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)));
         var previous = Thread.currentThread().getContextClassLoader();
-        var ds = new DriverManagerJdbcDataSource("org.h2.Driver", "jdbc:h2:mem:directory;DB_CLOSE_DELAY=-1", null, null);
-        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), out.resolve("src/main/resources").toUri().toURL()}, previous);
+        var ds = new DriverManagerJdbcDataSource("org.h2.Driver", "jdbc:h2:mem:" + UUID.randomUUID(), null, null);
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), out.resolve("src/main/resources").toUri().toURL()}, getClass().getClassLoader());
              var connection = ds.getConnection(); var sql = connection.createStatement()) {
             Thread.currentThread().setContextClassLoader(loader);
-            var app = GeneratedApp.boot(ds, mapper).installOnlyApplication();
+            var app = new GeneratedApp(LocalResources.forLocalTests(ds, mapper)).installOnlyApplication();
             sql.executeUpdate("insert into PEOPLE(code,email) values ('A','a@test'),('B','b@test')");
             sql.executeUpdate("insert into MEMBERS(code,active) values ('A',true),('B',false)");
             sql.executeUpdate("insert into TICKETS(number,owner_code,visits) values ('T','A',4)");
