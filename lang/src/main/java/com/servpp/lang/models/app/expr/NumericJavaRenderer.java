@@ -83,7 +83,10 @@ public final class NumericJavaRenderer {
             return result;
         }
         if (statement instanceof RequireStatement require) {
-            String result = SppSourcePosition.condition(service.sourceOf(require), condition(require.getCondition()),
+            String rendered;
+            runningReads = require.isQuantumConstraint();
+            try { rendered = condition(require.getCondition()); } finally { runningReads = false; }
+            String result = SppSourcePosition.condition(service.sourceOf(require), rendered,
                     require.isQuantumConstraint() ? "check" : "require", require.sourceText);
             if (checked()) return "if (!(" + result + ")) { com.servpp.service.transaction.SourceTransactionBoundary.rejectCurrent("
                     + require.renderMessage(this::expression) + "); }";
@@ -143,6 +146,18 @@ public final class NumericJavaRenderer {
     /** NGR S1: while rendering an amount that reads balances, the balance of each position as held at lock time. */
     private java.util.Map<String, String> startValues;
 
+    /** While rendering the movement of a transfer (and its trace or a check constraint): reads see the running value. */
+    private boolean runningReads;
+
+    /** A-534: inside a quantum update a read of a moved quantum field sees the snapshot taken when the update started. */
+    private String snapshot(Reference reference, String current) {
+        if (runningReads || startValues != null || !service.isDeclaredQuantumService() || !service.hasBusinessImplementation()
+                || service.isLegacyQuantumBody()
+                || !(resolve(reference) instanceof SppField field) || !field.isQuantum() || !reference.getValue().contains("."))
+            return null;
+        return com.servpp.lang.emit.native_.QuantumEmit.snapshotRead(service, referenceName(reference), current);
+    }
+
     /** NGR S1: a fixed-amount transfer between two positions whose identities the service body resolved up front. */
     private String straightTransfer(QuantumTransferStatement transfer) {
         String name = temporary("$sppTransferAmount");
@@ -156,7 +171,10 @@ public final class NumericJavaRenderer {
         String observation = "", record = "";
         if (position != null) {
             String tracing = "com.servpp.service.trace.ExecutionTrace";
-            String fromValue = decimal(transfer.source()), toValue = decimal(transfer.destination());
+            String fromValue, toValue;
+            runningReads = true;
+            try { fromValue = decimal(transfer.source()); toValue = decimal(transfer.destination()); }
+            finally { runningReads = false; }
             observation = "boolean $sppTraceTransfer = " + tracing + ".enabled();\n"
                     + "var $sppFromBefore = $sppTraceTransfer ? " + fromValue + " : null;\n"
                     + "var $sppToBefore = $sppTraceTransfer ? " + toValue + " : null;\n";
@@ -185,8 +203,12 @@ public final class NumericJavaRenderer {
                         + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
                         + "com.servpp.service.ngr.QuantumCall.requireDistinct(" + from[0] + ", " + from[1] + ", " + to[0] + ", " + to[1] + ");\n"
                         + (aggregate ? "if (" + name + ".signum() != 0) {\n" : "");
+        String movements;
+        runningReads = true;
+        try { movements = String.join("\n", transfer.movements(target).stream().map(this::statement).toList()); }
+        finally { runningReads = false; }
         return "{\n" + opened + "java.math.BigDecimal " + name + " = " + amount + ";\n" + guard
-                + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
+                + observation + movements
                 + (aggregate ? "" : "\n$q.applied();") + record + (aggregate ? "\n}" : "") + "\n}";
     }
 
@@ -930,6 +952,10 @@ public final class NumericJavaRenderer {
                 && !(startValues != null && startValues.containsKey(reference.getValue()))) {
             var field = resolve(reference);
             String value = reference.getExpr();
+            if (field.getNumericAdapter() == null) {
+                String snap = snapshot(reference, NUMBERS + ".decimal(" + value + ")");
+                if (snap != null) return "(" + snap + ")";
+            }
             if (field.getNumericAdapter() == null && "java.math.BigDecimal".equals(field.getJavaType()) && value.endsWith(")")) {
                 String decimal = NUMBERS + ".decimal(" + value + ")";
                 return checked() ? checkedStorage(decimal, field) : decimal;
@@ -948,6 +974,8 @@ public final class NumericJavaRenderer {
             String value = reference.getExpr();
             var field = resolve(reference);
             if (field.getNumericAdapter() != null) return adapterDecimal(value, field.getNumericAdapter());
+            String snap = snapshot(reference, NUMBERS + ".decimal(" + value + ")");
+            if (snap != null) return "(" + snap + ")";
             String decimal = "java.math.BigDecimal".equals(field.getJavaType())
                     ? "(" + value + ")" : NUMBERS + ".decimal(" + value + ")";
             return checked() ? checkedStorage(decimal, field) : decimal;

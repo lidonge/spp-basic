@@ -15,6 +15,7 @@ in `app-performance-keys.md`.
 | `spp.allowQuantumIntercept` | Default `false`. Set `true` (CLI `--allow-quantum-intercept`, Maven generator `allowQuantumIntercept`) to allow explicit APP bindings to observe quantum updates and their delegates. Hooks must be noncritical and declare `QUANTUM_OBSERVER`. |
 | `spp.spring.skipUnsupportedTests` | Spring target only. Set to `true` or set `SPP_SPRING_SKIP_UNSUPPORTED_TESTS=true` to omit unsupported test cases and list their names and reasons in `skippedTests` in the emit report. By default, unsupported tests fail the build. |
 | `spp.rule.` | Prefix: `spp.rule.<rule>=warning` turns a named migration rule error into a warning. |
+| `spp.rule.QUANTUM_UPDATE_STATEMENT` | Default (until every corpus member is migrated): non-transfer statements inside a quantum update (A-534) are a migration warning and such a body keeps the legacy running reads. `error` makes them a compile error. |
 | `spp.lint.` | Prefix: `spp.lint.<key>` sets a numeric lint threshold of the review lint. |
 | `spp.lint.strict` | `true` makes lint findings errors. |
 | `spp.migrate.allLiterals` | `spp-migrate` tool: rewrite every literal, not only the ambiguous ones. |

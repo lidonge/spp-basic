@@ -529,6 +529,17 @@ public class SppService extends SppClass{
         quantumServiceAttributes.add(attribute);
     }
 
+    /**
+     * A-534: the quantum update holds statements other than transfers and was accepted only by the migration warning
+     * (an APP push group member, or spp.rule.QUANTUM_UPDATE_STATEMENT=warning); it keeps the legacy running reads.
+     */
+    private Boolean legacyQuantumBody;
+    public boolean isLegacyQuantumBody() {
+        if (legacyQuantumBody == null)
+            legacyQuantumBody = com.servpp.lang.models.app.expr.BusinessCalculationValidator.legacyQuantumBody(this);
+        return legacyQuantumBody;
+    }
+
     public boolean quantumParticipantGraph;
     public void enableQuantumParticipantGraph() {
         if (!usesBoundTransferEndpoints()) quantumParticipantGraph = true;

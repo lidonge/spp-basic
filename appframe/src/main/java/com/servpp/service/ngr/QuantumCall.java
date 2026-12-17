@@ -371,6 +371,15 @@ public final class QuantumCall {
         restoreOnRollback(() -> { for (Position position : positions) position.writer.accept(position.before); });
     }
 
+    /**
+     * A-534: the value a read inside the body sees: the balance the position held when the update started, or
+     * {@code current} when the row holds no position of this call (nothing of the call can have moved it).
+     */
+    public BigDecimal snapshot(Object owner, String property, BigDecimal current) {
+        Position found = owner == null || positions == null ? null : find(owner, property);
+        return found == null ? current : found.before;
+    }
+
     /** The position a transfer endpoint selects inside the body. */
     public Position position(Object owner, String property) {
         Position found = find(owner, property);

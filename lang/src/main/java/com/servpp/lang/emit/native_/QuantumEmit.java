@@ -688,6 +688,30 @@ public final class QuantumEmit {
         return endpointOf(plan.positions(), path).before();
     }
 
+    /**
+     * A-534: a read of a quantum field anywhere in the body (condition, local, amount) sees the snapshot taken when the
+     * update started, never a value an earlier transfer of the same update produced. Only the fields the body moves can
+     * differ from the snapshot, so other reads keep their plain rendering (null). {@code current} is the plain value,
+     * used when the read row holds no position of this call.
+     */
+    public static String snapshotRead(SppService s, String path, String current) {
+        var plan = plan(s);
+        if (plan == null || path.indexOf('.') < 0) return null;
+        String leaf = path.substring(path.lastIndexOf('.') + 1);
+        List<QuantumTransferStatement> transfers = new ArrayList<>();
+        collectTransfers(s.getDeclaredJavaStatements(), transfers);
+        boolean moved = transfers.stream().anyMatch(transfer -> transfer.source().getValue().endsWith("." + leaf)
+                || transfer.destination().getValue().endsWith("." + leaf));
+        if (!moved) return null;
+        if (plan.dynamic()) {
+            String position = dynamicEndpoint(path);
+            String owner = position.substring("$q.position(".length(), position.lastIndexOf(", \""));
+            return "$q.snapshot(" + owner + ", \"" + leaf + "\", " + current + ")";
+        }
+        var position = endpointOf(plan.positions(), path);
+        return position == null ? null : position.before();
+    }
+
     /** Whether the service updates a participant graph (its transfer amounts are plain values, never store-evaluated). */
     public static boolean graph(SppService s) {
         var plan = plan(s);
