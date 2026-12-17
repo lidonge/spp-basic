@@ -28,6 +28,15 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         if (domain == null || actual == null || actual.getArrayDimension() != formal.getArrayDimension()
                 || actual.getArrayDimension() > 1 || !(actual.getType() instanceof SppClass from)
                 || !(formal.getType() instanceof SppClass to) || from == to) return null;
+        // A declared take supplies the local Reference parameter before the APP provider call.
+        if (to.getReferenceSource() != null) {
+            var take = SppRoleMapper.valueMapping(domain, from, to);
+            if (take != null) {
+                Map<String, String> fields = new LinkedHashMap<>();
+                take.valueFields().forEach((target, origin) -> fields.put(target.getName(), origin.getName()));
+                return new SharedPlayerBinding(from, Map.copyOf(fields), false, take.needsValueProjector() ? take : null);
+            }
+        }
         var source = view(domain, from);
         var target = view(domain, to);
         // The formal parameter is the player of the actual role: the call receives the role's performer.

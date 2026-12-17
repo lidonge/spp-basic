@@ -335,12 +335,13 @@ the table's `code` column and populates the same participant from `records`.
 A list query names a collection result and can use a leading index prefix,
 an ascending range, or scalar membership. See the [APP repository guide](../app-query-and-persist.md).
 
-The example verifies both an explicit-null full update and a real version
-conflict: two updates based on the same read version cannot silently overwrite
-each other. The second conflicting write reports `PERSISTENCE_VERSION_CONFLICT`.
-Basic optimistic protection works without official tracking or partial updates.
-After a conflict, reload and re-evaluate the business decision; do not repeatedly
-submit the stale object or disable protection just to make the write succeed.
+The example verifies explicit-null updates and a real version conflict. Both
+requests read the same revision. The second writer rolls back, reads the new
+revision, runs the calculation again and commits. The test checks that both
+requests succeed and the calculation runs three times. Basic optimistic
+protection works without optional tracking or partial updates. The native
+[serial retry policy](../app-query-and-persist.md) returns
+`PERSISTENCE_VERSION_CONFLICT` when the retry budget runs out.
 
 The example's `jdbc:h2:mem:...;DB_CLOSE_DELAY=-1` database lasts for the JVM's
 lifetime, even when connections close. A file URL persists across restarts.
@@ -744,7 +745,7 @@ transaction locks every position of both collections in the order of attribute
 then position key, so two slips moving between the same positions in opposite
 directions never wait on each other, however they find the two collections. A
 non-quantum fact changed by another transaction since the find is rejected at the
-write with PERSISTENCE_VERSION_CONFLICT; retry the scenario. A position is
+write with `PERSISTENCE_VERSION_CONFLICT`. A native serial step can retry after rollback. A position is
 one object: key it once in its collection however many lines move it, and the
 legs that touch it accumulate on it. A key that occurs twice in a collection, or
 once in each of two collections, is rejected with
@@ -768,8 +769,8 @@ local copy, an element of a local collection or of a collection that is a fact
 of another participant is refused with `SPP_QUANTUM_LOOP_ENDPOINT`. Run
 `spp-basic explain` with that code, or with
 `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED` or `QUANTUM_BOUND_REJECTED`,
-to read the rule and an example. An empty slip applies no transfer and is
-rejected. A boolean fact that nothing set is `false` in a generated model.
+to read the rule and an example. An empty slip completes without moving funds or
+creating a transfer journal entry. A boolean fact that nothing set is `false` in a generated model.
 
 #### One update, one snapshot
 
@@ -985,3 +986,18 @@ test "Loan receipt in Chinese" scenario issueLoan {
 
 Run `spp-basic explain SPP_INLINE_STRING_LITERAL` and
 `spp-basic explain SPP_DISPLAY_CONCAT` for the calculation lint rules.
+
+### Keeping an earlier reply in a native functional test
+
+Name the request result when a later call needs its generated identifier.
+The name lasts for one test case. Each request still updates the plain
+`reply` reference. Spring and TypeScript test generation reject named replies.
+
+```spp
+request openOrder { order = { qty = 2 } } as opened;
+expect accepted;
+request listOrders { orders = [] }
+expect accepted;
+request readOrder { order = { id = reply opened.order.id } }
+expect reply.order.id == reply opened.order.id;
+```

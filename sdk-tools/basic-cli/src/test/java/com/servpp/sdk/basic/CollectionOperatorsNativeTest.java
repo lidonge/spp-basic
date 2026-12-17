@@ -21,6 +21,53 @@ import static org.junit.Assert.assertEquals;
 public class CollectionOperatorsNativeTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void namedRepliesSurviveAnInterveningRequest() throws Throwable {
+        Path suite = temporary.newFile("named.spptest").toPath();
+        Files.writeString(suite, """
+                domain ops;
+                application opsApp;
+                test "keep the first reply" scenario classifyOrder {
+                    request { order = { qty = 7 } } as original;
+                    request { order = { qty = 9 } }
+                    expect reply.order.qty == 9;
+                    request { order = { qty = reply original.order.qty } }
+                    expect reply.order.qty == 7;
+                    expect reply original.order.qty == 7;
+                }
+                """);
+        assertEquals(1, runNativeSuite(fixture(), suite));
+    }
+    @Test public void filteredRowsCanInitializeANestedLocal() throws Throwable {
+        Path source = temporary.newFolder("shelf").toPath();
+        Files.writeString(source.resolve("shelf.spp"), """
+                domain shelf;
+                Role Book { int rank; String title; }
+                Role Bin { int slot; Book[] books; }
+                Contract Shelf { Bin[] bins; String found; }
+                atomic calculate selectBook(Shelf) {
+                    Book chosen = shelf.bins[slot == 1].first.books[rank == 2].first;
+                    if (chosen != null) { shelf.found = chosen.title; }
+                }
+                readonly Scenario search = selectBook;
+                """);
+        Files.writeString(source.resolve("shelf.app"), """
+                domain shelf;
+                application shelfApp { environment develop { deploy shelf; } }
+                scope { local { selectBook; search; } }
+                """);
+        Path suite = Files.writeString(source.resolve("search.spptest"), """
+                domain shelf;
+                application shelfApp;
+                test "nested selection" scenario search {
+                    request { shelf = { bins = [{ slot = 1; books = [{rank = 2; title = "ABC"}] }] } }
+                    expect accepted;
+                    expect reply.shelf.found == "ABC";
+                }
+                """);
+        assertEquals(1, runNativeSuite(source, suite));
+    }
+
+
     private Path fixture() { return Path.of("src", "test", "resources", "collection-operators").toAbsolutePath(); }
 
     @Test public void nativeSetMembership() throws Throwable {

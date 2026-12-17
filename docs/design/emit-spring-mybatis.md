@@ -107,7 +107,19 @@ Spring transaction's JDBC connection and preserves the source transaction's
 commit boundary.
 
 APP business-number prefixes retain the native UUID format and preserve supplied
-values. The web layer establishes APP request metadata and uses Spring
+values. For an explicit insert such as
+`persist entry insert keys (no) number(entry.no, "EV") createEntry;`, number
+allocation runs before key validation on each row. An explicit
+`compareVersion(entry.version) advanceVersion` checks the locked ordinary row
+against the read baseline and advances the integral version. A successful
+`insertIfAbsent` establishes that baseline. A duplicate preserves the earlier read.
+
+Spring quantum endpoints can use fixed decimals or supported integral columns.
+For composite player keys, map every key property. SQL binds the individual
+columns and the lock ordering and journal use the composite identity. A
+collection loop can guard its transfers with `if`.
+
+The web layer establishes APP request metadata and uses Spring
 `MessageSource` for declared reply formats. Scalar APP delegation calls the
 provider's Spring bean in the caller's transaction.
 

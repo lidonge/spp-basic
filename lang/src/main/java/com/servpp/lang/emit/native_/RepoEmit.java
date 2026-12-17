@@ -174,6 +174,7 @@ public final class RepoEmit {
                     .append(intercepted ? "$lease.repository()" : "$sppQueryRepository").append(", $sppQueryParameters, ")
                     .append(parameters.get(rule.argumentIndex()).getName()).append(", ")
                     .append(rule.collection()).append(", ").append(modelType(rule.rowClass())).append(".class);").append(i < rules.size() - 1 ? "\n" : "");
+            j.append(QuantumEmit.queryBalances(self, rule, parameters.get(rule.argumentIndex()).getName()));
         }
         if (intercepted) j.append("\n        }");
         return j.toString();
@@ -232,7 +233,10 @@ public final class RepoEmit {
                 RepoEmit.appendRepositoryKeyRewrites(self, method, rule);
                 var projection = self.repositoryResultProjections.get(rule.responseMethodName());
                 if (projection != null) {
-                    method.append(".projectResult(").append(self.getBasePackage()).append(".").append(self.getDomainName()).append(".model.").append(projection.source().getName()).append(".class, ").append(projection.javaFields()).append(")");
+                    var player = projection.source();
+                    String owner = repositoryResultOwner(self, player);
+                    method.append(".projectResult(").append(self.getBasePackage()).append(".").append(owner)
+                            .append(".model.").append(player.getName()).append(".class, ").append(projection.javaFields()).append(")");
                 }
                 if (self.scopeItem.isOptionalRepository()) {
                     method.append(".asOptional()");
@@ -293,6 +297,14 @@ public final class RepoEmit {
             j.append(")").append(i < rules.size() - 1 ? ",\n" : "\n");
         }
         return j.append("    );\n\n").toString();
+    }
+
+    /** A provider emitted later has no generated package on its model yet. */
+    public static String repositoryResultOwner(SppService service, SppClass player) {
+        var project = service.getDeclaringDomain().getProject();
+        return project == null ? service.getDomainName() : project.getSppDomainMap().values().stream()
+                .filter(domain -> domain.getSppClass(player.getName()) == player)
+                .map(SppDomain::getName).findFirst().orElse(service.getDomainName());
     }
 
     private static String modelType(SppClass cls) {

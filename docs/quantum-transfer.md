@@ -47,6 +47,15 @@ statement reads, because the legs of the command net as one group and the bounds
 moves the old `b.cash` into `a.hold`, and `b.cash` ends at its old value plus 10 minus its old value. To use the result of a
 transfer, read it after the update. This is the intended semantics, not a limitation to work around.
 
+A command can reach the end without executing a transfer. For example, an empty
+input or a false guard can skip every leg. The net change is zero. The native
+generator skips the empty booking and the scenario can continue. An independent
+failed check still rejects the command.
+
+A native top-level `check(...)` can refer to a local declared earlier in the
+update. Its threshold stays in scope when the generated code evaluates the
+constraint after applying staged transfers and before booking.
+
 Writing the same endpoint on both sides is a compile error. A single transfer
 whose endpoints resolve to the same stored attribute and key is rejected with
 `QUANTUM_SELF_TRANSFER`, even for a zero amount. An update that aggregates
@@ -56,6 +65,11 @@ still check each statement independently. Different fields on the same object
 remain distinct positions. Endpoints can also be elements bound by a participant
 collection loop. An explicit APP conservation selection must include the field
 of each endpoint. A shared field is listed once.
+
+For a scalar played endpoint, native code defers a missing-player error until
+a transfer needs that position. A false guard can therefore skip an absent
+player. Two roles pointing at the same attribute and key share one before-value.
+The ledger records their combined delta once and both views receive the result.
 
 A transfer inside a for-each moves the amount for each element. Both endpoints
 may be elements of two collections of one player (for example two roles over the
@@ -151,9 +165,9 @@ taken after the finds, once per entanglement, in one sorted order:
   `revision_token` read at hydration (`JdbcObjectRepository.prepareMappedUpdate`
   and `JdbcObjectSnapshotStore.updateRevision`). A fact changed by a
   concurrent transaction since the find is rejected with
-  `PERSISTENCE_VERSION_CONFLICT`; it is never overwritten. The caller retries
-  the scenario. Before, such a writer waited on the hydration lock and then
-  saw the new value.
+  `PERSISTENCE_VERSION_CONFLICT`. A native serial step can repeat the read,
+  calculation and transaction after rollback, subject to the
+  [APP retry budget](app-query-and-persist.md).
 
 Remaining `FOR UPDATE` sites and why they stay:
 

@@ -95,7 +95,7 @@ public final class QuantumEmit {
     }
 
     public static boolean hasQuantumConstraints(SppService self) {
-        return self.declaredQuantumService && self.declaredBusinessStatements != null && self.declaredBusinessStatements.stream().anyMatch(statement -> statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint());
+        return self.declaredQuantumService && self.declaredBusinessStatements != null && self.declaredBusinessStatements.stream().anyMatch(statement -> statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint() && !require.capturesLocal());
     }
 
     public static String quantumConstraintMethod(SppService self) {
@@ -105,7 +105,7 @@ public final class QuantumEmit {
         int index = 0;
         for (var participant : self.serviceBody.getSppLocalVarList()) method.append("        ").append(participant.getServiceJavaType()).append(" ").append(participant.getName()).append(" = (").append(participant.getServiceJavaType()).append(") participants[").append(index++).append("];\n");
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(self);
-        for (var statement : self.declaredBusinessStatements) if (statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint())
+        for (var statement : self.declaredBusinessStatements) if (statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint() && !require.capturesLocal())
             method.append("        ").append(renderer.statement(require)).append("\n");
         return method.append("    }\n\n").toString();
     }
@@ -317,7 +317,7 @@ public final class QuantumEmit {
                 if (seen.argument() == position.argument() && seen.property().equals(position.property())) return null;
             positions.add(position);
         }
-        boolean dynamic = aggregate || positions.stream().anyMatch(Position::member);
+        boolean dynamic = aggregate || positions.stream().anyMatch(p -> p.member() || p.endpoints() != null);
         for (String operand : operands)
             if (dynamic ? !knownLeaf(positions, operand) : endpointOf(positions, operand) == null) return null;
         for (var transfer : transfers)
@@ -393,6 +393,49 @@ public final class QuantumEmit {
             case "java.math.BigInteger", "BigInteger" -> "BigInteger";
             default -> null;
         };
+    }
+
+    /** Bound SQL returns ordinary facts. Project the provider's separately stored balances by mapped key. */
+    static String queryBalances(SppService service, com.servpp.lang.models.app.QueryBindingRule rule, String root) {
+        var domain = service.getDeclaringDomain();
+        var role = rule.rowClass();
+        if (domain == null || role == null || !"mybatis".equals(rule.provider())) return "";
+        var plays = domain.getRuleBlock().getRolePlays().stream().filter(p -> p.role().equals(role.getName())).toList();
+        if (plays.size() != 1) return "";
+        var play = plays.getFirst();
+        var owner = domain.getProject().getDomain(play.providerDomain());
+        if (owner == null || !(owner.getSppClass(play.providerType()) instanceof SppClass player)) return "";
+        var fields = role.getSppFieldList().stream().filter(SppField::isQuantum)
+                .filter(f -> play.fields().containsKey(f.getName())).toList();
+        if (fields.isEmpty()) return "";
+        var keys = new ArrayList<String>();
+        for (String key : ParticipantRoleBindings.primaryKeys(owner, player)) {
+            var mapped = play.fields().entrySet().stream().filter(e -> key.equals(e.getValue())).toList();
+            if (mapped.size() != 1 || play.codeTables().containsKey(mapped.getFirst().getKey()))
+                throw new IllegalStateException("QUERY_QUANTUM_KEY: " + role.getName() + "." + key);
+            keys.add(read("$row", mapped.getFirst().getKey()));
+        }
+        if (keys.isEmpty()) throw new IllegalStateException("QUERY_QUANTUM_KEY: " + role.getName());
+        String rows = rule.member().isEmpty() ? root : read(root, rule.member());
+        String attributes = fields.stream().map(f -> "\"" + player.getName() + "." + play.fields().get(f.getName()) + "\"")
+                .collect(Collectors.joining(", "));
+        var java = new StringBuilder("\n        {\n");
+        java.append("            if (!(com.servpp.service.ngr.QuantumStores.current().getQuantumJournalStore() instanceof ")
+                .append("com.servpp.service.transaction.QuantumFactLedger $ledger)) throw new IllegalStateException(\"QUERY_QUANTUM_LEDGER_REQUIRED\");\n");
+        if (rule.collection()) java.append("            for (var $row : ").append(rows).append(") {\n");
+        else java.append("            var $row = ").append(rows).append(";\n")
+                .append("            if ($row != null && com.servpp.service.runtime.ParticipantIdentity.isIdentified($row)) {\n");
+        java.append("                var $id = ").append(CALL).append(".composite(").append(String.join(", ", keys)).append(");\n")
+                .append("                if ($id == null) throw new IllegalStateException(\"QUERY_QUANTUM_KEY_REQUIRED\");\n")
+                .append("                var $values = $ledger.findCurrentValues(java.util.List.of(").append(attributes).append("), $id);\n");
+        for (var field : fields) {
+            String value = "$values.get(\"" + player.getName() + "." + play.fields().get(field.getName()) + "\")";
+            java.append("                if (").append(value)
+                    .append(" == null) throw new IllegalStateException(\"QUANTUM_FACT_NOT_PROVISIONED\");\n");
+            java.append("                $row.set").append(cap(field.getName())).append("(")
+                    .append(fromDecimal(decimalType(field.getJavaType()), value)).append(");\n");
+        }
+        return java.append("            }\n        }\n").toString();
     }
 
     private static String fromDecimal(String type, String value) {
@@ -530,7 +573,7 @@ public final class QuantumEmit {
         java.append("        final ").append(CALL).append(" $q = ").append(CALL).append(".open();\n");
         java.append(dynamicPrologue(s, plan));
         java.append("        $q.envelope($body);\n");
-        if (!plan.aggregate() && plan.transfers()) java.append("        $q.requireApplied();\n");
+        if (!plan.aggregate() && plan.transfers()) java.append("        if (!$q.hasAppliedTransfer()) return;\n");
         java.append("        $q.bookPositions();\n        $q.conserve();\n    }\n");
         return java.toString();
     }
@@ -619,10 +662,17 @@ public final class QuantumEmit {
         var plan = plan(s);
         if (plan == null) return "";
         StringBuilder java = new StringBuilder();
-        if (plan.dynamic()) return (checked(s) ? "        $q.applyStaged();\n" : "")
-                + (plan.aggregate() || !plan.transfers() ? "" : "        $q.requireApplied();\n")
+        // Lexical locals live only in the generated body. Check the final values before booking.
+        if (plan.dynamic() && checked(s)) java.append("        $q.applyStaged();\n");
+        if (s.declaredBusinessStatements != null) {
+            var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(s);
+            for (var statement : s.declaredBusinessStatements)
+                if (statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.capturesLocal())
+                    java.append("        ").append(renderer.statement(require)).append("\n");
+        }
+        if (!plan.aggregate() && plan.transfers()) java.append("        if (!$q.hasAppliedTransfer()) return;\n");
+        if (plan.dynamic()) return java.toString()
                 + "        $q.bookPositions();\n        $q.conserve();\n";
-        if (plan.transfers()) java.append("        $q.requireApplied();\n");
         for (var position : plan.positions())
             java.append("        $q.book(\"").append(position.group()).append("\", ").append(position.attr()).append(", ").append(position.id())
                     .append(", ").append(position.variable()).append(", \"").append(position.property()).append("\", ").append(position.before())
@@ -806,7 +856,7 @@ public final class QuantumEmit {
         if (plan.aggregate()) java.append("        $q.aggregate();\n");
         java.util.Map<Integer, List<Position>> byArgument = new java.util.LinkedHashMap<>();
         for (var position : plan.positions()) byArgument.computeIfAbsent(position.argument(), k -> new ArrayList<>()).add(position);
-        if (plan.positions().stream().anyMatch(p -> p.member() && p.endpoints() != null && p.endpoints().size() > 1)) {
+        if (plan.positions().stream().anyMatch(p -> p.endpoints() != null && (!p.member() || p.endpoints().size() > 1))) {
             // Every performer the call can reach is tested (row-locked) in one order, whatever the loop visits first.
             for (var entry : byArgument.entrySet()) {
                 var first = entry.getValue().get(0);
@@ -858,13 +908,15 @@ public final class QuantumEmit {
                 String attribute = "\"" + owned.attributeId() + "\"", identity;
                 if (position.endpoints() != null) {
                     String chosen = "$qc" + entry.getKey() + "_" + position.property();
-                    java.append("{ final ").append(CALL).append(".Chosen ").append(chosen).append(" = $q.play(\"")
+                    java.append("{ final ").append(CALL).append(".Chosen ").append(chosen).append(" = $q.selectPlay(\"")
                             .append(position.attributeId()).append("\", ").append(position.member() && position.endpoints().size() == 1)
                             .append(", new String[]{").append(position.endpoints().stream().map(e -> "\"" + e.attributeId() + "\"")
                                     .collect(Collectors.joining(", "))).append("}, new String[]{");
                     for (int e = 0; e < position.endpoints().size(); e++)
                         java.append(e == 0 ? "" : ", ").append(playKey(position, e));
-                    java.append("});\n").append(indent).append("  ");
+                    java.append("});\n").append(indent).append("  if (").append(chosen).append(" == null) $q.missingPlay(")
+                            .append(owned.variable()).append(", \"").append(owned.property()).append("\", \"")
+                            .append(position.attributeId()).append("\"); else ");
                     attribute = chosen + ".attributeId()";
                     identity = chosen + ".objectId()";
                     close = close + " }";

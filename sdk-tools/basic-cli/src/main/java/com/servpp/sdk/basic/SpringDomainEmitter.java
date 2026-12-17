@@ -459,6 +459,9 @@ final class SpringDomainEmitter {
     }
 
     private void validateDomain() throws CompilationException {
+        if (com.servpp.lang.models.app.InterfaceDeclarations.hasOptimisticRetry(domain)
+                && com.servpp.lang.models.app.InterfaceDeclarations.optimisticRetries(domain) > 0)
+            throw unsupported("APP @optimisticRetry (serial step replay)");
         var rules = domain.getRuleBlock();
         reportIf(!rules.getForms().isEmpty(), "APP record forms");
         for (var play : rules.getRolePlays()) {
@@ -505,6 +508,9 @@ final class SpringDomainEmitter {
         if (scope == null) return;
         for (var number : scope.getBusinessNumbers()) {
             var target = number.target();
+            if (needsExplicitPersistence(service) && scope.getPersistenceRules().stream().anyMatch(rule ->
+                    rule.argumentIndex() == target.argumentIndex() && rule.objectType().equals(target.getObjectType())
+                    && "insert".equals(rule.operation()))) continue;
             var model = service.getImplicitCrudTarget();
             var parameters = service.getServiceBody().getSppLocalVarList();
             var field = model == null ? null : model.getField(target.getObjectIdPath());
@@ -536,7 +542,12 @@ final class SpringDomainEmitter {
         reportIf(!scope.getCompensationServiceNames().isEmpty() || !scope.getRemoteCompensationServiceNames().isEmpty(),
                 "APP compensation binding" + location);
         reportIf(!scope.getTccReservationRules().isEmpty(), "APP TCC reservation" + location);
-        reportIf(!scope.getPersistenceVersions().isEmpty(), "explicit APP persistence versioning" + location);
+        for (var version : scope.getPersistenceVersions()) {
+            var column = version.proposed();
+            if (!needsExplicitPersistence(service) || version.expected().argumentIndex() != column.argumentIndex()
+                    || column.getObjectIdPath().startsWith("@") || column.getObjectIdPath().contains("."))
+                throw unsupported("external or platform APP version" + location);
+        }
         reportIf(!scope.getObjectSnapshotRules().isEmpty(), "APP object snapshot rule" + location);
         reportIf(!scope.getRecordValues().isEmpty(), "APP record-level value producer" + location);
         var mode = scope.getTransactionType();
@@ -2103,6 +2114,19 @@ final class SpringDomainEmitter {
         if (provider == null || provider.hasLocalServiceBinding())
             throw unsupported(limitation + " with an unresolved or delegated provider");
         String owner = identifier(target.substring(0, target.indexOf('.')));
+        if (domain.getName().equals(owner) && Set.of(calculate, check).contains(provider.getServiceType())
+                && !provider.isDeclaredQuantumService() && provider.hasBusinessImplementation()) {
+            var parameters = provider.getServiceBody().getSppLocalVarList();
+            if (parameters.size() != actuals.size() || IntStream.range(0, actuals.size())
+                    .anyMatch(i -> !SharedPlayerBinding.exact(actuals.get(i), parameters.get(i))))
+                throw unsupported(limitation + " with mismatched local arguments");
+            atomics.add(provider);
+            var args = new ArrayList<>(arguments);
+            if (atomicNeedsWork(provider)) args.addFirst("$work");
+            args.addFirst("$traceArgument");
+            line(java, 2, atomicCall(identifier(provider.getFuncName())) + "(" + String.join(", ", args) + ");");
+            return;
+        }
         if (domain.getName().equals(owner)
                 || !project.sharesApplication(domain.getName(), owner) && !project.distributedClaimed())
             throw unsupported(limitation + " without distinct domains in the same Spring application");
@@ -3046,7 +3070,6 @@ final class SpringDomainEmitter {
         String detail = "explicit APP persistence rule on " + service.getFuncName();
         if (service.hasBusinessImplementation() || service.hasLocalServiceBinding()
                 || service.getServiceType() != update || !scope.isLocal() || scope.isAsync()
-                || !scope.getPersistenceVersions().isEmpty() || !scope.getBusinessNumbers().isEmpty()
                 || !service.getOwnedRoleWrites().isEmpty())
             throw unsupported(detail + " with a business body, delegated storage or custom versioning");
         var formals = service.getServiceBody().getSppLocalVarList();
@@ -3114,6 +3137,13 @@ final class SpringDomainEmitter {
             var adapter = call.getSharedPlayerBindings().get(write.argument());
             String target = write.projection() == null && adapter == null ? source
                     : emitPersistenceProjection(row, callee, write, adapter, (SppClass) actual.getType(), source);
+            if ("insert".equals(write.operation())) {
+                for (var number : callee.getScopeItem().getBusinessNumbers()) {
+                    if (number.target().argumentIndex() != write.argument()) continue;
+                    if (!source.equals(target)) throw unsupported("projected APP business number on " + callee.getFuncName());
+                    emitNumber(row, write.table(), target, number);
+                }
+            }
             for (var column : write.table().keys()) {
                 String key = getter(target, column);
                 String effective = canonicalKey(write.table(), column, key);
@@ -3220,17 +3250,21 @@ final class SpringDomainEmitter {
         String mapper = table.variable();
         if (table.hasRevision())
             line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
+        String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
         if ("insertIfAbsent".equals(write.operation())) {
             line(java, 2, "try {");
             line(java, 3, "$transactions.nested(() -> {");
             rejectPersistenceIf(java, 4, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
             line(java, 3, "});");
+            // Only our successful insert establishes a new baseline. On a duplicate keep the earlier read.
+            if (table.hasRevision())
+                line(java, 3, "if ($work.tracksRevisions()) $work.remember(" + argument + ", "
+                        + mapper + ".findForUpdate(" + key + "));");
             line(java, 2, "} catch (org.springframework.dao.DuplicateKeyException existing) {");
             line(java, 3, "// The savepoint has already recovered the enclosing transaction.");
             line(java, 2, "}");
             return;
         }
-        String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
         line(java, 2, "if (" + mapper + ".findForUpdate(" + key + ") == null) {");
         emitInsertRow(java, 3, mapper, argument);
         if (!table.ordinary().isEmpty()) {
@@ -3255,6 +3289,15 @@ final class SpringDomainEmitter {
         line(java, depth, "} catch (org.springframework.dao.DuplicateKeyException duplicate) {");
         line(java, depth + 1, "throw BusinessException.executionFailure(\"PERSISTENCE_ALREADY_EXISTS\");");
         line(java, depth, "}");
+    }
+
+    private void emitNumber(StringBuilder java, Table table, String argument,
+                            com.servpp.lang.models.app.ScopeItem.BusinessNumber number) throws CompilationException {
+        var column = table.column(number.target().getObjectIdPath());
+        if (column == null || !"String".equals(javaType(column.field())) || column.property().contains("."))
+            throw unsupported("unmapped APP business number " + number.target().objectPath());
+        line(java, 2, argument + ".set" + upper(column.property()) + "(NumberService.assign("
+                + getter(argument, column) + ", " + quote(number.prefix()) + "));");
     }
 
     private void emitCrudRow(StringBuilder java, SppService callee, String writable, Table table, String argument,
@@ -3284,17 +3327,21 @@ final class SpringDomainEmitter {
             throw unsupported("update with no ordinary fields in " + callee.getFuncName());
         if ("delete".equals(operation) && table.hasQuantum())
             throw unsupported("deletion of a row containing quantum balances on " + callee.getFuncName());
-        if ("insert".equals(operation) && callee.getScopeItem() != null) {
-            for (var number : callee.getScopeItem().getBusinessNumbers()) {
-                var column = table.column(number.target().getObjectIdPath());
-                if (column == null)
-                    throw unsupported("unmapped APP business number " + number.target().objectPath());
-                String property = upper(column.property());
-                line(java, 2, argument + ".set" + property + "(NumberService.assign("
-                        + getter(argument, column) + ", " + quote(number.prefix()) + "));");
+        if ("insert".equals(operation) && callee.isImplicitParticipantCrud() && callee.getScopeItem() != null)
+            for (var number : callee.getScopeItem().getBusinessNumbers()) emitNumber(java, table, argument, number);
+        if ("update".equals(operation)) {
+            // The locked revision check also compares every ordinary field against the query baseline.
+            String current = emitOptimisticCheck(java, table, argument, key);
+            if (callee.getScopeItem() != null) for (var version : callee.getScopeItem().getPersistenceVersions()) {
+                if (!version.proposed().getObjectType().equals(table.model().getName())) continue;
+                var column = table.column(version.proposed().getObjectIdPath());
+                if (column == null || !table.ordinary().contains(column))
+                    throw unsupported("version outside ordinary columns on " + callee.getFuncName());
+                if (version.advanceVersion())
+                    line(java, 2, argument + ".set" + upper(column.property()) + "(Math.incrementExact("
+                            + getter(current, column) + "));");
             }
         }
-        if ("update".equals(operation)) emitOptimisticCheck(java, table, argument, key);
         if (table.relationships() != null) {
             if ("insert".equals(operation)) {
                 line(java, 2, "if (" + key + " == null) " + argument
@@ -3436,8 +3483,8 @@ final class SpringDomainEmitter {
         line(java, depth, target + ".set" + upper(to.getName()) + "(" + getter(source, from.getName()) + ");");
     }
 
-    private void emitOptimisticCheck(StringBuilder java, Table table, String argument, String key) {
-        emitOptimisticCheck(java, table, argument, key, table.variable(), table.model().getName(),
+    private String emitOptimisticCheck(StringBuilder java, Table table, String argument, String key) {
+        return emitOptimisticCheck(java, table, argument, key, table.variable(), table.model().getName(),
                 table.keys().stream().map(column -> getter(argument, column)).toList());
     }
 
@@ -3600,15 +3647,14 @@ final class SpringDomainEmitter {
         return row;
     }
 
-    private record Endpoint(Table table, Column column, SppParameter argument, String keyProperty, String balanceProperty,
+    private record Endpoint(Table table, Column column, SppParameter argument, List<String> keyProperties, String balanceProperty,
                             String mapper, String modelType, SpringDomainEmitter owner, String receiver) {
         String key() {
-            if (keyProperty != null) return getter(receiver, keyProperty);
-            return table.keys().stream().map(column -> getter(receiver, column)).collect(Collectors.joining(", "));
+            return keyProperties.stream().map(property -> getter(receiver, property)).collect(Collectors.joining(", "));
         }
 
         String rowIdentity() {
-            return keyProperty == null
+            return keyProperties.size() > 1
                     ? owner.project.basePackage() + ".SppScalarSettlement.compositeKey(" + key() + ")"
                     : key();
         }
@@ -3631,28 +3677,34 @@ final class SpringDomainEmitter {
                     if (played != null) {
                         table = played.table();
                         var column = table.column(played.play().fields().get(balanceProperty));
-                        if (table.keys().size() != 1 || column == null || !quantumColumn(column)) break;
-                        return new Endpoint(table, column, argument, played.roleKey(table.key()), balanceProperty,
+                        if (table.keys().isEmpty() || column == null || !quantumColumn(column)) break;
+                        var keys = new ArrayList<String>();
+                        for (var key : table.keys()) keys.add(played.roleKey(key));
+                        return new Endpoint(table, column, argument, keys, balanceProperty,
                                 playerMapper(played), played.type(), played.owner(), variable(argument.getName()));
                     }
                     var player = SharedPlayerBinding.player(domain, type);
                     table = tables.get(player.getName());
-                    if (table == null || table.model() != player || table.keys().size() != 1) break;
+                    if (table == null || table.model() != player || table.keys().isEmpty()) break;
                     var binding = SharedPlayerBinding.resolve(domain, player, type);
                     if (binding == null || binding.projection() != null) break;
                     String playerBalance = binding.fields().get(balanceProperty);
-                    String playerKey = table.key().property();
-                    var keys = binding.fields().entrySet().stream()
-                            .filter(entry -> entry.getValue().equals(playerKey)).map(Map.Entry::getKey).toList();
+                    var keys = new ArrayList<String>();
+                    for (var key : table.keys()) {
+                        var mapped = binding.fields().entrySet().stream()
+                                .filter(e -> e.getValue().equals(key.property())).map(Map.Entry::getKey).toList();
+                        if (mapped.size() != 1) break;
+                        keys.add(mapped.getFirst());
+                    }
                     var column = playerBalance == null ? null : table.column(playerBalance);
-                    if (keys.size() == 1 && column != null && quantumColumn(column))
-                        return new Endpoint(table, column, argument, keys.getFirst(), balanceProperty,
+                    if (keys.size() == table.keys().size() && column != null && quantumColumn(column))
+                        return new Endpoint(table, column, argument, keys, balanceProperty,
                                 table.variable(), table.model().getName(), this, variable(argument.getName()));
                     break;
                 }
                 var column = table.column(balanceProperty);
-                if (table.keys().size() == 1 && column != null && quantumColumn(column))
-                    return new Endpoint(table, column, argument, table.key().property(), balanceProperty,
+                if (!table.keys().isEmpty() && column != null && quantumColumn(column))
+                    return new Endpoint(table, column, argument, table.keys().stream().map(Column::property).toList(), balanceProperty,
                             table.variable(), table.model().getName(), this, variable(argument.getName()));
             }
         }
@@ -3934,7 +3986,7 @@ final class SpringDomainEmitter {
             picks.put(pick.local.getName(), settlementMember(atomic, pick.local, collections.get(reference.getValue()), receiver));
         }
         var transfers = body.subList(start, body.size());
-        if (transfers.isEmpty() || transfers.stream().anyMatch(statement -> !(statement instanceof QuantumTransferStatement)))
+        if (transfers.isEmpty())
             throw unsupported("collection quantum loop without direct transfer legs in " + atomic.getFuncName());
         var positions = new LinkedHashMap<String, ScalarPosition>();
         var staging = new StringBuilder();
@@ -4107,8 +4159,7 @@ final class SpringDomainEmitter {
             var column = path.length == 2 ? pick.table().column(path[1]) : null;
             if (column == null || !quantumColumn(column)) throw unsupported("picked balance " + reference.getValue());
             var table = pick.table();
-            String keyProperty = table.keys().size() == 1 ? table.key().property() : null;
-            endpoint = new Endpoint(table, column, pick.collection(), keyProperty, path[1],
+            endpoint = new Endpoint(table, column, pick.collection(), table.keys().stream().map(Column::property).toList(), path[1],
                     table.variable(), table.model().getName(), this, pick.receiver());
         }
         String sqlType = endpoint.column().type();
@@ -4125,6 +4176,7 @@ final class SpringDomainEmitter {
         var transfer = transferStatement(atomic);
         Endpoint source = endpoint(call, transfer.source());
         Endpoint destination = endpoint(call, transfer.destination());
+        if (source.keyProperties().size() > 1 || destination.keyProperties().size() > 1) project.useScalarSettlement();
         boolean sameType = source.column().type().equals(destination.column().type());
         if (!sameType && !(source.column().type().startsWith("DECIMAL(") && destination.column().type().startsWith("DECIMAL(")
                 && source.column().type().substring(source.column().type().lastIndexOf(','))
@@ -4145,9 +4197,9 @@ final class SpringDomainEmitter {
             throw unsupported("transfer column outside local JDBC quantum store scale in " + atomic.getFuncName());
         int tableOrder = source.table().name().compareTo(destination.table().name());
         if (tableOrder == 0) {
-            String keyType = javaType(source.table().key().field());
+            String keyType = source.keyProperties().size() > 1 ? "String" : javaType(source.table().key().field());
             line(java, 2, "int $rowOrder = java.util.Comparator.nullsFirst(java.util.Comparator.<" + keyType
-                    + ">naturalOrder()).compare(" + source.key() + ", " + destination.key() + ");");
+                    + ">naturalOrder()).compare(" + source.rowIdentity() + ", " + destination.rowIdentity() + ");");
             String model = source.modelType();
             line(java, 2, model + " $sourceRow;");
             line(java, 2, model + " $destinationRow;");
@@ -4203,8 +4255,8 @@ final class SpringDomainEmitter {
         source.owner().transferSources.add(source.table());
         project.useTransferJournal();
         line(java, 2, "if ($transferAmount.signum() != 0) {");
-        line(java, 3, source.mapper() + ".recordTransfer(" + quote(source.attribute()) + ", " + source.key() + ".toString(),");
-        line(java, 4, quote(destination.attribute()) + ", " + destination.key() + ".toString(), $transferAmount.toPlainString());");
+        line(java, 3, source.mapper() + ".recordTransfer(" + quote(source.attribute()) + ", " + source.rowIdentity() + ".toString(),");
+        line(java, 4, quote(destination.attribute()) + ", " + destination.rowIdentity() + ".toString(), $transferAmount.toPlainString());");
         line(java, 2, "}");
         line(java, 2, setter(source, sourceBalance));
         line(java, 2, setter(destination, destinationBalance));

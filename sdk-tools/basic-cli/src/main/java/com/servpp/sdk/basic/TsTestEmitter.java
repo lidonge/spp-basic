@@ -319,6 +319,7 @@ final class TsTestEmitter {
                 case LocaleContext locale -> "t.locale(" + locale.STRING().getText() + ")";
                 case UseContext use -> "await fixture_" + use.ID().getText() + "(t)";
                 case RequestContext request -> {
+                    if (request.alias != null) throw unsupported("named replies");
                     String name = route(request.qualified() == null ? defaultScenario : request.qualified());
                     yield request(name, request.object());
                 }
@@ -524,6 +525,7 @@ final class TsTestEmitter {
 
     private String value(ValueContext input, boolean comparison) throws CompilationException {
         if (input.replyValue() != null) {
+            if (input.replyValue().alias != null) throw unsupported("named replies");
             String path = input.replyValue().path().getText();
             return comparison ? "t.reply(" + quote(path) + ")" : json(Map.of("$sppPreviousReply", path));
         }

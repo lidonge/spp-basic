@@ -264,6 +264,9 @@ final class TsNestEmitter {
 
     private static void validate(SppDomain domain, TargetEmitExtension extension) throws CompilationException {
         boolean distributed = extension != null;
+        if (com.servpp.lang.models.app.InterfaceDeclarations.hasOptimisticRetry(domain)
+                && com.servpp.lang.models.app.InterfaceDeclarations.optimisticRetries(domain) > 0)
+            throw unsupported("APP @optimisticRetry (serial step replay)");
         var rules = domain.getRuleBlock();
         var deployment = rules.getDeploymentTransactionMode();
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()

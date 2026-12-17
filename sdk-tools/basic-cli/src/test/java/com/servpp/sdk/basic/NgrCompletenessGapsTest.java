@@ -44,6 +44,70 @@ public class NgrCompletenessGapsTest {
         assertEquals(1, runNativeSuite(fixture("keyed-lock"), fixture("keyed-lock").resolve("recovery.spptest")));
     }
 
+    @Test public void playedRowsAndAReferenceQueryReadTheSameProviderRow() throws Throwable {
+        Path source = temporary.newFolder("played").toPath();
+        Files.writeString(source.resolve("stock.spp"), """
+                domain stock;
+                Contract Search { String sku; }
+                Entity Item { String sku; long qty; }
+                atomic query lookup(Search, Item[]);
+                Scenario stockUp(Search, Item) { transaction { insertItem; } }
+                """);
+        Files.writeString(source.resolve("stock.app"), """
+                domain stock;
+                tables entities { table ITEMS(Item) { primarykey(Item.sku); } }
+                scope { local {
+                    repository items where (sku == search.sku) lookup;
+                    at resource(seatDb) persist item insert keys (sku) insertItem;
+                } }
+                """);
+        Files.writeString(source.resolve("kiosk.spp"), """
+                domain kiosk;
+                Contract Filter { String sku; }
+                Role Line { String sku; long qty; }
+                Reference Search from stock.Search { String sku; }
+                Reference Item from stock.Item { String sku; long qty; }
+                take Filter as Search { mapsame; }
+                atomic query lookup(Search, Item[]);
+                atomic query listItems(Filter, Line[]);
+                readonly Scenario browse(Filter, Item[], Line[]) { lookup; listItems; }
+                """);
+        Files.writeString(source.resolve("kiosk.app"), """
+                domain kiosk;
+                application stockApp { environment testing { deploy kiosk; deploy stock; transactions { mode: LOCAL; resource: seatDb; } } }
+                play Line by stock.Item { sku = sku; qty = qty; }
+                bind lookup to stock.lookup;
+                scope { local { repository lines where (sku == filter.sku) using seatRecords listItems; } }
+                """);
+        Files.writeString(source.resolve("kiosk.spptest"), """
+                domain kiosk;
+                application stockApp;
+                test "call the provider with a projected filter" scenario browse {
+                    request stock.stockUp { search = {sku = "S1"}; item = {sku = "S1"; qty = 17} }
+                    expect accepted;
+                    request { filter = {sku = "S1"}; items = []; lines = [] }
+                    expect accepted;
+                    expect reply.items[0].qty == 17;
+                    expect reply.lines[0].qty == 17;
+                }
+                """);
+        for (String domain : List.of("kiosk", "stock")) {
+            String backend = domain.equals("stock") ? """
+                    backend seatDatabase { adapter localJdbc; at seatDb; repository seatRecords;
+                        config datasourceUrl = "jdbc:h2:mem:played;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; }
+                    """ : "";
+            Files.writeString(source.resolve(domain + ".phy"), """
+                    domain %s;
+                    phy { environment testing {
+                        repository seatRecords { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                            config datasourceUrl = "jdbc:h2:mem:played;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; }
+                        %s
+                    } }
+                    """.formatted(domain, backend));
+        }
+        assertEquals(1, runNativeSuite(source, source.resolve("kiosk.spptest")));
+    }
+
     @Test public void crossDomainBoundReadJoinsTheBlockAndSeesItsWrites() throws Throwable {
         assertEquals(2, runNativeSuite(fixture("cross-read"), fixture("cross-read").resolve("seats.spptest")));
     }

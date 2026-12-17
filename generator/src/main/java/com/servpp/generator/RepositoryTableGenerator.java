@@ -56,7 +56,6 @@ public final class RepositoryTableGenerator {
         j.append(classNames.stream().map(name -> "new " + name + "()").collect(Collectors.joining(", ")));
         j.append(");\n    }\n}\n");
         Files.writeString(new File(dir, registry + ".java").toPath(), j.toString(), StandardCharsets.UTF_8);
-        RepositoryQueries.generate(domain, catalog, dir, pkg);
     }
 
     static String capitalize(String name) {

@@ -63,6 +63,7 @@ public final class SppTestRun implements AutoCloseable {
     private final List<SppTrace> requestTraces = new ArrayList<>();
     private SppTestTraceBaseline traceBaseline;
     private JsonNode reply;
+    private final Map<String, JsonNode> namedReplies = new HashMap<>();
     private String locale;
 
     public void locale(String locale) { this.locale = locale; }
@@ -439,6 +440,12 @@ public final class SppTestRun implements AutoCloseable {
         checkConservation(before, "after request " + scenario);
     }
 
+    public void request(String scenario, Map<String, Object> participants, String alias) {
+        request(scenario, participants);
+        if (reply == null) throw fail("Cannot save reply " + alias, "a reply", "<absent>");
+        namedReplies.put(alias, reply.deepCopy());
+    }
+
     private void markJournalSeen() {
         for (var entry : app.journal().findAll()) seenJournal.add(entry.getTransactionId() + "#" + entry.getSequence());
     }
@@ -625,7 +632,11 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     public Object replyValue(String path) {
-        JsonNode value = lookup("reply", null, path);
+        return replyValue(null, path);
+    }
+
+    public Object replyValue(String alias, String path) {
+        JsonNode value = lookup("reply", alias, path);
         if (value == null || value.isMissingNode())
             throw fail("No previous reply value at " + path, "reply." + path, "<absent>");
         return app.mapper.convertValue(value, Object.class);
@@ -638,8 +649,9 @@ public final class SppTestRun implements AutoCloseable {
             if (base == null || base.isMissingNode()) throw fail("expect " + root + "." + path, "participant " + root + " of " + unitService,
                     "no such participant; have " + unitParticipants.keySet());
         } else if (root.equals("reply")) {
-            if (reply == null) throw fail("expect reply." + path, "a reply", "no request has run yet");
-            base = reply;
+            if (key == null && reply == null) throw fail("expect reply." + path, "a reply", "no request has run yet");
+            base = key == null ? reply : namedReplies.get(key);
+            if (base == null) throw fail("Unknown reply " + key, "a named reply", "<absent>");
         } else base = storedEntity(root, key, path);
         JsonNode node = base;
         for (String part : path.split("\\.")) {

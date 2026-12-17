@@ -176,7 +176,7 @@ public final class BusinessCalculationValidator {
                         error(require.sourceLocation + " [require-enum] " + hint);
                     }
                 }
-                if (service.isDeclaredQuantumService() && require.isQuantumConstraint()) validateQuantumCondition(require.getCondition());
+                if (service.isDeclaredQuantumService() && require.isQuantumConstraint()) validateQuantumCondition(require);
             }
             else if (statement instanceof CalculationRule rule) {
                 bool(rule.getCondition()); scoped(rule.getWhenTrue()); scoped(rule.getWhenFalse());
@@ -387,8 +387,11 @@ public final class BusinessCalculationValidator {
         }
     }
 
-    private void validateQuantumCondition(IExpression expression) {
+    private void validateQuantumCondition(RequireStatement require) {
+        var expression = require.getCondition();
         var references = new java.util.ArrayList<Reference>(); collectConstraintReferences(expression, references);
+        if (references.stream().anyMatch(ref -> ref instanceof CalculationReference r && r.local))
+            require.markLocalConstraint();
         boolean quantum = false;
         for (var reference : references) {
             var field = resolve(reference.getValue());
@@ -1053,8 +1056,9 @@ public final class BusinessCalculationValidator {
         }
         if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
         type(array.source);
-        if (array.source instanceof ArrayExpression indexed && indexed.index && array.member != null) {
-            // a[i].field: a field of the element at position i
+        if (array.source instanceof ArrayExpression indexed && array.member != null
+                && (indexed.index || "first".equals(indexed.member) || "last".equals(indexed.member))) {
+            // A scalar element selector may itself own a collection.
             if (indexed.getReturnType() instanceof SppClass element && element.getField(array.member) != null) {
                 var field = element.getField(array.member);
                 array.indexedField = true;
@@ -1063,9 +1067,10 @@ public final class BusinessCalculationValidator {
                 array.field.setArrayDimension(field.getArrayDimension());
                 return fieldKind(array.field);
             }
-            error("Unknown field " + array.member + " of the element a[i].");
+            error("Unknown field " + array.member + " of the selected element.");
             return Kind.UNKNOWN;
         }
+        if (array.source.getReturnType() == null) return Kind.UNKNOWN;
         if (dimensions(array.source) != 1) {
             error("Array selection requires a one-dimensional array.");
             return Kind.UNKNOWN;
@@ -1146,6 +1151,7 @@ public final class BusinessCalculationValidator {
     }
 
     private int dimensions(IExpression value) {
+        if (value instanceof ArrayExpression array && array.indexedField) return array.field.getArrayDimension();
         if (value instanceof ArrayExpression array) return (array.member == null && !array.index) || array.projection ? 1 : 0;
         if (value instanceof OperationExpression operation) {
             if ("(".equals(operation.getOperation().getOperator())) return dimensions(operation.getRight());

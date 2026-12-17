@@ -45,10 +45,9 @@ public class ComposeTest {
                                         && "23513".equals(sqlFailure.getSQLState())
                                         && sqlFailure.getMessage().contains("REJECT_R")));
                 assertDatabase(db, false);
+                if ("serial".equals(args[0])) verifyMissingPerformer(runtime, db);
                 sql.execute("ALTER TABLE ACCEPTED DROP CONSTRAINT REJECT_R");
             }
-
-            if ("serial".equals(args[0])) verifyMissingPerformer(runtime, db);
 
             confirm(runtime);
             assertEquals("", BusinessChecks.scenarioResult().code());
@@ -97,7 +96,9 @@ public class ComposeTest {
         var noMovementRequest = mapper.treeToValue(json, Class.forName("com.example.cv1.client.model.ConfirmNoMovementRequest"));
         var noMovement = assertThrows(RuntimeException.class,
                 () -> runtime.execute("client.confirmNoMovement", noMovementRequest));
-        assertEquals("QUANTUM_TRANSFER_NOT_APPLIED", noMovement.getMessage());
+        // The skipped transfer succeeds. The following insert reaches the database and rolls the block back.
+        assertTrue(java.util.stream.Stream.iterate((Throwable) noMovement, java.util.Objects::nonNull, Throwable::getCause)
+                .anyMatch(cause -> cause instanceof java.sql.SQLException sql && "23513".equals(sql.getSQLState())));
         assertDatabase(db, false);
     }
 

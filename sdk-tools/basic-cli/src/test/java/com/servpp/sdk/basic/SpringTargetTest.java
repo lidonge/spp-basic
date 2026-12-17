@@ -15,6 +15,123 @@ import static org.junit.Assert.*;
 public class SpringTargetTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void localBindingVersionAndConditionalLoopCanShareAnApplication() throws Exception {
+        Path source = temporary.newFolder("vault").toPath();
+        Files.copy(Path.of("src/test/resources/spring-mybatis/transfer/transfercase.phy"), source.resolve("vault.phy"));
+        Files.writeString(source.resolve("vault.spp"), """
+                domain transfercase;
+                Entity Bin short bin { String code; business("Edit count") long version; quantum long free; quantum long held; }
+                Contract Request short request { long qty; Date start; Bin[] input; }
+                atomic calculate choose(Request);
+                atomic calculate chooseSmall(Request) { Date d = request.start; long yearPart = d.year; request.qty = yearPart; }
+                atomic update ensure(Bin);
+                atomic update save(Bin);
+                atomic calculate fillBins(Bin[], Request) { bins = request.input; }
+                quantum update hold(Bin[], Request) {
+                    for (Bin b : bins) { if (request.qty > 0) { b.free -> b.held : request.qty; } }
+                }
+                Scenario revise(Bin, Request) { findBin; choose; transaction { ensure; save; } }
+                Scenario book(Bin[], Request) {
+                    fillBins;
+                    transaction { hold bounds { bins.free: [0, null]; bins.held: [0, null]; }; }
+                }
+                """);
+        Files.writeString(source.resolve("vault.app"), """
+                domain transfercase;
+                application transferApp { environment develop { deploy transfercase; transactions { mode: LOCAL; resource: localDatabase; } } }
+                tables entities { table VAULT(Bin) { primarykey(Bin.code); } }
+                transactions { default at resource localDatabase; }
+                bind choose to transfercase.chooseSmall;
+                scope { local { persist bin insertIfAbsent keys (code) ensure; persist bin update keys (code) compareVersion(bin.version) advanceVersion save; } }
+                web { expose book; expose revise; }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("vault-out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()});
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            var sources = new StringBuilder();
+            for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) sources.append(Files.readString(file));
+            assertTrue(sources.toString().contains("Math.incrementExact("));
+            int nested = sources.indexOf("transactions.nested(");
+            int duplicate = sources.indexOf("catch (DuplicateKeyException", nested);
+            assertTrue(nested >= 0 && duplicate > nested);
+            assertTrue(sources.substring(nested, duplicate).contains("work.remember(bin, binMapper.findForUpdate("));
+            assertTrue(sources.toString().contains("chooseSmall("));
+            assertTrue(sources.toString().contains(".stage("));
+            assertTrue(sources.toString().contains("SppDates.year("));
+            assertTrue(sources.toString().contains("SppCollections.iterable(request.getInput())"));
+            assertFalse(sources.toString().contains("SppDates.year(localD) == null"));
+        }
+    }
+
+    @Test public void playedIntegerBalanceUsesEveryKeyColumn() throws Exception {
+        Path source = temporary.newFolder("stock").toPath();
+        Files.copy(Path.of("src/test/resources/spring-mybatis/transfer/transfercase.phy"), source.resolve("stock.phy"));
+        Files.writeString(source.resolve("stock.spp"), """
+                domain transfercase;
+                Entity Bin { String site; String sku; quantum long free; quantum long held; }
+                Role Stock short stock { String depot; String item; quantum long free; quantum long held; }
+                Contract Order short order { long qty; }
+                quantum update reserve(Stock, Order) { stock.free -> stock.held : order.qty; }
+                Scenario book(Stock, Order) {
+                    transaction { reserve bounds { stock.free: [0, null]; stock.held: [0, null]; }; }
+                }
+                Scenario open(Bin, Order) { transaction { insertBin; } }
+                """);
+        Files.writeString(source.resolve("stock.app"), """
+                domain transfercase;
+                application transferApp { environment develop { deploy transfercase; transactions { mode: LOCAL; resource: localDatabase; } } }
+                tables entities { table BINS(Bin) { primarykey(Bin.site, Bin.sku); } }
+                transactions { default at resource localDatabase; }
+                play Stock by transfercase.Bin { depot = site; item = sku; free = free; held = held; }
+                scope { local { book; open; } }
+                web { expose book; }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("stock-out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()});
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            var sources = new StringBuilder();
+            for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) sources.append(Files.readString(file));
+            assertTrue(sources.toString().contains("findForUpdate(stock.getDepot(), stock.getItem())"));
+            assertTrue(sources.toString().contains("compositeKey(stock.getDepot(), stock.getItem())"));
+        }
+    }
+
+    @Test public void explicitNumberedInsertAssignsBeforeKeyValidation() throws Exception {
+        Path source = temporary.newFolder("tickets").toPath();
+        Files.writeString(source.resolve("tickets.phy"), """
+                domain transfercase;
+                phy {
+                    repository records { adapter jdbcObjectRepository; config default = true;
+                        config datasourceUrl = "jdbc:h2:mem:tickets"; config driverClassName = "org.h2.Driver"; }
+                    backend ticketDb { adapter localJdbc; at localDatabase; repository records;
+                        config datasourceUrl = "jdbc:h2:mem:tickets"; config driverClassName = "org.h2.Driver"; }
+                }
+                """);
+        Files.writeString(source.resolve("tickets.spp"), """
+                domain transfercase;
+                Entity Ticket { business("Ticket number") String code; String title; }
+                Contract Order { String title; }
+                atomic update issue(Ticket);
+                Scenario register(Ticket, Order) { transaction { issue; } }
+                """);
+        Files.writeString(source.resolve("tickets.app"), """
+                domain transfercase;
+                application transferApp { environment develop { deploy transfercase; transactions { mode: LOCAL; resource: localDatabase; } } }
+                tables entities { table TICKETS(Ticket) { primarykey(Ticket.code); } }
+                transactions { default at resource localDatabase; }
+                scope { local { persist ticket insert keys (code) number(ticket.code, "TK") issue; } }
+                web { expose register; }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("tickets-out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()});
+        try (var files = Files.walk(output)) {
+            var service = files.filter(file -> file.toString().endsWith("RegisterWrites.java")).findFirst().orElseThrow();
+            String code = Files.readString(service);
+            int assign = code.indexOf("NumberService.assign(");
+            assertTrue(code, assign >= 0 && assign < code.indexOf("PERSISTENCE_MISSING_KEY"));
+        }
+    }
+
     @Test public void emitsStandaloneServiceMapperAndTranslatedSuite() throws Exception {
         Path source = temporary.newFolder("source").toPath();
         for (String name : List.of("transfercase.spp", "transfercase.app", "transfercase.phy", "transfer.spptest")) {

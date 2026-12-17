@@ -9,7 +9,7 @@ row : '(' value (',' value)* ')';
 statement
     : 'given' identifier key? object ';'?                           # Given
     | 'fake' qualified 'returns' object ';'?                        # Fake
-    | 'request' qualified? object ';'?                              # Request
+    | 'request' qualified? object ({"as".equals(getCurrentToken().getText())}? ID alias=ID)? ';'?                              # Request
     | {"locale".equals(getCurrentToken().getText())}? ID STRING ';'? # Locale
     | 'use' ID ';'?                                                 # Use
     | 'expect' 'accepted' ';'?                                      # Accepted
@@ -26,7 +26,7 @@ qualified : identifier ('.' identifier)?;
 object : '{' (field ((';' | ',') field)* (';' | ',')?)? '}';
 field : (identifier | STRING) ('=' | ':') value;
 value : replyValue | STRING | NUMBER | 'true' | 'false' | 'null' | identifier | object | array;
-replyValue : 'reply' '.' path;
+replyValue : 'reply' alias=ID? '.' path;
 array : '[' (value (',' value)* ','?)? ']';
 identifier : ID | 'domain' | 'application' | 'datasource' | 'fixture' | 'unit' | 'test'
              | 'for' | 'scenario' | 'cases' | 'given' | 'fake' | 'returns'

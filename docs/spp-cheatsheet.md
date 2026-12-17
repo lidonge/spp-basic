@@ -147,6 +147,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | All source facts + own | `take Funds as Wallet { takeall; quantum long amount; }` | |
 | Append a line | `page.lines += {debit: 1.00};` | `Line l = new Line(); l.debit = 1; page.lines += l;` |
 | Append a projected object | `Line line = account; page.lines += line;` | |
+| Nested selection in a native local | `Book picked = shelf.bins[slot == 1].first.books[rank == 2].first;` Each selection keeps its element type. | |
 | One element by key | `Item hit = items[acct == "A"].one;` (exactly one, else rejected; quantum endpoint) `items[acct == "A"].first` `.last` (no value when none) | search loop, `pick` (`SPP_LEGACY_SYNTAX`) |
 | Scenario that only calls one calculate | `Scenario applyPromotion = flatPercentItemTotal;` (same domain, takes the calculate's parameters; still a scenario) | `Scenario s(A, B) { calc; }` wrapper |
 | Keys from other participants | `findAccount by Selection, Pub;` (keys flow through `take`; APP declares the primary key) | setting key fields by hand |
@@ -167,11 +168,14 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - Keep the transaction short. Compute inputs before entering it. On each path through a transaction, a `calculate` may run only after the last
   `quantum update` (`CALC_BEFORE_QUANTUM` warns by default and becomes an error with `-Dspp.rule.CALC_BEFORE_QUANTUM=error`). Checks and query reads may precede the update. For example,
   `price; transaction { move bounds { origin.cash: [0, null]; }; summarize; }` prepares the amount outside and calculates the summary inside.
+- A guard or empty loop can skip every transfer. A native update then makes no booking. An independent failed check still rejects the command.
+- A native top-level `check(...)` in a quantum update can use a local threshold computed in the body. It sees the final balances before booking.
 - Multi-leg = several transfers, one per line (see the domain above). There is no multi-leg syntax.
 - **A quantum update holds only transfers, the control flow that selects them (for-each, if, switch, break, continue, picks), block-local variables and `new` rows that are transfer endpoints** (A-534). Writing a request/report/entity fact, appending a line, a `new` row no transfer reaches or a call there is `QUANTUM_UPDATE_STATEMENT`: compute those facts in a calculate before the transaction or after the update. (A migration warning until the corpus is migrated, with legacy running reads for such a body; `-Dspp.rule.QUANTUM_UPDATE_STATEMENT=error` makes it an error.)
 - **Compute the amount before the transaction (A-536).** An amount that reads a position the same update transfers (`a.hold -> a.cash : a.hold`) is compile error `QUANTUM_AMOUNT_READS_POSITION` (A-546; follows block-local variables and if/loop conditions too; no push-group exception; migration flag `-Dspp.rule.QUANTUM_AMOUNT_READS_POSITION=warning`): compute it from facts or in a calculate before `transaction { }`. Why: `a->b : a/2; a->c : a/2;` is ambiguous (snapshot gives c half of the original, sequential gives a quarter), so S++ rejects it; compute `toB`/`toC` before `transaction {`. Rule of thumb: inside a quantum update, amounts are parameters or precomputed results only. In an APP push group the calculate is a group member scheduled before the update (`schedule matchBooks(..) after recordBuy; schedule settleBooks(..) after matchBooks;`), so it computes inside QService.
 - **One update is one command; every read sees the positions as they were when it started.** This holds for conditions and block-local initialisers too; only block-local variables read their running value. A quantum amount that reads a quantum field (`dest.cash -> origin.hold : dest.cash`) reads the value the position held when the update began, whatever the statement order: an earlier transfer of the same update does not change what a later one reads (by design, so the whole update nets as one atomic group and bounds are checked once on the net result; the store evaluates it in its locked step). To act on the result of a transfer, read it after the update, in the scenario or a later update. A `check(expr)` constraint in a quantum update reads the value after its transfers (running), like block-local variables.
 - Every debited position needs a call-site bound: `bounds { origin.cash: [0, null]; }` (`[null, null]` = unlimited), else `SPP_QUANTUM_BOUND_REQUIRED`. This also covers a source reached through a pick (`Slot s = slots[code == k].one; s.pieces -> ...`, bound `slots.pieces`) or a longer graph path (`desk.slot.pieces`, `asks.receive.balance`): the bound names that path, is enforced on the position it reaches (overdraft = `QUANTUM_BOUND_REJECTED`, nothing moves).
+- Native played roles can alias a stored position. Their deltas net against one opening value. A skipped transfer does not require its missing scalar player.
 - One position reached by several paths in a call: every declared interval applies, the highest lower and lowest upper bound win, whatever the declaration order.
 - Idempotency on the JDBC store: same request key + same request (versioned SHA-256 fingerprint) replays the saved receipt; same key with a changed amount expression, operand or bound = `IDEMPOTENCY_PAYLOAD_MISMATCH`, nothing applied.
 - Two positions of one entity = two Roles of it. The same endpoint on both sides is an error; different fields of one object are fine (`origin.cash -> origin.hold`). Two endpoints that resolve to the same stored position at run time are rejected with `QUANTUM_SELF_TRANSFER`, even for amount 0 (an aggregate update may net such a leg to zero when it also moves between distinct positions).
@@ -233,3 +237,21 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | `String transactionId;`, `int version;` (warning) | `business("..") String transactionId;` or move to APP/PHY |
 | scenario `view` next to `Role View` | names differing only in first-letter case clash: rename |
 | aggregate as calculate over found rows | `atomic query` + APP `query .. using mybatis` |
+
+### Native played queries
+
+- A local repository returning a role array uses its mapped player's indexed table. A declared `take` can supply a cross-domain query Reference.
+- For MyBatis, select every directly mapped player key. The generated query fills mapped quantum fields from the ledger for a single APP player.
+- A persist-only domain can use `transactions { default at resource records; }`. See [query and persist](app-query-and-persist.md).
+
+### Spring MyBatis
+
+An explicit `persist entry insert keys (no) number(entry.no, "EV") createEntry;` assigns missing numbers before key validation. A played integral quantum balance can use a composite player key. Map each key column. See [Spring generation](design/emit-spring-mybatis.md).
+
+### Native optimistic writes
+
+APP `@optimisticRetry(retries="3") { }` sets the retries after a rolled-back serial read/compute/write conflict (three by default, zero disables replay). Map exhaustion with `@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }`. See [query and persist](app-query-and-persist.md) for scope and target support.
+
+### Named test replies (native)
+
+In a functional `.spptest`, write `request { ... } as opened;` and use `reply opened.order.id` in a later request or comparison. Each name denotes a snapshot local to one test. Duplicate and forward references are compile errors. Plain `reply.order.id` still uses the latest response. Spring and Nest test generation currently reject named replies.

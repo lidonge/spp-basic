@@ -66,7 +66,9 @@ final class RepositoryQueries {
         return order;
     }
 
-    static void generate(SppDomain domain, AppDdlCatalog catalog, File dir, String pkg) throws IOException {
+    static void generate(SppDomain domain, java.util.Map<String, AppDdlCatalog> catalogs, File root, String base) throws IOException {
+        String pkg = base + "." + domain.getName() + ".repo";
+        File dir = new File(root, pkg.replace('.', '/'));
         var j = new StringBuilder("package ").append(pkg).append(";\n\n");
         j.append("import com.servpp.service.repository.TableQuery;\n\n");
         j.append("/** The SQL of every repository query of domain ").append(domain.getName()).append(" (generated). */\n");
@@ -79,6 +81,11 @@ final class RepositoryQueries {
             for (int k = 0; k < rules.size(); k++) {
                 var rule = rules.get(k);
                 if (!rule.queryForm()) continue;
+                var projection = service.getRepositoryResultProjection(rule.responseMethodName());
+                var owner = projection == null ? domain.getName() : RepoEmit.repositoryResultOwner(service, projection.source());
+                var catalog = catalogs.get(owner);
+                if (catalog == null || projection != null && catalog.tableForBusinessType(rule.objectType()).isEmpty())
+                    throw new IllegalStateException("SPP_REPOSITORY_QUERY: missing player table " + owner + "." + rule.objectType());
                 j.append("    /** ").append(service.getFuncName()).append(", read ").append(k).append(" */\n");
                 j.append("    public static final TableQuery ").append(RepoEmit.queryConstantName(s, k)).append(" = ")
                         .append(query(catalog, rule, service.getScopeItem().isRepositoryReadLocked())).append(";\n");

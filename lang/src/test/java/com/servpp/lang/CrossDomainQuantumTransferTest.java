@@ -158,8 +158,7 @@ public class CrossDomainQuantumTransferTest {
         String prologue = service.getQuantumExecutionRequirementStatement();
         assertTrue(prologue, java.util.regex.Pattern.compile("(?s)\\$QT\\w+_0, \"accountCode\".*\\$QT\\w+_0, \"currency\"").matcher(prologue).find());
         assertTrue(prologue, java.util.regex.Pattern.compile("(?s)\\$QT\\w+_1, \"currency\".*\\$QT\\w+_1, \"accountCode\"").matcher(prologue).find());
-        assertTrue(prologue, prologue.contains(" = \"Position.outstanding\"; "));
-        assertTrue(prologue, prologue.contains(" = \"Reserve.outstanding\"; "));
+        assertTrue(prologue, prologue.contains("new String[]{\"Position.outstanding\", \"Reserve.outstanding\"}"));
     }
 
     @Test public void bindsBothInstancesWhenOnePlayedAttributeIsTheWholeConservationGroup() throws Exception {
@@ -171,8 +170,8 @@ public class CrossDomainQuantumTransferTest {
         compile(project);
         var service = (SppService) project.getDomain("consumer").getSppClass("Redistribute");
         String prologue = service.getQuantumExecutionRequirementStatement();
-        assertTrue(prologue, prologue.contains("$qa0_claim = \"Position.outstanding\"; "));
-        assertTrue(prologue, prologue.contains("$qa1_claim = \"Position.outstanding\"; "));
+        assertTrue(prologue, prologue.contains("$qc0_claim = $q.selectPlay(\"ConsumerRole.claim\", false, new String[]{\"Position.outstanding\"}"));
+        assertTrue(prologue, prologue.contains("$qc1_claim = $q.selectPlay(\"ConsumerRole.claim\", false, new String[]{\"Position.outstanding\"}"));
         assertTrue(service.getQuantumServiceMetadataMethod().contains("List.of(\"Position.outstanding\")"));
     }
 

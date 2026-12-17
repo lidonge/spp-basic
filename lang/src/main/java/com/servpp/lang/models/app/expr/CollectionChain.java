@@ -37,6 +37,10 @@ public final class CollectionChain {
         ArrayExpression node = array;
         if (node.textMember != null || node.dateMember != null) return null;
         if (node.index) return new CollectionChain(node.source, null, false, null, null, "at", node.condition);
+        if (node.indexedField && node.source instanceof ArrayExpression selection && !selection.index) {
+            var inner = of(selection);
+            return new CollectionChain(inner.base, inner.basePath, inner.baseLocal, inner.filter, node.member, inner.terminal);
+        }
         if (node.indexedField && node.source instanceof ArrayExpression indexed)
             return new CollectionChain(indexed.source, null, false, null, node.member, "at", indexed.condition);
         if (node.member != null && BusinessCalculationValidator.COLLECTION_MEMBERS.contains(node.member)) {

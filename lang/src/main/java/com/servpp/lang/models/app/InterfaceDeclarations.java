@@ -84,6 +84,19 @@ public final class InterfaceDeclarations {
         return statuses;
     }
 
+    public static boolean hasOptimisticRetry(SppDomain domain) {
+        return domain != null && !domainAnnotations(domain, "optimisticRetry").isEmpty();
+    }
+
+    public static int optimisticRetries(SppDomain domain) {
+        if (!hasOptimisticRetry(domain)) return 3;
+        var config = domainAnnotations(domain, "optimisticRetry").getFirst().getParameters();
+        String count = config.get("retries");
+        if (config.size() != 1 || count == null || !count.matches("[0-9]{1,9}"))
+            throw new IllegalArgumentException("@optimisticRetry requires retries as a non-negative integer (up to nine digits).");
+        return Integer.parseInt(count);
+    }
+
     public static Integer fallbackStatus(SppDomain domain) {
         for (AnnotationDefine define : domainAnnotations(domain, REJECTION_STATUS)) {
             String value = define.getParameters().get(FALLBACK);
@@ -152,7 +165,11 @@ public final class InterfaceDeclarations {
     /** Compile-time checks of the declarations of one domain. */
     public static List<String> validate(SppDomain domain) {
         List<String> errors = new ArrayList<>();
+        if (domainAnnotations(domain, "optimisticRetry").size() > 1) errors.add("Duplicate @optimisticRetry.");
+        try { optimisticRetries(domain); }
+        catch (IllegalArgumentException invalid) { errors.add(invalid.getMessage()); }
         Set<String> codes = new java.util.HashSet<>();
+        codes.add("PERSISTENCE_VERSION_CONFLICT");
         for (var unit : domain.getMapsOfClass().values())
             if (unit instanceof SppEnum en) en.getItems().forEach(item -> { codes.add(item.getName()); codes.addAll(item.getWireValues()); });
         for (AnnotationDefine define : domainAnnotations(domain, REJECTION_STATUS))

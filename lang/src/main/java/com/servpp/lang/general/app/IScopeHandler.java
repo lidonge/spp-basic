@@ -538,7 +538,7 @@ public interface IScopeHandler extends IApplicationHandler {
                     rule.timing(), rule.repositoryName());
         });
         for (var query : item.getPendingRepositoryQueries()) {
-            var rule = repositoryQuery(query, service);
+            var rule = repositoryQuery(query, service, item);
             if (rule != null) item.addRepositoryHydrationRule(rule);
         }
         item.getPendingRepositoryQueries().clear();
@@ -597,7 +597,7 @@ public interface IScopeHandler extends IApplicationHandler {
         return typeNames.size() == 1 ? typeNames.getFirst() : null;
     }
 
-    private RepositoryHydrationRule repositoryQuery(AppParser.RepositoryQueryModifierContext ctx, SppService service) {
+    private RepositoryHydrationRule repositoryQuery(AppParser.RepositoryQueryModifierContext ctx, SppService service, ScopeItem pending) {
         String result = NameUtil.normalizeParticipantReference(ctx.resultName.getText());
         String[] resultPath = result.split("\\.", 2);
         SppLocalVar parameter = namedParameter(service, resultPath[0]);
@@ -615,9 +615,22 @@ public interface IScopeHandler extends IApplicationHandler {
         if (table == null && SharedPlayerBinding.player(getSppDomian(), resultClass) instanceof SppClass player
                 && SharedPlayerBinding.resolve(getSppDomian(), player, resultClass) != null) {
             stored = player;
-            table = findAppTableByBusinessType(stored.getName());
+            var project = getSppDomian().getProject();
+            var owner = project == null ? null : getCurrentRuleBlock().getRolePlays().stream()
+                    .filter(play -> play.role().equals(resultClass.getName()))
+                    .map(play -> project.getDomain(play.providerDomain())).filter(java.util.Objects::nonNull)
+                    .findFirst().orElse(null);
+            table = (owner == null ? getSppDomian() : owner).resolveAppTable(player.getName());
         }
 
+        // A role's play and the provider's DDL can both follow this APP file.
+        if (table == null && pending != null && resultClass.getType() == IConstance.CompilationUnitType.role) {
+            getSppDomian().deferRoleQuery(() -> {
+                var rule = repositoryQuery(ctx, service, null);
+                if (rule != null) pending.addRepositoryHydrationRule(rule);
+            });
+            return null;
+        }
         var where = ctx.repositoryWhere();
         int limit = 0;
         if (ctx.repositoryFirst() != null) {
@@ -856,8 +869,9 @@ public interface IScopeHandler extends IApplicationHandler {
     }
 
     private void queryError(ParserRuleContext ctx, String code, String message) {
-        int line = ctx.getStart().getLine();
-        int column = ctx.getStart().getCharPositionInLine() + 1;
+        var token = ctx == null ? null : ctx.getStart();
+        int line = token == null ? 1 : Math.max(1, token.getLine());
+        int column = token == null ? 1 : Math.max(1, token.getCharPositionInLine() + 1);
         CompilerDiagnostics.error(code, getAntlrFile(), line, column, message, "Check the APP declaration and SPP signature.");
         String diagnostic = getAntlrFile() + ":" + line + ":" + column + " [" + code + "] " + message;
         getSppDomian().addAppParseError(diagnostic);

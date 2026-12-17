@@ -141,7 +141,7 @@ public final class QuantumCall {
 
     private List<Position> positions;
     private java.util.Set<String> identities;
-    private boolean aggregate, amountsRead;
+    private boolean aggregate, amountsRead, playedAliases;
     private int createdCount;
 
     /**
@@ -207,6 +207,13 @@ public final class QuantumCall {
      * one provider ({@code sole}) needs no existence test: a position not there yet is opened by the credit.
      */
     public Chosen play(String logical, boolean sole, String[] attributes, String[] ids) {
+        var selected = selectPlay(logical, sole, attributes, ids);
+        if (selected == null) throw new IllegalStateException("QUANTUM_PLAY_POSITION_NOT_FOUND: " + logical);
+        return selected;
+    }
+
+    // The generated branch may never use this position. Keep the lock order independent of branch order.
+    public Chosen selectPlay(String logical, boolean sole, String[] attributes, String[] ids) {
         Chosen selected = null;
         for (int i = 0; i < attributes.length; i++) {
             if (ids[i] == null) continue;
@@ -216,8 +223,16 @@ public final class QuantumCall {
             if (selected != null) throw new IllegalStateException("QUANTUM_PLAY_AMBIGUOUS: " + logical);
             selected = new Chosen(attribute, ids[i]);
         }
-        if (selected == null) throw new IllegalStateException("QUANTUM_PLAY_POSITION_NOT_FOUND: " + logical);
         return selected;
+    }
+
+    private record MissingPlay(Object owner, String property, String logical) { }
+    private List<MissingPlay> missing;
+
+    public void missingPlay(Object owner, String property, String logical) {
+        if (positions == null) { positions = new ArrayList<>(); identities = new java.util.HashSet<>(); }
+        if (missing == null) missing = new ArrayList<>();
+        missing.add(new MissingPlay(owner, property, logical));
     }
 
     private record Staged(Position position, int precision, int scale, BigDecimal delta) { }
@@ -315,7 +330,10 @@ public final class QuantumCall {
     /** A transfer of the body ran. */
     public void applied() { applied = true; }
 
-    /** A quantum update whose body ran no transfer moved nothing it declared: rejected. */
+    /** Generated updates can skip journal entries when no transfer branch ran. */
+    public boolean hasAppliedTransfer() { return applied; }
+
+    /** Explicit assertion for callers that require movement. */
     public void requireApplied() {
         if (!applied) throw rejection("QUANTUM_TRANSFER_NOT_APPLIED");
     }
@@ -359,6 +377,12 @@ public final class QuantumCall {
      */
     public void lockPositions() {
         positions.sort(java.util.Comparator.comparing((Position p) -> p.attributeId).thenComparing(p -> p.objectId));
+        for (int i = 1; i < positions.size(); i++) {
+            var a = positions.get(i - 1);
+            var b = positions.get(i);
+            if ((a.played || b.played) && same(a.attributeId, a.objectId, b.attributeId, b.objectId))
+                playedAliases = true;
+        }
         if (syncs()) for (Position position : positions) {
             BigDecimal value = current(position.attributeId, position.objectId, decimal(position.reader.get()));
             if (value != null || position.played) position.writer.accept(value == null ? BigDecimal.ZERO : value);
@@ -387,6 +411,9 @@ public final class QuantumCall {
             graph.includeNew();
             found = find(owner, property);
         }
+        if (found == null && missing != null) for (var absent : missing)
+            if (absent.owner == owner && absent.property.equals(property))
+                throw new IllegalStateException("QUANTUM_PLAY_POSITION_NOT_FOUND: " + absent.logical);
         if (found == null) throw new IllegalStateException("QUANTUM_TRANSFER_ENDPOINT_UNBOUND: " + property);
         return found;
     }
@@ -441,7 +468,8 @@ public final class QuantumCall {
 
     /** Books every position in lock order. */
     public void bookPositions() {
-        if (aggregate) { bookAggregate(); return; }
+        // Scalar role views can resolve to the same provider row. Book its combined movement once.
+        if (aggregate || playedAliases) { bookAggregate(); return; }
         for (Position p : positions)
             book(p.group, p.alone ? CompositeObjectId.encode(List.of(p.group, p.objectId)) : p.group, p.attributeId, p.objectId,
                     p.owner, p.property, p.before, decimal(p.reader.get()), p.unset, p.writer);

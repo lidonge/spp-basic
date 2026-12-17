@@ -28,6 +28,185 @@ public class QuantumSnapshotBackendsTest {
     @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void explicitVersionAdvancesWithinTheConfiguredBudget() throws Throwable {
+        Path source = temporary.newFolder("retry").toPath();
+        Files.writeString(source.resolve("snap.phy"), """
+                domain snap;
+                phy { environment testing {
+                    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:retry;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; config table = "records"; }
+                    backend snapDb { adapter localJdbc; at snapResource; repository records;
+                        config datasourceUrl = "jdbc:h2:mem:retry;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; }
+                } }
+                """);
+        Files.writeString(source.resolve("retry.spp"), """
+                domain snap;
+                Entity Bin { String code; business("Edit count") long version; long qty; }
+                Contract Change { long amount; }
+                atomic calculate adjust(Bin, Change) { bin.qty += change.amount; }
+                atomic update save(Bin);
+                Scenario revise(Bin, Change) { findBin; adjust; transaction { save; } }
+                Scenario stock(Bin, Change) { transaction { insertBin; } }
+                """);
+        Files.writeString(source.resolve("retry.app"), """
+                domain snap;
+                @optimisticRetry(retries="1") { }
+                @rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }
+                application snapApp { environment testing { deploy snap; transactions { mode: LOCAL; resource: snapResource; } } }
+                tables entities { table BIN(Bin) { primarykey(Bin.code); } }
+                transactions { default at resource snapResource; }
+                scope { local {
+                    persist bin update keys (code) compareVersion(bin.version) advanceVersion save;
+                } }
+                """);
+        Path suite = Files.writeString(source.resolve("retry.spptest"), """
+                domain snap;
+                application snapApp;
+                test "version is advanced once" scenario revise {
+                    given Bin "A" { code = "A"; qty = 5; version = 2 }
+                    request { bin = {code = "A"}; change = {amount = 1} }
+                    expect accepted;
+                    expect Bin "A".qty == 6;
+                    expect Bin "A".version == 3;
+                }
+                """);
+        for (String target : List.of("spring-mybatis", "ts-nest")) {
+            Path out = temporary.getRoot().toPath().resolve(target);
+            var error = org.junit.Assert.assertThrows(com.servpp.sdk.CompilationException.class,
+                    () -> Main.run(new String[]{"build", "--target", target, "--source", source.toString(),
+                            "--environment", "testing", "--out", out.toString()}));
+            assertEquals(target.startsWith("spring") ? "SPRING_TARGET_UNSUPPORTED" : "TS_TARGET_UNSUPPORTED", error.code());
+            assertTrue(error.getMessage(), error.getMessage().contains("@optimisticRetry"));
+        }
+        var results = runNativeSuite(source, suite, "testing");
+        try (var files = Files.walk(temporary.getRoot().toPath().resolve("generated/src/main/java"))) {
+            var scenario = files.filter(f -> f.endsWith("SimpleRevise.java")).findFirst().orElseThrow();
+            assertTrue(Files.readString(scenario).contains("$attempt >= 1"));
+        }
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
+    @Test public void mybatisRoleArrayReadsThePlayersLedger() throws Throwable {
+        Path source = temporary.newFolder("mapped").toPath();
+        Files.copy(Path.of("src/test/resources/quantum-snapshot/snap.phy"), source.resolve("snap.phy"));
+        Files.writeString(source.resolve("mapped.spp"), """
+                domain snap;
+                Entity Account { String code; quantum long cash; }
+                Role Balance { String code; quantum long available; }
+                Contract Filter { String code; }
+                atomic query load(Filter, Balance[]);
+                readonly Scenario browse(Filter, Balance[]) { load; }
+                Scenario openAccount(Account, Filter) { transaction { insertAccount; } }
+                """);
+        Files.writeString(source.resolve("mapped.app"), """
+                domain snap;
+                application snapApp { environment testing { deploy snap; transactions { mode: LOCAL; resource: snapResource; } } }
+                tables entities { table ACCOUNT(Account) { primarykey(Account.code); } }
+                transactions { default at resource snapResource; }
+                play Balance by snap.Account { code = code; available = cash; }
+                scope { local { query balances using mybatis "balance.xml#list" load; } }
+                """);
+        Path suite = Files.writeString(source.resolve("mapped.spptest"), """
+                domain snap;
+                application snapApp;
+                test "ordinary SQL returns only the player key" scenario browse {
+                    given Account "A" { code = "A"; cash = 25 }
+                    request { filter = {code = "A"}; balances = [] }
+                    expect accepted;
+                    expect reply.balances[0].available == 25;
+                }
+                """);
+        var results = runNativeSuite(source, suite, "testing");
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
+    @Test public void optionalAndAliasedPlayedEndpoints() throws Throwable {
+        var results = runMove("""
+                origin.cash -> dest.cash : transfer.amount;
+                if (transfer.amount > 5) { origin.cash -> third.cash : 1; }
+                """, """
+                test "unreached endpoint has no row" scenario move {
+                    given Account "A" { code = "A"; cash = 20 }
+                    given Account "B" { code = "B"; cash = 0 }
+                    request { origin = {code = "A"}; dest = {code = "B"}; third = {code = "C"}; transfer = {amount = 4} }
+                    expect accepted;
+                    expect Account "A".cash == 16;
+                    expect Account "B".cash == 4;
+                }
+                test "both recipients select one position" scenario move {
+                    given Account "A" { code = "A"; cash = 20 }
+                    given Account "B" { code = "B"; cash = 3 }
+                    request { origin = {code = "A"}; dest = {code = "B"}; third = {code = "B"}; transfer = {amount = 6} }
+                    expect accepted;
+                    expect Account "A".cash == 13;
+                    expect Account "B".cash == 10;
+                }
+                """);
+        assertEquals(results.toString(), List.of("pass", "pass"), List.copyOf(results.values()));
+    }
+
+    @Test public void skippingAllTransfersIsConserved() throws Throwable {
+        var results = runMove("""
+                if (transfer.amount > 0) {
+                    origin.cash -> dest.cash : transfer.amount;
+                    origin.cash -> third.cash : 1;
+                }
+                """, """
+                test "nothing selected" scenario move {
+                    given Account "A" { code = "A"; cash = 20 }
+                    given Account "B" { code = "B"; cash = 0 }
+                    given Account "C" { code = "C"; cash = 0 }
+                    request { origin = {code = "A"}; dest = {code = "B"}; third = {code = "C"}; transfer = {amount = 0} }
+                    expect accepted;
+                    expect Account "A".cash == 20;
+                    expect journal count 0;
+                }
+                """);
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
+    private java.util.Map<String, String> runMove(String body, String tests) throws Throwable {
+        Path source = temporary.newFolder("moves").toPath();
+        var storage = Path.of("src/test/resources/quantum-snapshot");
+        for (String extension : List.of("app", "phy"))
+            Files.copy(storage.resolve("snap." + extension), source.resolve("snap." + extension));
+        Files.writeString(source.resolve("move.spp"), """
+                domain snap;
+                Entity Account { String code; quantum long cash; quantum long hold; }
+                Role Origin short origin; Role Dest short dest; Role Third short third;
+                take Account as Origin; take Account as Dest; take Account as Third;
+                Contract Transfer short transfer { long amount; }
+                quantum update send(Origin, Dest, Third, Transfer) {
+                    %s
+                }
+                Scenario move(Origin, Dest, Third, Transfer) {
+                    transaction { send bounds { origin.cash: [null, null]; dest.cash: [0, null]; third.cash: [0, null]; }; }
+                }
+                Scenario openAccount(Account, Transfer) { transaction { insertAccount; } }
+                """.formatted(body));
+        Path suite = Files.writeString(source.resolve("move.spptest"), "domain snap; application snapApp;\n" + tests);
+        return runNativeSuite(source, suite, "testing");
+    }
+
+    @Test public void constraintCapturesLocalThreshold() throws Throwable {
+        var results = runMove("""
+                long floor = transfer.amount;
+                origin.cash -> dest.cash : transfer.amount;
+                origin.cash -> third.cash : 1;
+                check(origin.cash >= floor);
+                """, """
+                test "local threshold sees both transfers" scenario move {
+                    given Account "A" { code = "A"; cash = 20 }
+                    given Account "B" { code = "B"; cash = 0 }
+                    given Account "C" { code = "C"; cash = 0 }
+                    request { origin = {code = "A"}; dest = {code = "B"}; third = {code = "C"}; transfer = {amount = 10} }
+                    expect rejected QUANTUM_CONSTRAINT_REJECTED;
+                    expect Account "A".cash == 20;
+                }
+                """);
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
     @Test public void nativeBackendReadsTheSnapshot() throws Throwable {
         var source = Path.of("src", "test", "resources", "quantum-snapshot").toAbsolutePath();
         var results = runNativeSuite(source, source.resolve("snap.spptest"), "testing");

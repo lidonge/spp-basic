@@ -76,6 +76,7 @@ public class GeneratorUtil {
         boolean multipleDomains = domainHandlers.size() > 1 || project.getSppDomainMap().values().stream()
                 .anyMatch(domain -> !domain.getRuleBlock().getApplicationDeployments().isEmpty());
         if (multipleDomains) writeApplicationDeployments(project, javaOutputDirectory, basePackage);
+        var catalogs = new java.util.LinkedHashMap<String, com.servpp.service.runtime.AppDdlCatalog>();
         var deployedServices = new java.util.LinkedHashMap<String, List<com.servpp.lang.models.SppService>>();
         for(ParseTreeListener parseTreeListener: domainHandlers.values()){
             SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
@@ -112,7 +113,7 @@ public class GeneratorUtil {
                 }
 
                 deployedServices.put(sppDomain.getName(), openApi(sppDomain, sppGeneralHandler.getAntlrFile(), yamlOutputDirectory,
-                        javaOutputDirectory, basePackage, ddlGenerator, physicalProfile, physicalSourceFileNames, multipleDomains));
+                        javaOutputDirectory, basePackage, ddlGenerator, physicalProfile, physicalSourceFileNames, multipleDomains, catalogs));
             } catch (URISyntaxException | IOException e) {
                 throw new MojoExecutionException("Failed to generate S++ artifacts for domain "
                         + sppDomain.getName() + " from " + sppGeneralHandler.getAntlrFile() + ".", e);
@@ -121,6 +122,9 @@ public class GeneratorUtil {
         }
         var deploymentMembers = new java.util.LinkedHashMap<String, com.servpp.lang.emit.native_.AppWiringEmit.Deployment>();
         try {
+            // A consumer can query a player's table even when the provider was generated last.
+            for (var domain : catalogs.keySet())
+                RepositoryQueries.generate(project.getDomain(domain), catalogs, javaOutputDirectory, basePackage);
             // Deployment logic is compile-time: contract violations are generation errors, results become constants.
             java.nio.file.Path catalogRoot = new File(javaOutputDirectory.getParentFile(), "resources/META-INF/spp").toPath();
             for (var resolved : com.servpp.generator.deploy.DeploymentCompiler.resolve(catalogRoot,
@@ -566,7 +570,8 @@ public class GeneratorUtil {
     private static List<com.servpp.lang.models.SppService> openApi(SppDomain sppDomain, File sppFile, File yamlOutPath,
                                 File javaGenRoot, String basePackage,
                                 DDLGenerator ddlGenerator, String physicalProfile,
-                                List<String> physicalSourceFileNames, boolean multipleDomains) throws IOException, URISyntaxException {
+                                List<String> physicalSourceFileNames, boolean multipleDomains,
+                                java.util.Map<String, com.servpp.service.runtime.AppDdlCatalog> catalogs) throws IOException, URISyntaxException {
         String domainName = sppDomain.getName();
         File domainPath = new File(new File(javaGenRoot, basePackage.replaceAll("\\.",File.separator)), domainName);
         if (!domainPath.exists())
@@ -605,8 +610,9 @@ public class GeneratorUtil {
                 physicalProfile, physicalSourceFileNames);
         File appDdl = openApiGenerator.createAppDdlProperties(ddlGenerator, javaGenRoot);
         try (var catalogInput = new java.io.FileInputStream(appDdl)) {
-            RepositoryTableGenerator.generate(sppDomain, ddlGenerator,
-                    com.servpp.service.runtime.AppDdlCatalog.fromProperties(catalogInput), javaGenRoot, basePackage);
+            var catalog = com.servpp.service.runtime.AppDdlCatalog.fromProperties(catalogInput);
+            catalogs.put(sppDomain.getName(), catalog);
+            RepositoryTableGenerator.generate(sppDomain, ddlGenerator, catalog, javaGenRoot, basePackage);
         }
         openApiGenerator.createRoleParticipantProperties(sppDomain, javaGenRoot);
         openApiGenerator.createAppSemanticMigrationProperties(sppDomain, javaGenRoot);

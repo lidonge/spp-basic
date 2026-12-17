@@ -112,7 +112,7 @@ final class SpringExpressions {
             return path(target, false) + " = " + result + ";";
         if (field.isParticipantCollection()) {
             String existing = path(target, false);
-            if (!target.getValue().contains(".")) return "SppCollections.hydrate(" + existing + ", " + result + ");";
+            if (!target.getValue().contains(".")) return "SppCollections.hydrate(" + existing + ", SppCollections.iterable(" + result + "));";
             return path(target, true) + "(SppCollections.assign(" + existing + ", " + result + "));";
         }
         if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass model && model.getType() != null)
@@ -179,6 +179,7 @@ final class SpringExpressions {
     private boolean passesNull(IExpression expression) throws CompilationException {
         return switch (unparenthesized(expression)) {
             case ConditionalExpression choice -> passesNull(choice.getWhenTrue()) || passesNull(choice.getWhenFalse());
+            case CalculationReference member when member.dateMember != null || member.textMember != null -> false;
             case Reference reference -> field(reference) instanceof SppField fact
                     ? fact.isNullableNumeric() : reference instanceof CalculationReference local && local.local;
             default -> isNull(expression);
