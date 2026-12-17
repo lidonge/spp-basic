@@ -167,7 +167,23 @@ final class RepoWriteEmit {
             case "INSERT" -> j.append(indent).append(repo).append(".insert(").append(type).append(", ").append(id).append(", ").append(value).append(");\n")
                     .append(indent).append(SNAP).append(".remember(").append(value).append(", ").append(repo).append(", ").append(type).append(", ").append(id).append(");\n");
             case "UPSERT" -> j.append(indent).append(repo).append(".save(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
-            case "DELETE" -> j.append(indent).append(repo).append(".delete(").append(type).append(", ").append(id).append(");\n");
+            case "DELETE" -> {
+                // The key-only delete has no revision argument. Compare under the transaction's
+                // row lock when the participant has a read identity. Keep key-only deletes available.
+                if ("$sppRepo".equals(repo) && self.declaringDomain != null
+                        && self.declaringDomain.getRuleBlock().isSystemServiceEnabled("optimisticConcurrency")
+                        && self.declaringDomain.resolveAppTable(write.type()) != null) {
+                    String args = ", this.$sppRepositorySupplier.get(), " + type + ", " + id + ")";
+                    j.append(indent).append("if (").append(SNAP).append(".objectIdentity(").append(value).append(", ").append(type).append(").isPresent()) {\n")
+                            .append(indent).append("    var $read = ").append(SNAP).append(".requireRevision(").append(value).append(args).append(";\n")
+                            .append(indent).append("    var $locked = ").append(repo).append(".findForUpdate(").append(type).append(", ").append(id)
+                            .append(", ").append(modelType(cls)).append(".class).orElseThrow(() -> new IllegalStateException(\"PERSISTENCE_NOT_FOUND\"));\n")
+                            .append(indent).append("    if (!$read.equals(").append(SNAP).append(".requireRevision($locked").append(args)
+                            .append(")) throw new IllegalStateException(\"PERSISTENCE_VERSION_CONFLICT\");\n")
+                            .append(indent).append("}\n");
+                }
+                j.append(indent).append(repo).append(".delete(").append(type).append(", ").append(id).append(");\n");
+            }
             case "UPDATE" -> {
                 if (version == null) {
                     j.append(indent).append(repo).append(".updateFromRead(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
