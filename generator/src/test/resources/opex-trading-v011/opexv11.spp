@@ -2,7 +2,7 @@ domain opexv11;
 
 // Revision r2 (maintainer-approved 12-06, D-2026-12-06-02): follows design v0.11.
 // - items ordered by acceptNo (QService assigns acceptNo in acceptance order); no composite priority key
-// - FOK decided inside reconcile before any fill: a short FOK is reversed, never partially filled
+// - FOK decided in the round (matchBooks) before any fill: a short FOK is reversed, never partially filled
 // - market orders carry a limit: buy = maximum price, sell = minimum price (> 0); no price 0
 // - seller settles from its own claim; market.cash only carries price improvement
 // - fee accounts belong to the market; amounts (18,6), prices (18,8)
@@ -44,6 +44,9 @@ Role QueueItem {
     decimal(8,6) takerRate;
     Position pay;
     Position receive;
+    decimal(32,14) left;       // open quantity: matchBooks decides on it, settleBooks moves qty
+    decimal(32,14) gain;       // price improvement the order holds (the improvement position)
+    decimal(32,14) release;    // quantity of a fresh IOC or FOK order that the round returns
     quantum decimal(32,14) qty;
     quantum decimal(32,14) claim;
     quantum decimal(32,14) improvement;
@@ -103,6 +106,7 @@ Role Fill {
     decimal(32,14) quantity;
     decimal(32,14) buyerFee;
     decimal(32,14) sellerFee;
+    boolean bidDone;
 }
 
 Role MatchReport short report {
@@ -137,6 +141,7 @@ quantum update recordBuy(OrderRequest, TraderContract, Position, Settlement, Mar
     item.receive = settlement.receive;
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
+    item.left = request.quantity;
     level.items += item;
     market.fresh += item;
     pay.balance -> market.cash : request.quantity * request.price;   // money to the market
@@ -162,6 +167,7 @@ quantum update recordSell(OrderRequest, TraderContract, Position, Settlement, Ma
     item.receive = settlement.receive;
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
+    item.left = request.quantity;
     level.items += item;
     market.fresh += item;
     pay.balance -> item.qty : request.quantity;                       // goods to the market
@@ -175,26 +181,27 @@ quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
         QueueItem item = level.items[orderId == cancellation.orderId].first;
         if (item != null && item.pay.trader == cancellation.trader) {
             if (item.side == OrderSide.BUY) {
-                decimal remaining = -item.qty;
-                item.claim -> item.qty : remaining;
-                market.cash -> item.pay.balance : remaining * level.price;
-                if (item.improvement > 0) { item.improvement -> item.pay.balance : item.improvement; }
+                item.claim -> item.qty : item.left;
+                market.cash -> item.pay.balance : item.left * level.price;
+                if (item.gain > 0) { item.improvement -> item.pay.balance : item.gain; }
             } else {
-                item.qty -> item.pay.balance : item.qty;
-                item.claim -> market.cash : item.claim;
+                item.qty -> item.pay.balance : item.left;
+                item.claim -> market.cash : item.left * item.price;
             }
             ticket.cancelled = item.orderId;
         }
     }
 }
 
-quantum update reconcile(Market, MarketAccount, MatchReport) {
+// Matching (A-536): S++ computes first, then the round's transaction only moves positions. matchBooks decides on the open
+// quantities (left), records the fills and the remainders; settleBooks moves the positions; closeOrders ends the round.
+atomic calculate matchBooks(Market, MarketAccount, MatchReport) {
     report.fills = new Fill[] {};
     report.canceled = new Remainder[] {};
     report.killed = new Remainder[] {};
 
     // 1. FOK: decide before any fill. Resting orders arrived first, so a fresh FOK trades at their prices.
-    //    A short FOK is reversed like a cancel (qty and claim back to 0) and is skipped by the matching loop.
+    //    A short FOK is reversed like a cancel and is skipped by the matching loop.
     for (QueueItem incoming : market.fresh) {
         if (incoming.tif == TimeInForce.FOK || incoming.tif == TimeInForce.FOK_BUDGET) {
             boolean useBudget = incoming.tif == TimeInForce.FOK_BUDGET;
@@ -205,7 +212,7 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                 for (BookQueue al : market.asks[price <= incoming.price]) {
                     if (avail >= need) { break; }
                     for (QueueItem ask : al.items) {
-                        decimal availableQty = ask.qty;
+                        decimal availableQty = ask.left;
                         if (useBudget) {
                             availableQty = min(availableQty, (budgetLeft / (al.price * config.quantityTick)).roundDown(0) * config.quantityTick);
                             budgetLeft -= availableQty * al.price;
@@ -218,7 +225,7 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                 for (BookQueue bl : -market.bids[price >= incoming.price]) {
                     if (avail >= need) { break; }
                     for (QueueItem bid : bl.items) {
-                        decimal availableQty = -bid.qty;
+                        decimal availableQty = bid.left;
                         if (useBudget) {
                             availableQty = min(availableQty, (budgetLeft / (bl.price * config.quantityTick)).roundDown(0) * config.quantityTick);
                             budgetLeft -= availableQty * bl.price;
@@ -229,17 +236,9 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                 }
             }
             if (avail < need) {
-                Remainder killed = new Remainder();
-                killed.orderId = incoming.orderId;
-                killed.quantity = need;
-                report.killed += killed;
-                if (incoming.side == OrderSide.BUY) {
-                    incoming.claim -> incoming.qty : need;
-                    market.cash -> incoming.pay.balance : need * incoming.price;
-                } else {
-                    incoming.qty -> incoming.pay.balance : need;
-                    incoming.claim -> market.cash : incoming.claim;
-                }
+                report.killed += {orderId: incoming.orderId, quantity: need};
+                incoming.release = need;
+                incoming.left = 0;
             }
         }
     }
@@ -249,16 +248,16 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
     for (BookQueue al : market.asks) {
         if (done) { break; }
         for (QueueItem ask : al.items) {
-            if (ask.qty == 0) { continue; }
+            if (ask.left == 0) { continue; }
             boolean askBudget = ask.tif == TimeInForce.IOC_BUDGET || ask.tif == TimeInForce.FOK_BUDGET;
             for (BookQueue bl : -market.bids[price >= al.price]) {
                 for (QueueItem bid : bl.items) {
-                    if (ask.qty == 0) { break; }
-                    if (bid.qty == 0) { continue; }
+                    if (ask.left == 0) { break; }
+                    if (bid.left == 0) { continue; }
                     boolean bidFirst = bid.acceptTs < ask.acceptTs
                         || (bid.acceptTs == ask.acceptTs && bid.acceptNo < ask.acceptNo);
                     decimal p = bidFirst ? bl.price : al.price;
-                    decimal q = min(-bid.qty, ask.qty);
+                    decimal q = min(bid.left, ask.left);
                     boolean bidBudget = bid.tif == TimeInForce.IOC_BUDGET || bid.tif == TimeInForce.FOK_BUDGET;
                     if (bidBudget) {
                         q = min(q, (bid.budget / (p * config.quantityTick)).roundDown(0) * config.quantityTick);
@@ -267,39 +266,19 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                         q = min(q, (ask.budget / (p * config.quantityTick)).roundDown(0) * config.quantityTick);
                     }
                     if (q == 0) { continue; }
-                    decimal buyerFee = (q * (bidFirst ? bid.makerRate : bid.takerRate)).roundUp(config.baseScale);
-                    decimal sellerFee = (q * p * (bidFirst ? ask.takerRate : ask.makerRate)).roundUp(config.quoteScale);
-                    ask.qty -> bid.qty : q;
-                    bid.claim -> bid.receive.balance : q - buyerFee;
-                    bid.claim -> market.baseFee.balance : buyerFee;
-                    decimal askNotional = q * al.price;
-                    decimal feeFromClaim = min(sellerFee, askNotional);
-                    ask.claim -> ask.receive.balance : askNotional - feeFromClaim;
-                    ask.claim -> market.quoteFee.balance : feeFromClaim;
-                    if (p < bl.price) { market.cash -> bid.improvement : q * (bl.price - p); }
-                    if (bid.qty == 0 && bid.improvement > 0) {
-                        bid.improvement -> bid.pay.balance : bid.improvement;
-                    }
-                    if (p > al.price) {
-                        decimal feeFromCash = sellerFee - feeFromClaim;
-                        market.cash -> ask.receive.balance : q * (p - al.price) - feeFromCash;
-                        if (feeFromCash > 0) { market.cash -> market.quoteFee.balance : feeFromCash; }
-                    }
+                    bid.left -= q;
+                    ask.left -= q;
+                    if (p < bl.price) { bid.gain += q * (bl.price - p); }
                     if (bidBudget) { bid.budget -= q * p; }
                     if (askBudget) { ask.budget -= q * p; }
-                    Fill fill = new Fill();
-                    fill.bidId = bid.orderId;
-                    fill.askId = ask.orderId;
-                    fill.price = p;
-                    fill.quantity = q;
-                    fill.buyerFee = buyerFee;
-                    fill.sellerFee = sellerFee;
-                    report.fills += fill;
+                    report.fills += {bidId: bid.orderId, askId: ask.orderId, price: p, quantity: q, bidDone: bid.left == 0,
+                        buyerFee: (q * (bidFirst ? bid.makerRate : bid.takerRate)).roundUp(config.baseScale),
+                        sellerFee: (q * p * (bidFirst ? ask.takerRate : ask.makerRate)).roundUp(config.quoteScale)};
                 }
-                if (ask.qty == 0) { break; }
+                if (ask.left == 0) { break; }
             }
             // A budget-limited ask may stop early while bids remain for later asks.
-            if (ask.qty > 0 && !askBudget) { done = true; break; }
+            if (ask.left > 0 && !askBudget) { done = true; break; }
         }
     }
 
@@ -309,23 +288,62 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
     for (QueueItem incoming : market.fresh) {
         boolean ioc = incoming.tif == TimeInForce.IOC || incoming.tif == TimeInForce.IOC_BUDGET;
         boolean fok = incoming.tif == TimeInForce.FOK || incoming.tif == TimeInForce.FOK_BUDGET;
-        if ((ioc || fok) && incoming.qty != 0) {
-            Remainder rest = new Remainder();
-            rest.orderId = incoming.orderId;
-            rest.quantity = incoming.qty.abs;
-            if (ioc) { report.canceled += rest; } else { report.killed += rest; }
-            if (incoming.side == OrderSide.BUY) {
-                incoming.claim -> incoming.qty : rest.quantity;
-                market.cash -> incoming.pay.balance : rest.quantity * incoming.price;
-                if (incoming.improvement > 0) {
-                    incoming.improvement -> incoming.pay.balance : incoming.improvement;
-                }
-            } else {
-                incoming.qty -> incoming.pay.balance : rest.quantity;
-                incoming.claim -> market.cash : incoming.claim;
-            }
+        if ((ioc || fok) && incoming.left != 0) {
+            if (ioc) { report.canceled += {orderId: incoming.orderId, quantity: incoming.left}; }
+            else { report.killed += {orderId: incoming.orderId, quantity: incoming.left}; }
+            incoming.release = incoming.left;
+            incoming.left = 0;
         }
     }
+}
+
+// Settlement of the fills, in the order matchBooks recorded them, then what the fresh IOC and FOK orders return.
+quantum update settleBooks(MarketAccount, MatchReport) {
+    long k = 0;
+    for (BookQueue al : market.asks) {
+        for (QueueItem ask : al.items) {
+            if (k == report.fills.length) { break; }
+            if (report.fills[k].askId != ask.orderId) { continue; }
+            for (BookQueue bl : -market.bids[price >= al.price]) {
+                for (QueueItem bid : bl.items) {
+                    if (k == report.fills.length || report.fills[k].askId != ask.orderId) { break; }
+                    if (report.fills[k].bidId != bid.orderId) { continue; }
+                    Fill fill = report.fills[k];
+                    decimal q = fill.quantity;
+                    decimal askNotional = q * al.price;
+                    decimal feeFromClaim = min(fill.sellerFee, askNotional);
+                    ask.qty -> bid.qty : q;
+                    bid.claim -> bid.receive.balance : q - fill.buyerFee;
+                    bid.claim -> market.baseFee.balance : fill.buyerFee;
+                    ask.claim -> ask.receive.balance : askNotional - feeFromClaim;
+                    ask.claim -> market.quoteFee.balance : feeFromClaim;
+                    if (fill.price < bl.price) { market.cash -> bid.improvement : q * (bl.price - fill.price); }
+                    if (fill.bidDone && bid.gain > 0) { bid.improvement -> bid.pay.balance : bid.gain; }
+                    if (fill.price > al.price) {
+                        decimal feeFromCash = fill.sellerFee - feeFromClaim;
+                        market.cash -> ask.receive.balance : q * (fill.price - al.price) - feeFromCash;
+                        if (feeFromCash > 0) { market.cash -> market.quoteFee.balance : feeFromCash; }
+                    }
+                    k += 1;
+                }
+            }
+        }
+        if (k == report.fills.length) { break; }
+    }
+    for (QueueItem incoming : market.fresh) {
+        if (incoming.release > 0 && incoming.side == OrderSide.BUY) {
+            incoming.claim -> incoming.qty : incoming.release;
+            market.cash -> incoming.pay.balance : incoming.release * incoming.price;
+            if (incoming.gain > 0) { incoming.improvement -> incoming.pay.balance : incoming.gain; }
+        } else if (incoming.release > 0) {
+            incoming.qty -> incoming.pay.balance : incoming.release;
+            incoming.claim -> market.cash : incoming.release * incoming.price;
+        }
+    }
+}
+
+// After settlement: the round's fresh orders leave the fresh state.
+atomic calculate closeOrders(MarketAccount) {
     market.fresh = new QueueItem[] {};
 }
 
@@ -399,8 +417,8 @@ atomic check checkCanceled(CancelTicket) {
     require(ticket.cancelled != null, OrderFailure.ORDER_UNKNOWN);
 }
 
-// Order entry only; reconcile is its own transaction, scheduled by the APP
-// (schedule reconcile after recordBuy, recordSell;). Fills, cancels and kills arrive in MatchReport.
+// Order entry only; the round (matchBooks, settleBooks, closeOrders) is scheduled by the APP after
+// recordBuy and recordSell. Fills, cancels and kills arrive in MatchReport.
 Scenario submitBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
     marketBuyLimit(request);
     transaction {

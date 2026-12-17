@@ -27,9 +27,6 @@ import spp.lib.AbstractJournaledCollection;
  * unchanged); a binding the hosted unit cannot use is a compile error, not a silent default.
  */
 public class HostedBoundCollectionTest {
-    /** A-546: this fixture is a legacy matcher whose amounts read the balances it transfers; the rule is a warning here. */
-    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
-    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     /** A bound class the host can use: it implements SppCollection and is not a hot-book class. */
     public static final class Sorted<E> extends AbstractJournaledCollection<E> {
         private final ArrayList<E> members = new ArrayList<>();
@@ -100,7 +97,7 @@ public class HostedBoundCollectionTest {
     }
 
     @Test public void aBindingThatNeedsTheFastEngineIsRejected() throws Exception {
-        String longs = "decimal MarketAccount.cash, QueueItem.budget, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n";
+        String longs = "decimal MarketAccount.cash, QueueItem.budget, QueueItem.left, QueueItem.gain, QueueItem.release, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n";
         var failure = assertThrows(Exception.class, () -> generate(
                 "bind MarketAccount.bids, MarketAccount.asks implementation \"" + CLASS + "\" { };", longs + "hosted.atomic.typedTransfers = true;\n"));
         assertTrue(chain(failure), chain(failure).contains("hosted.atomic.typedTransfers = true needs the host's fast engine"));

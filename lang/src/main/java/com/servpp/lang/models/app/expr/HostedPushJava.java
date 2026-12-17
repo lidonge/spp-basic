@@ -95,6 +95,7 @@ public final class HostedPushJava {
             functions.put(name, service);
             var parameters = service.getServiceBody().getSppLocalVarList();
             var plan = new PushSchedulePlan(service);
+            for (var step : plan.steps()) functions.putIfAbsent(step.service().getFuncName(), step.service());
             var scope = new LinkedHashMap<String, SppLocalVar>();
             var args = new StringJoiner(", ");
             args.add("call");
@@ -659,9 +660,11 @@ public final class HostedPushJava {
                             .append(" = call.localArray();\n");
                     if (control.condition != null)
                         replace(out, new Address(name, null), expression(control.condition, scope));
-                } else if (decimalDefault != null && decimal(local.getType())) {
+                } else if (decimalDefault != null && (decimal(local.getType()) || integerLocal(local))) {
                     int precision = precision(local);
-                    var format = precision == 0 ? decimalDefault : new DecimalRepresentation(precision, scale(local),
+                    // a short/int/long local (a counter, an index) is a fixed-point word of scale 0
+                    var format = integerLocal(local) ? new DecimalRepresentation(18, 0, false)
+                            : precision == 0 ? decimalDefault : new DecimalRepresentation(precision, scale(local),
                             precision <= 38 && (precision > 18 || !compact(local)));
                     String word = precision == 0 && control.condition != null && wordScale() != null
                             ? wordValue(control.condition, scope, wordScale()) : null;
@@ -3528,6 +3531,10 @@ public final class HostedPushJava {
             default -> false;
         };
     }
+    private static boolean integerLocal(SppLocalVar local) {
+        return local.getArrayDimension() == 0 && List.of("short", "int", "long").contains(local.getType().getName());
+    }
+
     private static boolean decimal(SppCompilationUnit type) {
         return List.of("BigDecimal", "java.math.BigDecimal", "decimal").contains(type.getName());
     }

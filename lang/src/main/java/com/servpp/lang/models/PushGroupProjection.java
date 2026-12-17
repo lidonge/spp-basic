@@ -20,7 +20,8 @@ public final class PushGroupProjection {
         if (rules.getPushGroups().isEmpty()) return Map.of();
         var services = new LinkedHashMap<String, SppService>();
         for (var unit : domain.getMapsOfClass().values())
-            if (unit instanceof SppService service && service.isDeclaredQuantumService())
+            if (unit instanceof SppService service && (service.isDeclaredQuantumService()
+                    || PushGroupChecks.groupCalculate(rules, service)))
                 services.put(service.getFuncName(), service);
 
         var keys = ServiceScheduleBindings.primaryKeys(domain);
@@ -29,6 +30,7 @@ public final class PushGroupProjection {
         for (var group : rules.getPushGroups()) {
             var members = new LinkedHashMap<String, Object>();
             for (String name : group.services()) {
+                if (PushGroupChecks.step(rules, group, name)) continue;   // runs in the command of the member that schedules it
                 var service = services.get(name);
                 var projection = new Projection(keys);
                 var plan = new PushSchedulePlan(service);

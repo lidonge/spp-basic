@@ -28,6 +28,7 @@ Role QueueItem {
     decimal(8,6) takerRate;
     PayPosition pay;
     ReceivePosition receive;
+    decimal(30,10) left;       // open quantity: matchBooks decides on it, settleBooks moves qty
     quantum decimal(30,10) qty;
     quantum decimal(30,10) claim;
     retire when qty == 0 && claim == 0;
@@ -83,6 +84,7 @@ Role Fill {
 Role MatchReport short report {
     Fill[] fills;
     decimal(30,10) remaining;
+    long settled;              // fills settled before this round
 }
 
 Role CancelTicket short ticket { String(64) cancelled; }
@@ -104,6 +106,7 @@ quantum update recordBuy(OrderRequest, TraderContract, PayPosition, ReceivePosit
     item.receive = receive;
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
+    item.left = request.quantity;
     level.items += item;
     market.fresh += item;
     pay.balance -> market.cash : request.quantity * request.price;
@@ -127,65 +130,82 @@ quantum update recordSell(OrderRequest, TraderContract, PayPosition, ReceivePosi
     item.receive = receive;
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
+    item.left = request.quantity;
     level.items += item;
     market.fresh += item;
     pay.balance -> item.qty : request.quantity;
     market.cash -> item.claim : request.quantity * request.price;
 }
 
-quantum update reconcile(Market, MarketAccount, FeeBaseAccount, FeeQuoteAccount, MatchReport) {
+// Matching (A-536): S++ computes first, then the round's transaction only moves positions.
+atomic calculate matchBooks(Market, MarketAccount, MatchReport) {
+    report.settled = report.fills.length;
     boolean done = false;
     for (BookQueue al : market.asks) {
         if (done) { break; }
         for (QueueItem ask : al.items) {
-            if (ask.qty == 0) { continue; }
+            if (ask.left == 0) { continue; }
             for (BookQueue bl : -market.bids[price >= al.price]) {
                 for (QueueItem bid : bl.items) {
-                    if (ask.qty == 0) { break; }
-                    if (bid.qty == 0) { continue; }
+                    if (ask.left == 0) { break; }
+                    if (bid.left == 0) { continue; }
                     boolean bidFirst = bid.acceptTs < ask.acceptTs
                         || (bid.acceptTs == ask.acceptTs && bid.acceptNo < ask.acceptNo);
                     decimal p = bidFirst ? bl.price : al.price;
-                    decimal q = min(-bid.qty, ask.qty);
-                    decimal buyerFee = (q * (bidFirst ? bid.makerRate : bid.takerRate)).roundUp(config.baseScale);
-                    decimal sellerFee = (q * p * (bidFirst ? ask.takerRate : ask.makerRate)).roundUp(config.quoteScale);
-                    ask.qty -> bid.qty : q;
-                    bid.claim -> bid.receive.balance : q - buyerFee;
-                    bid.claim -> feeBase.balance : buyerFee;
-                    ask.claim -> ask.receive.balance : q * al.price - sellerFee;
-                    ask.claim -> feeQuote.balance : sellerFee;
-                    if (p < bl.price) { market.cash -> bid.pay.balance : q * (bl.price - p); }
-                    if (p > al.price) { market.cash -> ask.receive.balance : q * (p - al.price); }
-                    Fill fill = new Fill();
-                    fill.bidId = bid.orderId;
-                    fill.askId = ask.orderId;
-                    fill.price = p;
-                    fill.quantity = q;
-                    fill.buyerFee = buyerFee;
-                    fill.sellerFee = sellerFee;
-                    report.fills += fill;
+                    decimal q = min(bid.left, ask.left);
+                    bid.left -= q;
+                    ask.left -= q;
+                    report.fills += {bidId: bid.orderId, askId: ask.orderId, price: p, quantity: q,
+                        buyerFee: (q * (bidFirst ? bid.makerRate : bid.takerRate)).roundUp(config.baseScale),
+                        sellerFee: (q * p * (bidFirst ? ask.takerRate : ask.makerRate)).roundUp(config.quoteScale)};
                 }
-                if (ask.qty == 0) { break; }
+                if (ask.left == 0) { break; }
             }
-            if (ask.qty > 0) { done = true; break; }
+            if (ask.left > 0) { done = true; break; }
         }
     }
     QueueItem latest = market.fresh.last;
-    if (latest != null) { report.remaining = latest.qty.abs; }
+    if (latest != null) { report.remaining = latest.left; }
     market.fresh = new QueueItem[] {};
+}
+
+// Settlement of this round's fills, in the order matchBooks recorded them.
+quantum update settleBooks(MarketAccount, FeeBaseAccount, FeeQuoteAccount, MatchReport) {
+    long k = report.settled;
+    for (BookQueue al : market.asks) {
+        for (QueueItem ask : al.items) {
+            if (k == report.fills.length) { break; }
+            if (report.fills[k].askId != ask.orderId) { continue; }
+            for (BookQueue bl : -market.bids[price >= al.price]) {
+                for (QueueItem bid : bl.items) {
+                    if (k == report.fills.length || report.fills[k].askId != ask.orderId) { break; }
+                    if (report.fills[k].bidId != bid.orderId) { continue; }
+                    Fill fill = report.fills[k];
+                    ask.qty -> bid.qty : fill.quantity;
+                    bid.claim -> bid.receive.balance : fill.quantity - fill.buyerFee;
+                    bid.claim -> feeBase.balance : fill.buyerFee;
+                    ask.claim -> ask.receive.balance : fill.quantity * al.price - fill.sellerFee;
+                    ask.claim -> feeQuote.balance : fill.sellerFee;
+                    if (fill.price < bl.price) { market.cash -> bid.pay.balance : fill.quantity * (bl.price - fill.price); }
+                    if (fill.price > al.price) { market.cash -> ask.receive.balance : fill.quantity * (fill.price - al.price); }
+                    k += 1;
+                }
+            }
+        }
+        if (k == report.fills.length) { break; }
+    }
 }
 
 quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
     BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price == cancellation.price].first;
     QueueItem item = level.items[orderId == cancellation.orderId].first;
     if (item.side == OrderSide.BUY) {
-        decimal remaining = -item.qty;
-        item.claim -> item.qty : remaining;
-        market.cash -> item.pay.balance : remaining * level.price;
+        item.claim -> item.qty : item.left;
+        market.cash -> item.pay.balance : item.left * level.price;
         level.items = level.items - item;
     } else {
-        item.qty -> item.pay.balance : item.qty;
-        item.claim -> market.cash : item.claim;
+        item.qty -> item.pay.balance : item.left;
+        item.claim -> market.cash : item.left * level.price;
         level.items -= item;
     }
     ticket.cancelled = item.orderId;
@@ -195,11 +215,23 @@ atomic check verifyFull(MatchReport) {
     require(report.remaining == 0, OrderFailure.FOK_SHORT);
 }
 
+// A fill-or-kill buy first checks what the asks within its limit hold: a short one is rejected before it is booked.
+atomic calculate planFill(OrderRequest, MarketAccount, MatchReport) {
+    report.remaining = request.quantity;
+    for (BookQueue al : market.asks[price <= request.price]) {
+        for (QueueItem ask : al.items) { report.remaining -= min(report.remaining, ask.left); }
+    }
+}
+
 Scenario fillOrKill(OrderRequest, TraderContract, PayPosition, ReceivePosition,
         MarketAccount, Market, FeeBaseAccount, FeeQuoteAccount, MatchReport) {
+    planFill(request, market, report);
     transaction {
-        recordBuy(request, rates, pay, receive, market) bounds { pay.balance: [null, null]; };
-        reconcile(config, market, feeBase, feeQuote, report) bounds { market.cash: [null, null]; };
         verifyFull(report), breakTransaction;
+        recordBuy(request, rates, pay, receive, market) bounds { pay.balance: [null, null]; };
+    }
+    matchBooks(config, market, report);
+    transaction {
+        settleBooks(market, feeBase, feeQuote, report) bounds { market.cash: [null, null]; };
     }
 }

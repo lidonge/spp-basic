@@ -18,9 +18,6 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class TwoBooksRuntimeTest {
-    /** A-546: this fixture is a legacy matcher whose amounts read the balances it transfers; the rule is a warning here. */
-    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
-    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void compilesAndRunsTwoBooksOnTheGenericRuntime() throws Exception { run("memory"); }
@@ -86,7 +83,9 @@ public class TwoBooksRuntimeTest {
         }
 
         private void reconcile() {
-            execute("reconcile", config, market, feeBase, feeQuote, report);
+            // A-536: the round computes first (matchBooks), then its transaction only moves positions (settleBooks).
+            calculate("matchBooks", config, market, report);
+            execute("settleBooks", market, feeBase, feeQuote, report);
             conserve();
         }
 
@@ -156,7 +155,7 @@ public class TwoBooksRuntimeTest {
             Object request = create("FillOrKillRequest", "Request", fok.request(), "Rates", rates,
                     "Pay", fok.pay(), "Receive", fok.receive(), "Market", market, "Config", config,
                     "FeeBase", feeBase, "FeeQuote", feeQuote, "Report", report);
-            for (String name : List.of("recordBuy", "reconcile", "verifyFull"))
+            for (String name : List.of("planFill", "verifyFull", "recordBuy", "matchBooks", "settleBooks"))
                 DefaultServiceContainer.getInstance().registerService(name, service(name));
             var scenario = com.servpp.service.server.DefaultServiceContainer.construct(Class.forName("generated.books.service.SimpleFillOrKill"), com.servpp.service.server.DefaultServiceContainer.getInstance());
             DefaultServiceContainer.getInstance().registerService("fillOrKill", scenario);
@@ -219,6 +218,11 @@ public class TwoBooksRuntimeTest {
                         () -> com.servpp.service.ngr.LocalBlocks.single(service, arguments, null, true, () -> invoke(service, name, arguments)));
                 return null;
             });
+        }
+
+        private static void calculate(String name, Object... arguments) {
+            var service = service(name);
+            GeneratedServiceEntry.inTestScenario(() -> invoke(service, name, arguments));
         }
 
         private static AtomicService service(String name) {

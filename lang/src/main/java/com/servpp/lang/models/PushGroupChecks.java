@@ -19,7 +19,7 @@ final class PushGroupChecks {
         var rules = domain.getRuleBlock();
         var services = new LinkedHashMap<String, SppService>();
         for (var unit : domain.getMapsOfClass().values()) {
-            if (unit instanceof SppService service && service.isDeclaredQuantumService()
+            if (unit instanceof SppService service && (service.isDeclaredQuantumService() || groupCalculate(rules, service))
                     && service.hasBusinessImplementation()) services.put(service.getFuncName(), service);
         }
         var owners = new LinkedHashMap<String, PushGroup>();
@@ -31,13 +31,32 @@ final class PushGroupChecks {
             var members = new LinkedHashSet<String>();
             for (String member : group.services()) {
                 if (!services.containsKey(member)) {
-                    report(errors, position, true, "PUSH_GROUP_SERVICE", "Expected a quantum update with a body: " + member);
+                    report(errors, position, true, "PUSH_GROUP_SERVICE", "Expected a quantum update or a calculate with a body: " + member);
                 } else if (!members.add(member)) {
                     report(errors, position, true, "PUSH_GROUP_SERVICE", "Duplicate service in " + group.name() + ": " + member);
                 } else if (owners.putIfAbsent(member, group) != null) {
                     report(errors, position, rules.getStrictPushdown() != null, "PUSH_GROUP_MULTIPLE_HOMES",
                             member + " is declared in both " + owners.get(member).name() + " and " + group.name());
                 }
+            }
+        }
+
+        // A-536: a calculate runs in the group only as a scheduled step of a member (the matcher round computes inside
+        // QService, then a quantum update moves the positions). A step runs in the command of the member that schedules
+        // it, so the application never calls it as an entry point.
+        var called = new LinkedHashSet<String>();
+        for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof SppScenario scenario) scenarioCalls(scenario.getServiceBody().getSppServiceCallList(), called);
+        for (var group : rules.getPushGroups()) {
+            for (String member : group.services()) {
+                var service = services.get(member);
+                if (service == null) continue;
+                if (!service.isDeclaredQuantumService() && !step(rules, group, member))
+                    report(errors, domain.sourceOf(group), true, "PUSH_GROUP_SERVICE", "Calculate " + member
+                            + " in " + group.name() + " runs only as a scheduled step: schedule it after a member of the group");
+                else if (step(rules, group, member) && called.contains(member))
+                    report(errors, domain.sourceOf(group), true, "PUSH_GROUP_SERVICE", member + " is a scheduled step of "
+                            + group.name() + " and runs in the command of the member that schedules it; a scenario cannot call it");
             }
         }
 
@@ -225,6 +244,41 @@ final class PushGroupChecks {
                 case ParticipantConstruction construction -> construction.getElements().forEach(value -> expression(value, fields));
                 case EnumConstruction construction -> expression(construction.getCode(), fields);
                 case null, default -> { }
+            }
+        }
+    }
+
+    /** A calculate named in a push group: a scheduled step that computes inside QService (A-536 matcher round). */
+    static boolean groupCalculate(com.servpp.lang.models.app.RuleBlock rules, SppService service) {
+        return service.getServiceType() == com.servpp.lang.general.IConstance.ServiceType.calculate
+                && rules.getPushGroups().stream().anyMatch(group -> group.services().contains(service.getFuncName()));
+    }
+
+    /** A member the APP schedules after members of the same group: it runs in their command, never as an entry. */
+    public static boolean step(com.servpp.lang.models.app.RuleBlock rules, PushGroup group, String member) {
+        return rules.getSchedules().stream().anyMatch(schedule -> schedule.service().equals(member)
+                && !schedule.triggers().isEmpty() && group.services().containsAll(schedule.triggers()));
+    }
+
+    private static void scenarioCalls(List<? extends IServiceBodyStatement> statements, Set<String> called) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            switch (statement) {
+                case SppServiceCall call -> {
+                    if (call.getCallee() != null) called.add(call.getCallee().getFuncName());
+                    scenarioCalls(call.getGuardStatements(), called);
+                }
+                case TryBlock block -> {
+                    scenarioCalls(block.getTryStatements(), called);
+                    scenarioCalls(block.getCatchStatements(), called);
+                }
+                case ConditionalBlock block -> {
+                    scenarioCalls(block.getThenStatements(), called);
+                    scenarioCalls(block.getElseStatements(), called);
+                }
+                case ExecuteBlock block -> scenarioCalls(block.getExecuteCallList(), called);
+                case TransactionBlock block -> scenarioCalls(block.getTransactionCallList(), called);
+                default -> { }
             }
         }
     }
