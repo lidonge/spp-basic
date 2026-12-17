@@ -9,6 +9,10 @@ const isDigital = (value: string | null) =>
 export const textFact = {
   isDigital,
   length: (value: string | null) => decimal(Array.from(value ?? "").length),
+  lower: (value: string | null) =>
+    (value ?? "").replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+  upper: (value: string | null) =>
+    (value ?? "").replace(/[a-z]/g, (letter) => letter.toUpperCase()),
   number(value: string | null) {
     if (value === null || !isDigital(value))
       throw new Rejection("SPP_TEXT_NOT_NUMBER");

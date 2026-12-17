@@ -17,6 +17,28 @@ public final class SppText {
         return value == null ? 0 : value.codePointCount(0, value.length());
     }
 
+    /** {@code s.lower}: ASCII A-Z become a-z, every other character is unchanged; null is the empty text. */
+    public static String lower(String value) {
+        if (value == null) return "";
+        StringBuilder out = null;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c >= 'A' && c <= 'Z') { if (out == null) out = new StringBuilder(value); out.setCharAt(i, (char) (c + 32)); }
+        }
+        return out == null ? value : out.toString();
+    }
+
+    /** {@code s.upper}: ASCII a-z become A-Z, every other character is unchanged; null is the empty text. */
+    public static String upper(String value) {
+        if (value == null) return "";
+        StringBuilder out = null;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c >= 'a' && c <= 'z') { if (out == null) out = new StringBuilder(value); out.setCharAt(i, (char) (c - 32)); }
+        }
+        return out == null ? value : out.toString();
+    }
+
     /** {@code s.isDigital}: strict ASCII decimal number {@code -?d+(.d+)?}. */
     public static boolean isDigital(String value) {
         if (value == null || value.isEmpty()) return false;

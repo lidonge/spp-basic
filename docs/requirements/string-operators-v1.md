@@ -11,6 +11,7 @@ requirements. Extends [string and enum ordering v1](string-enum-ordering-v1.md).
 | `a ~= b` | boolean | `==` after folding ASCII `A-Z` to `a-z`. Other characters compare unchanged. Null handling is the same as `==`. |
 | `s.length` | int | Number of Unicode code points. Null is 0. |
 | `s.isDigital` | boolean | True exactly for the ASCII form `-?d+(.d+)?`: no spaces, `+`, exponent or grouping. Null and empty text are false. |
+| `s.lower`, `s.upper` | text | Converts the ASCII letters A-Z to a-z (`lower`) or a-z to A-Z (`upper`); every other character, including accented letters, ß and Chinese, is unchanged. Consistent with `a ~= b`, which folds ASCII case only. A null text is the empty text, as for `s.length`. |
 | `#s` | number | The exact decimal value of the text, with the written fraction digits as its scale. It takes part in arithmetic directly: `#s + 10`, `#a * #b`. `#` binds tighter than arithmetic. When the text is not `isDigital`, the scenario is rejected with `SPP_TEXT_NOT_NUMBER`. An integer target (`short`, `int`, `long`, `BigInteger`) of an expression that uses `#` rejects a fractional value with the same code. Use `floor()` for integer division. |
 | `s<i>` | String | The code point at index i, as a String of length 1. |
 | `s<i:j>`, `s<i:>`, `s<:j>` | String | Code points from i inclusive to j exclusive; omitted bounds mean the start or the end. |

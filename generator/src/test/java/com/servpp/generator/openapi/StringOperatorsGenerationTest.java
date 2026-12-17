@@ -16,7 +16,7 @@ public class StringOperatorsGenerationTest {
                 String a; String b; String[] codes; int[] numbers;
                 int i; int j; int length; int whole; long big; decimal(12,2) amount; decimal(30,10) exact;
                 boolean digital; boolean same; boolean inside; boolean member; boolean numberMember; boolean less;
-                String at; String slice; String head; String tail; String joined; String described;
+                String at; String slice; String head; String tail; String joined; String described; String lowered; String uppered;
             }
             atomic calculate textOps(Text) {
                 text.length = text.a.length;
@@ -32,6 +32,8 @@ public class StringOperatorsGenerationTest {
                 text.tail = text.a<text.i:>;
                 text.joined = text.a + text.b;
                 text.described = text.a + text.i + text.amount;
+                text.lowered = text.a.lower;
+                text.uppered = text.a.upper + text.b.lower;
             }
             atomic calculate numbers(Text) {
                 text.exact = #text.a + 10;
@@ -60,7 +62,7 @@ public class StringOperatorsGenerationTest {
                 import java.math.BigDecimal;
                 public class TextFixture {
                     public static class Text {
-                        String a, b, at, slice, head, tail, joined, described; String[] codes; Integer[] numbers;
+                        String a, b, at, slice, head, tail, joined, described, lowered, uppered; String[] codes; Integer[] numbers;
                         Integer i = 0, j = 0, length, whole; Long big; BigDecimal amount, exact;
                         Boolean digital, same, inside, member, numberMember, less;
                         public String getA() { return a; } public String getB() { return b; }
@@ -83,6 +85,8 @@ public class StringOperatorsGenerationTest {
                         public String getTail() { return tail; } public void setTail(String v) { tail = v; }
                         public String getJoined() { return joined; } public void setJoined(String v) { joined = v; }
                         public String getDescribed() { return described; } public void setDescribed(String v) { described = v; }
+                        public String getLowered() { return lowered; } public void setLowered(String v) { lowered = v; }
+                        public String getUppered() { return uppered; } public void setUppered(String v) { uppered = v; }
                     }
                     public static String ops(String a, String b, int i, int j) {
                         Text text = new Text(); text.a = a; text.b = b; text.i = i; text.j = j; text.amount = new BigDecimal("1.50");
@@ -92,7 +96,7 @@ public class StringOperatorsGenerationTest {
                         } catch (com.servpp.service.runtime.TextRejection rejected) { return "REJECTED " + rejected.code(); }
                         return text.length + "|" + text.digital + "|" + text.same + "|" + text.inside + "|" + text.member + "|"
                                 + text.numberMember + "|" + text.less + "|" + text.at + "|" + text.slice + "|" + text.head + "|"
-                                + text.tail + "|" + text.joined + "|" + text.described;
+                                + text.tail + "|" + text.joined + "|" + text.described + "|" + text.lowered + "|" + text.uppered;
                     }
                     public static String numbers(String a, String b) {
                         Text text = new Text(); text.a = a; text.b = b;
@@ -110,12 +114,16 @@ public class StringOperatorsGenerationTest {
         try (URLClassLoader loader = new URLClassLoader(new java.net.URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
             var opsRun = loader.loadClass("TextFixture").getMethod("ops", String.class, String.class, int.class, int.class);
             var numbersRun = loader.loadClass("TextFixture").getMethod("numbers", String.class, String.class);
-            assertEquals("6|false|false|false|true|true|true|B|BCd|ABCd|BCdEU|ABCdEUEUR|ABCdEU11.50",
+            assertEquals("6|false|false|false|true|true|true|B|BCd|ABCd|BCdEU|ABCdEUEUR|ABCdEU11.50|abcdeu|ABCDEUeur",
                     opsRun.invoke(null, "ABCdEU", "EUR", 1, 4));
-            assertEquals("3|false|true|false|true|false|false|u|usd|usd|usd|usdUSD|usd01.50",
+            assertEquals("3|false|true|false|true|false|false|u|usd|usd|usd|usdUSD|usd01.50|usd|USDusd",
                     opsRun.invoke(null, "usd", "USD", 0, 3));
-            assertEquals("3|false|false|false|false|true|false|\uD83D\uDE00|\uD83D\uDE00|a\uD83D\uDE00|\uD83D\uDE00b|a\uD83D\uDE00bx|a\uD83D\uDE00b11.50",
+            assertEquals("3|false|false|false|false|true|false|\uD83D\uDE00|\uD83D\uDE00|a\uD83D\uDE00|\uD83D\uDE00b|a\uD83D\uDE00bx|a\uD83D\uDE00b11.50|a\uD83D\uDE00b|A\uD83D\uDE00Bx",
                     opsRun.invoke(null, "a\uD83D\uDE00b", "x", 1, 2));
+            // case operators: ASCII only; e acute, sharp s and Chinese stay; an empty text stays empty; a null text is empty
+            String mixed = "\u00c9\u00df\u4e2d\u6587\u00e9aB";
+            String folded = String.valueOf(opsRun.invoke(null, mixed, "x\u00c9Y", 0, 2));
+            assertTrue(folded, folded.endsWith("|\u00c9\u00df\u4e2d\u6587\u00e9ab|\u00c9\u00df\u4e2d\u6587\u00e9ABx\u00c9y"));
             // a null text is "" for length, in and slices; s<0> of "" is out of range
             assertEquals("REJECTED SPP_TEXT_RANGE", opsRun.invoke(null, null, "", 0, 0));
             assertEquals("REJECTED SPP_TEXT_RANGE", opsRun.invoke(null, "ABC", "x", 2, 5));
