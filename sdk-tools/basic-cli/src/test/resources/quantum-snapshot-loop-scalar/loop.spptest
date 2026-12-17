@@ -1,0 +1,13 @@
+domain snapscalar;
+application scalarApp;
+test "a scalar origin in a loop reads the snapshot in every iteration" scenario fanAll {
+    given Account "A" { code = "A"; cash = 100 }
+    given Account "B" { code = "B"; cash = 0 }
+    given Account "C" { code = "C"; cash = 0 }
+    request { origin = { code = "A" }; plan = { moves = [{ toCode = "B" }, { toCode = "C" }] };
+              accounts = [{ code = "B" }, { code = "C" }] }
+    expect accepted;
+    expect Account "A".cash == 0;
+    expect Account "B".cash == 50;
+    expect Account "C".cash == 50;
+}

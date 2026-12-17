@@ -22,6 +22,9 @@ final class TsSettlement {
     private static final class TransferPlan {
         final StringBuilder maps = new StringBuilder();
         final StringBuilder locks = new StringBuilder();
+        // A scalar endpoint (no loop variable) is one leg per update: declared and locked once, before any loop.
+        final StringBuilder scalars = new StringBuilder();
+        final Map<String, Position> scalarPositions = new HashMap<>();
         final StringBuilder stages = new StringBuilder();
         final List<String> constraints = new ArrayList<>();
         int legCount;
@@ -91,7 +94,8 @@ final class TsSettlement {
                 transfers.constraints.add(plan.expressions().ruleCondition(constraint.getCondition()));
         }
         ts.append(indent).append("{\n").append(indent).append("  const $legs: Leg[] = [];\n")
-                .append(transfers.maps.toString().indent(indent.length() + 2)).append(transfers.locks);
+                .append(transfers.maps.toString().indent(indent.length() + 2))
+                .append(transfers.scalars.toString().indent(indent.length() + 2)).append(transfers.locks);
         ts.append(indent).append("  const $settlement = new Settlement(trx);\n");
         ts.append(indent).append("  await $settlement.lock($legs);\n");
         ts.append(transfers.stages);
@@ -183,18 +187,24 @@ final class TsSettlement {
         var model = member == null ? formal == null || !(formal.getType() instanceof SppClass type) ? null : type : member.model();
         if (model == null || argument == null) throw unsupported("unbound transfer participant " + endpoint.getValue());
         if (argument.contains(".")) throw unsupported("transfer endpoint on the nested participant " + argument);
+        if (member == null) {
+            var scalar = transfers.scalarPositions.get(endpoint.getValue());
+            if (scalar != null) return scalar;
+        }
         String name = "$leg" + transfers.legCount++;
         String participant = member == null ? variable(argument) : member.variable();
         String target = name;
         String legIndent = indent;
+        var locks = member == null ? transfers.scalars : transfers.locks;
+        if (member == null) legIndent = indent = "";
         if (member != null) {
             transfers.maps.append("const ").append(name).append(" = new WeakMap<object, Leg>();\n");
-            transfers.locks.append(indent).append("if (!").append(name).append(".has(").append(participant).append(")) {\n");
+            locks.append(indent).append("if (!").append(name).append(".has(").append(participant).append(")) {\n");
             target += "_member";
             legIndent += "  ";
         }
-        int scale = leg(transfers.locks, legIndent, target, call, model, endpoint, argument, participant, path[1]);
-        transfers.locks.append(legIndent).append("$legs.push(").append(target).append(");\n");
+        int scale = leg(locks, legIndent, target, call, model, endpoint, argument, participant, path[1]);
+        locks.append(legIndent).append("$legs.push(").append(target).append(");\n");
         if (call.fakeLegs() != null) {
             String wire = TsScenarios.parameters(call.atomic()).stream()
                     .filter(parameter -> argument.equals(call.aliases().get(parameter.getName())))
@@ -202,17 +212,18 @@ final class TsSettlement {
                     .getParticipantWireName();
             String key = member == null ? quote(wire + "." + path[1])
                     : quote(wire + "[") + " + " + variable(argument) + ".indexOf(" + participant + ") + " + quote("]." + path[1]);
-            transfers.locks.append(legIndent).append(call.fakeLegs()).append(".set(").append(key).append(", [")
+            locks.append(legIndent).append(call.fakeLegs()).append(".set(").append(key).append(", [")
                     .append(target).append(", ").append(scale).append("]);\n");
         }
         String expression = name;
         if (member != null) {
-            transfers.locks.append(legIndent).append(name).append(".set(").append(participant).append(", ").append(target)
+            locks.append(legIndent).append(name).append(".set(").append(participant).append(", ").append(target)
                     .append(");\n").append(indent).append("}\n");
             expression = name + ".get(" + participant + ")!";
         }
         var position = new Position(expression, scale);
         positions.put(endpoint.getValue(), position);
+        if (member == null) transfers.scalarPositions.put(endpoint.getValue(), position);
         return position;
     }
 

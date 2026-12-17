@@ -41,6 +41,31 @@ public class QuantumSnapshotBackendsTest {
         results.forEach((name, outcome) -> assertEquals(name, "pass", outcome));
     }
 
+    @Test public void nativeBackendReadsTheSnapshotInALoopWithAScalarOrigin() throws Throwable {
+        var source = Path.of("src", "test", "resources", "quantum-snapshot-loop-scalar").toAbsolutePath();
+        var results = runNativeSuite(source, source.resolve("loop.spptest"), "testing");
+        System.out.println("NATIVE-LOOP-SCALAR " + results);
+        assertEquals(results.toString(), 1, results.size());
+        results.forEach((name, outcome) -> assertEquals(name, "pass", outcome));
+    }
+
+    @Test public void tsDeclaresAScalarLoopEndpointOnceBeforeTheLoop() throws Exception {
+        Path output = emit("ts-nest", "quantum-snapshot-loop-scalar");
+        String service = Files.readString(output.resolve("src/service.ts"));
+        int declaration = service.indexOf("const $leg0: Leg");
+        assertTrue(service, declaration >= 0);
+        assertTrue(service, declaration < service.indexOf("for (const $local_move of"));
+    }
+
+    @Test public void springRefusesTheScalarOriginLoopWithTheSameDocumentedError() throws Exception {
+        try {
+            emit("spring-mybatis", "quantum-snapshot-loop-scalar");
+            org.junit.Assert.fail("a collection amount that reads a balance is not lowered on spring-mybatis");
+        } catch (Exception expected) {
+            assertTrue(String.valueOf(expected), expected.getMessage() != null);
+        }
+    }
+
     private Path emit(String target, String resource) throws Exception {
         Path source = Path.of("src", "test", "resources", resource).toAbsolutePath();
         Path output = temporary.getRoot().toPath().resolve(target + "-" + resource);
