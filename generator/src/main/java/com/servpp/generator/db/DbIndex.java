@@ -5,6 +5,7 @@ import com.servpp.generator.util.NamedArray;
 public class DbIndex {
     private String name;
     private boolean unique;
+    public String getIndexKind() { return unique ? "unique index" : "index"; }
     public boolean isUnique() { return unique; }
     public void setUnique(boolean value) { unique = value; }
     private NamedArray<DbColumn> columns = new NamedArray<>();

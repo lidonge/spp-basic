@@ -3,6 +3,8 @@ package com.servpp.generator;
 import com.servpp.lang.emit.native_.RepoEmit;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.app.RepositoryHydrationRule;
+import com.servpp.lang.models.app.RepositoryQueryPath;
+import com.servpp.lang.models.app.ScopeItem;
 import com.servpp.service.repository.TableOps;
 import com.servpp.service.repository.SqlIdentifiers;
 import com.servpp.service.runtime.AppDdlCatalog;
@@ -14,7 +16,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -88,30 +90,34 @@ final class RepositoryQueries {
                     throw new IllegalStateException("SPP_REPOSITORY_QUERY: missing player table " + owner + "." + rule.objectType());
                 j.append("    /** ").append(service.getFuncName()).append(", read ").append(k).append(" */\n");
                 j.append("    public static final TableQuery ").append(RepoEmit.queryConstantName(s, k)).append(" = ")
-                        .append(query(catalog, rule, service.getScopeItem().isRepositoryReadLocked())).append(";\n");
+                        .append(query(catalogs, catalog, rule, service.getScopeItem())).append(";\n");
             }
         }
         j.append("}\n");
         Files.writeString(new File(dir, RepoEmit.queriesClassName(domain.getName()) + ".java").toPath(), j.toString(), StandardCharsets.UTF_8);
     }
 
-    private static String query(AppDdlCatalog catalog, RepositoryHydrationRule rule, boolean locked) {
+    private static String query(Map<String, AppDdlCatalog> catalogs, AppDdlCatalog catalog,
+                                RepositoryHydrationRule rule, ScopeItem scope) {
+        boolean locked = scope.isRepositoryReadLocked();
         var found = catalog.tableForBusinessType(rule.objectType());
         // A query of a type with no table in this domain fails when it runs, where the repository looks the table up.
         if (found.isEmpty()) return "null";
         var table = found.get();
-        String[] columns = table.columns().stream().map(AppDdlCatalog.Column::name).toArray(String[]::new);
-        String[] normalized = java.util.Arrays.stream(columns).map(RepositoryTableGenerator::norm).toArray(String[]::new);
-        var owners = catalog.roleStorage().values().stream().filter(AppDdlCatalog.RoleStorage::independent)
-                .map(role -> new TableOps.Owner(role.type(), role.primaryKey())).toArray(TableOps.Owner[]::new);
         var conditions = new ArrayList<String>();
         var shape = new ArrayList<Integer>();
         var order = new LinkedHashMap<String, Boolean>();
         var tuple = new ArrayList<String>();
         RepositoryHydrationRule.Op tupleOp = null;
         for (var target : rule.keyTargets()) {
-            String name = TableOps.columnFor(target.getRepositoryObjectIdPath(), table.businessType(), owners, columns, normalized)
-                    .orElseThrow(() -> new IllegalStateException("SPP_REPOSITORY_QUERY: no column for " + target.getRepositoryObjectIdPath() + " in table " + table.name()));
+            var path = scope.queryPath(target);
+            if (path != null) {
+                boolean list = target.op() == RepositoryHydrationRule.Op.IN;
+                conditions.add(predicate(catalogs, catalog, table, path, list ? " in (" + TableQuery_LIST_MARK + ")" : " = ?"));
+                shape.add(list ? -1 : 1);
+                continue;
+            }
+            String name = column(catalog, table, target.getRepositoryObjectIdPath());
             String column = "p." + identifier(name);
             if (target.op() == RepositoryHydrationRule.Op.IN) {
                 conditions.add(column + " in (" + TableQuery_LIST_MARK + ")");
@@ -145,6 +151,52 @@ final class RepositoryQueries {
                 + "}, new boolean[]{" + order.values().stream().map(String::valueOf).collect(Collectors.joining(", ")) + "},\n            "
                 + RepositoryTableGenerator.str(plain) + ",\n            " + (lockedSql == null ? "null" : RepositoryTableGenerator.str(lockedSql))
                 + ",\n            " + (recheckSql == null ? "null" : RepositoryTableGenerator.str(recheckSql)) + ")";
+    }
+
+    private static String column(AppDdlCatalog catalog, AppDdlCatalog.Table table, String path) {
+        String[] columns = table.columns().stream().map(AppDdlCatalog.Column::name).toArray(String[]::new);
+        String[] normalized = java.util.Arrays.stream(columns).map(RepositoryTableGenerator::norm).toArray(String[]::new);
+        var owners = catalog.roleStorage().values().stream().filter(AppDdlCatalog.RoleStorage::independent)
+                .map(role -> new TableOps.Owner(role.type(), role.primaryKey())).toArray(TableOps.Owner[]::new);
+        return TableOps.columnFor(path, table.businessType(), owners, columns, normalized)
+                .orElseThrow(() -> new IllegalStateException(
+                        "SPP_REPOSITORY_QUERY: no column for " + path + " in table " + table.name()));
+    }
+
+    // Keep the outer SELECT (including its revision, ordering and lock) identical to a direct read.
+    private static String predicate(Map<String, AppDdlCatalog> catalogs, AppDdlCatalog catalog,
+                                    AppDdlCatalog.Table table, RepositoryQueryPath path, String comparison) {
+        var sql = new StringBuilder();
+        String source = "p";
+        int depth = 0;
+        for (var step : path.steps()) {
+            var nextCatalog = catalogs.get(step.domain());
+            var next = nextCatalog.table(step.table().getName()).orElseThrow();
+            String alias = "q" + ++depth;
+            sql.append("exists (select 1 from ").append(identifier(next.name())).append(" ").append(alias).append(" where ");
+            if (step.slot() != null) {
+                var role = catalog.roleStorage().get(table.businessType());
+                String link = role.performerTable().isBlank() ? source + "." + identifier("spp_performer_" + step.slot())
+                        : "(select l.performer_key from " + identifier(role.performerTable()) + " l where l.role_id="
+                        + source + "." + identifier(role.primaryKey()) + " and l.role_type='" + role.type()
+                        + "' and l.performer_type='" + step.slot() + "')";
+                // An independent identity has exactly one framework-generated string in its stored link.
+                sql.append("cast(").append(link).append(" as varchar) = concat('{\"$identity\":\"', ")
+                        .append(alias).append(".").append(identifier(next.primaryKeys().getFirst())).append(", '\"}') and ");
+            } else {
+                for (int i = 0; i < next.primaryKeys().size(); i++) {
+                    String key = next.primaryKeys().get(i);
+                    String local = step.association() == null ? step.mappedKeys().get(i) : step.association() + "." + key;
+                    sql.append(source).append(".").append(identifier(column(catalog, table, local))).append(" = ")
+                            .append(alias).append(".").append(identifier(key)).append(" and ");
+                }
+            }
+            catalog = nextCatalog;
+            table = next;
+            source = alias;
+        }
+        return sql.append(source).append(".").append(identifier(column(catalog, table, path.field())))
+                .append(comparison).append(")".repeat(depth)).toString();
     }
 
     private static final String TableQuery_LIST_MARK = com.servpp.service.repository.TableQuery.LIST_MARK;

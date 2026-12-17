@@ -1211,7 +1211,7 @@ public class SpringTargetTest {
 
     static void verifyProject(Path project) throws Exception { new SpringTargetTest().verify(project); }
 
-    private void verify(Path project) throws Exception {
+    static void verify(Path project) throws Exception {
         String repository = System.getProperty("maven.repo.local");
         var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify"));
         if (repository != null) command.add("-Dmaven.repo.local=" + repository);

@@ -417,7 +417,7 @@ public final class RepoEmit {
         var blank = new String[targets.size()];
         for (int i = 0; i < targets.size(); i++) {
             var target = targets.get(i);
-            String literal = blankKeyLiteral(self, com.servpp.lang.models.app.RepositoryHydrationRule.objectType(target.repositoryObjectPath()), target.getRepositoryObjectIdPath());
+            String literal = queryBlankKey(self, target);
             blank[i] = literal == null ? "null" : "$q" + index + "b" + i;
             if (literal != null) j.append("    private static final com.servpp.service.repository.BlankKey ").append(blank[i]).append(" = ").append(literal).append(";\n");
         }
@@ -540,16 +540,28 @@ public final class RepoEmit {
      * Java for the blankable-key form of an entity key part declared with the APP {@code key} marker, or null.
      */
     public static String blankKeyLiteral(SppService self, String type, String path) {
-        if (self.declaringDomain == null || type == null || path == null || path.isEmpty() || path.contains(".") || path.startsWith("@"))
+        return blankKeyLiteral(self.declaringDomain, type, path);
+    }
+
+    private static String queryBlankKey(SppService self, com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget target) {
+        var path = self.scopeItem.queryPath(target);
+        if (path == null) return blankKeyLiteral(self,
+                com.servpp.lang.models.app.RepositoryHydrationRule.objectType(target.repositoryObjectPath()), target.getRepositoryObjectIdPath());
+        var leaf = path.steps().getLast();
+        return blankKeyLiteral(self.declaringDomain.getProject().getDomain(leaf.domain()), leaf.table().getEntity().getName(), path.field());
+    }
+
+    private static String blankKeyLiteral(SppDomain domain, String type, String path) {
+        if (domain == null || type == null || path == null || path.isEmpty() || path.contains(".") || path.startsWith("@"))
             return null;
-        var policy = com.servpp.lang.models.app.BlankPolicy.declaredKey(self.declaringDomain, type, path);
-        if (policy == null || !(self.declaringDomain.getSppClass(type) instanceof SppClass owner) || owner.getField(path) == null)
+        var policy = com.servpp.lang.models.app.BlankPolicy.declaredKey(domain, type, path);
+        if (policy == null || !(domain.getSppClass(type) instanceof SppClass owner) || owner.getField(path) == null)
             return null;
         return "new com.servpp.service.repository.BlankKey(" + policy.readsNull() + ", " + policy.readsEmpty() + ", " + policy.readsSpaces() + ", " + policy.canonicalJava(owner.getField(path)) + ")";
     }
 
     public static String blankKeyArgument(SppService self, com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget target) {
-        String literal = RepoEmit.blankKeyLiteral(self, com.servpp.lang.models.app.RepositoryHydrationRule.objectType(target.repositoryObjectPath()), target.getRepositoryObjectIdPath());
+        String literal = RepoEmit.queryBlankKey(self, target);
         return literal == null ? "" : ", " + literal;
     }
 

@@ -10,6 +10,7 @@ import com.servpp.lang.models.app.LocalServiceBinding;
 import com.servpp.lang.models.app.NumericBinding;
 import com.servpp.lang.models.app.ReplyFormats;
 import com.servpp.lang.models.app.RepositoryHydrationRule;
+import com.servpp.lang.models.app.RepositoryQueryPath;
 import com.servpp.lang.models.app.RolePlay;
 import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
@@ -1579,9 +1580,9 @@ final class SpringDomainEmitter {
                 var callee = call.getCallee();
                 if (callee != null && (callee.hasLocalServiceBinding()
                         || needsExplicitPersistence(callee) && callee.getScopeItem().getPersistenceRules().stream()
-                                .anyMatch(rule -> "update".equals(rule.operation()))
+                                .anyMatch(rule -> Set.of("update", "delete").contains(rule.operation()))
                         || callee.isImplicitParticipantCrud() && callee.getServiceType() == update
-                        && "update".equals(Objects.toString(callee.getPersistenceOperation(), "update")))) return true;
+                        && Set.of("update", "delete").contains(Objects.toString(callee.getPersistenceOperation(), "update")))) return true;
             } else if (statement instanceof ConditionalBlock conditional) {
                 if (needsRevisions(conditional.getThenStatements()) || needsRevisions(conditional.getElseStatements()))
                     return true;
@@ -2440,7 +2441,7 @@ final class SpringDomainEmitter {
     }
 
     /** {@code constant} is the Java value of a named business constant the column is compared with (no argument is read), else null. */
-    private record QueryInput(int argument, String property, Column column, ForeignKey association,
+    private record QueryInput(int argument, String property, Table owner, Column column, ForeignKey association, PathPredicate joined,
                               RepositoryHydrationRule.Op operation, boolean tuple, String constant) { }
     private record RepositoryQuery(Table table, String method, int result, String resultMember, boolean collection,
                                    RepositoryHydrationRule rule, List<QueryInput> inputs,
@@ -2547,7 +2548,7 @@ final class SpringDomainEmitter {
         for (var input : query.inputs()) {
             if (input.constant() != null) {
                 String argument = "$queryKey" + args.size();
-                line(java, 3, "var " + argument + " = " + canonicalKey(query.table(), input.column(), input.constant()) + ";");
+                line(java, 3, "var " + argument + " = " + canonicalKey(input.owner(), input.column(), input.constant()) + ";");
                 args.add(argument);
                 continue;
             }
@@ -2558,22 +2559,22 @@ final class SpringDomainEmitter {
             String value = "@value".equals(property) ? participantArgument(owner, root)
                     : nullableParticipantFact(owner, root, property);
             if (input.operation() == RepositoryHydrationRule.Op.IN) {
-                String canonical = canonicalKey(query.table(), input.column(), "$value");
+                String canonical = canonicalKey(input.owner(), input.column(), "$value");
                 String keep = "$value != null";
                 if ("String".equals(input.column().field().getType().getName())
-                        && blankKeyPolicy(query.table(), input.column()) == null) keep += " && !$value.isBlank()";
+                        && blankKeyPolicy(input.owner(), input.column()) == null) keep += " && !$value.isBlank()";
                 line(java, 3, "var " + argument + " = SppCollections.iterable(" + value
                         + ").stream().map($value -> " + canonical + ").filter($value -> " + keep
                         + ").distinct().toList();");
                 args.add(argument);
                 continue;
             }
-            line(java, 3, "var " + argument + " = " + canonicalKey(query.table(), input.column(), value) + ";");
+            line(java, 3, "var " + argument + " = " + canonicalKey(input.owner(), input.column(), value) + ";");
             String missing = argument + " == null";
             boolean explicitBlank = call.getBoundReadKeys().stream().anyMatch(key ->
                     key.blank() && key.target().equals(root + "." + property));
             if ("String".equals(input.column().field().getType().getName())
-                    && blankKeyPolicy(query.table(), input.column()) == null && !explicitBlank)
+                    && blankKeyPolicy(input.owner(), input.column()) == null && !explicitBlank)
                 missing += " || " + argument + ".isBlank()";
             if (!query.rule().queryForm() && !query.rule().appDdlInferred())
                 rejectPersistenceIf(java, 3, missing, input.property() + " is required for repository query");
@@ -2713,16 +2714,18 @@ final class SpringDomainEmitter {
             throw unsupported("optional collection APP query result on " + name);
         var inputs = new ArrayList<QueryInput>();
         for (var key : binding.keyTargets()) {
+            var path = scope.queryPath(key);
+            var owner = path == null ? table : tables.get(path.steps().getLast().table().getEntity().getName());
+            var prefix = path == null ? null : predicatePrefix(table, path);
+            var column = owner.column(path == null ? key.getRepositoryObjectIdPath() : path.field());
             if (key.isConstant()) {
-                var constantColumn = table.column(key.getRepositoryObjectIdPath());
-                if (constantColumn == null || constantColumn.field().isQuantum() || key.op() == RepositoryHydrationRule.Op.IN)
+                if (column == null || column.field().isQuantum() || key.op() == RepositoryHydrationRule.Op.IN)
                     throw unsupported("constant APP query predicate on " + name);
-                inputs.add(new QueryInput(-1, key.getObjectIdPath(), constantColumn, null, key.op(), key.tuple(), key.constant()));
+                inputs.add(new QueryInput(-1, key.getObjectIdPath(), owner, column, null, prefix, key.op(), key.tuple(), key.constant()));
                 continue;
             }
             int index = key.argumentIndex();
             String property = key.getObjectIdPath();
-            var column = table.column(key.getRepositoryObjectIdPath());
             var formal = index < 0 || index >= formals.size() ? null : formals.get(index);
             var input = formal == null ? null : "@value".equals(property) ? formal
                     : service.getServiceBody().getQualifieField(formal.getName() + "." + property);
@@ -2737,11 +2740,40 @@ final class SpringDomainEmitter {
             if (column.property().contains(".") && (association == null || !tables.containsKey(association.targetModel())))
                 throw unsupported("nested APP query path without a mapped foreign key on " + name + ": " + column.property());
             // A composite foreign key keeps its values in its own columns, so no join to the referenced table is needed.
-            inputs.add(new QueryInput(index, property, column, association != null && association.composite() ? null : association,
+            inputs.add(new QueryInput(index, property, owner, column, association != null && association.composite() ? null : association, prefix,
                     key.op(), key.tuple(), null));
         }
         String method = "select" + upper(plainName(name)) + (ordinal == 0 ? "" : ordinal + 1);
         return new RepositoryQuery(table, method, result, member, collection, binding, inputs, resultType, projection, identityBatch);
+    }
+
+    private record PathPredicate(String sql, String alias, int depth) { }
+
+    /** A correlated predicate keeps both the result map and FOR UPDATE scoped to the stored participant. */
+    private PathPredicate predicatePrefix(Table table, RepositoryQueryPath path) throws CompilationException {
+        String source = "r";
+        var sql = new StringBuilder();
+        int depth = 0;
+        for (var step : path.steps()) {
+            var target = tables.get(step.table().getEntity().getName());
+            if (target == null || !domain.getName().equals(step.domain()) || step.slot() != null)
+                throw unsupported("external or independent performer query path to " + step.table().getName());
+            String alias = "q" + ++depth;
+            sql.append("EXISTS (SELECT 1 FROM ").append(target.name()).append(" ").append(alias).append(" WHERE ");
+            var links = new ArrayList<String>();
+            for (int i = 0; i < target.keys().size(); i++) {
+                var key = target.keys().get(i);
+                String local = step.association() == null ? step.mappedKeys().get(i)
+                        : step.association() + "." + key.property();
+                var column = table.column(local);
+                if (column == null) throw unsupported("unmapped join key " + local + " on " + table.name());
+                links.add(source + "." + column.name() + " = " + alias + "." + key.name());
+            }
+            sql.append(String.join(" AND ", links)).append(" AND ");
+            table = target;
+            source = alias;
+        }
+        return new PathPredicate(sql.toString(), source, depth);
     }
 
     private static String nullableParticipantFact(SppService owner, String root, String member) throws CompilationException {
@@ -2767,7 +2799,9 @@ final class SpringDomainEmitter {
             String type = javaType(input.column().field());
             if (input.operation() == RepositoryHydrationRule.Op.IN) type = "java.util.List<" + type + ">";
             arguments.add("@Param(" + quote(name) + ") " + type + " " + name);
-            String column = "r." + input.column().name();
+            var joined = input.joined();
+            String column = (joined == null ? "r." : joined.sql() + joined.alias() + ".") + input.column().name();
+            String close = joined == null ? "" : ")".repeat(joined.depth());
             var association = input.association();
             if (association != null) {
                 var target = tables.get(association.targetModel());
@@ -2782,7 +2816,7 @@ final class SpringDomainEmitter {
             if (input.operation() == RepositoryHydrationRule.Op.IN) {
                 predicates.add("<choose><when test=\"" + name + ".size() > 0\">" + column
                         + " IN <foreach collection=\"" + name + "\" item=\"member\" open=\"(\" separator=\",\" close=\")\">"
-                        + parameter(input.column(), "member") + "</foreach></when><otherwise>1 = 0</otherwise></choose>");
+                        + parameter(input.column(), "member") + "</foreach>" + close + "</when><otherwise>1 = 0</otherwise></choose>");
                 continue;
             }
             if (input.operation() != RepositoryHydrationRule.Op.EQ)
@@ -2793,7 +2827,7 @@ final class SpringDomainEmitter {
                 tupleParameters.add(value);
                 tupleNames.add(name);
                 tupleOperation = input.operation();
-            } else predicates.add(column + " " + queryOperator(input.operation()) + " " + value);
+            } else predicates.add(column + " " + queryOperator(input.operation()) + " " + value + close);
         }
         if (tupleOperation != null) {
             var present = tupleNames.stream().map(name -> name + " != null").toList();
@@ -3229,7 +3263,11 @@ final class SpringDomainEmitter {
             line(java, 2, "var " + target + " = SppParticipants.hydrateCopy(null, (" + table.model().getName()
                     + ") $writeBaseline);");
             line(java, 2, "$work.remember(" + target + ", $writeBaseline);");
-        } else line(java, 2, "var " + target + " = new " + table.model().getName() + "();");
+        } else {
+            line(java, 2, "var " + target + " = new " + table.model().getName() + "();");
+            if ("delete".equals(operation))
+                line(java, 2, "$work.remember(" + target + ", $work.baseline(" + source + "));");
+        }
         for (var field : fields.entrySet()) {
             var to = table.model().getField(field.getKey());
             var from = sourceType.getField(field.getValue());
@@ -3333,6 +3371,13 @@ final class SpringDomainEmitter {
             throw unsupported("deletion of a row containing quantum balances on " + callee.getFuncName());
         if ("insert".equals(operation) && callee.isImplicitParticipantCrud() && callee.getScopeItem() != null)
             for (var number : callee.getScopeItem().getBusinessNumbers()) emitNumber(java, table, argument, number);
+        if ("delete".equals(operation) && table.hasRevision()) {
+            line(java, 2, "if ($work.baseline(" + argument + ") != null) {");
+            var check = new StringBuilder();
+            emitOptimisticCheck(check, table, argument, key);
+            java.append(check.toString().indent(4));
+            line(java, 2, "}");
+        }
         if ("update".equals(operation)) {
             // The locked revision check also compares every ordinary field against the query baseline.
             String current = emitOptimisticCheck(java, table, argument, key);

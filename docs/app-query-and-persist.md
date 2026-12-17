@@ -22,6 +22,64 @@ unidentified. `for update` uses the caller's enlisted transaction. A bounded
 locked read selects candidate keys and rechecks the predicates when it locks
 those rows.
 
+## Query a performer fact or a reference path (A-552)
+
+Use the existing APP `where` form. In the [directory sample](../sdk-tools/basic-cli/src/test/resources/query-paths),
+`take Person as Member { mapsame; }` maps the member's code and email.
+The member stores the code. The current email belongs to the person.
+
+```app
+tables entities {
+    table PEOPLE(Person) { primarykey(Person.code); unique index byContact(Person.email); }
+}
+tables roles {
+    table MEMBERS(Member) { primarykey(Member.code); current(Member.email); }
+}
+tables contracts {
+    table TICKETS(Ticket) {
+        primarykey(Ticket.number);
+        foreignkey(Ticket.owner) references Member;
+        index byAssignee(Ticket.owner);
+    }
+}
+scope { local {
+    repository member where (email == search.email) using records byEmail;
+    repository ticket where (owner.email == search.email) using records byOwner;
+} }
+```
+
+The first query finds a member by the performer's indexed email. The second
+follows the ticket's owner to the member and then to the same person. A longer
+path such as `member.account.number` follows two declared foreign keys.
+Each step must be single-valued. A locally stored snapshot stays local.
+A missing link cannot match. An unknown path, ambiguous performer or missing
+key mapping produces `QUERY_COLUMN_UNKNOWN`.
+
+Declare an index on the **owning table** of the final scalar and on each
+referencing foreign key or mapped performer key unless a primary key or
+declared index already provides the leading prefix. For a composite foreign
+key, index the association to include all its key columns. A missing prefix
+produces `QUERY_NOT_INDEXED` or `QUERY_RANGE_ORDER`. Use `unique index` only
+when the business facts require uniqueness. Native startup DDL emits
+`CREATE INDEX IF NOT EXISTS` for ordinary APP indexes. No index on a dotted
+path spanning multiple tables is needed.
+
+Joined keys accept equality and `in`. Keep range and tuple bounds on the
+result table. Generated SQL uses correlated `EXISTS` predicates. Ordering,
+limits, the locked recheck in native, and the read revision all belong to the
+result row. The normal read path remembers each result for later updates or
+deletes. A delete with a read baseline checks the revision under lock.
+A native serial retry reruns the predicate, so a change of owner can make the
+previous row ineligible.
+
+Native can follow a declared cross-domain Reference on the same database and
+a stored performer link to an independent identity. The latter compares the
+generated identity in the existing link with the performer's key. The link
+is serialized text and has no additional reverse index. Spring MyBatis
+supports local foreign keys and mapped performer keys in its relational table
+model. External or independent performer joins are outside that model.
+TypeScript Nest reports `TS_TARGET_UNSUPPORTED` for joined predicates.
+
 ## Read an ordered collection
 
 ```app
@@ -244,6 +302,6 @@ Spring MyBatis and TypeScript Nest reject explicit positive budgets at build tim
 
 ### Played rows and explicit writes
 
-A local repository query returning a played collection uses the single mapped player's APP table and index. Declare predicates on stored columns. The provider APP can be loaded after the consumer. A declared `take ... as ... { mapsame; }` can supply a query's Reference input.
+A local repository query returning a played collection uses the single mapped player's APP table and index. Use stored columns or [indexed query paths](#query-a-performer-fact-or-a-reference-path-a-552). The provider APP can be loaded after the consumer. A declared `take ... as ... { mapsame; }` can supply a query's Reference input.
 
 For native MyBatis results with one APP player, select the entire player key under its mapped role property names. Generated code reads mapped quantum fields from the local JDBC ledger using that key. This path requires a ledger-backed journal and direct key mappings. An explicit persist service with no transaction modifier inherits the domain's `default at resource` even when no implicit CRUD service uses it. An unprovisioned ledger value raises `QUANTUM_FACT_NOT_PROVISIONED`.

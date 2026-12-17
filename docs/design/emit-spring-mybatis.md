@@ -371,6 +371,13 @@ dependency ordering. Spring executes that order sequentially on the transaction'
 connection, within the local scheduling boundary in [EXT-4](../../EXTENSION-CONTRACTS.md#ext-4-transaction-stages-and-optional-scheduling). Explicit groups containing queries execute in declared order. Other
 parallel group shapes and combined quantum settlement remain compile errors.
 
+Explicit APP queries over [performer facts and reference paths](../app-query-and-persist.md#query-a-performer-fact-or-a-reference-path-a-552)
+generate correlated MyBatis predicates on local tables. The select still
+uses the root result map. The unit of work retains the read baseline for
+both updates and deletes. A delete checks an existing baseline against the
+locked row before deleting it. The directory test exercises both stale writes
+with `-Dspp.spring.verifyGeneratedProjects=true`.
+
 Single-key local associations lower to MyBatis XML joins for inferred repository
 queries. Result rows preserve nested key properties and composite primary key
 order. The nested-query regression checks association filtering, key order, a
