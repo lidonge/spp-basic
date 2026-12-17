@@ -38,6 +38,13 @@ public class TsCommunityGapsEmitTest {
         assertTrue(settlement, settlement.contains("\"spp-composite:\""));
     }
 
+    @Test public void databaseSuitesBoundConcurrentSchemaCreationAndCleanup() throws Exception {
+        Path output = emit("ts-multi-repository");
+        String config = Files.readString(output.resolve("vitest.config.ts"));
+        assertTrue("Unbounded schema DDL can exhaust PostgreSQL shared locks: " + config,
+                config.contains("maxWorkers: 4,"));
+    }
+
     @Test public void severalRepositoriesOnOneDatasourceEmitOneSchema() throws Exception {
         String schema = Files.readString(emit("ts-multi-repository").resolve("schema.sql"));
         assertTrue(schema, schema.contains("CREATE TABLE \"LEDGER_ENTRIES\""));
