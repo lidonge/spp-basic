@@ -60,7 +60,8 @@ public final class SppScalarSettlement {
         var encoder = Base64.getUrlEncoder().withoutPadding();
         var key = new StringJoiner(".", "spp-composite:", "");
         for (Object value : values) {
-            if (value == null) throw BusinessException.executionFailure("QUANTUM_IDENTITY_REQUIRED");
+            // An incomplete key names no row; include() keeps it unidentified, so only an executing transfer rejects it.
+            if (value == null) return null;
             key.add(encoder.encodeToString(value.toString().getBytes(StandardCharsets.UTF_8)));
         }
         return key.toString();
