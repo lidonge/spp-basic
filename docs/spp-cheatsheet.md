@@ -77,6 +77,8 @@ phy { environment develop {
 } }
 ```
 Quantum positions addressed by technical account number (QService): `quantumStore q { attribute Account.cash account Account.code; }` names the business account field; see `docs/quantum-account-numbers.md`.
+A collection read keyed by its own elements: `optional repository rows where (key == rows.key) using store for update lockRows;` (`atomic query lockRows(Row[]);`; every primary-key column; each element read in place, ascending key order for the locks, missing keys stay unidentified; native + Spring, TS refuses), see `docs/app-query-and-persist.md`.
+A `bind` to a check, calculate or query (also of another domain of the application) may be called inside `transaction { }`, also in a checked block: it runs on the block's connection and sees its writes.
 A repository where-term may compare a column with a named `const` of the same type instead of a parameter field: `repository rows where (groupCode == HOME and sequence >= FIRST) homeFrom;` with `const String HOME = "H"; const int FIRST = 2;` (String, number or boolean constants; not with `in`; there is no inline literal, declare a `const`).
 Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), never a calculate over found rows:
 `scope { local { query tots using mybatis "mappers/x.xml#totals" totalsFor; } }` (service `atomic query totalsFor(Account, Totals[]);`, `Role Totals short tot, tots {..}`).
@@ -148,7 +150,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | One element by key | `Item hit = items[acct == "A"].one;` (exactly one, else rejected; quantum endpoint) `items[acct == "A"].first` `.last` (no value when none) | search loop, `pick` (`SPP_LEGACY_SYNTAX`) |
 | Scenario that only calls one calculate | `Scenario applyPromotion = flatPercentItemTotal;` (same domain, takes the calculate's parameters; still a scenario) | `Scenario s(A, B) { calc; }` wrapper |
 | Keys from other participants | `findAccount by Selection, Pub;` (keys flow through `take`; APP declares the primary key) | setting key fields by hand |
-| Constant key | `findAccount by Selection, Pub.edition = CUR;` | positional keys |
+| Constant key | `findAccount by Selection, Pub.edition = CUR;` (left of `=`: a scenario participant, or the result's own column: the receiver, its type or the type it is taken from, e.g. `findReadLink by req, LinkRecord.slot = READ;` with `take LinkRecord as ReadLink { takeall; }`, also with a receiver `findLinkRecord(checked) by req, LinkRecord.slot = W;`) | positional keys |
 | Absent / present | `require(!payment, Rej.EXISTS);` `identify(account);` (scenario) | one-line presence checks |
 | Persist | `transaction { insertPayment; updateAccount; deleteAccount; }` | SQL, DB calls |
 | Null / default | `x == null` and `x != null` also work in filters. For `decimal(15,2)? amount;`, `xs[amount != null]` includes zero and excludes missing amounts. An omitted ordinary numeric field defaults to 0. An unset boolean defaults to false. An omitted participant list is empty. | |

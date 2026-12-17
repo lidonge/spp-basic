@@ -1,0 +1,182 @@
+package com.servpp.sdk.basic;
+
+import com.servpp.lang.test.SppTestCompiler;
+import com.servpp.sdk.CompilationException;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import javax.tools.ToolProvider;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Generator completeness gaps (no language change): a LOCAL checked block that calls APP-bound checks and writes in
+ * branches runs on a generated LocalTx (a failing check rolls back the writes); an APP-bound read of another domain
+ * inside a block joins the block's connection and sees its writes; a by-constant names a result column
+ * through the type the receiver is taken from; an APP repository read keyed by the elements of a collection locks each
+ * element's row. Native runs them; Spring and TypeScript run or refuse them with their documented target errors.
+ */
+public class NgrCompletenessGapsTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    private static Path fixture(String name) { return Path.of("src", "test", "resources", "ngr-gaps", name).toAbsolutePath(); }
+
+    @Test public void checkedLocalBlockRollsBackWritesWhenABoundCheckFails() throws Throwable {
+        assertEquals(4, runNativeSuite(fixture("checked-local"), fixture("checked-local").resolve("desk.spptest")));
+    }
+
+    @Test public void byConstantNamesTheResultColumnThroughTheTakenType() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture("result-key"), fixture("result-key").resolve("links.spptest")));
+    }
+
+    @Test public void collectionReadKeyedByItsElementsLocksEachRow() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture("keyed-lock"), fixture("keyed-lock").resolve("recovery.spptest")));
+    }
+
+    @Test public void crossDomainBoundReadJoinsTheBlockAndSeesItsWrites() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("cross-read"), fixture("cross-read").resolve("seats.spptest")));
+    }
+
+    /** Both targets emit it (the Spring project's generated tests pass with -Dspp.spring.verifyGeneratedProjects=true). */
+    @Test public void crossDomainBoundReadOnSpringAndTypeScript() throws Exception {
+        assertEquals("ok", build("cross-read", "spring-mybatis"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects"))
+            verify(temporary.getRoot().toPath().resolve("cross-read-spring-mybatis"));
+        assertEquals("ok", build("cross-read", "ts-nest"));
+    }
+
+    /**
+     * Each domain's PHY names its own default repository: with one adapter and one configuration (the same datasource)
+     * they are one store; different datasources stay refused by the LOCAL deployment check.
+     */
+    @Test public void sameDefaultRepositoryUnderTwoNamesIsOneStore() throws Throwable {
+        Path source = temporary.newFolder("two-repositories").toPath();
+        try (var files = Files.list(fixture("cross-read"))) {
+            for (Path file : files.toList()) Files.copy(file, source.resolve(file.getFileName()));
+        }
+        Path pools = source.resolve("pools.phy");
+        Files.writeString(pools, Files.readString(pools).replace("seatRecords", "poolRecords").replace("backend seatDatabase", "backend poolDatabase"));
+        assertEquals(2, runNativeSuite(source, source.resolve("seats.spptest")));
+        Files.writeString(pools, Files.readString(pools).replace("jdbc:h2:mem:seats;", "jdbc:h2:mem:pools;"));
+        var failure = assertThrows(Exception.class, () -> Main.run(new String[]{"generate", "--source", source.toString(),
+                "--output", temporary.getRoot().toPath().resolve("two-repositories-out").toString(), "--environment", "testing"}));
+        String message = String.valueOf(failure.getMessage()) + " " + String.valueOf(failure.getCause());
+        assertTrue(message, message.contains("Check local compiler diagnostics"));
+    }
+
+    /** Both targets refuse an APP bind between services of one domain (their documented local-call limit). */
+    @Test public void checkedLocalBlockKeepsTheDocumentedTargetErrors() throws Exception {
+        String spring = build("checked-local", "spring-mybatis");
+        String ts = build("checked-local", "ts-nest");
+        assertTrue(spring, spring.startsWith("SPRING_TARGET_UNSUPPORTED") && spring.contains("APP local call stockdesk.checkItemStamp"));
+        assertTrue(ts, ts.startsWith("TS_TARGET_UNSUPPORTED") && ts.contains("APP provider on checkItemStamp"));
+    }
+
+    /** Both targets refuse a lookup of a role taken from the stored entity (their documented role-lookup limit). */
+    @Test public void byConstantResultColumnKeepsTheDocumentedTargetErrors() throws Exception {
+        String spring = build("result-key", "spring-mybatis");
+        String ts = build("result-key", "ts-nest");
+        assertTrue(spring, spring.startsWith("SPRING_TARGET_UNSUPPORTED") && spring.contains("role lookup on findReadLink"));
+        assertTrue(ts, ts.startsWith("TS_TARGET_UNSUPPORTED") && ts.contains("role lookup"));
+    }
+
+    /**
+     * Spring emits the identity batch (key-ordered, locked, in place; its generated test passes with
+     * -Dspp.spring.verifyGeneratedProjects=true); TypeScript refuses an element-keyed predicate.
+     */
+    @Test public void elementKeyedLockedReadOnSpringAndTypeScript() throws Exception {
+        assertEquals("ok", build("keyed-lock", "spring-mybatis"));
+        String service = Files.readString(temporary.getRoot().toPath()
+                .resolve("keyed-lock-spring-mybatis/src/main/java/com/servpp/generated/dormancy/SweepDormantsService.java"));
+        assertTrue(service, service.contains("ordered.sort("));
+        assertTrue(service, service.contains("dormantMapper.selectLockDormants(queryKey0, true)"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects"))
+            verify(temporary.getRoot().toPath().resolve("keyed-lock-spring-mybatis"));
+        String ts = build("keyed-lock", "ts-nest");
+        assertTrue(ts, ts.startsWith("TS_TARGET_UNSUPPORTED") && ts.contains("predicate accountNumber of APP repository query lockDormants"));
+    }
+
+    /** Runs the emitted Spring project's own tests (as SpringTargetTest does under the same property). */
+    private static void verify(Path project) throws Exception {
+        String repository = System.getProperty("maven.repo.local");
+        var command = new ArrayList<>(List.of("mvn", "-B", "verify"));
+        if (repository != null) command.add("-Dmaven.repo.local=" + repository);
+        Path log = project.resolve("verify.log");
+        Process maven = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true)
+                .redirectOutput(log.toFile()).start();
+        try {
+            assertTrue("Emitted Maven project timed out", maven.waitFor(5, java.util.concurrent.TimeUnit.MINUTES));
+            assertEquals(Files.readString(log), 0, maven.exitValue());
+        } finally {
+            if (maven.isAlive()) maven.destroyForcibly();
+        }
+    }
+
+    /** "ok", or the code and message of the build failure. */
+    private String build(String name, String target) throws Exception {
+        Path output = temporary.getRoot().toPath().resolve(name + "-" + target);
+        try {
+            Main.run(new String[]{"build", "--target", target, "--source", fixture(name).toString(),
+                    "--out", output.toString(), "--environment", "testing"});
+            return "ok";
+        } catch (CompilationException failure) {
+            return failure.code() + ": " + failure.getMessage();
+        }
+    }
+
+    private int runNativeSuite(Path source, Path suite) throws Throwable {
+        var output = temporary.getRoot().toPath().resolve("generated-" + source.getFileName());
+        Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
+                "--environment", "testing"});
+        var generated = SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
+        var testJava = temporary.newFile(generated.className() + ".java").toPath();
+        Files.writeString(testJava, generated.javaSource());
+
+        var classes = temporary.newFolder().toPath();
+        String classpath = System.getProperty("java.class.path");
+        var arguments = new ArrayList<>(List.of("-classpath", classpath, "-d", classes.toString(), testJava.toString()));
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            files.filter(file -> file.toString().endsWith(".java")).map(Object::toString).sorted().forEach(arguments::add);
+        }
+        var diagnostics = new ByteArrayOutputStream();
+        int compiled = ToolProvider.getSystemJavaCompiler()
+                .run(null, diagnostics, diagnostics, arguments.toArray(String[]::new));
+        assertEquals(diagnostics.toString(), 0, compiled);
+
+        var urls = new ArrayList<>(List.of(classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()));
+        for (String entry : classpath.split(File.pathSeparator)) urls.add(new File(entry).toURI().toURL());
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
+        try (var loader = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
+            thread.setContextClassLoader(loader);
+            var testClass = loader.loadClass(SppTestCompiler.PACKAGE + "." + generated.className());
+            var nativeTest = loader.loadClass("org.junit.jupiter.api.Test").asSubclass(java.lang.annotation.Annotation.class);
+            var test = testClass.getConstructor().newInstance();
+            int executed = 0;
+            for (var method : testClass.getDeclaredMethods()) {
+                if (!method.isAnnotationPresent(nativeTest)) continue;
+                method.setAccessible(true);
+                try {
+                    method.invoke(test);
+                } catch (InvocationTargetException failure) {
+                    throw failure.getCause();
+                }
+                executed++;
+            }
+            return executed;
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+    }
+}

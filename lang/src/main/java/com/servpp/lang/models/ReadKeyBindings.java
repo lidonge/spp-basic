@@ -168,8 +168,11 @@ final class ReadKeyBindings {
             errors.add(label + " has an unknown constant: " + binding.constant());
             return;
         }
+        // The left of `=` names a column of the result: the receiver, its type, or a type the receiver is taken from
+        // (`findX(receiver) by .., Entity.field = CONST;`) unless a scenario participant has that name or type.
+        var named = namedClass(domain, qualifier);
         if (constant && (qualifier.equals(targetName) || qualifier.equals(target.getName())
-                || (domain.getSppClassByShortName(qualifier) != null && domain.getSppClassByShortName(qualifier) == domain.getSppClass(target.getName())))) {
+                || named != null && named == domain.getSppClass(target.getName()))) {
             if (keys.contains(parts[1])) addSource(parts[1], value, sources, label, errors);
             else errors.add(label + (unique ? " constant does not bind a scalar field: " : " constant does not bind a primary-key field: ") + binding.path());
             return;
@@ -177,7 +180,7 @@ final class ReadKeyBindings {
         SppClass performer = null;
         if (participant != null && participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass cls) {
             performer = cls;
-        } else if (constant && matches.isEmpty() && domain.getSppClassByShortName(qualifier) instanceof SppClass cls) {
+        } else if (constant && matches.isEmpty() && named instanceof SppClass cls) {
             performer = cls;
         }
         if (performer == null) {
@@ -242,6 +245,12 @@ final class ReadKeyBindings {
         }
         if (unique && !mapped) errors.add(label + " has no mapped field for " + binding.path());
         else if (constant && !mapped) errors.add(label + " constant field does not map to a primary key: " + binding.path());
+    }
+
+    /** A class named by its type name, else by its participant (short) name; null when neither names exactly one. */
+    private static SppCompilationUnit namedClass(SppDomain domain, String name) {
+        var byType = domain.getSppClass(name);
+        return byType instanceof SppClass && byType.isReal() ? byType : domain.getSppClassByShortName(name);
     }
 
     private static void addSource(String key, Source value, Map<String, Source> sources,

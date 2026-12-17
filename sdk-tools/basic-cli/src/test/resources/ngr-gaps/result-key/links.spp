@@ -1,0 +1,31 @@
+domain links;
+
+const String READ_SLOT = "R";
+const String WRITE_SLOT = "W";
+
+Contract LinkRequest short request { String(8) productCode; String(8) reportCode; }
+Entity LinkRecord short linkRecord { String(8) productCode; String(1) slot; String(12) target; }
+Entity LinkReport short report { String(8) code; String(12) readTarget; String(12) writeTarget; String(12) checkedTarget; }
+Role ReadLink short readLink;
+Role WriteLink short writeLink;
+Role CheckedLink short checkedLink;
+take LinkRecord as ReadLink { takeall; }
+take LinkRecord as WriteLink { takeall; }
+take LinkRecord as CheckedLink { takeall; }
+take LinkRequest as LinkRecord { String productCode = productCode; }
+take LinkRequest as LinkReport { String code = reportCode; }
+
+atomic calculate composeReport(ReadLink, WriteLink, CheckedLink, LinkReport) {
+    report.readTarget = readLink.target;
+    report.writeTarget = writeLink.target;
+    report.checkedTarget = checkedLink.target;
+}
+
+Scenario reportLinks(LinkRequest, ReadLink, WriteLink, CheckedLink, LinkReport) {
+    findLinkReport by request;
+    findReadLink by request, LinkRecord.slot = READ_SLOT;
+    findWriteLink by request, LinkRecord.slot = WRITE_SLOT;
+    findLinkRecord(checkedLink) by request, LinkRecord.slot = WRITE_SLOT;
+    composeReport(readLink, writeLink, checkedLink, report);
+    transaction { updateLinkReport(report); }
+}
