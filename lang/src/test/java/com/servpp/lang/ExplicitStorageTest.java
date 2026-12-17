@@ -8,6 +8,24 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 public class ExplicitStorageTest {
+
+    @Test public void takeSuppliesAReferenceQueryArgument() throws Exception {
+        compile("domain catalogue; Contract Search { String sku; String[] tags; }", ".spp");
+        compile("""
+                domain kiosk;
+                Contract Filter { String sku; String[] tags; }
+                Reference Search from catalogue.Search { String sku; String[] tags; }
+                take Filter as Search { mapsame; }
+                Role Hit { String title; }
+                atomic query lookup(Search, Hit[]);
+                readonly Scenario browse(Filter, Hit[]) { lookup; }
+                """, ".spp");
+        var domain = project.getDomain("kiosk");
+        var errors = domain.validateAppDeclarations();
+        assertFalse(errors.toString(), errors.stream().anyMatch(e -> e.contains("calling lookup")));
+        var code = ((SppService)domain.getSppClass("Browse")).getScenarioBodyJava();
+        assertTrue(code, code.contains("withRoleArguments") && code.contains("\"tags\""));
+    }
     @Rule public TemporaryFolder files = new TemporaryFolder();
 
     private final SppProject project = new SppProject();
