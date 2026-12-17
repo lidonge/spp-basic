@@ -18,9 +18,16 @@ calls other REST services, and the design (not yet built) for publishing events.
 @rejectionStatus(FACILITY_NOT_FOUND="404", FACILITY_NOT_ACTIVE="409", fallback="400") { }
 ```
 
-`@parameter(path, method)`
+`@parameter(path, method, tag)`
 
-* `method` is GET, POST, PUT, PATCH or DELETE. Without it a scenario keeps PUT, as before.
+* The optional `tag` key overrides the domain name in OpenAPI. For example,
+  `@parameter(tag="Deposits") { initiateDeposit; }` changes the group without
+  changing the verb, path, payload or service name. A blank tag uses the domain.
+  This applies to native YAML, Spring springdoc and Nest JSON.
+
+* `method` is GET, POST, PUT, PATCH or DELETE. Native scenarios default to PUT.
+  Spring and Nest derive [resource routes](design/emit-spring-mybatis.md#phase-1i-resource-http-endpoints)
+  unless APP supplies the route. A custom `@payload` request with a path defaults to PUT.
 * GET and DELETE operations carry no request body in the generated OpenAPI.
 
 `@payload(request, response)` (optional, per scenario)
@@ -46,7 +53,16 @@ calls other REST services, and the design (not yet built) for publishing events.
   member declares none); a key written as a wire code wins over one derived from a member name. Two members that
   share a wire code must not declare different statuses by name (compile error); declare the wire code itself.
   Codes without an entry take `fallback`, or 400 when there is none. Technical failures are always 500.
-* The distinct statuses are also listed as responses of each exposed operation in the generated OpenAPI.
+* The native YAML lists `application/problem+json` responses by status. Each
+  description and `x-spp-codes` list gives the possible wire codes found in
+  reachable checks, including local providers, branches and nested blocks.
+  A dynamic enum contributes its possible member values. With no statically
+  known codes the declared APP table supplies candidates. The list is an
+  approximation, since control flow can catch a rejection and an external
+  provider can return another code.
+* Spring and Nest derived routes use their [resource status defaults](design/emit-spring-mybatis.md#phase-1i-resource-http-endpoints)
+  unless APP assigns a 4xx status. Spring routes with explicit request
+  projections follow the native status table and default to 400.
 
 ### Reply presentation
 
@@ -61,7 +77,14 @@ date and number patterns, and fixture syntax, see the
 
 ### Generated artifacts
 
-* The OpenAPI document carries the declared method, the query parameters and the rejection statuses.
+* Native generation writes `openapi/<domain>.spp.yaml`. Spring serves
+  `/v3/api-docs`. Nest writes `openapi.json` in the output directory.
+* Generated schemas use the participant wire name for each request object.
+  Field descriptions use `business("...")` first, then adjacent `/** ... */`
+  documentation. Scenario documentation describes the operation.
+  Default schemas mark fields as required unless they are nullable
+  (`int?`, `long?`, `decimal(...)?` or an APP `nullable` declaration).
+  This metadata leaves SPP default values and calculation rules unchanged.
 * the generated `<Domain>Interface.CATALOG` (typed Java in the domain's `catalog` package) carries the same declarations for the runtime (only written when
   something is declared).
 

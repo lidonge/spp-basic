@@ -767,7 +767,23 @@ and disambiguating prefixes. Rejected resource requests
 return `application/problem+json` with a stable `code`. The default status is
 404 for a missing participant, 409 for a conflict, 400 for an invalid request
 and 422 for other business rejections. APP can assign domain-specific statuses
-with `@rejectionStatus`.
+with `@rejectionStatus`. The OpenAPI response description lists candidate
+codes for that operation and status. A malformed body or path value returns
+400 with `MALFORMED_REQUEST`.
+
+The default OpenAPI tag is the SPP domain. Use
+`@parameter(tag="Billing") { readInvoice; }` to override it. The same
+annotation can include the path and method. The
+[APP reference](../app-interface-adapters.md) describes how field
+documentation, nullable fields and check codes reach the contract.
+
+Clients sending a flat JSON body must group the existing values under the
+participant names or keep the original wire mapping with an explicit
+`@payload` request. Clients can migrate GET reads individually. For example,
+send `{"payment":{"gross":10}}` to `POST /transfercase/preview-payment`
+in place of `GET /transfercase/preview-payment?gross=10`. A route that uses a
+corrected plural also needs a path update. A gateway rewrite can retain the
+previous public URL when it lacks the domain prefix required by APP paths.
 
 Use an APP `@parameter` annotation to override an ambiguous public path or
 method while keeping the derived DTOs. Write the path relative to the domain
