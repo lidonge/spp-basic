@@ -1,0 +1,18 @@
+domain snapscalar;
+Entity Account { String code; quantum long cash; }
+Role Origin short origin;
+take Account as Origin;
+Role Move { String toCode; }
+Contract Plan short plan { Move[] moves; }
+Contract Dummy short dummy { long unused; }
+
+quantum update fanOut(Origin, Plan, Account[]) {
+    for (Move move : plan.moves) {
+        Account target = accounts[code == move.toCode].one;
+        origin.cash -> target.cash : origin.cash / 2;
+    }
+}
+Scenario fanAll(Origin, Plan, Account[]) {
+    transaction { fanOut(origin, plan, accounts) bounds { origin.cash: [0, null]; accounts.cash: [0, null]; }; }
+}
+Scenario openAccount(Account, Dummy) { transaction { insertAccount; } }
