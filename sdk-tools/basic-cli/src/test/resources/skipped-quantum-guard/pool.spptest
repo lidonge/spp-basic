@@ -1,0 +1,9 @@
+domain pool;
+application poolApp;
+test "a skipped transfer under a guard on a balance needs no identified player" scenario burnPool {
+    given Pool "A" { uid = "A"; slot = "1"; left = 10; used = 0; level = 0 }
+    request burnPool { spend = { uid = "A"; slot = "1"; first = 3; second = 0 } }
+    expect accepted;
+    expect Pool "A".left == 7;
+    expect Pool "A".used == 3;
+}

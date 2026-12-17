@@ -25,6 +25,9 @@ final class TsSettlement {
         // A scalar endpoint (no loop variable) is one leg per update: declared and locked once, before any loop.
         final StringBuilder scalars = new StringBuilder();
         final Map<String, Position> scalarPositions = new HashMap<>();
+        // Per scalar leg, in declaration order: the guard of each transfer that uses it (null = always), so a leg is
+        // locked, and needs an identity, only when a transfer that uses it executes.
+        final Map<String, List<String>> scalarUses = new LinkedHashMap<>();
         final StringBuilder stages = new StringBuilder();
         final List<String> constraints = new ArrayList<>();
         int legCount;
@@ -86,7 +89,7 @@ final class TsSettlement {
             var plan = new CallPlan(scenario, atomic, repository, aliases, bounds, new HashSet<>(),
                     new TsExpressions(atomic, aliases), fakeLegs);
             if (fake != null) transfers.stages.append(stageIndent).append("if (").append(fake).append(" === null) {\n");
-            lower(transfers, plan, stageIndent, fake == null ? stageIndent : stageIndent + "  ", statements, new HashMap<>(), Map.of(), false);
+            lower(transfers, plan, stageIndent, fake == null ? stageIndent : stageIndent + "  ", statements, new HashMap<>(), Map.of(), false, List.of(), false);
             if (fake != null) emitFakeStages(transfers.stages, stageIndent, fake, fakeLegs);
             if (!plan.usedBounds().containsAll(bounds.keySet()))
                 throw unsupported("a bound outside the transfer in " + scenario.getFuncName());
@@ -96,6 +99,16 @@ final class TsSettlement {
         ts.append(indent).append("{\n").append(indent).append("  const $legs: Leg[] = [];\n")
                 .append(transfers.maps.toString().indent(indent.length() + 2))
                 .append(transfers.scalars.toString().indent(indent.length() + 2)).append(transfers.locks);
+        // Legs of scalar endpoints join the lock only under the guards of the transfers that use them.
+        for (var use : transfers.scalarUses.entrySet()) {
+            String leg = use.getKey();
+            if (use.getValue().contains(null)) {
+                ts.append(indent).append("  $legs.push(").append(leg).append(");\n");
+            } else {
+                ts.append(indent).append("  if (").append(String.join(" || ", use.getValue().stream().map(term -> "(" + term + ")")
+                        .toList())).append(") $legs.push(").append(leg).append(");\n");
+            }
+        }
         ts.append(indent).append("  const $settlement = new Settlement(trx);\n");
         ts.append(indent).append("  await $settlement.lock($legs);\n");
         ts.append(transfers.stages);
@@ -122,7 +135,8 @@ final class TsSettlement {
 
     private void lower(TransferPlan transfers, CallPlan call, String lockIndent, String stageIndent,
                        List<IJavaStatement> statements, Map<String, Position> positions,
-                       Map<String, Member> members, boolean looped) throws CompilationException {
+                       Map<String, Member> members, boolean looped, List<String> guards, boolean tentative)
+            throws CompilationException {
         members = new HashMap<>(members);
         for (var statement : statements) {
             if (statement instanceof CalculationControl pick && pick.kind == CalculationControl.Kind.PICK
@@ -139,16 +153,36 @@ final class TsSettlement {
                 var destination = position(transfers, call, lockIndent, transfer.destination(), positions, members);
                 if (source.scale() != destination.scale())
                     throw unsupported("different balance scales in " + call.scenario().getFuncName());
+                // A guard of a transfer inside a loop or on a picked member is not in scope before the lock: always used.
+                boolean everywhere = looped || !members.isEmpty() || call.fakeLegs() != null;
+                for (var leg : List.of(source.expression(), destination.expression())) {
+                    var uses = transfers.scalarUses.get(leg);
+                    if (uses == null) continue;
+                    if (everywhere || guards.isEmpty() && !tentative) uses.add(null);
+                    else {
+                        var terms = new ArrayList<>(guards);
+                        if (tentative) terms.add("identified(" + leg + ")");
+                        uses.add(String.join(" && ", terms));
+                    }
+                }
                 transfers.stages.append(stageIndent).append("$settlement.stage(").append(source.expression()).append(", ")
                         .append(destination.expression()).append(", ").append(source.scale()).append(", ")
                         .append(call.expressions().decimal(transfer.amount())).append(");\n");
             } else if (statement instanceof CalculationRule branch) {
                 transfers.stages.append(stageIndent).append("if (").append(call.expressions().ruleCondition(branch.getCondition()))
                         .append(") {\n");
-                lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenTrue(), positions, members, looped);
+                String condition = call.expressions().ruleCondition(branch.getCondition());
+                boolean unknown = SpringDomainEmitter.readsQuantum(call.atomic(), branch.getCondition());
+                var whenTrue = new ArrayList<>(guards);
+                if (!unknown) whenTrue.add(condition);
+                lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenTrue(), positions, members, looped,
+                        whenTrue, tentative || unknown);
                 if (!branch.getWhenFalse().isEmpty()) {
                     transfers.stages.append(stageIndent).append("} else {\n");
-                    lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenFalse(), positions, members, looped);
+                    var whenFalse = new ArrayList<>(guards);
+                    if (!unknown) whenFalse.add("!(" + condition + ")");
+                    lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenFalse(), positions, members, looped,
+                            whenFalse, tentative || unknown);
                 }
                 transfers.stages.append(stageIndent).append("}\n");
             } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH
@@ -160,12 +194,12 @@ final class TsSettlement {
                 transfers.stages.append(stageIndent).append(header);
                 var nested = new HashMap<>(members);
                 nested.put(loop.local.getName(), new Member(variable, model, call.aliases().get(reference.getValue())));
-                lower(transfers, call, lockIndent + "  ", stageIndent + "  ", loop.body, new HashMap<>(), nested, true);
+                lower(transfers, call, lockIndent + "  ", stageIndent + "  ", loop.body, new HashMap<>(), nested, true, guards, tentative);
                 transfers.locks.append(lockIndent).append("}\n");
                 transfers.stages.append(stageIndent).append("}\n");
             } else if (statement instanceof CalculationControl block && block.kind == CalculationControl.Kind.BLOCK
                     && block.appendTarget == null) {
-                lower(transfers, call, lockIndent, stageIndent, block.body, positions, members, looped);
+                lower(transfers, call, lockIndent, stageIndent, block.body, positions, members, looped, guards, tentative);
             } else {
                 throw unsupported("the statement " + statement.getClass().getSimpleName() + " in quantum update "
                         + call.atomic().getFuncName() + " called from scenario " + call.scenario().getFuncName()
@@ -204,7 +238,8 @@ final class TsSettlement {
             legIndent += "  ";
         }
         int scale = leg(locks, legIndent, target, call, model, endpoint, argument, participant, path[1]);
-        locks.append(legIndent).append("$legs.push(").append(target).append(");\n");
+        if (member == null) transfers.scalarUses.put(name, new ArrayList<>());
+        else locks.append(legIndent).append("$legs.push(").append(target).append(");\n");
         if (call.fakeLegs() != null) {
             String wire = TsScenarios.parameters(call.atomic()).stream()
                     .filter(parameter -> argument.equals(call.aliases().get(parameter.getName())))
