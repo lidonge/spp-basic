@@ -238,6 +238,8 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | `n in [1, 5]` for numbers | `n >= 1 && n <= 5` |
 | `String transactionId;`, `int version;` (warning) | `business("..") String transactionId;` or move to APP/PHY |
 | scenario `view` next to `Role View` | names differing only in first-letter case clash: rename |
+| service `priceBand` next to `enum PriceBand` | a service and a type whose names differ only in the case of the first letter clash: choose distinct names |
+| `whole = total / n * n;` to round down to a multiple of `n` | a division yields a decimal, so the product does not truncate; assign the quotient to a `decimal(p,0,DOWN)` local first, then multiply |
 | aggregate as calculate over found rows | `atomic query` + APP `query .. using mybatis` |
 
 ### Native played queries
