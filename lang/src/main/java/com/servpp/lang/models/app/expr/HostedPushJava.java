@@ -95,6 +95,7 @@ public final class HostedPushJava {
             functions.put(name, service);
             var parameters = service.getServiceBody().getSppLocalVarList();
             var plan = new PushSchedulePlan(service);
+            for (var step : plan.steps()) functions.putIfAbsent(step.service().getFuncName(), step.service());
             var scope = new LinkedHashMap<String, SppLocalVar>();
             var args = new StringJoiner(", ");
             args.add("call");
@@ -659,9 +660,11 @@ public final class HostedPushJava {
                             .append(" = call.localArray();\n");
                     if (control.condition != null)
                         replace(out, new Address(name, null), expression(control.condition, scope));
-                } else if (decimalDefault != null && decimal(local.getType())) {
+                } else if (decimalDefault != null && (decimal(local.getType()) || integerLocal(local))) {
                     int precision = precision(local);
-                    var format = precision == 0 ? decimalDefault : new DecimalRepresentation(precision, scale(local),
+                    // a short/int/long local (a counter, an index) is a fixed-point word of scale 0
+                    var format = integerLocal(local) ? new DecimalRepresentation(18, 0, false)
+                            : precision == 0 ? decimalDefault : new DecimalRepresentation(precision, scale(local),
                             precision <= 38 && (precision > 18 || !compact(local)));
                     String word = precision == 0 && control.condition != null && wordScale() != null
                             ? wordValue(control.condition, scope, wordScale()) : null;
@@ -1724,8 +1727,10 @@ public final class HostedPushJava {
                 + "_lo, " + normalizedWideHigh(right) + ", " + right.owner + "." + member(right.field) + "_lo) " + operator + " 0)";
     }
 
+    private static boolean defaultsToZero(SppField field) { return field.isQuantum() || !field.isNullableNumeric(); }
+
     private String normalizedWideHigh(Address field) {
-        return "HostedPushNumbers." + (field.field.isQuantum() ? "zeroWideHigh" : "requiredWideHigh")
+        return "HostedPushNumbers." + (defaultsToZero(field.field) ? "zeroWideHigh" : "requiredWideHigh")
                 + "(" + field.owner + "." + member(field.field) + "_hi)";
     }
 
@@ -2141,17 +2146,20 @@ public final class HostedPushJava {
                         : Node.of("word", address.owner));
             } else {
                 var field = address.field;
-                if (wide(field)) return new Fixed(fixedCall(field.isQuantum() ? "quantum" : "words",
+                // An unset numeric field reads 0 (a quantum position, or a plain field not declared nullable).
+                boolean zero = defaultsToZero(field);
+                if (wide(field)) return new Fixed(fixedCall(zero ? "quantum" : "words",
                         wideArguments(address.owner, field)), scale(field),
-                        Node.of(field.isQuantum() ? "quantum" : "words", address.owner + "." + member(field) + "_hi",
+                        Node.of(zero ? "quantum" : "words", address.owner + "." + member(field) + "_hi",
                                 address.owner + "." + member(field) + "_lo"));
                 String value = address.owner + "." + member(field);
                 if (compact(field)) return new Fixed(fixedCall("word",
-                        field.isQuantum() ? "HostedPushNumbers.zeroWord(" + value + ")" : value), scale(field),
-                        Node.of("word", field.isQuantum() ? "HostedPushNumbers.zeroWord(" + value + ")" : value));
-                if (integer(field)) return new Fixed(fixedCall("integral",
-                        "HostedPushNumbers.integerWord(" + value + ")"), 0,
-                        Node.of("integral", "HostedPushNumbers.integerWord(" + value + ")"));
+                        zero ? "HostedPushNumbers.zeroWord(" + value + ")" : value), scale(field),
+                        Node.of("word", zero ? "HostedPushNumbers.zeroWord(" + value + ")" : value));
+                if (integer(field)) {
+                    String word = "(" + value + " == null ? 0L : " + value + ".longValue())";
+                    return new Fixed(fixedCall("integral", word), 0, Node.of("integral", word));
+                }
             }
         }
         if (expr instanceof ConditionalExpression choice) {
@@ -2827,7 +2835,7 @@ public final class HostedPushJava {
         var field = address.field;
         if (field.getArrayDimension() != 0 || !decimal(field.getType()) || !compact(field)) return null;
         String value = address.owner + "." + member(field);
-        return new WordOperand(field.isQuantum() ? "HostedPushNumbers.zeroWord(" + value + ")"
+        return new WordOperand(defaultsToZero(field) ? "HostedPushNumbers.zeroWord(" + value + ")"
                 : "HostedPushNumbers.requiredWord(" + value + ")", scale(field));
     }
 
@@ -3035,7 +3043,8 @@ public final class HostedPushJava {
             int digits = precision(field) + extra;
             if (digits > 18) return null;
             String value = address.field == null ? address.owner : address.owner + "." + member(address.field);
-            if (field.isQuantum()) value = "HostedPushNumbers.zeroWord(" + value + ")";
+            if (field.isQuantum() || address.field != null && defaultsToZero(address.field))
+                value = "HostedPushNumbers.zeroWord(" + value + ")";
             else if (!nullable) value = "HostedPushNumbers.requiredWord(" + value + ")";
             if (extra != 0)
                 value = "HostedPushNumbers.rescaleWord(" + value + ", 1" + "0".repeat(extra) + "L)";
@@ -3528,6 +3537,10 @@ public final class HostedPushJava {
             default -> false;
         };
     }
+    private static boolean integerLocal(SppLocalVar local) {
+        return local.getArrayDimension() == 0 && List.of("short", "int", "long").contains(local.getType().getName());
+    }
+
     private static boolean decimal(SppCompilationUnit type) {
         return List.of("BigDecimal", "java.math.BigDecimal", "decimal").contains(type.getName());
     }

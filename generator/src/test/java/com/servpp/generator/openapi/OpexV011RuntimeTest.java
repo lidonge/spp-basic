@@ -36,9 +36,6 @@ import static java.math.BigDecimal.ZERO;
 import static org.junit.Assert.*;
 
 public class OpexV011RuntimeTest {
-    /** A-546: this fixture is a legacy matcher whose amounts read the balances it transfers; the rule is a warning here. */
-    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
-    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void generatedOrderArithmeticUsesFixedPointOnly() throws Exception {
@@ -50,12 +47,15 @@ public class OpexV011RuntimeTest {
         var domain = inspected.get();
         var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(domain), "groups"), "OrderBook");
         String java = HostedPushJava.generate(domain, "OrderBook", group).java();
-        for (String service : List.of("recordBuy", "recordSell", "reconcile")) {
+        for (String service : List.of("recordBuy", "recordSell", "matchBooks", "settleBooks")) {
             int start = java.indexOf("private static void run_" + service + "(");
             int end = java.indexOf("private static ", start + 1);
             assertTrue(service, start >= 0 && end > start);
             assertFalse(service, java.substring(start, end).contains("BigDecimal"));
         }
+        // plain numeric fields not declared nullable read 0 when unset, as on every other target
+        for (String plain : List.of("left", "gain", "release", "doneAt"))
+            assertFalse(plain, java.matches("(?s).*requiredWideHigh\\(\\w+\\.field_" + plain + "_hi\\).*"));
         assertTrue(java.contains("local_budgetLeft_hi"));
         assertTrue(java.contains("HostedPushNumbers.productHigh("));
         assertTrue(java.contains("HostedPushNumbers.compare128("));
@@ -70,7 +70,7 @@ public class OpexV011RuntimeTest {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);
         Path app = source.resolve("opexv11.app");
-        String group = "push group OrderBook services recordBuy, recordSell, reconcile";
+        String group = "push group OrderBook services recordBuy, recordSell, matchBooks, settleBooks, closeOrders";
         String strict = ";\ncheck pushdown strict;\n";
         String original = Files.readString(app).replace(group + ", cancelOrder" + strict, "");
         var yaml = root.resolve("yaml").toFile();
@@ -122,13 +122,34 @@ public class OpexV011RuntimeTest {
         assertTrue(pushed.contains("parameter_$sppSchedule0_key = parameter_market.field(0)"));
         assertTrue(pushed.contains("call.resident(\"Market\", "));
         assertTrue(pushed.contains(", parameter_$sppSchedule0_key)"));
-        assertTrue(pushed.contains("run_reconcile(call, parameter_$sppSchedule0, parameter_market, parameter_$sppSchedule1);"));
+        assertTrue(pushed.contains("run_matchBooks(call, parameter_$sppSchedule0, parameter_market, parameter_$sppSchedule1);"));
 
         Files.writeString(app, original + group + strict);
         var error = assertThrows(MojoFailureException.class,
                 () -> GeneratorUtil.execute(source.toFile(), yaml, java, "generated"));
         assertTrue(error.getMessage(), error.getMessage().contains("PUSH_GROUP_STRUCTURE_HOME")
                 && error.getMessage().contains("MarketAccount") && error.getMessage().contains("cancelOrder"));
+    }
+
+    /** A-536: a calculate in a push group runs only as a scheduled step, and a scenario cannot call a step. */
+    @Test public void aGroupCalculateRunsOnlyAsAScheduledStep() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        Path app = source.resolve("opexv11.app");
+        String text = Files.readString(app);
+        String close = "schedule closeOrders(market) after settleBooks;\n";
+        assertTrue(text.contains(close));
+        Files.writeString(app, text.replace(close, ""));
+        var unscheduled = assertThrows(MojoFailureException.class, () -> GeneratorUtil.execute(source.toFile(),
+                root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated"));
+        assertTrue(unscheduled.getMessage(), unscheduled.getMessage().contains("[PUSH_GROUP_SERVICE] Calculate closeOrders"));
+        Files.writeString(app, text);
+        Path spp = source.resolve("opexv11.spp");
+        Files.writeString(spp, Files.readString(spp)
+                + "\nScenario settleNow(MarketAccount, MatchReport) {\n    transaction {\n        settleBooks(market, report);\n    }\n}\n");
+        var called = assertThrows(MojoFailureException.class, () -> GeneratorUtil.execute(source.toFile(),
+                root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated"));
+        assertTrue(called.getMessage(), called.getMessage().contains("[PUSH_GROUP_SERVICE] settleBooks is a scheduled step"));
     }
 
     @Test public void hashIndexOnlyWhenTheKeyFieldIsNeverWrittenAfterAppend() throws Exception {
@@ -155,12 +176,12 @@ public class OpexV011RuntimeTest {
         String absolute = String.join("\n",
                 "long local_need_hi, local_need_lo;",
                 "{",
-                "long $q142 = local_incoming.field_qty_hi;",
-                "long $h143 = $q142 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q142; long $l144 = $q142 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
-                "boolean $n145 = $h143 < 0;",
-                "long $h146 = $n145 ? HostedPushNumbers.negateHighChecked($h143, $l144) : $h143; long $l147 = $n145 ? -$l144 : $l144;",
-                "HostedPushNumbers.checkWideHigh($h146, $l147, 32);",
-                "local_need_hi = $h146; local_need_lo = $l147;",
+                "long $q79 = local_incoming.field_qty_hi;",
+                "long $h80 = $q79 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q79; long $l81 = $q79 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
+                "boolean $n82 = $h80 < 0;",
+                "long $h83 = $n82 ? HostedPushNumbers.negateHighChecked($h80, $l81) : $h80; long $l84 = $n82 ? -$l81 : $l81;",
+                "HostedPushNumbers.checkWideHigh($h83, $l84, 32);",
+                "local_need_hi = $h83; local_need_lo = $l84;",
                 "}");
         assertTrue(java, java.contains(absolute));
     }
@@ -219,7 +240,7 @@ public class OpexV011RuntimeTest {
         assertTrue(submitBuy, submitBuy.contains("ScheduledServices.managedCall(recordBuy, () -> { "));
         assertTrue(submitBuy, submitBuy.contains("recordBuy.$body($sppTx"));
         assertTrue(submitBuy, submitBuy.contains("LocalBlocks.schedules(recordBuy, new Object[]{"));
-        for (String update : List.of("SimpleRecordBuy.java", "SimpleRecordSell.java", "SimpleCancelOrder.java", "SimpleReconcile.java")) {
+        for (String update : List.of("SimpleRecordBuy.java", "SimpleRecordSell.java", "SimpleCancelOrder.java", "SimpleSettleBooks.java")) {
             String java = Files.readString(generated(out, update));
             assertTrue(update, java.contains("public void $body(com.servpp.service.ngr.LocalTx $sppTx"));
             assertTrue(update, java.contains("com.servpp.service.transaction.HostedPushBinding.invoke("));

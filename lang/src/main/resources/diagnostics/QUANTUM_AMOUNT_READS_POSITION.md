@@ -44,4 +44,15 @@ quantum update releaseAll(Order) {
 Reading a position the update does not transfer, or reading parameters, is fine.
 
 There is no exception: APP push group members are checked too. The only fix is to compute the value before
-`transaction {`. `-Dspp.rule.QUANTUM_AMOUNT_READS_POSITION=warning` turns the error into a warning while a corpus is migrated.
+`transaction {`. In a push group the round computes inside QService: declare the calculate a member and schedule it
+before the quantum update that moves the positions (the OPEX v0.11 matcher, A-536):
+
+```app
+push group OrderBook services recordBuy, recordSell, matchBooks, settleBooks, closeOrders, cancelOrder;
+schedule matchBooks(config, market, report) after recordBuy, recordSell;
+schedule settleBooks(market, report) after matchBooks;
+schedule closeOrders(market) after settleBooks;
+```
+
+A calculate member runs only as such a scheduled step (`PUSH_GROUP_SERVICE` otherwise); a scheduled step runs in the
+command of the member that schedules it, so a scenario cannot call it. `-Dspp.rule.QUANTUM_AMOUNT_READS_POSITION=warning` turns the error into a warning while a corpus is migrated.

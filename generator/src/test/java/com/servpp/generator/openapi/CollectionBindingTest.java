@@ -17,9 +17,6 @@ import org.junit.rules.TemporaryFolder;
 
 /** APP {@code bind Type.field implementation "cls" { k: "v"; }}: syntax, generated interface, and the default staying identical. */
 public class CollectionBindingTest {
-    /** A-546: this fixture is a legacy matcher whose amounts read the balances it transfers; the rule is a warning here. */
-    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
-    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     private static final String BOUND = """
@@ -98,7 +95,7 @@ public class CollectionBindingTest {
         Path app = source.resolve("opexv11.app");
         String text = Files.readString(app);
         String ring = "bind BookQueue.items : ring;\nbind MarketAccount.bids : ring;\nbind MarketAccount.asks : ring;\nbind MarketAccount.fresh : ring;\n";
-        text = text.replace("decimal (18,10) as long;\n", "decimal (18,10) as long;\ndecimal MarketAccount.cash, QueueItem.budget, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n");
+        text = text.replace("decimal (18,10) as long;\n", "decimal (18,10) as long;\ndecimal MarketAccount.cash, QueueItem.budget, QueueItem.left, QueueItem.gain, QueueItem.release, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n");
         text = bindings ? text.replace(ring, TUNED_BINDINGS) : text;
         Files.writeString(app, text);
         return source;

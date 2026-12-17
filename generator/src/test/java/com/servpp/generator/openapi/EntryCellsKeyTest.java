@@ -19,10 +19,7 @@ import org.junit.rules.TemporaryFolder;
 
 /** A-402: {@code hosted.entry.cells} is an APP key (it was the JVM property spp.hostedPush.entryCells). */
 public class EntryCellsKeyTest {
-    /** A-546: this fixture is a legacy matcher whose amounts read the balances it transfers; the rule is a warning here. */
-    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
-    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
-    private static final String LONGS = "decimal MarketAccount.cash, QueueItem.budget, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n";
+    private static final String LONGS = "decimal MarketAccount.cash, QueueItem.budget, QueueItem.left, QueueItem.gain, QueueItem.release, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n";
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
