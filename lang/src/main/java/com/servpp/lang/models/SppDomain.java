@@ -5564,6 +5564,18 @@ public class SppDomain {
     public List<String> prepareDefaultParticipantBindings() {
         prepareImplicitParticipantServices();
         List<String> errors = bindDefaultLocalServices();
+        // Explicit persist services also participate in the APP transaction policy.
+        if ("AT".equals(ruleBlock.getDefaultUpdateMode())) {
+            for (var local : ruleBlock.getAppScope().getScopelist()) if (local.isLocal()) {
+                for (var item : local.getScopeItems()) {
+                    var service = item.getService();
+                    if (service == null || service.isDeclaredQuantumService() || item.getPersistenceRules().isEmpty()
+                            || item.getResourceId() != null || !item.getTransactionModifierNames().isEmpty()) continue;
+                    item.setTransactionType(IConstance.TransactionType.at);
+                    item.setResourceId(ruleBlock.getDefaultUpdateResource());
+                }
+            }
+        }
         bindAppPlayProviderQueries();
         inferQuantumBindings(errors);
         var tables = appTableByBusinessType();
