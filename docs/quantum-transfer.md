@@ -47,6 +47,10 @@ statement reads, because the legs of the command net as one group and the bounds
 moves the old `b.cash` into `a.hold`, and `b.cash` ends at its old value plus 10 minus its old value. To use the result of a
 transfer, read it after the update. This is the intended semantics, not a limitation to work around.
 
+A native top-level `check(...)` can refer to a local declared earlier in the
+update. Its threshold stays in scope when the generated code evaluates the
+constraint after applying staged transfers and before booking.
+
 Writing the same endpoint on both sides is a compile error. A single transfer
 whose endpoints resolve to the same stored attribute and key is rejected with
 `QUANTUM_SELF_TRANSFER`, even for a zero amount. An update that aggregates

@@ -8,6 +8,9 @@ public class RequireStatement implements IJavaStatement, IContainer {
     public String sourceLocation;
     public String sourceText = "";
     private boolean quantumConstraint;
+    private boolean capturesLocal;
+    public boolean capturesLocal() { return capturesLocal; }
+    void markLocalConstraint() { capturesLocal = true; }
     public boolean isQuantumConstraint() { return quantumConstraint; }
     public RequireStatement quantumConstraint(boolean value) { quantumConstraint = value; return this; }
     private IExpression condition;

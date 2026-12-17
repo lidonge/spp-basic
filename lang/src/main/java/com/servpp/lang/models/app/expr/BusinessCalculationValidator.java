@@ -176,7 +176,7 @@ public final class BusinessCalculationValidator {
                         error(require.sourceLocation + " [require-enum] " + hint);
                     }
                 }
-                if (service.isDeclaredQuantumService() && require.isQuantumConstraint()) validateQuantumCondition(require.getCondition());
+                if (service.isDeclaredQuantumService() && require.isQuantumConstraint()) validateQuantumCondition(require);
             }
             else if (statement instanceof CalculationRule rule) {
                 bool(rule.getCondition()); scoped(rule.getWhenTrue()); scoped(rule.getWhenFalse());
@@ -387,8 +387,11 @@ public final class BusinessCalculationValidator {
         }
     }
 
-    private void validateQuantumCondition(IExpression expression) {
+    private void validateQuantumCondition(RequireStatement require) {
+        var expression = require.getCondition();
         var references = new java.util.ArrayList<Reference>(); collectConstraintReferences(expression, references);
+        if (references.stream().anyMatch(ref -> ref instanceof CalculationReference r && r.local))
+            require.markLocalConstraint();
         boolean quantum = false;
         for (var reference : references) {
             var field = resolve(reference.getValue());

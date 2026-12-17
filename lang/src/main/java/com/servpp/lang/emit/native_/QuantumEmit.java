@@ -95,7 +95,7 @@ public final class QuantumEmit {
     }
 
     public static boolean hasQuantumConstraints(SppService self) {
-        return self.declaredQuantumService && self.declaredBusinessStatements != null && self.declaredBusinessStatements.stream().anyMatch(statement -> statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint());
+        return self.declaredQuantumService && self.declaredBusinessStatements != null && self.declaredBusinessStatements.stream().anyMatch(statement -> statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint() && !require.capturesLocal());
     }
 
     public static String quantumConstraintMethod(SppService self) {
@@ -105,7 +105,7 @@ public final class QuantumEmit {
         int index = 0;
         for (var participant : self.serviceBody.getSppLocalVarList()) method.append("        ").append(participant.getServiceJavaType()).append(" ").append(participant.getName()).append(" = (").append(participant.getServiceJavaType()).append(") participants[").append(index++).append("];\n");
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(self);
-        for (var statement : self.declaredBusinessStatements) if (statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint())
+        for (var statement : self.declaredBusinessStatements) if (statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint() && !require.capturesLocal())
             method.append("        ").append(renderer.statement(require)).append("\n");
         return method.append("    }\n\n").toString();
     }
@@ -619,7 +619,15 @@ public final class QuantumEmit {
         var plan = plan(s);
         if (plan == null) return "";
         StringBuilder java = new StringBuilder();
-        if (plan.dynamic()) return (checked(s) ? "        $q.applyStaged();\n" : "")
+        // Lexical locals live only in the generated body. Check the final values before booking.
+        if (plan.dynamic() && checked(s)) java.append("        $q.applyStaged();\n");
+        if (s.declaredBusinessStatements != null) {
+            var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(s);
+            for (var statement : s.declaredBusinessStatements)
+                if (statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.capturesLocal())
+                    java.append("        ").append(renderer.statement(require)).append("\n");
+        }
+        if (plan.dynamic()) return java.toString()
                 + (plan.aggregate() || !plan.transfers() ? "" : "        $q.requireApplied();\n")
                 + "        $q.bookPositions();\n        $q.conserve();\n";
         if (plan.transfers()) java.append("        $q.requireApplied();\n");

@@ -28,6 +28,48 @@ public class QuantumSnapshotBackendsTest {
     @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    private java.util.Map<String, String> runMove(String body, String tests) throws Throwable {
+        Path source = temporary.newFolder("moves").toPath();
+        var storage = Path.of("src/test/resources/quantum-snapshot");
+        for (String extension : List.of("app", "phy"))
+            Files.copy(storage.resolve("snap." + extension), source.resolve("snap." + extension));
+        Files.writeString(source.resolve("move.spp"), """
+                domain snap;
+                Entity Account { String code; quantum long cash; quantum long hold; }
+                Role Origin short origin; Role Dest short dest; Role Third short third;
+                take Account as Origin; take Account as Dest; take Account as Third;
+                Contract Transfer short transfer { long amount; }
+                quantum update send(Origin, Dest, Third, Transfer) {
+                    %s
+                }
+                Scenario move(Origin, Dest, Third, Transfer) {
+                    transaction { send bounds { origin.cash: [null, null]; dest.cash: [0, null]; third.cash: [0, null]; }; }
+                }
+                Scenario openAccount(Account, Transfer) { transaction { insertAccount; } }
+                """.formatted(body));
+        Path suite = Files.writeString(source.resolve("move.spptest"), "domain snap; application snapApp;\n" + tests);
+        return runNativeSuite(source, suite, "testing");
+    }
+
+    @Test public void constraintCapturesLocalThreshold() throws Throwable {
+        var results = runMove("""
+                long floor = transfer.amount;
+                origin.cash -> dest.cash : transfer.amount;
+                origin.cash -> third.cash : 1;
+                check(origin.cash >= floor);
+                """, """
+                test "local threshold sees both transfers" scenario move {
+                    given Account "A" { code = "A"; cash = 20 }
+                    given Account "B" { code = "B"; cash = 0 }
+                    given Account "C" { code = "C"; cash = 0 }
+                    request { origin = {code = "A"}; dest = {code = "B"}; third = {code = "C"}; transfer = {amount = 10} }
+                    expect rejected QUANTUM_CONSTRAINT_REJECTED;
+                    expect Account "A".cash == 20;
+                }
+                """);
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
     @Test public void nativeBackendReadsTheSnapshot() throws Throwable {
         var source = Path.of("src", "test", "resources", "quantum-snapshot").toAbsolutePath();
         var results = runNativeSuite(source, source.resolve("snap.spptest"), "testing");
