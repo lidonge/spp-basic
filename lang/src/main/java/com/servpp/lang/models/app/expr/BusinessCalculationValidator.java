@@ -1042,7 +1042,7 @@ public final class BusinessCalculationValidator {
             if (source == Kind.STRING && dimensions(array.source) == 0) {
                 textOnly("." + array.member);
                 array.textMember = array.member;
-                array.setReturnType(new SppCompilationUnit("length".equals(array.member) ? "int" : "boolean"));
+                array.setReturnType(new SppCompilationUnit(textPropertyType(array.member)));
                 array.field = new SppLocalVar(array.getReturnType(), array.member);
                 return fieldKind(array.field);
             }
@@ -1170,7 +1170,7 @@ public final class BusinessCalculationValidator {
         for (int i = 1; i < parts.length && current != null; i++) {
             if (current.getArrayDimension() == 0 && i == parts.length - 1 && current.getType() != null
                     && "String".equals(current.getType().getName()) && TEXT_PROPERTIES.contains(parts[i]))
-                return new SppLocalVar(new SppCompilationUnit("length".equals(parts[i]) ? "int" : "boolean"), "$text." + parts[i]);
+                return new SppLocalVar(new SppCompilationUnit(textPropertyType(parts[i])), "$text." + parts[i]);
             if (current.getArrayDimension() == 0 && i == parts.length - 1 && current.getType() != null
                     && "Date".equals(current.getType().getName()) && current.getType().getType() == null
                     && DATE_PROPERTIES.contains(parts[i]))
@@ -1295,7 +1295,12 @@ public final class BusinessCalculationValidator {
             error(diagnostic);
         }
     }
-    static final Set<String> TEXT_PROPERTIES = Set.of("length", "isDigital");
+    static final Set<String> TEXT_PROPERTIES = Set.of("length", "isDigital", "lower", "upper");
+
+    /** The type of a text property: length is an int, lower and upper are text, the others are booleans. */
+    static String textPropertyType(String member) {
+        return switch (member) { case "length" -> "int"; case "lower", "upper" -> "String"; default -> "boolean"; };
+    }
     private static final Set<String> TEXT_OPERATORS = Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_AT, com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_SLICE,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_IN);

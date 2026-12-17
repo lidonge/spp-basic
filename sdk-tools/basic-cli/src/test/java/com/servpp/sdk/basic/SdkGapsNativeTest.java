@@ -161,6 +161,39 @@ public class SdkGapsNativeTest {
         assertTrue(rules, rules.contains("add(decimal(bag.total),") && rules.contains("add(decimal($local_c!.load),"));
     }
 
+    /** A-533: s.lower and s.upper change ASCII letters only, on all three targets. */
+    private Path textCase() { return Path.of("src", "test", "resources", "text-case").toAbsolutePath(); }
+
+    @Test public void nativeLowerAndUpperChangeAsciiLettersOnly() throws Throwable {
+        assertEquals(4, runNativeSuite(textCase(), textCase().resolve("textcase.spptest"), "develop"));
+    }
+
+    @Test public void springEmitsLowerAndUpperThroughSppText() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("spring-text-case");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", textCase().toString(), "--out",
+                output.toString(), "--package", "ex.textcase", "--group-id", "ex", "--environment", "develop"});
+        String rules = Files.readString(output.resolve("src/main/java/ex/textcase/textcase/BusinessRules.java"));
+        assertTrue(rules, rules.contains("SppText.lower(word.getText())") && rules.contains("SppText.upper(word.getText())")
+                && rules.contains("SppText.lower(word.getOther())"));
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            var text = files.filter(file -> file.getFileName().toString().equals("SppText.java")).findFirst().orElseThrow();
+            String source = Files.readString(text);
+            assertTrue(source, source.contains("public static String lower(String value)") && source.contains("public static String upper(String value)"));
+        }
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verifyProject(output);
+    }
+
+    @Test public void typeScriptEmitsLowerAndUpperThroughTextFact() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("ts-text-case");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", textCase().toString(), "--out",
+                output.toString(), "--tests", textCase().toString(), "--environment", "develop"});
+        String rules = Files.readString(output.resolve("src/rules.ts"));
+        assertTrue(rules, rules.contains("textFact.lower(word.text)") && rules.contains("textFact.upper(word.text)")
+                && rules.contains("textFact.lower(word.other)"));
+        String text = Files.readString(output.resolve("src/text.ts"));
+        assertTrue(text, text.contains("lower:") && text.contains("upper:"));
+    }
+
     private int runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite, String environment) throws Throwable {
         var output = temporary.getRoot().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),

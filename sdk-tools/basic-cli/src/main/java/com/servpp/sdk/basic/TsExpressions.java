@@ -22,6 +22,7 @@ final class TsExpressions {
             "roundHalfUp", "ROUND_HALF_UP", "roundHalfEven", "ROUND_HALF_EVEN",
             "floor", "ROUND_FLOOR", "ceil", "ROUND_CEIL", ".round", "ROUND_HALF_EVEN");
     private static final Set<String> DATE_QUANTITIES = Set.of("@days", "@months", "@years");
+    private static final Set<String> TEXT_MEMBERS = Set.of("length", "isDigital", "lower", "upper");
     private static final Set<String> NUMERIC_FUNCTIONS = Set.of("abs", ".abs", ".ln", ".sqrt", ".root", ".clamp", ".sign",
             "min", "max", "#");
     private static final Set<String> DATE_MEMBERS = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear",
@@ -134,7 +135,7 @@ final class TsExpressions {
                 yield result;
             }
             case ArrayExpression array when CollectionChain.of(array) != null && !(array.member != null && DATE_MEMBERS.contains(array.member) && array.condition == null && date(array.source))
-                    && !(array.member != null && Set.of("length", "isDigital").contains(array.member) && array.condition == null && !(array.source instanceof ArrayExpression)
+                    && !(array.member != null && TEXT_MEMBERS.contains(array.member) && array.condition == null && !(array.source instanceof ArrayExpression)
                         && array.source.getReturnType() != null && "String".equals(array.source.getReturnType().getName())) -> {
                 var chain = CollectionChain.of(array);
                 yield chain(chain, value(chain.base));
@@ -143,7 +144,7 @@ final class TsExpressions {
                     && member.condition == null && date(member.source) ->
                 "dateFact." + member.member + "(" + value(member.source) + ")";
             case ArrayExpression member when member.member != null && member.condition == null
-                    && Set.of("length", "isDigital").contains(member.member) ->
+                    && TEXT_MEMBERS.contains(member.member) ->
                 "textFact." + member.member + "(" + value(member.source) + ")";
             case ConditionalExpression choice -> "(" + ruleCondition(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";

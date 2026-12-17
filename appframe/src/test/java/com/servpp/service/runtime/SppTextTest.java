@@ -22,6 +22,19 @@ public class SppTextTest {
         assertEquals("SPP_TEXT_NOT_NUMBER", code(() -> SppText.integral(new BigDecimal("2.5"))));
     }
 
+    @Test public void caseOperatorsChangeAsciiLettersOnly() {
+        assertEquals("hello, world 123", SppText.lower("Hello, World 123"));
+        assertEquals("HELLO, WORLD 123", SppText.upper("Hello, World 123"));
+        // e acute, sharp s, Chinese, Greek, dotted capital I and an astral character stay as they are
+        assertEquals("\u00c9\u00e9 \u00df a\u00df \u4e2d\u6587 \u03a9\u03c9 \u0130 \uD83D\uDE00", SppText.lower("\u00c9\u00e9 \u00df A\u00df \u4e2d\u6587 \u03a9\u03c9 \u0130 \uD83D\uDE00"));
+        assertEquals("\u00c9\u00e9 \u00df A\u00df \u4e2d\u6587 \u03a9\u03c9 \u0130 \uD83D\uDE00", SppText.upper("\u00c9\u00e9 \u00df A\u00df \u4e2d\u6587 \u03a9\u03c9 \u0130 \uD83D\uDE00"));
+        assertEquals("", SppText.lower(""));
+        assertEquals("", SppText.upper(""));
+        assertEquals("", SppText.lower(null));
+        assertEquals("", SppText.upper(null));
+        assertTrue(SppText.equalsAsciiIgnoreCase("MiXed", "mixed") && SppText.lower("MiXed").equals(SppText.lower("mixed")));
+    }
+
     @Test public void lengthsAndIndexesCountCodePoints() {
         String text = "a😀b";
         assertEquals(3, SppText.length(text));

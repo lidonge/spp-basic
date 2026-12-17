@@ -31,7 +31,7 @@ import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 final class SpringExpressions {
     private static final Set<String> DATE_MEMBERS = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear", "isLeapYear",
             "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
-    private static final Set<String> TEXT_MEMBERS = Set.of("length", "isDigital");
+    private static final Set<String> TEXT_MEMBERS = Set.of("length", "isDigital", "lower", "upper");
     private final SppService service;
     private final Map<String, String> aliases;
     private final Set<String> prefabParameters;

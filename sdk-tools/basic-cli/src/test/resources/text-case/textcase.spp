@@ -1,0 +1,23 @@
+domain textcase;
+
+Contract Word {
+    String text;
+    String other;
+    String lowered;
+    String uppered;
+    String joined;
+    int loweredLength;
+    boolean same;
+    boolean loud;
+}
+
+atomic calculate foldCase(Word) {
+    word.lowered = word.text.lower;
+    word.uppered = word.text.upper;
+    word.joined = word.text.upper + "-" + word.other.lower;
+    word.loweredLength = (word.text.lower).length;
+    word.same = word.text.lower == word.other.lower;
+    word.loud = word.text.upper == word.text;
+}
+
+Scenario fold = foldCase;

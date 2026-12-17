@@ -128,7 +128,9 @@ public class StringOperatorsTest {
                 "t.flag = t.t in t.s;", "t.flag = t.t in t.codes;", "t.flag = t.n in t.numbers;", "t.flag = \"RED\" in t.colors;",
                 "t.flag = t.color in t.colors;", "t.amount = #t.s + 10;", "t.n = #t.s;", "if (t.s.isDigital) { t.amount = #t.s * #t.t; }",
                 "t.out = t.s + t.n;", "t.out = \"n=\" + t.amount;", "t.out = t.s + null;", "t.flag = t.s<0:2> < t.t;",
-                "t.flag = t.s.length >= 3 && t.s<:3> == \"ABC\";")) {
+                "t.flag = t.s.length >= 3 && t.s<:3> == \"ABC\";",
+                "t.out = t.s.lower;", "t.out = t.s.upper + \"-\" + t.t.lower;", "t.flag = t.s.lower == t.t.lower;", "t.n = (t.s.upper).length;",
+                "t.out = t.s<1:3>.upper;", "t.out = (t.s + t.t).lower;", "t.flag = t.s.lower in t.codes;")) {
             assertEquals(body, java.util.List.of(), errors(body));
         }
     }
@@ -137,7 +139,8 @@ public class StringOperatorsTest {
         for (String body : java.util.List.of(
                 "t.flag = t.n ~= t.s;", "t.flag = t.s ~= BLANK;", "t.n = #t.n;", "t.out = t.n<1>;", "t.out = t.s<t.flag>;",
                 "t.flag = t.n in t.s;", "t.flag = t.s in t.numbers;", "t.flag = t.peer in t.peers;", "t.flag = t.n < t.s > t.n;",
-                "t.out = t.s + t.flag;", "t.out = t.s + t.codes;", "t.out = t.n;", "t.flag = t.codes.isDigital;")) {
+                "t.out = t.s + t.flag;", "t.out = t.s + t.codes;", "t.out = t.n;", "t.flag = t.codes.isDigital;",
+                "t.out = t.n.lower;", "t.out = t.codes.upper;", "t.flag = t.s.lower;", "t.n = t.s.upper;", "t.out = t.flag.upper;")) {
             java.util.List<String> found;
             try { found = errors(body); } catch (java.io.IOException syntax) { found = java.util.List.of(syntax.getMessage()); }
             assertNotEquals(body, java.util.List.of(), found);
@@ -153,7 +156,8 @@ public class StringOperatorsTest {
                 """;
         for (String body : java.util.List.of("giving.pieces -> receiving.pieces : #line.units;",
                 "if (giving.kind ~= line.kind) { giving.pieces -> receiving.pieces : 1; }",
-                "if (line.kind<0:1> == \"A\") { giving.pieces -> receiving.pieces : 1; }")) {
+                "if (line.kind<0:1> == \"A\") { giving.pieces -> receiving.pieces : 1; }",
+                "if (giving.kind.lower == \"a\") { giving.pieces -> receiving.pieces : 1; }")) {
             Path file = Files.createTempFile("spp-text-quantum", ".spp");
             Files.writeString(file, base + "quantum update move(Giving, Receiving, Line) { " + body + " }");
             SppProject project = new SppProject();

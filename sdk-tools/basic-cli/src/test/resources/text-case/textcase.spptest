@@ -1,0 +1,42 @@
+domain textcase;
+application textCaseDemo;
+
+test "ASCII letters change case, every other character stays" scenario fold {
+    request { word = { text = "Hello, World 123"; other = "HELLO, world 123" } }
+    expect accepted;
+    expect reply.word.lowered == "hello, world 123";
+    expect reply.word.uppered == "HELLO, WORLD 123";
+    expect reply.word.joined == "HELLO, WORLD 123-hello, world 123";
+    expect reply.word.loweredLength == 16;
+    expect reply.word.same == true;
+    expect reply.word.loud == false;
+}
+
+test "Non-ASCII letters are not touched: e acute, sharp s, Chinese, Greek, Turkish dotted I" scenario fold {
+    request { word = { text = "Éé ß Aß 中文 Ωω İ"; other = "ÉÉ" } }
+    expect accepted;
+    expect reply.word.lowered == "Éé ß aß 中文 Ωω İ";
+    expect reply.word.uppered == "Éé ß Aß 中文 Ωω İ";
+    expect reply.word.joined == "Éé ß Aß 中文 Ωω İ-ÉÉ";
+    expect reply.word.same == false;
+}
+
+test "An empty text stays empty" scenario fold {
+    request { word = { text = ""; other = "" } }
+    expect accepted;
+    expect reply.word.lowered == "";
+    expect reply.word.uppered == "";
+    expect reply.word.loweredLength == 0;
+    expect reply.word.same == true;
+    expect reply.word.loud == true;
+}
+
+test "An unset text is the empty text, like s.length" scenario fold {
+    request { word = { } }
+    expect accepted;
+    expect reply.word.lowered == "";
+    expect reply.word.uppered == "";
+    expect reply.word.joined == "-";
+    expect reply.word.loweredLength == 0;
+    expect reply.word.same == true;
+}
