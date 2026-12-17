@@ -19,7 +19,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * Meter pilot defects. A transfer in a skipped branch needs no identity of its role player (native and Spring), and a
+ * Regression: A transfer in a skipped branch needs no identity of its role player (native and Spring), and a
  * take mapping copies the current value of a quantum fact onto a plain role fact (native and Spring).
  */
 public class TakeQuantumSkipTest {
