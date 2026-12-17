@@ -71,14 +71,14 @@ final class TsScenarios {
                 """);
         if (TsTrace.enabled(domain)) ts.insert(0, "import { traceInvocation } from './trace';\n");
         ts.insert(0, "import { randomUUID } from 'node:crypto';\n");
-        if (repository.hasQuantum()) ts.insert(0, "import { Settlement, type Leg } from './settlement';\n");
+        if (repository.hasQuantum()) ts.insert(0, "import { Settlement, identified, type Leg } from './settlement';\n");
         if (scenarios.stream().anyMatch(TsRequests::coordinated))
             ts.insert(0, "import { coordinate, coordinateLocal, type RequestContext } from './requests';\nimport { inputAt, readStoredFact } from './wire';\n");
         if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult))
             ts.insert(0, "import { transactionOutcome, newResultInfo } from './outcome';\n");
         for (var scenario : scenarios) emitScenario(ts, scenario);
         if (!repository.hasQuantum() && ts.indexOf("new Settlement(") >= 0)
-            ts.insert(0, "import { Settlement, type Leg } from './settlement';\n");
+            ts.insert(0, "import { Settlement, identified, type Leg } from './settlement';\n");
         if (roles.hasHydration()) ts.insert(0, "import * as roles from './roles';\n");
         ts.insert(0, providerImports(providerImports));
         if (roles.providerFakes())

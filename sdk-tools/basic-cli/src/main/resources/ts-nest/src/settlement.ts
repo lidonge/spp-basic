@@ -46,6 +46,11 @@ function keyParts(leg: Leg): KeyPart[] | null {
   return parts as KeyPart[];
 }
 
+/** True when the leg names a row: a transfer that executes needs it, one that is skipped does not. */
+export function identified(leg: Leg): boolean {
+  return keyParts(leg) !== null;
+}
+
 type Position = {
   leg: LockedLeg;
   balance: Decimal;
@@ -102,7 +107,7 @@ export class Settlement {
 
     const debit = this.included.get(source);
     const credit = this.included.get(destination);
-    if (!debit || !credit) throw new Error("Missing locked transfer position");
+    if (!debit || !credit) throw new Rejection("PERSISTENCE_NOT_FOUND");
     if (!debit.active.includes(source)) debit.active.push(source);
     if (!credit.active.includes(destination)) credit.active.push(destination);
     if (debit === credit || amount.isZero()) return;

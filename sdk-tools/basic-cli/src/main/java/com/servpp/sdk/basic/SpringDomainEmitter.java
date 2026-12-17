@@ -4236,14 +4236,19 @@ final class SpringDomainEmitter {
     }
 
     /** True when a guard may read a quantum fact, which holds its value only after the rows are locked. */
-    private static boolean readsQuantum(SppService atomic, IExpression condition) {
-        var matcher = java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\s*\\.\\s*([A-Za-z_][A-Za-z0-9_]*)")
+    static boolean readsQuantum(SppService atomic, IExpression condition) {
+        // The rendered expression reads facts as accessors (gate.getLevel()) or as plain paths (gate.level).
+        var matcher = java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\s*\\.\\s*(?:get)?([A-Za-z_][A-Za-z0-9_]*)")
                 .matcher(String.valueOf(condition.getExpr()));
         while (matcher.find()) {
             for (var formal : atomic.getServiceBody().getSppLocalVarList()) {
-                if (formal.getName().equals(matcher.group(1)) && formal.getType() instanceof SppClass model
-                        && model.getField(matcher.group(2)) != null && model.getField(matcher.group(2)).isQuantum())
-                    return true;
+                if (!formal.getName().equals(matcher.group(1)) || !(formal.getType() instanceof SppClass model)) continue;
+                String name = matcher.group(2);
+                String lower = Character.toLowerCase(name.charAt(0)) + name.substring(1);
+                for (String candidate : List.of(name, lower)) {
+                    var field = model.getField(candidate);
+                    if (field != null && field.isQuantum()) return true;
+                }
             }
         }
         return false;

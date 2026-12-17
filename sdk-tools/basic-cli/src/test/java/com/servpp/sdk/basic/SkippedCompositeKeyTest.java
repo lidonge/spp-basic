@@ -20,12 +20,25 @@ import org.junit.rules.TemporaryFolder;
 
 /**
  * A transfer in a skipped branch needs no complete composite key of its role player (native and Spring): the key
- * is read where the transfer executes, not where the position is declared.
+ * is read where the transfer executes, not where the position is declared. The second fixture guards the transfer on
+ * a balance, which is known only after the lock.
  */
 public class SkippedCompositeKeyTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
-    private Path fixture() { return Path.of("src", "test", "resources", "skipped-composite-key").toAbsolutePath(); }
+    private String fixtureName = "skipped-composite-key";
+
+    private Path fixture() { return Path.of("src", "test", "resources", fixtureName).toAbsolutePath(); }
+
+    @Test public void nativeSkippedTransferUnderABalanceGuard() throws Throwable {
+        fixtureName = "skipped-quantum-guard";
+        nativeSkippedTransferNeedsNoCompleteKey();
+    }
+
+    @Test public void springSkippedTransferUnderABalanceGuard() throws Exception {
+        fixtureName = "skipped-quantum-guard";
+        springSkippedTransferNeedsNoCompleteKey();
+    }
 
     @Test public void nativeSkippedTransferNeedsNoCompleteKey() throws Throwable {
         var output = temporary.getRoot().toPath().resolve("generated");

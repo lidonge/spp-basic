@@ -1,0 +1,19 @@
+domain pool;
+Entity Pool { String uid; String slot; quantum long left; quantum long used; quantum long level; }
+Role Main short main { String uid; String slot; quantum long left; quantum long used; }
+Role Side short side { String uid; String slot; quantum long left; quantum long used; }
+Role Gate short gate { String uid; String slot; quantum long level; }
+Contract Spend short spend { String uid; String slot; String otherUid; String otherSlot; long first; long second; }
+quantum update burn(Main, Side, Gate, Spend) {
+    main.left -> main.used : spend.first;
+    if (gate.level > 100) { side.left -> side.used : spend.second; }
+}
+atomic calculate key(Spend, Main, Side, Gate) {
+    main.uid = spend.uid; main.slot = spend.slot; side.uid = spend.otherUid; side.slot = spend.otherSlot;
+    gate.uid = spend.uid; gate.slot = spend.slot;
+}
+Scenario burnPool(Spend, Main, Side, Gate) {
+    key; findMain; findSide; findGate;
+    transaction { burn bounds { main.left: [0, null]; side.left: [0, null]; }; }
+}
+Scenario openPool(Spend, Pool) { transaction { insertPool; } }
