@@ -15,6 +15,39 @@ import static org.junit.Assert.*;
 public class SpringTargetTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void playedIntegerBalanceUsesEveryKeyColumn() throws Exception {
+        Path source = temporary.newFolder("stock").toPath();
+        Files.copy(Path.of("src/test/resources/spring-mybatis/transfer/transfercase.phy"), source.resolve("stock.phy"));
+        Files.writeString(source.resolve("stock.spp"), """
+                domain transfercase;
+                Entity Bin { String site; String sku; quantum long free; quantum long held; }
+                Role Stock short stock { String depot; String item; quantum long free; quantum long held; }
+                Contract Order short order { long qty; }
+                quantum update reserve(Stock, Order) { stock.free -> stock.held : order.qty; }
+                Scenario book(Stock, Order) {
+                    transaction { reserve bounds { stock.free: [0, null]; stock.held: [0, null]; }; }
+                }
+                Scenario open(Bin, Order) { transaction { insertBin; } }
+                """);
+        Files.writeString(source.resolve("stock.app"), """
+                domain transfercase;
+                application transferApp { environment develop { deploy transfercase; transactions { mode: LOCAL; resource: localDatabase; } } }
+                tables entities { table BINS(Bin) { primarykey(Bin.site, Bin.sku); } }
+                transactions { default at resource localDatabase; }
+                play Stock by transfercase.Bin { depot = site; item = sku; free = free; held = held; }
+                scope { local { book; open; } }
+                web { expose book; }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("stock-out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()});
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            var sources = new StringBuilder();
+            for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) sources.append(Files.readString(file));
+            assertTrue(sources.toString().contains("findForUpdate(stock.getDepot(), stock.getItem())"));
+            assertTrue(sources.toString().contains("compositeKey(stock.getDepot(), stock.getItem())"));
+        }
+    }
+
     @Test public void explicitNumberedInsertAssignsBeforeKeyValidation() throws Exception {
         Path source = temporary.newFolder("tickets").toPath();
         Files.writeString(source.resolve("tickets.phy"), """

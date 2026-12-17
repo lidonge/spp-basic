@@ -3614,15 +3614,14 @@ final class SpringDomainEmitter {
         return row;
     }
 
-    private record Endpoint(Table table, Column column, SppParameter argument, String keyProperty, String balanceProperty,
+    private record Endpoint(Table table, Column column, SppParameter argument, List<String> keyProperties, String balanceProperty,
                             String mapper, String modelType, SpringDomainEmitter owner, String receiver) {
         String key() {
-            if (keyProperty != null) return getter(receiver, keyProperty);
-            return table.keys().stream().map(column -> getter(receiver, column)).collect(Collectors.joining(", "));
+            return keyProperties.stream().map(property -> getter(receiver, property)).collect(Collectors.joining(", "));
         }
 
         String rowIdentity() {
-            return keyProperty == null
+            return keyProperties.size() > 1
                     ? owner.project.basePackage() + ".SppScalarSettlement.compositeKey(" + key() + ")"
                     : key();
         }
@@ -3645,28 +3644,34 @@ final class SpringDomainEmitter {
                     if (played != null) {
                         table = played.table();
                         var column = table.column(played.play().fields().get(balanceProperty));
-                        if (table.keys().size() != 1 || column == null || !quantumColumn(column)) break;
-                        return new Endpoint(table, column, argument, played.roleKey(table.key()), balanceProperty,
+                        if (table.keys().isEmpty() || column == null || !quantumColumn(column)) break;
+                        var keys = new ArrayList<String>();
+                        for (var key : table.keys()) keys.add(played.roleKey(key));
+                        return new Endpoint(table, column, argument, keys, balanceProperty,
                                 playerMapper(played), played.type(), played.owner(), variable(argument.getName()));
                     }
                     var player = SharedPlayerBinding.player(domain, type);
                     table = tables.get(player.getName());
-                    if (table == null || table.model() != player || table.keys().size() != 1) break;
+                    if (table == null || table.model() != player || table.keys().isEmpty()) break;
                     var binding = SharedPlayerBinding.resolve(domain, player, type);
                     if (binding == null || binding.projection() != null) break;
                     String playerBalance = binding.fields().get(balanceProperty);
-                    String playerKey = table.key().property();
-                    var keys = binding.fields().entrySet().stream()
-                            .filter(entry -> entry.getValue().equals(playerKey)).map(Map.Entry::getKey).toList();
+                    var keys = new ArrayList<String>();
+                    for (var key : table.keys()) {
+                        var mapped = binding.fields().entrySet().stream()
+                                .filter(e -> e.getValue().equals(key.property())).map(Map.Entry::getKey).toList();
+                        if (mapped.size() != 1) break;
+                        keys.add(mapped.getFirst());
+                    }
                     var column = playerBalance == null ? null : table.column(playerBalance);
-                    if (keys.size() == 1 && column != null && quantumColumn(column))
-                        return new Endpoint(table, column, argument, keys.getFirst(), balanceProperty,
+                    if (keys.size() == table.keys().size() && column != null && quantumColumn(column))
+                        return new Endpoint(table, column, argument, keys, balanceProperty,
                                 table.variable(), table.model().getName(), this, variable(argument.getName()));
                     break;
                 }
                 var column = table.column(balanceProperty);
-                if (table.keys().size() == 1 && column != null && quantumColumn(column))
-                    return new Endpoint(table, column, argument, table.key().property(), balanceProperty,
+                if (!table.keys().isEmpty() && column != null && quantumColumn(column))
+                    return new Endpoint(table, column, argument, table.keys().stream().map(Column::property).toList(), balanceProperty,
                             table.variable(), table.model().getName(), this, variable(argument.getName()));
             }
         }
@@ -4121,8 +4126,7 @@ final class SpringDomainEmitter {
             var column = path.length == 2 ? pick.table().column(path[1]) : null;
             if (column == null || !quantumColumn(column)) throw unsupported("picked balance " + reference.getValue());
             var table = pick.table();
-            String keyProperty = table.keys().size() == 1 ? table.key().property() : null;
-            endpoint = new Endpoint(table, column, pick.collection(), keyProperty, path[1],
+            endpoint = new Endpoint(table, column, pick.collection(), table.keys().stream().map(Column::property).toList(), path[1],
                     table.variable(), table.model().getName(), this, pick.receiver());
         }
         String sqlType = endpoint.column().type();
@@ -4139,6 +4143,7 @@ final class SpringDomainEmitter {
         var transfer = transferStatement(atomic);
         Endpoint source = endpoint(call, transfer.source());
         Endpoint destination = endpoint(call, transfer.destination());
+        if (source.keyProperties().size() > 1 || destination.keyProperties().size() > 1) project.useScalarSettlement();
         boolean sameType = source.column().type().equals(destination.column().type());
         if (!sameType && !(source.column().type().startsWith("DECIMAL(") && destination.column().type().startsWith("DECIMAL(")
                 && source.column().type().substring(source.column().type().lastIndexOf(','))
@@ -4159,9 +4164,9 @@ final class SpringDomainEmitter {
             throw unsupported("transfer column outside local JDBC quantum store scale in " + atomic.getFuncName());
         int tableOrder = source.table().name().compareTo(destination.table().name());
         if (tableOrder == 0) {
-            String keyType = javaType(source.table().key().field());
+            String keyType = source.keyProperties().size() > 1 ? "String" : javaType(source.table().key().field());
             line(java, 2, "int $rowOrder = java.util.Comparator.nullsFirst(java.util.Comparator.<" + keyType
-                    + ">naturalOrder()).compare(" + source.key() + ", " + destination.key() + ");");
+                    + ">naturalOrder()).compare(" + source.rowIdentity() + ", " + destination.rowIdentity() + ");");
             String model = source.modelType();
             line(java, 2, model + " $sourceRow;");
             line(java, 2, model + " $destinationRow;");
@@ -4217,8 +4222,8 @@ final class SpringDomainEmitter {
         source.owner().transferSources.add(source.table());
         project.useTransferJournal();
         line(java, 2, "if ($transferAmount.signum() != 0) {");
-        line(java, 3, source.mapper() + ".recordTransfer(" + quote(source.attribute()) + ", " + source.key() + ".toString(),");
-        line(java, 4, quote(destination.attribute()) + ", " + destination.key() + ".toString(), $transferAmount.toPlainString());");
+        line(java, 3, source.mapper() + ".recordTransfer(" + quote(source.attribute()) + ", " + source.rowIdentity() + ".toString(),");
+        line(java, 4, quote(destination.attribute()) + ", " + destination.rowIdentity() + ".toString(), $transferAmount.toPlainString());");
         line(java, 2, "}");
         line(java, 2, setter(source, sourceBalance));
         line(java, 2, setter(destination, destinationBalance));
