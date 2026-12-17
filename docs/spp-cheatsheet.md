@@ -147,6 +147,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | All source facts + own | `take Funds as Wallet { takeall; quantum long amount; }` | |
 | Append a line | `page.lines += {debit: 1.00};` | `Line l = new Line(); l.debit = 1; page.lines += l;` |
 | Append a projected object | `Line line = account; page.lines += line;` | |
+| Nested selection in a native local | `Book picked = shelf.bins[slot == 1].first.books[rank == 2].first;` Each selection keeps its element type. | |
 | One element by key | `Item hit = items[acct == "A"].one;` (exactly one, else rejected; quantum endpoint) `items[acct == "A"].first` `.last` (no value when none) | search loop, `pick` (`SPP_LEGACY_SYNTAX`) |
 | Scenario that only calls one calculate | `Scenario applyPromotion = flatPercentItemTotal;` (same domain, takes the calculate's parameters; still a scenario) | `Scenario s(A, B) { calc; }` wrapper |
 | Keys from other participants | `findAccount by Selection, Pub;` (keys flow through `take`; APP declares the primary key) | setting key fields by hand |

@@ -546,7 +546,11 @@ public final class NumericJavaRenderer {
         if (array.textMember != null) return TEXT + "." + array.textMember + "(" + expression(array.source) + ")";
         if (array.dateMember != null) return DATES + "." + array.dateMember + "(" + expression(array.source) + ")";
         var chain = CollectionChain.of(array);
-        String rendered = chain.java(expression(chain.base), chain.index != null ? decimal(chain.index)
+        String base = expression(chain.base);
+        if (chain.base instanceof ArrayExpression selected && selected.indexedField
+                && selected.field.isParticipantCollection() && selected.getReturnType() instanceof SppClass element)
+            base = "(java.util.List<" + elementJavaType(element) + ">) " + base;
+        String rendered = chain.java(base, chain.index != null ? decimal(chain.index)
                 : chain.filter == null ? null : condition(chain.filter.condition));
         return chain.filter == null ? rendered : CollectionChain.captureLocals(CollectionChain.RUNTIME, "$sppLocal_", rendered, chain.terminal == null);
     }

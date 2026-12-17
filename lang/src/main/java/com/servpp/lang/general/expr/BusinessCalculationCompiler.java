@@ -746,10 +746,6 @@ public final class BusinessCalculationCompiler {
                 return blankCheck(expression(member.expression(), domain, referenceName, pure, filter), domain);
             if (!pure) {
                 var source = expression(member.expression(), domain, referenceName, false, filter);
-                // rows[cond].first.n is the n of the first match, or no value: the same as rows[cond].n.first
-                if (source instanceof ArrayExpression terminal && terminal.member != null && java.util.Set.of("first", "last").contains(terminal.member)
-                        && !com.servpp.lang.models.app.expr.BusinessCalculationValidator.COLLECTION_MEMBERS.contains(name))
-                    return new ArrayExpression(new ArrayExpression(terminal.source, null, name, null), null, terminal.member, null);
                 // days[i].iso where days is an array of an enum with values: the value lookup of the element (the
                 // validator falls back to the element field when the elements are participants with a field of that name)
                 if (domain != null && domain.isEnumValueField(name) && source instanceof ArrayExpression bracket
