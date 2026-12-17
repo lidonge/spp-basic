@@ -28,6 +28,31 @@ public class QuantumSnapshotBackendsTest {
     @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void optionalAndAliasedPlayedEndpoints() throws Throwable {
+        var results = runMove("""
+                origin.cash -> dest.cash : transfer.amount;
+                if (transfer.amount > 5) { origin.cash -> third.cash : 1; }
+                """, """
+                test "unreached endpoint has no row" scenario move {
+                    given Account "A" { code = "A"; cash = 20 }
+                    given Account "B" { code = "B"; cash = 0 }
+                    request { origin = {code = "A"}; dest = {code = "B"}; third = {code = "C"}; transfer = {amount = 4} }
+                    expect accepted;
+                    expect Account "A".cash == 16;
+                    expect Account "B".cash == 4;
+                }
+                test "both recipients select one position" scenario move {
+                    given Account "A" { code = "A"; cash = 20 }
+                    given Account "B" { code = "B"; cash = 3 }
+                    request { origin = {code = "A"}; dest = {code = "B"}; third = {code = "B"}; transfer = {amount = 6} }
+                    expect accepted;
+                    expect Account "A".cash == 13;
+                    expect Account "B".cash == 10;
+                }
+                """);
+        assertEquals(results.toString(), List.of("pass", "pass"), List.copyOf(results.values()));
+    }
+
     @Test public void skippingAllTransfersIsConserved() throws Throwable {
         var results = runMove("""
                 if (transfer.amount > 0) {

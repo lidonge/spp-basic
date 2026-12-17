@@ -1,5 +1,6 @@
 package com.servpp.generator.openapi;
 
+import java.util.regex.Pattern;
 import com.servpp.generator.GeneratorUtil;
 import java.nio.file.Files;
 import org.junit.Rule;
@@ -61,9 +62,9 @@ public class QuantumTakeRoleGenerationTest {
         for (String service : new String[]{"Pay", "RefundPayment"}) {
             var generated = Files.readString(java.resolve("generated/wallets/service/Simple" + service + ".java"));
             assertTrue(generated, generated.contains("return List.of(\"Wallet.funds\");"));
-            assertEquals(2, generated.split("\\$q\\.exists\\(\"Wallet\", ", -1).length - 1);
-            assertTrue(generated, generated.contains("$qa0_funds = \"Wallet.funds\"; "));
-            assertTrue(generated, generated.contains("$qa1_funds = \"Wallet.funds\"; "));
+            assertEquals(2, generated.split(Pattern.quote("false, new String[]{\"Wallet.funds\"}"), -1).length - 1);
+            assertTrue(generated, generated.contains("$qc0_funds = $q.selectPlay("));
+            assertTrue(generated, generated.contains("$qc1_funds = $q.selectPlay("));
             assertTrue(generated, generated.contains("\"movement\""));
         }
         var pay = Files.readString(java.resolve("generated/wallets/service/SimplePay.java"));

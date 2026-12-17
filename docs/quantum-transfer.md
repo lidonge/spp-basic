@@ -66,6 +66,11 @@ remain distinct positions. Endpoints can also be elements bound by a participant
 collection loop. An explicit APP conservation selection must include the field
 of each endpoint. A shared field is listed once.
 
+For a scalar played endpoint, native code defers a missing-player error until
+a transfer needs that position. A false guard can therefore skip an absent
+player. Two roles pointing at the same attribute and key share one before-value.
+The ledger records their combined delta once and both views receive the result.
+
 A transfer inside a for-each moves the amount for each element. Both endpoints
 may be elements of two collections of one player (for example two roles over the
 same stored position), or of one player collection. Each element is a distinct

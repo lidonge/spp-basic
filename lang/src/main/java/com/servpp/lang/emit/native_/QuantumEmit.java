@@ -317,7 +317,7 @@ public final class QuantumEmit {
                 if (seen.argument() == position.argument() && seen.property().equals(position.property())) return null;
             positions.add(position);
         }
-        boolean dynamic = aggregate || positions.stream().anyMatch(Position::member);
+        boolean dynamic = aggregate || positions.stream().anyMatch(p -> p.member() || p.endpoints() != null);
         for (String operand : operands)
             if (dynamic ? !knownLeaf(positions, operand) : endpointOf(positions, operand) == null) return null;
         for (var transfer : transfers)
@@ -813,7 +813,7 @@ public final class QuantumEmit {
         if (plan.aggregate()) java.append("        $q.aggregate();\n");
         java.util.Map<Integer, List<Position>> byArgument = new java.util.LinkedHashMap<>();
         for (var position : plan.positions()) byArgument.computeIfAbsent(position.argument(), k -> new ArrayList<>()).add(position);
-        if (plan.positions().stream().anyMatch(p -> p.member() && p.endpoints() != null && p.endpoints().size() > 1)) {
+        if (plan.positions().stream().anyMatch(p -> p.endpoints() != null && (!p.member() || p.endpoints().size() > 1))) {
             // Every performer the call can reach is tested (row-locked) in one order, whatever the loop visits first.
             for (var entry : byArgument.entrySet()) {
                 var first = entry.getValue().get(0);
@@ -865,13 +865,15 @@ public final class QuantumEmit {
                 String attribute = "\"" + owned.attributeId() + "\"", identity;
                 if (position.endpoints() != null) {
                     String chosen = "$qc" + entry.getKey() + "_" + position.property();
-                    java.append("{ final ").append(CALL).append(".Chosen ").append(chosen).append(" = $q.play(\"")
+                    java.append("{ final ").append(CALL).append(".Chosen ").append(chosen).append(" = $q.selectPlay(\"")
                             .append(position.attributeId()).append("\", ").append(position.member() && position.endpoints().size() == 1)
                             .append(", new String[]{").append(position.endpoints().stream().map(e -> "\"" + e.attributeId() + "\"")
                                     .collect(Collectors.joining(", "))).append("}, new String[]{");
                     for (int e = 0; e < position.endpoints().size(); e++)
                         java.append(e == 0 ? "" : ", ").append(playKey(position, e));
-                    java.append("});\n").append(indent).append("  ");
+                    java.append("});\n").append(indent).append("  if (").append(chosen).append(" == null) $q.missingPlay(")
+                            .append(owned.variable()).append(", \"").append(owned.property()).append("\", \"")
+                            .append(position.attributeId()).append("\"); else ");
                     attribute = chosen + ".attributeId()";
                     identity = chosen + ".objectId()";
                     close = close + " }";
