@@ -41,6 +41,10 @@ final class QuantumRepositoryFacts {
             // Ordinary insert establishes a zero ledger fact when the entrance omits it.
             if (number == null) number = BigDecimal.ZERO;
             if (!(number instanceof Number)) throw new IllegalStateException("QUANTUM_INITIAL_VALUE_REQUIRED");
+            if (com.servpp.service.runtime.TestFixtureContext.isActive()) {
+                ledger.replaceFixtureValue(type + "." + property, id, new BigDecimal(number.toString()));
+                continue;
+            }
             if (new BigDecimal(number.toString()).signum() == 0) {
                 if (openingTasks == null) ledger.initializeZeroValueIfAbsent(type + "." + property, id);
                 else openingTasks.enqueue(type, id, type + "." + property);

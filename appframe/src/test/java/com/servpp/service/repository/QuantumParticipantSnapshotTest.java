@@ -29,6 +29,32 @@ public class QuantumParticipantSnapshotTest {
         public Account getCurrent() { return current; }
         public void setCurrent(Account v) { current=v; }
     }
+    @Test public void laterNativeGivenReplacesQuantumValueForSameKey() throws Exception {
+        var p = new Properties();
+        p.setProperty("tables", "ACCOUNTS");
+        p.setProperty("table.ACCOUNTS.businessType", "Account");
+        p.setProperty("table.ACCOUNTS.primaryKeys", "code");
+        p.setProperty("table.ACCOUNTS.columns", "code");
+        p.setProperty("table.ACCOUNTS.column.code.type", "VARCHAR");
+        var ds = new DriverManagerJdbcDataSource("org.h2.Driver",
+                "jdbc:h2:mem:given_replace_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null);
+        var ledger = new JdbcQuantumJournalStore(ds);
+        var store = new JdbcObjectSnapshotStore(ds, ParticipantSnapshotJson::encode);
+        var facts = new QuantumRepositoryFacts(new ObjectMapper(), ledger,
+                TestRepository.tables(AppDdlCatalog.fromProperties(p))::get, List.of("Account.balance"), store);
+        var account = new Account(); account.code = "A"; account.balance = BigDecimal.TEN;
+        com.servpp.service.jdbc.JdbcTransactionScope.execute(ds, connection -> {
+            com.servpp.service.runtime.TestFixtureContext.execute(() -> facts.initialize("Account", "A", account));
+            return null;
+        });
+        account.balance = BigDecimal.ZERO;
+        com.servpp.service.jdbc.JdbcTransactionScope.execute(ds, connection -> {
+            com.servpp.service.runtime.TestFixtureContext.execute(() -> facts.initialize("Account", "A", account));
+            return null;
+        });
+        assertEquals(0, BigDecimal.ZERO.compareTo(ledger.findCurrentValue("Account.balance", "A").orElseThrow()));
+    }
+
     @Test public void externalAccountReadDoesNotRequireOrCreateALedgerPosition() throws Exception {
         var mapping = new Properties();
         mapping.setProperty("tables", "ACCOUNTS");

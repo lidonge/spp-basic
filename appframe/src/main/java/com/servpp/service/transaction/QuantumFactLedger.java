@@ -31,6 +31,11 @@ public interface QuantumFactLedger {
     /** Opens a quantum at its initial value. */
     void insertInitialValue(String attributeId, String objectId, BigDecimal initialValue);
 
+    /** Replace a native test fixture's value under the currently enlisted resource transaction. */
+    default void replaceFixtureValue(String attributeId, String objectId, BigDecimal value) {
+        throw new UnsupportedOperationException("QUANTUM_FIXTURE_REPLACEMENT_UNSUPPORTED");
+    }
+
     /** The database this ledger lives in, or null for a ledger that is not a database of this process. */
     DataSource getDataSource();
 }

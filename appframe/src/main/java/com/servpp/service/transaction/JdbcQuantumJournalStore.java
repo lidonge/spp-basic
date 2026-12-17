@@ -555,6 +555,15 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         provisionMissingValue(attributeId, objectId, currentValue);
     }
 
+    @Override public void replaceFixtureValue(String attributeId, String objectId, BigDecimal value) {
+        if (!com.servpp.service.runtime.TestFixtureContext.isActive())
+            throw new IllegalStateException("TEST_FIXTURE_CONTEXT_REQUIRED");
+        Connection connection = JdbcTransactionScope.currentConnection(dataSource)
+                .orElseThrow(() -> new IllegalStateException("QUANTUM_PROVISION_RESOURCE_NOT_ENLISTED"));
+        try { upsertValue(connection, null, null, "fixture", attributeId, objectId, value); }
+        catch (SQLException failure) { throw new IllegalStateException("QUANTUM_FIXTURE_REPLACEMENT_FAILED", failure); }
+    }
+
     /** A zero fact establishes an address; it transfers no quantity between participants. */
     public void initializeZeroValueIfAbsent(String attributeId, String objectId) {
         try { provisionMissingValue(attributeId, objectId, BigDecimal.ZERO); }

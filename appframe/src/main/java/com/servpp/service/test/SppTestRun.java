@@ -178,7 +178,8 @@ public final class SppTestRun implements AutoCloseable {
                             ((JdbcObjectRepository) repository).getStore().getDataSource(), connection -> {
                                 DeclaredTransactionContext.execute(TransactionMode.AT, () ->
                                         com.servpp.service.runtime.DatabaseInitializationContext.execute(() ->
-                                                found.write().accept(repository, value)));
+                                                com.servpp.service.runtime.TestFixtureContext.execute(() ->
+                                                        found.write().accept(repository, value))));
                                 return null;
                             });
                 } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }

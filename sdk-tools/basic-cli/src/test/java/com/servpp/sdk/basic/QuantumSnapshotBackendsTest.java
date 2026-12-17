@@ -207,6 +207,30 @@ public class QuantumSnapshotBackendsTest {
         assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
     }
 
+    @Test public void laterGivenInSameSpptestReplacesQuantumValue() throws Throwable {
+        Path source = temporary.newFolder("later-given").toPath();
+        Path fixture = Path.of("src", "test", "resources", "quantum-snapshot");
+        for (String name : List.of("snap.spp", "snap.app", "snap.phy"))
+            Files.copy(fixture.resolve(name), source.resolve(name));
+        Path suite = Files.writeString(source.resolve("later.spptest"), """
+                domain snap;
+                application snapApp;
+                test "later given wins" scenario splitHalves {
+                    given Account "A" { code = "A"; cash = 100; hold = 0 }
+                    given Account "A" { code = "A"; cash = 40; hold = 0 }
+                    given Account "B" { code = "B"; cash = 0; hold = 0 }
+                    given Account "C" { code = "C"; cash = 0; hold = 0 }
+                    request { origin = { code = "A" }; dest = { code = "B" }; third = { code = "C" }; transfer = { amount = 0 } }
+                    expect accepted;
+                    expect Account "A".cash == 0;
+                    expect Account "B".cash == 20;
+                    expect Account "C".cash == 20;
+                }
+                """);
+        var results = runNativeSuite(source, suite, "testing");
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
     @Test public void nativeBackendReadsTheSnapshot() throws Throwable {
         var source = Path.of("src", "test", "resources", "quantum-snapshot").toAbsolutePath();
         var results = runNativeSuite(source, source.resolve("snap.spptest"), "testing");
