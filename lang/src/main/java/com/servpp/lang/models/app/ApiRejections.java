@@ -61,8 +61,13 @@ public final class ApiRejections {
     }
 
     private void literal(String quoted) {
-        if (quoted != null && quoted.startsWith("\"") && quoted.endsWith("\""))
-            codes.add(quoted.substring(1, quoted.length() - 1).translateEscapes());
+        if (quoted == null || quoted.length() < 2 || !quoted.startsWith("\"") || !quoted.endsWith("\"")) return;
+        String value = quoted.substring(1, quoted.length() - 1);
+        try {
+            codes.add(value.translateEscapes());
+        } catch (IllegalArgumentException unsupportedEscape) {
+            codes.add(value);
+        }
     }
 
     private void checks(List<IJavaStatement> statements) {

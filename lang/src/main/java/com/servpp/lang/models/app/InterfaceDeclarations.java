@@ -63,7 +63,8 @@ public final class InterfaceDeclarations {
         AnnotationDefine parameter = find(service, PARAMETER);
         AnnotationDefine payload = find(service, PAYLOAD);
         String method = parameter == null ? null : parameter.getParameters().get("method");
-        if (parameter == null && payload == null) return null;
+        if (payload == null && method == null && (parameter == null || parameter.getParameters().get("path") == null))
+            return null;
         return new Operation(method == null ? null : method.toUpperCase(),
                 parameter == null ? null : parameter.getParameters().get("path"),
                 payload == null ? List.of() : parseRequest(payload.getParameters().get("request")),

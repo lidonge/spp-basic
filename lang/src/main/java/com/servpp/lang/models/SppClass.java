@@ -170,6 +170,7 @@ public class SppClass extends SppCompilationUnit implements INamedObject {
     public void copyFrom(SppCompilationUnit sppCompilationUnit) {
         super.copyFrom(sppCompilationUnit);
         SppClass cls = (SppClass) sppCompilationUnit;
+        documentation = cls.getDocumentation();
         retireCondition = cls.retireCondition;
         systemBuiltin = cls.systemBuiltin;
         storageOwnershipResolved = cls.storageOwnershipResolved;

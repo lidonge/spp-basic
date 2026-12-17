@@ -1306,7 +1306,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         if (declared != null) for (String query : declared.queryNames())
             operation.addParametersItem(new Parameter().name(query).in("query").required(false)
                     .schema(new Schema<>().type("string")));
-        ApiRejections.responses(sppService, rejectionStatuses, rejectionFallback).forEach((status, codes) -> {
+        // Native InterfaceCatalog.statusOf defaults to 400, unlike inferred resource routes.
+        int fallback = rejectionFallback == null ? 400 : rejectionFallback;
+        ApiRejections.responses(sppService, rejectionStatuses, fallback).forEach((status, codes) -> {
             var response = new ApiResponse().description(codes.isEmpty() ? "Business rejection" : String.join(", ", codes))
                     .content(new Content().addMediaType("application/problem+json",
                             new MediaType().schema(new Schema<>().type("object")
