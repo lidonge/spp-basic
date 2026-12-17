@@ -734,7 +734,13 @@ names. Lookups can supply prerequisites for a create. When the scenario inserts
 a participant without updating the existing primary participant, the first
 inserted participant becomes the resource for the collection POST.
 
-Resource names are plural, kebab-case model names. APP primary key fields form
+Spring and Nest use kebab-case model names and inflect the last word. A final
+`s` stays unchanged (`BillingTerms` becomes `billing-terms`), except that
+`ss` and `us` take `es` and `analysis`, `basis` and `crisis` change
+`is` to `es`. A consonant plus `y` changes to `ies`, endings `x`,
+`z`, `ch` and `sh` take `es`, and other names take `s`. Use APP
+`@parameter(path="...")` for irregular names or to pin a previous spelling.
+Declared paths have priority over inferred routes. APP primary key fields form
 the path in declared order, including composite keys. A read-only scenario or
 query entry uses GET and takes other inputs as query parameters. A mutation of
 an existing resource uses POST followed by its key and the kebab-case scenario

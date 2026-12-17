@@ -102,6 +102,7 @@ final class TsNestEmitter {
         if (multiple) write("src/repository.ts", database.append("}\n").toString());
         writeApplication(parts);
         var paths = new ResourceRoutes.Paths();
+        paths.preferDeclared(ordered.values());
         int testCount = 0;
         int scenarioCount = 0;
         var testControllers = new StringBuilder();

@@ -156,6 +156,7 @@ final class SpringProjectEmitter {
     // Collection mode exercises the real lowering paths but never publishes output.
     void emit(SppProject project, Path tests, Map<String, Object> report) throws IOException, CompilationException {
         var domains = new TreeMap<>(project.getSppDomainMap());
+        resourcePaths.preferDeclared(domains.values());
         findUnitServices(tests);
         var datasources = new HashSet<List<String>>();
         for (var domain : domains.values()) {

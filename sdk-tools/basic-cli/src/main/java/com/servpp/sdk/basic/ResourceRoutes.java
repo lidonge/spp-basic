@@ -224,14 +224,39 @@ final class ResourceRoutes {
                 .replaceAll("([a-z0-9])([A-Z])", "$1-$2").replace('_', '-').toLowerCase(Locale.ROOT);
     }
 
-    private static String collection(String name) {
+    static String collection(String name) {
         String word = kebab(name);
+        // Inflect only the last word. Preserve plural nouns such as Terms and Limits.
+        String noun = word.substring(word.lastIndexOf('-') + 1);
+        if (noun.equals("analysis") || noun.equals("basis") || noun.equals("crisis"))
+            return word.substring(0, word.length() - 2) + "es";
+        if (noun.endsWith("s") && !noun.endsWith("ss") && !noun.endsWith("us")) return word;
         if (word.matches(".*[^aeiou]y$")) return word.substring(0, word.length() - 1) + "ies";
         return word + (word.matches(".*(s|x|z|ch|sh)$") ? "es" : "s");
     }
 
     static final class Paths {
         private final Set<String> resourcePaths = new HashSet<>();
+        private final Set<String> explicit = new HashSet<>();
+
+        // Protect APP routes even when the convention-based controller is emitted first.
+        void preferDeclared(Collection<SppDomain> domains) {
+            for (var domain : domains) {
+                var web = domain.getRuleBlock().getWebServiceNames();
+                for (var unit : domain.getMapsOfClass().values()) {
+                    if (!(unit instanceof SppScenario scenario) || !web.contains(scenario.getFuncName())) continue;
+                    var operation = InterfaceDeclarations.operation(scenario);
+                    if (operation == null || operation.path() == null) continue;
+                    String path = "/" + domain.getName() + "/" + operation.path();
+                    if (operation.method() != null) explicit.add(resourceRouteKey(operation.method(), path));
+                    else if (operation.hasRequestMapping()) explicit.add(resourceRouteKey("PUT", path));
+                    else {
+                        explicit.add(resourceRouteKey("GET", path));
+                        explicit.add(resourceRouteKey("POST", path));
+                    }
+                }
+            }
+        }
 
         private static String resourceRouteKey(String method, String path) {
             return method + " " + path.replaceAll("\\{[^}]+}", "{}");
@@ -244,7 +269,8 @@ final class ResourceRoutes {
 
         String resourcePath(String method, String path, String operation, String domain) throws CompilationException {
             for (String candidate : List.of(path, path + "/" + operation, "/" + domain + path + "/" + operation)) {
-                if (resourcePaths.add(resourceRouteKey(method, candidate))) return candidate;
+                String key = resourceRouteKey(method, candidate);
+                if (!explicit.contains(key) && resourcePaths.add(key)) return candidate;
             }
             throw unsupported("duplicate REST route for " + domain + "." + operation + " (" + method + " " + path + ")");
         }
