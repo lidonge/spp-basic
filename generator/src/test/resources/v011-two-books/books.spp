@@ -89,12 +89,6 @@ Role MatchReport short report {
 Role CancelTicket short ticket { String(64) cancelled; decimal(30,10) open; }
 
 quantum update recordBuy(OrderRequest, TraderContract, PayPosition, ReceivePosition, MarketAccount) {
-    BookQueue level = market.bids[price == request.price].first;
-    if (level == null) {
-        level = new BookQueue();
-        level.price = request.price;
-        market.bids = market.bids + level;
-    }
     QueueItem item = new QueueItem();
     item.side = OrderSide.BUY;
     item.orderId = request.orderId;
@@ -105,19 +99,24 @@ quantum update recordBuy(OrderRequest, TraderContract, PayPosition, ReceivePosit
     item.receive = receive;
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
-    level.items += item;
     market.fresh += item;
     pay.balance -> market.cash : request.quantity * request.price;
     item.qty -> item.claim : request.quantity;
 }
 
-quantum update recordSell(OrderRequest, TraderContract, PayPosition, ReceivePosition, MarketAccount) {
-    BookQueue level = market.asks[price == request.price].first;
+// The quantum update attaches the new endpoint to fresh. Index that same item by price before committing.
+atomic calculate finishRecordBuy(OrderRequest, MarketAccount) {
+    QueueItem item = market.fresh.last;
+    BookQueue level = market.bids[price == request.price].first;
     if (level == null) {
         level = new BookQueue();
         level.price = request.price;
-        market.asks += level;
+        market.bids += level;
     }
+    level.items += item;
+}
+
+quantum update recordSell(OrderRequest, TraderContract, PayPosition, ReceivePosition, MarketAccount) {
     QueueItem item = new QueueItem();
     item.side = OrderSide.SELL;
     item.orderId = request.orderId;
@@ -128,10 +127,20 @@ quantum update recordSell(OrderRequest, TraderContract, PayPosition, ReceivePosi
     item.receive = receive;
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
-    level.items += item;
     market.fresh += item;
     pay.balance -> item.qty : request.quantity;
     market.cash -> item.claim : request.quantity * request.price;
+}
+
+atomic calculate finishRecordSell(OrderRequest, MarketAccount) {
+    QueueItem item = market.fresh.last;
+    BookQueue level = market.asks[price == request.price].first;
+    if (level == null) {
+        level = new BookQueue();
+        level.price = request.price;
+        market.asks += level;
+    }
+    level.items += item;
 }
 
 // Matching (A-536): computed first, on the positions as they stand; the round's transaction only moves them. The plan
@@ -213,13 +222,21 @@ quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
     if (item.side == OrderSide.BUY) {
         item.claim -> item.qty : ticket.open;
         market.cash -> item.pay.balance : ticket.open * level.price;
-        level.items = level.items - item;
     } else {
         item.qty -> item.pay.balance : ticket.open;
         item.claim -> market.cash : ticket.open * level.price;
-        level.items -= item;
     }
-    ticket.cancelled = item.orderId;
+}
+
+atomic calculate finishCancel(CancelRequest, MarketAccount, CancelTicket) {
+    BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price == cancellation.price].first;
+    if (level != null) {
+        QueueItem item = level.items[orderId == cancellation.orderId].first;
+        if (item != null) {
+            level.items -= item;
+        }
+    }
+    ticket.cancelled = cancellation.orderId;
 }
 
 atomic check verifyFull(MatchReport) {
@@ -257,6 +274,7 @@ Scenario fillOrKill(OrderRequest, TraderContract, PayPosition, ReceivePosition,
     transaction {
         verifyFull(report), breakTransaction;
         recordBuy(request, rates, pay, receive, market) bounds { pay.balance: [null, null]; };
+        finishRecordBuy(request, market);
     }
     matchBooks(config, market, report);
     killShort(request, report);
