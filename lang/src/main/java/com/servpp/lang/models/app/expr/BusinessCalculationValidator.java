@@ -114,8 +114,10 @@ public final class BusinessCalculationValidator {
             error("Business implementation bodies are only allowed for calculate/check services.");
         }
 
-        if (service.isDeclaredQuantumService() && service.getServiceType() == IConstance.ServiceType.update)
+        if (service.isDeclaredQuantumService() && service.getServiceType() == IConstance.ServiceType.update) {
             quantumUpdateStatements(service.getDeclaredJavaStatements());
+            amountsReadingTransferredPositions(service.getDeclaredJavaStatements());
+        }
         scopes.push(new HashMap<>());
         statements(service.getDeclaredJavaStatements());
         scopes.pop();
@@ -1299,6 +1301,64 @@ public final class BusinessCalculationValidator {
         quantumEndpointRoots(body, endpointRoots);
         Set<String> locals = new HashSet<>(), created = new HashSet<>();
         quantumUpdateStatements(body, endpointRoots, locals, created);
+    }
+
+    /**
+     * A-536: quantum transfers may run in any order, so an amount that reads a position the same update transfers
+     * decides the amount from a balance. Warn: compute the amount before the transaction.
+     */
+    private void amountsReadingTransferredPositions(List<IJavaStatement> body) {
+        if (migrationWarnings == null) return;
+        List<QuantumTransferStatement> transfers = new ArrayList<>();
+        quantumTransfers(body, transfers);
+        Set<String> moved = new HashSet<>();
+        for (var transfer : transfers) {
+            moved.add(transfer.source().getValue());
+            moved.add(transfer.destination().getValue());
+        }
+        for (var transfer : transfers) {
+            Set<String> reads = new LinkedHashSet<>();
+            amountReads(transfer.amount(), reads);
+            reads.retainAll(moved);
+            if (reads.isEmpty()) continue;
+            String location = transfer.sourceLocation() == null ? service.getFuncName() : transfer.sourceLocation();
+            migrationWarnings.add(location + " [QUANTUM_AMOUNT_READS_POSITION] " + service.getFuncName() + ": the amount of "
+                    + transfer.source().getValue() + " -> " + transfer.destination().getValue() + " reads "
+                    + String.join(", ", reads) + ", which this update also transfers. Compute the amount before the transaction."
+                    + " Run spp-basic explain QUANTUM_AMOUNT_READS_POSITION.");
+        }
+    }
+
+    private static void quantumTransfers(List<IJavaStatement> statements, List<QuantumTransferStatement> out) {
+        for (IJavaStatement statement : statements) {
+            if (statement instanceof QuantumTransferStatement transfer) out.add(transfer);
+            else if (statement instanceof CalculationControl control) quantumTransfers(control.children(), out);
+            else if (statement instanceof CalculationRule rule) {
+                quantumTransfers(rule.getWhenTrue(), out);
+                quantumTransfers(rule.getWhenFalse(), out);
+            }
+        }
+    }
+
+    private static void amountReads(IExpression expression, Set<String> out) {
+        switch (expression) {
+            case null -> { }
+            case Reference reference -> out.add(reference.getValue());
+            case ConditionalExpression choice -> {
+                amountReads(choice.getCondition(), out);
+                amountReads(choice.getWhenTrue(), out);
+                amountReads(choice.getWhenFalse(), out);
+            }
+            case CalculationFunction function -> {
+                if (function.qualifiedReference != null) out.add(function.qualifiedReference.getValue());
+                function.getArguments().forEach(argument -> amountReads(argument, out));
+            }
+            case IOperationExpression operation -> {
+                amountReads(operation.getLeft(), out);
+                amountReads(operation.getRight(), out);
+            }
+            default -> { }
+        }
     }
 
     private static void quantumEndpointRoots(List<IJavaStatement> statements, Set<String> roots) {

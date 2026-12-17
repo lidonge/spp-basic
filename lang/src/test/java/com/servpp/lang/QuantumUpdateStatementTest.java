@@ -62,6 +62,21 @@ public class QuantumUpdateStatementTest {
         }
     }
 
+    /** A-536: an amount that reads a position the same update transfers decides the amount from a balance. */
+    @Test public void warnsWhenAnAmountReadsAPositionTheUpdateTransfers() throws Exception {
+        var domain = compile("""
+                quantum update release(Account a, Account b, Hold h) {
+                    a.hold -> a.cash : a.hold;
+                    h.reserved -> b.cash : h.amount;
+                }
+                """);
+        assertTrue(domain.validateBusinessCalculations().toString(), domain.validateBusinessCalculations().isEmpty());
+        var warnings = domain.migrationWarnings();
+        assertEquals(warnings.toString(), 1, warnings.stream().filter(w -> w.contains("[QUANTUM_AMOUNT_READS_POSITION]")).count());
+        assertTrue(warnings.toString(), warnings.stream().anyMatch(w -> w.contains("a.hold -> a.cash reads a.hold")
+                && w.contains("Compute the amount before the transaction")));
+    }
+
     private SppDomain compile(String source) throws Exception {
         var folder = temporary.newFolder().toPath();
         var spp = Files.writeString(folder.resolve("qstmt.spp"), MODEL + source);
