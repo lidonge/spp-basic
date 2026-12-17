@@ -114,6 +114,8 @@ public final class BusinessCalculationValidator {
             error("Business implementation bodies are only allowed for calculate/check services.");
         }
 
+        if (service.isDeclaredQuantumService() && service.getServiceType() == IConstance.ServiceType.update)
+            quantumUpdateStatements(service.getDeclaredJavaStatements());
         scopes.push(new HashMap<>());
         statements(service.getDeclaredJavaStatements());
         scopes.pop();
@@ -1286,9 +1288,117 @@ public final class BusinessCalculationValidator {
         }
         return Kind.NUMBER;
     }
+    /**
+     * A-534: a quantum update holds only transfers, the control flow that selects them (for-each, if, switch,
+     * break, continue, picks), block-local variables, and new rows that are themselves transfer endpoints (with the
+     * facts that initialise such a row and the append that attaches it). Every other statement is
+     * {@code QUANTUM_UPDATE_STATEMENT}.
+     */
+    private void quantumUpdateStatements(List<IJavaStatement> body) {
+        Set<String> endpointRoots = new HashSet<>();
+        quantumEndpointRoots(body, endpointRoots);
+        Set<String> locals = new HashSet<>(), created = new HashSet<>();
+        quantumUpdateStatements(body, endpointRoots, locals, created);
+    }
+
+    private static void quantumEndpointRoots(List<IJavaStatement> statements, Set<String> roots) {
+        for (IJavaStatement statement : statements) {
+            if (statement instanceof QuantumTransferStatement transfer) {
+                roots.add(transfer.source().getValue().split("\\.")[0]);
+                roots.add(transfer.destination().getValue().split("\\.")[0]);
+            } else if (statement instanceof CalculationControl control) {
+                quantumEndpointRoots(control.children(), roots);
+            } else if (statement instanceof CalculationRule rule) {
+                quantumEndpointRoots(rule.getWhenTrue(), roots);
+                quantumEndpointRoots(rule.getWhenFalse(), roots);
+            }
+        }
+    }
+
+    private void quantumUpdateStatements(List<IJavaStatement> statements, Set<String> endpointRoots,
+                                         Set<String> locals, Set<String> created) {
+        for (IJavaStatement statement : statements) {
+            switch (statement) {
+                case QuantumTransferStatement ignored -> { }
+                case RequireStatement ignored -> { }
+                case CalculationRule rule -> {
+                    quantumUpdateStatements(rule.getWhenTrue(), endpointRoots, locals, created);
+                    quantumUpdateStatements(rule.getWhenFalse(), endpointRoots, locals, created);
+                }
+                case CalculationServiceCall call -> quantumStatement(call.sourceLocation, "the call " + call.name);
+                case CalculationControl control -> {
+                    if (control.kind == CalculationControl.Kind.BLOCK && control.appendTarget != null) {
+                        quantumStatement(control.sourceLocation, control.appendTarget + " += {...} appends a row that is not a transfer endpoint");
+                        continue;
+                    }
+                    if (control.local != null) {
+                        locals.add(control.local.getName());
+                        if (control.kind == CalculationControl.Kind.LOCAL && control.condition instanceof ParticipantConstruction construction
+                                && !construction.isCollection()) {
+                            if (endpointRoots.contains(control.local.getName())) created.add(control.local.getName());
+                            else quantumStatement(control.sourceLocation, "new " + construction.getReturnType().getName()
+                                    + " creates a row that is not a transfer endpoint");
+                        }
+                    }
+                    quantumUpdateStatements(control.children(), endpointRoots, locals, created);
+                }
+                case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation assign
+                        && operation.getLeft() instanceof Reference target -> {
+                    String path = target.getValue(), root = path.split("\\.")[0];
+                    String location = operation instanceof AssignExpression source ? source.sourceLocation : null;
+                    if (!path.contains(".") && locals.contains(root)) continue;           // a block-local variable
+                    if (path.contains(".") && created.contains(root)) continue;           // facts of a new endpoint row
+                    if ("+".equals(assign.getAssocOperation()) && operation.getRight() instanceof Reference element
+                            && !element.getValue().contains(".") && created.contains(element.getValue())) continue; // attach it
+                    quantumStatement(location, "the assignment to " + path + " writes a fact that is not a transfer");
+                }
+                default -> quantumStatement(null, "a statement that is not a transfer");
+            }
+        }
+    }
+
+    /** A member of an APP push group (a QService-hosted matcher round): A-534 is pending the owner for these, so a warning. */
+    private boolean hostedPushGroupMember() {
+        var domain = service.getDeclaringDomain();
+        return domain != null && domain.getRuleBlock() != null && domain.getRuleBlock().getPushGroups().stream()
+                .anyMatch(group -> group.services().contains(service.getFuncName()));
+    }
+
+    private int detected = -1;
+
+    /**
+     * A-534: whether the quantum update holds statements other than transfers and is accepted only through the
+     * migration warning (an APP push group member, or spp.rule.QUANTUM_UPDATE_STATEMENT=warning). Such a body keeps
+     * its legacy semantics (running reads) until it is migrated.
+     */
+    public static boolean legacyQuantumBody(SppService service) {
+        if (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update
+                || service.getDeclaredJavaStatements() == null) return false;
+        var probe = new BusinessCalculationValidator(service);
+        if (!probe.hostedPushGroupMember() && !"warning".equals(System.getProperty("spp.rule.QUANTUM_UPDATE_STATEMENT")))
+            return false;
+        probe.detected = 0;
+        probe.quantumUpdateStatements(service.getDeclaredJavaStatements());
+        return probe.detected > 0;
+    }
+
+    private void quantumStatement(String location, String what) {
+        if (detected >= 0) { detected++; return; }
+        if (hostedPushGroupMember()) {
+            if (migrationWarnings != null) migrationWarnings.add((location == null ? service.getFuncName() : location)
+                    + " [QUANTUM_UPDATE_STATEMENT] " + service.getFuncName() + ": " + what + " (push group member: still accepted"
+                    + " until the hosted matcher is migrated; see docs/quantum-transfer.md).");
+            return;
+        }
+        rule("QUANTUM_UPDATE_STATEMENT", location == null ? service.getFuncName() : location, service.getFuncName() + ": " + what
+                + ". A quantum update holds only transfers, the control flow that selects them, block-local variables and new rows"
+                + " that are transfer endpoints. Move it before the update (a calculate the scenario calls first) or after it"
+                + " (a calculate or update after the quantum update). Run spp-basic explain QUANTUM_UPDATE_STATEMENT.");
+    }
+
     private void rule(String rule, String location, String message) {
         String diagnostic = location + " [" + rule + "] " + message;
-        if ((rule.equals("require-enum") || rule.equals("P0-a"))
+        if ((rule.equals("require-enum") || rule.equals("P0-a") || rule.equals("QUANTUM_UPDATE_STATEMENT"))
                 && "warning".equals(System.getProperty("spp.rule." + rule))) {
             if (migrationWarnings != null) migrationWarnings.add(diagnostic);
         } else {

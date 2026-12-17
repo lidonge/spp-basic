@@ -14250,6 +14250,37 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
     }
 
     @Test
+    public void everyReadInsideAQuantumUpdateSeesTheSnapshot() throws Exception {
+        // A-534: conditions and block-local initialisers read the balance held when the update started, not the
+        // running value an earlier transfer of the same update produced.
+        var domain = compileDomain("""
+                domain cashflow;
+                Role CashSource { quantum decimal(15,2) balance; }
+                Role CashTarget { quantum decimal(15,2) balance; }
+                quantum update moveCash(CashSource, CashTarget) {
+                    CashSource.balance -> CashTarget.balance : 1;
+                    decimal(15,2) seen = CashSource.balance;
+                    if (CashSource.balance > 10) { CashSource.balance -> CashTarget.balance : 2; }
+                }
+                """, """
+                domain cashflow;
+                quantumStore ledger { attribute CashSource.balance; attribute CashTarget.balance; }
+                scope { local { quantum resource(funds, CashSource.balance, CashTarget.balance) moveCash; } }
+                """);
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var service = (SppService) domain.getSppClass("MoveCash");
+        domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("CashSource")).getField("balance"));
+        domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("CashTarget")).getField("balance"));
+        String body = service.getPhysicalJavaStatements().stream().map(statement -> statement.getJavaStatement())
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertTrue(body, body.contains("$sppLocal_seen = com.servpp.service.numeric.ExactNumbers.specification(($qb0_balance)"));
+        assertTrue(body, body.contains("(($qb0_balance)).compareTo("));
+        // the movement itself still reads and writes the running balance
+        assertTrue(body, body.contains("CashSource.getBalance()"));
+    }
+
+    @Test
     public void balanceDependentMathPreservesTheLiteralRootOnTheWire() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;

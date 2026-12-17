@@ -31,7 +31,7 @@ public class ArraySemanticsTest {
         for (String source : List.of("group.items", "-group.items", "group.items[key >= 0]")) {
             for (String mutation : List.of("group.items += item;", "group.items -= item;",
                     "group.items = group.items + item;", "group.items = group.items - item;")) {
-                rejects("quantum update work(Group group) { for (Item item : " + source + ") { " + mutation + " } }",
+                rejects("atomic calculate work(Group group) { for (Item item : " + source + ") { " + mutation + " } }",
                         "ARRAY_MODIFIED_DURING_ITERATION");
             }
         }
@@ -39,7 +39,7 @@ public class ArraySemanticsTest {
 
     @Test public void allowsAnotherArrayToBeChangedDuringIteration() throws Exception {
         var errors = compile(MODEL + """
-                quantum update work(Group group) {
+                atomic calculate work(Group group) {
                     for (Item item : -group.items) {
                         if (item.amount == 0) { continue; }
                         group.ignored += item;

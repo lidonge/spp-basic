@@ -56,9 +56,10 @@ Anything else (strings, enums, objects, calls to calculate services, numeric ada
 `SPP_QUANTUM_AMOUNT_UNSUPPORTED` when the amount reads a quantum field. There is no silent client-side fallback.
 A transfer whose amount reads no quantum field keeps today's lowering (a constant of the request).
 
-**Snapshot rule.** Every amount expression of one command reads the balances the positions hold when the command
-starts, whatever the statement order. An earlier transfer of the same call does not change what a later one reads.
-(Chained dependent amounts are separate calls, hence separate commands.)
+**Snapshot rule.** Every read of one command (amount expressions, conditions and block-local initialisers alike)
+sees the balances the positions held when the command started, whatever the statement order. An earlier transfer of
+the same call does not change what a later statement reads; only block-local variables read their own running value
+(decision A-534). (Chained dependent amounts are separate calls, hence separate commands.)
 
 ## Wire form
 
