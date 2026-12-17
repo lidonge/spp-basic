@@ -80,26 +80,67 @@ public class QuantumUpdateStatementTest {
         }
     }
 
-    /** A-536: an amount that reads a position the same update transfers decides the amount from a balance. */
-    @Test public void warnsWhenAnAmountReadsAPositionTheUpdateTransfers() throws Exception {
-        var domain = compile("""
-                quantum update release(Account a, Account b, Hold h) {
-                    a.hold -> a.cash : a.hold;
-                    h.reserved -> b.cash : h.amount;
-                }
-                """);
-        assertTrue(domain.validateBusinessCalculations().toString(), domain.validateBusinessCalculations().isEmpty());
-        var warnings = domain.migrationWarnings();
-        assertEquals(warnings.toString(), 1, warnings.stream().filter(w -> w.contains("[QUANTUM_AMOUNT_READS_POSITION]")).count());
-        assertTrue(warnings.toString(), warnings.stream().anyMatch(w -> w.contains("a.hold -> a.cash reads a.hold")
-                && w.contains("Compute the amount before the transaction")));
+    private static final String ARGS = "(Account a, Account b, Account c, Hold h, Slip slip)";
+
+    private List<String> amountErrors(String body) throws Exception {
+        return compile("quantum update work" + ARGS + " { " + body + " }").validateBusinessCalculations().stream()
+                .filter(x -> x.contains("[QUANTUM_AMOUNT_READS_POSITION]")).toList();
     }
 
-    private SppDomain compile(String source) throws Exception {
+    /** A-546: an amount that reads a position the same update transfers is a compile error. */
+    @Test public void rejectsAnAmountThatReadsATransferredPosition() throws Exception {
+        var errors = amountErrors("a.hold -> a.cash : a.hold; h.reserved -> b.cash : h.amount;");
+        assertEquals(errors.toString(), 1, errors.size());
+        assertTrue(errors.toString(), errors.get(0).contains("a.hold -> a.cash") && errors.get(0).contains("reads a.hold")
+                && errors.get(0).contains("snapshot") && errors.get(0).contains("before `transaction {`"));
+    }
+
+    @Test public void followsBlockLocalVariables() throws Exception {
+        assertEquals(1, amountErrors("decimal(15,2) x = a.cash; a.cash -> b.cash : x;").size());
+        assertEquals(1, amountErrors("decimal(15,2) x = 0; x = a.cash * 2; a.cash -> b.cash : x;").size());
+        assertEquals(1, amountErrors("decimal(15,2) x = a.cash; decimal(15,2) y = x + 1; a.cash -> b.cash : y;").size());
+    }
+
+    @Test public void rejectsControlFlowConditionsReadingTransferredPositions() throws Exception {
+        assertEquals(1, amountErrors("if (a.cash > 5) { a.cash -> b.cash : 5; }").size());
+        assertEquals(1, amountErrors("decimal(15,2) x = a.cash; if (x > 5) { a.cash -> b.cash : 5; }").size());
+        assertEquals(1, amountErrors("while (a.cash > 5) { a.cash -> b.cash : 5; break; }").size());
+    }
+
+    @Test public void acceptsReadsThatAreNotTransferredPositionsOrAreParameters() throws Exception {
+        assertEquals(List.of(), amountErrors("a.cash -> b.cash : c.cash;"));
+        assertEquals(List.of(), amountErrors("decimal(15,2) x = c.cash; if (x > 5) { a.cash -> b.cash : x; }"));
+        assertEquals(List.of(), amountErrors("a.cash -> b.cash : slip.total; if (slip.total > 1) { a.hold -> b.hold : h.amount; }"));
+    }
+
+    /** Owner 12-17: no push-group exception. */
+    @Test public void pushGroupMembersAreCheckedToo() throws Exception {
+        var domain = compile("quantum update work" + ARGS + " { a.hold -> a.cash : a.hold; }",
+                "push group G services work; quantumStore values { attribute Account.cash; attribute Account.hold; } ");
+        assertTrue(domain.validateBusinessCalculations().toString(), domain.validateBusinessCalculations().stream()
+                .anyMatch(x -> x.contains("[QUANTUM_AMOUNT_READS_POSITION]")));
+    }
+
+    @Test public void migrationFlagKeepsAWarning() throws Exception {
+        String previous = System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning");
+        try {
+            var domain = compile("quantum update work" + ARGS + " { a.hold -> a.cash : a.hold; }");
+            assertTrue(domain.validateBusinessCalculations().toString(), domain.validateBusinessCalculations().isEmpty());
+            assertTrue(domain.migrationWarnings().stream().anyMatch(w -> w.contains("[QUANTUM_AMOUNT_READS_POSITION]")));
+        } finally {
+            if (previous == null) System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION");
+            else System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", previous);
+        }
+    }
+
+    private SppDomain compile(String source) throws Exception { return compile(source, null); }
+
+    private SppDomain compile(String source, String app) throws Exception {
         var folder = temporary.newFolder().toPath();
         var spp = Files.writeString(folder.resolve("qstmt.spp"), MODEL + source);
         var project = new SppProject();
         new SppCompiler(spp.toFile(), project).compile();
+        if (app != null) new AppCompiler(Files.writeString(folder.resolve("qstmt.app"), "domain qstmt; " + app).toFile(), project).compile();
         return project.getSppDomainMap().get("qstmt");
     }
 }

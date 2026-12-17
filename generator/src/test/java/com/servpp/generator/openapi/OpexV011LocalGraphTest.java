@@ -22,6 +22,9 @@ import static org.junit.Assert.*;
  * the funds across the positions, the market and the queue items, and a rejected step leaves the book as it was.
  */
 public class OpexV011LocalGraphTest {
+    /** A-546: this fixture is a legacy matcher whose amounts read the balances it transfers; the rule is a warning here. */
+    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
+    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     private static final String JDBC = "jdbc:h2:mem:opex_v011;DB_CLOSE_DELAY=-1";
     private static final String MODEL = "generated.opexv11.model.";
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
