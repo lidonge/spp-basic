@@ -228,3 +228,16 @@ snapshot names the signature parameter and field, for example
 `persist <participant> <operation> keys (...)` and the participant-named `snapshot(entry.field)`,
 `number(entry.field, "P")` and `compareVersion(entry.version)`. The compiler reports a retired form
 as `SPP_LEGACY_SYNTAX` with the new spelling.
+
+### Optimistic conflicts in native serial steps (A-556)
+
+The native generator retries a serial read, calculation and ordinary versioned write together after a confirmed rollback with `PERSISTENCE_VERSION_CONFLICT`. It restores the step's input and reloads the row. Earlier committed transactions stay committed. A direct serial sequence ends at its transaction. A separate nested commit, an unknown outcome, cleanup failures and other errors are outside this policy. Keep external side effects outside the retryable sequence.
+
+The default is three retries after the initial attempt. Set the domain APP budget to zero for one attempt. Exhaustion returns the technical code through the rejection path. For example, to allow one retry and expose HTTP 409, declare
+
+```app
+@optimisticRetry(retries="1") { }
+@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }
+```
+
+Spring MyBatis and TypeScript Nest reject explicit positive budgets at build time with their target-specific `TARGET_UNSUPPORTED` diagnostic. Without the annotation these targets retain their existing single-attempt behavior.

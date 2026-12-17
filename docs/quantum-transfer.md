@@ -165,9 +165,9 @@ taken after the finds, once per entanglement, in one sorted order:
   `revision_token` read at hydration (`JdbcObjectRepository.prepareMappedUpdate`
   and `JdbcObjectSnapshotStore.updateRevision`). A fact changed by a
   concurrent transaction since the find is rejected with
-  `PERSISTENCE_VERSION_CONFLICT`; it is never overwritten. The caller retries
-  the scenario. Before, such a writer waited on the hydration lock and then
-  saw the new value.
+  `PERSISTENCE_VERSION_CONFLICT`. A native serial step can repeat the read,
+  calculation and transaction after rollback, subject to the
+  [APP retry budget](app-query-and-persist.md).
 
 Remaining `FOR UPDATE` sites and why they stay:
 

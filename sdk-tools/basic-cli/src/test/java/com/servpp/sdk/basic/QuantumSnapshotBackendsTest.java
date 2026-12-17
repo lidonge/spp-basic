@@ -28,6 +28,64 @@ public class QuantumSnapshotBackendsTest {
     @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void explicitVersionAdvancesWithinTheConfiguredBudget() throws Throwable {
+        Path source = temporary.newFolder("retry").toPath();
+        Files.writeString(source.resolve("snap.phy"), """
+                domain snap;
+                phy { environment testing {
+                    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:retry;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; config table = "records"; }
+                    backend snapDb { adapter localJdbc; at snapResource; repository records;
+                        config datasourceUrl = "jdbc:h2:mem:retry;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; }
+                } }
+                """);
+        Files.writeString(source.resolve("retry.spp"), """
+                domain snap;
+                Entity Bin { String code; business("Edit count") long version; long qty; }
+                Contract Change { long amount; }
+                atomic calculate adjust(Bin, Change) { bin.qty += change.amount; }
+                atomic update save(Bin);
+                Scenario revise(Bin, Change) { findBin; adjust; transaction { save; } }
+                Scenario stock(Bin, Change) { transaction { insertBin; } }
+                """);
+        Files.writeString(source.resolve("retry.app"), """
+                domain snap;
+                @optimisticRetry(retries="1") { }
+                @rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }
+                application snapApp { environment testing { deploy snap; transactions { mode: LOCAL; resource: snapResource; } } }
+                tables entities { table BIN(Bin) { primarykey(Bin.code); } }
+                transactions { default at resource snapResource; }
+                scope { local {
+                    persist bin update keys (code) compareVersion(bin.version) advanceVersion save;
+                } }
+                """);
+        Path suite = Files.writeString(source.resolve("retry.spptest"), """
+                domain snap;
+                application snapApp;
+                test "version is advanced once" scenario revise {
+                    given Bin "A" { code = "A"; qty = 5; version = 2 }
+                    request { bin = {code = "A"}; change = {amount = 1} }
+                    expect accepted;
+                    expect Bin "A".qty == 6;
+                    expect Bin "A".version == 3;
+                }
+                """);
+        for (String target : List.of("spring-mybatis", "ts-nest")) {
+            Path out = temporary.getRoot().toPath().resolve(target);
+            var error = org.junit.Assert.assertThrows(com.servpp.sdk.CompilationException.class,
+                    () -> Main.run(new String[]{"build", "--target", target, "--source", source.toString(),
+                            "--environment", "testing", "--out", out.toString()}));
+            assertEquals(target.startsWith("spring") ? "SPRING_TARGET_UNSUPPORTED" : "TS_TARGET_UNSUPPORTED", error.code());
+            assertTrue(error.getMessage(), error.getMessage().contains("@optimisticRetry"));
+        }
+        var results = runNativeSuite(source, suite, "testing");
+        try (var files = Files.walk(temporary.getRoot().toPath().resolve("generated/src/main/java"))) {
+            var scenario = files.filter(f -> f.endsWith("SimpleRevise.java")).findFirst().orElseThrow();
+            assertTrue(Files.readString(scenario).contains("$attempt >= 1"));
+        }
+        assertEquals(results.toString(), List.of("pass"), List.copyOf(results.values()));
+    }
+
     @Test public void optionalAndAliasedPlayedEndpoints() throws Throwable {
         var results = runMove("""
                 origin.cash -> dest.cash : transfer.amount;

@@ -335,12 +335,13 @@ the table's `code` column and populates the same participant from `records`.
 A list query names a collection result and can use a leading index prefix,
 an ascending range, or scalar membership. See the [APP repository guide](../app-query-and-persist.md).
 
-The example verifies both an explicit-null full update and a real version
-conflict: two updates based on the same read version cannot silently overwrite
-each other. The second conflicting write reports `PERSISTENCE_VERSION_CONFLICT`.
-Basic optimistic protection works without official tracking or partial updates.
-After a conflict, reload and re-evaluate the business decision; do not repeatedly
-submit the stale object or disable protection just to make the write succeed.
+The example verifies explicit-null updates and a real version conflict. Both
+requests read the same revision. The second writer rolls back, reads the new
+revision, runs the calculation again and commits. The test checks that both
+requests succeed and the calculation runs three times. Basic optimistic
+protection works without optional tracking or partial updates. The native
+[serial retry policy](../app-query-and-persist.md) returns
+`PERSISTENCE_VERSION_CONFLICT` when the retry budget runs out.
 
 The example's `jdbc:h2:mem:...;DB_CLOSE_DELAY=-1` database lasts for the JVM's
 lifetime, even when connections close. A file URL persists across restarts.
@@ -744,7 +745,7 @@ transaction locks every position of both collections in the order of attribute
 then position key, so two slips moving between the same positions in opposite
 directions never wait on each other, however they find the two collections. A
 non-quantum fact changed by another transaction since the find is rejected at the
-write with PERSISTENCE_VERSION_CONFLICT; retry the scenario. A position is
+write with `PERSISTENCE_VERSION_CONFLICT`. A native serial step can retry after rollback. A position is
 one object: key it once in its collection however many lines move it, and the
 legs that touch it accumulate on it. A key that occurs twice in a collection, or
 once in each of two collections, is rejected with

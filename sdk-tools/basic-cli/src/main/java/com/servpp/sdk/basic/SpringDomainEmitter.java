@@ -459,6 +459,9 @@ final class SpringDomainEmitter {
     }
 
     private void validateDomain() throws CompilationException {
+        if (com.servpp.lang.models.app.InterfaceDeclarations.hasOptimisticRetry(domain)
+                && com.servpp.lang.models.app.InterfaceDeclarations.optimisticRetries(domain) > 0)
+            throw unsupported("APP @optimisticRetry (serial step replay)");
         var rules = domain.getRuleBlock();
         reportIf(!rules.getForms().isEmpty(), "APP record forms");
         for (var play : rules.getRolePlays()) {

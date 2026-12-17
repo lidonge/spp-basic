@@ -77,20 +77,23 @@ public class BasicPersistenceTest {
         }
     }
 
-    @Test public void concurrentGeneratedUpdatesRejectOneStaleBaseline() throws Exception {
+    @Test public void concurrentGeneratedUpdatesRereadAfterAStaleBaseline() throws Exception {
         try (var fixture = new Fixture()) {
             fixture.create();
             var pool = Executors.newFixedThreadPool(2);
+            CallCounter.reset();
             try (var barrier = ExampleServiceBarrier.activate("ledger.applyRevision", 2)) {
                 var first = pool.submit(() -> fixture.revise(21));
                 var second = pool.submit(() -> fixture.revise(35));
                 String a = first.get(40, TimeUnit.SECONDS);
                 String b = second.get(40, TimeUnit.SECONDS);
                 barrier.verifyReached();
-                assertEquals(java.util.Set.of("OK", "PERSISTENCE_VERSION_CONFLICT"), java.util.Set.of(a, b));
+                assertEquals("OK", a);
+                assertEquals("OK", b);
+                assertEquals(3, CallCounter.count("ledger.applyRevision", com.servpp.service.technical.TechnicalInvocation.Phase.AFTER));
                 var stored = fixture.read();
-                int winner = a.equals("OK") ? 21 : 35;
-                assertEquals(winner, stored.path("amount").asInt());
+                int winner = stored.path("amount").asInt();
+                assertTrue(winner == 21 || winner == 35);
                 assertEquals("revision-" + winner, stored.path("note").asText());
             } finally {
                 pool.shutdownNow();
@@ -127,14 +130,10 @@ public class BasicPersistenceTest {
                     "revision", Map.of("note", "original", "amount", 7)));
         }
         String revise(int amount) throws Exception {
-            try {
-                call("reviseRecord", Map.of("entry", Map.of("code", "A"),
-                        "revision", Map.of("note", "revision-" + amount, "amount", amount)));
-                return "OK";
-            } catch (IllegalStateException failure) {
-                if (!"PERSISTENCE_VERSION_CONFLICT".equals(failure.getMessage())) throw failure;
-                return failure.getMessage();
-            }
+            call("reviseRecord", Map.of("entry", Map.of("code", "A"),
+                    "revision", Map.of("note", "revision-" + amount, "amount", amount)));
+            var result = com.servpp.service.runtime.BusinessChecks.scenarioResult();
+            return result.passed() ? "OK" : result.code();
         }
         @Override public void close() {
             GeneratedApp.reset();

@@ -10,6 +10,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class InterfaceDeclarationsTest {
+    @Test public void retryBudgetAndConflictStatusAreDomainPolicies() throws Exception {
+        assertEquals(3, InterfaceDeclarations.optimisticRetries(compile("")));
+        var domain = compile("""
+                @optimisticRetry(retries="2") { }
+                @rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }
+                """);
+        var errors = domain.validateAppDeclarations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        assertEquals(2, InterfaceDeclarations.optimisticRetries(domain));
+        assertEquals(409, (int) InterfaceDeclarations.rejectionStatuses(domain).get("PERSISTENCE_VERSION_CONFLICT"));
+        rejects("@optimisticRetry(retries=\"-1\") { }", "non-negative integer");
+    }
+
     private SppDomain compile(String app) throws Exception {
         var spp = Files.createTempFile("spp-interface", ".spp");
         var appFile = Files.createTempFile("spp-interface", ".app");

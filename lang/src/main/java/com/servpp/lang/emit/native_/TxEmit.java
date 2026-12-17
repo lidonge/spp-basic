@@ -150,12 +150,104 @@ public final class TxEmit {
         self.restHasTransfer = false;
         TxEmit.indent(self, java, indent).append(label).append(": {\n");
         try {
-            TxEmit.appendScenarioStatements(self, java, statements, indent);
+            appendSerialSteps(self, java, statements, indent);
         } finally {
             self.scenarioBlocks.pop();
             self.restHasTransfer = outerRest;
         }
         TxEmit.indent(self, java, indent).append("}\n");
+    }
+
+    /** A serial read/compute/write step ends at its transaction. Never replay a preceding commit. */
+    private static void appendSerialSteps(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int depth) {
+        if (statements == null) return;
+        int first = 0, emitted = 0;
+        for (int i = 0; i < statements.size(); i++) {
+            var statement = statements.get(i);
+            if (statement instanceof SppServiceCall call && call.getGuardStatements() == null
+                    && (call.getCallee() == null || call.getCallee().getType() == IConstance.CompilationUnitType.atomicservice))
+                continue;
+            var step = statements.subList(first, i + 1);
+            if (statement instanceof TransactionBlock tx && retryable(self, step, tx)) {
+                if (emitted < first) appendScenarioStatements(self, java, statements.subList(emitted, first), depth);
+                appendRetry(self, java, step, depth);
+                emitted = i + 1;
+            }
+            first = i + 1;
+        }
+        if (emitted < statements.size()) appendScenarioStatements(self, java, statements.subList(emitted, statements.size()), depth);
+    }
+
+    private static boolean retryable(SppService self, List<IServiceBodyStatement> step, TransactionBlock tx) {
+        if (enclosingTransaction(self, tx) != null || !"REQUIRED".equals(tx.getPropagation())) return false;
+        var writes = new ArrayList<SppService>();
+        collectScopeCallees(self, tx.getTransactionCallList(), writes);
+        boolean versioned = false;
+        for (var write : writes) {
+            if (write.getLocalServiceProvider() != null) write = write.getLocalServiceProvider();
+            var scope = write.getScopeItem();
+            if (scope != null && (!scope.getPersistenceVersions().isEmpty()
+                    || scope.getPersistenceRules().stream().anyMatch(r -> Set.of("update", "delete", "upsert").contains(r.operation()))))
+                versioned = true;
+        }
+        return versioned && step.stream().anyMatch(TxEmit::readsForRetry)
+                && tx.getTransactionCallList().stream().noneMatch(TxEmit::independentCommit);
+    }
+
+    private static boolean readsForRetry(IServiceBodyStatement statement) {
+        if (statement instanceof SppServiceCall call)
+            return call.getCallee() != null && call.getCallee().getServiceType() == IConstance.ServiceType.query;
+        if (statement instanceof TransactionBlock tx) return tx.getTransactionCallList().stream().anyMatch(TxEmit::readsForRetry);
+        return statement instanceof ExecuteBlock group && group.getExecuteCallList() != null
+                && group.getExecuteCallList().stream().anyMatch(TxEmit::readsForRetry);
+    }
+
+    private static boolean independentCommit(IServiceBodyStatement statement) {
+        if (statement instanceof TransactionBlock tx) return !"REQUIRED".equals(tx.getPropagation())
+                || tx.getTransactionCallList().stream().anyMatch(TxEmit::independentCommit);
+        if (statement instanceof ConditionalBlock branch)
+            return branch.getThenStatements().stream().anyMatch(TxEmit::independentCommit)
+                    || branch.getElseStatements().stream().anyMatch(TxEmit::independentCommit);
+        if (statement instanceof SppServiceCall call) return call.getGuardStatements() != null
+                && call.getGuardStatements().stream().anyMatch(TxEmit::independentCommit);
+        return statement instanceof ExecuteBlock group && group.getExecuteCallList() != null
+                && group.getExecuteCallList().stream().anyMatch(TxEmit::independentCommit);
+    }
+
+    private static void appendRetry(SppService self, StringBuilder java, List<IServiceBodyStatement> step, int depth) {
+        int retries = com.servpp.lang.models.app.InterfaceDeclarations.optimisticRetries(self.getDeclaringDomain());
+        String runtime = "com.servpp.service.runtime.";
+        String transaction = "com.servpp.service.transaction.";
+        indent(self, java, depth).append("{\n");
+        var restore = new StringBuilder();
+        for (var participant : self.serviceBody.getSppLocalVarList()) {
+            String name = participant.getName(), image = "$before_" + name;
+            indent(self, java, depth + 4).append("final var ").append(image).append(" = ")
+                    .append(runtime).append("ParticipantCopies.copy(").append(name).append(");\n");
+            if (participant.isParticipantCollection()) {
+                indent(self, restore, depth + 12).append("if (").append(name).append(" != null) { ")
+                        .append(name).append(".clear(); ").append(name).append(".addAll(").append(runtime)
+                        .append("ParticipantCopies.copy(").append(image).append(")); }\n");
+            } else {
+                indent(self, restore, depth + 12).append(runtime).append("ParticipantFacts.assign(")
+                        .append(name).append(", ").append(image).append(");\n");
+            }
+        }
+        indent(self, java, depth + 4).append("for (int $attempt = 0; ; $attempt++) {\n");
+        indent(self, java, depth + 8).append("try {\n");
+        appendScenarioStatements(self, java, step, depth + 8);
+        indent(self, java, depth + 12).append("break;\n");
+        indent(self, java, depth + 8).append("} catch (IllegalStateException $conflict) {\n");
+        indent(self, java, depth + 12).append("if (!\"PERSISTENCE_VERSION_CONFLICT\".equals($conflict.getMessage())")
+                .append(" || $conflict.getSuppressed().length != 0 || ").append(transaction)
+                .append("TransactionOutcomes.outcome($conflict) != ").append(transaction)
+                .append("TransactionOutcomes.Outcome.ROLLED_BACK) throw $conflict;\n");
+        java.append(restore);
+        indent(self, java, depth + 12).append("if ($attempt >= ").append(retries).append(") throw new ")
+                .append(transaction).append("BusinessTransactionRejection(\"PERSISTENCE_VERSION_CONFLICT\", $conflict);\n");
+        indent(self, java, depth + 8).append("}\n");
+        indent(self, java, depth + 4).append("}\n");
+        indent(self, java, depth).append("}\n");
     }
 
     public static void appendTransparentBody(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
