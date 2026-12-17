@@ -19,6 +19,9 @@ import static org.junit.Assert.assertEquals;
 
 /** Gaps found porting open-source demos: null tests in filters, missing nested lists, calculates called per element, nested projections, constants in repository predicates, quantum reads. */
 public class DemoGapsNativeTest {
+    /** A-546: these fixtures read balances inside updates on purpose (snapshot semantics), so the rule is a warning here. */
+    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
+    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void demoGaps() throws Throwable {

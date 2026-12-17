@@ -1304,11 +1304,12 @@ public final class BusinessCalculationValidator {
     }
 
     /**
-     * A-536: quantum transfers may run in any order, so an amount that reads a position the same update transfers
-     * decides the amount from a balance. Warn: compute the amount before the transaction.
+     * A-536/A-546: quantum transfers may run in any order and every read in the update sees the snapshot, so deciding
+     * an amount (or which transfers run) from a balance the same update transfers is the wrong shape. The check follows
+     * block-local variables: a local assigned from a read of a transferred position is tainted, and using it in an
+     * amount or in a control-flow condition is the same error.
      */
     private void amountsReadingTransferredPositions(List<IJavaStatement> body) {
-        if (migrationWarnings == null) return;
         List<QuantumTransferStatement> transfers = new ArrayList<>();
         quantumTransfers(body, transfers);
         Set<String> moved = new HashSet<>();
@@ -1316,17 +1317,60 @@ public final class BusinessCalculationValidator {
             moved.add(transfer.source().getValue());
             moved.add(transfer.destination().getValue());
         }
-        for (var transfer : transfers) {
-            Set<String> reads = new LinkedHashSet<>();
-            amountReads(transfer.amount(), reads);
-            reads.retainAll(moved);
-            if (reads.isEmpty()) continue;
-            String location = transfer.sourceLocation() == null ? service.getFuncName() : transfer.sourceLocation();
-            migrationWarnings.add(location + " [QUANTUM_AMOUNT_READS_POSITION] " + service.getFuncName() + ": the amount of "
-                    + transfer.source().getValue() + " -> " + transfer.destination().getValue() + " reads "
-                    + String.join(", ", reads) + ", which this update also transfers. Compute the amount before the transaction."
-                    + " Run spp-basic explain QUANTUM_AMOUNT_READS_POSITION.");
+        amountTaint(body, moved, new HashSet<>());
+    }
+
+    private void amountTaint(List<IJavaStatement> statements, Set<String> moved, Set<String> tainted) {
+        for (IJavaStatement statement : statements) {
+            switch (statement) {
+                case QuantumTransferStatement transfer -> {
+                    Set<String> reads = taintedReads(transfer.amount(), moved, tainted);
+                    if (!reads.isEmpty()) amountReadsPosition(transfer.sourceLocation(), "the amount of "
+                            + transfer.source().getValue() + " -> " + transfer.destination().getValue(), reads);
+                }
+                case CalculationRule rule -> {
+                    conditionReads(rule.getCondition(), null, "an if condition", moved, tainted);
+                    amountTaint(rule.getWhenTrue(), moved, tainted);
+                    amountTaint(rule.getWhenFalse(), moved, tainted);
+                }
+                case CalculationControl control -> {
+                    if (control.kind == CalculationControl.Kind.LOCAL) {
+                        if (control.local != null && !taintedReads(control.condition, moved, tainted).isEmpty()) {
+                            tainted.add(control.local.getName());
+                        }
+                    } else if (control.condition != null) {
+                        conditionReads(control.condition, control.sourceLocation, "a " + control.kind.name().toLowerCase(Locale.ROOT)
+                                + " condition", moved, tainted);
+                    }
+                    amountTaint(control.children(), moved, tainted);
+                }
+                case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation
+                        && operation.getLeft() instanceof Reference target && !target.getValue().contains(".") -> {
+                    if (!taintedReads(operation.getRight(), moved, tainted).isEmpty()) tainted.add(target.getValue());
+                }
+                default -> { }
+            }
         }
+    }
+
+    private static Set<String> taintedReads(IExpression expression, Set<String> moved, Set<String> tainted) {
+        Set<String> reads = new LinkedHashSet<>();
+        amountReads(expression, reads);
+        reads.removeIf(name -> !moved.contains(name) && !tainted.contains(name));
+        return reads;
+    }
+
+    private void conditionReads(IExpression condition, String location, String what, Set<String> moved, Set<String> tainted) {
+        Set<String> reads = taintedReads(condition, moved, tainted);
+        if (!reads.isEmpty()) amountReadsPosition(location, what, reads);
+    }
+
+    private void amountReadsPosition(String location, String what, Set<String> reads) {
+        rule("QUANTUM_AMOUNT_READS_POSITION", location == null ? service.getFuncName() : location, service.getFuncName() + ": " + what
+                + " reads " + String.join(", ", reads) + ", a balance this update also transfers (directly or through a block-local variable)."
+                + " The read is ambiguous: transfers are unordered and the read sees the snapshot taken when the update starts, not the result of"
+                + " an earlier transfer. Compute the intended amounts before"
+                + " `transaction {` and pass it in. Run spp-basic explain QUANTUM_AMOUNT_READS_POSITION.");
     }
 
     private static void quantumTransfers(List<IJavaStatement> statements, List<QuantumTransferStatement> out) {
@@ -1466,6 +1510,11 @@ public final class BusinessCalculationValidator {
     private void rule(String rule, String location, String message) {
         String diagnostic = location + " [" + rule + "] " + message;
         if (rule.equals("QUANTUM_UPDATE_STATEMENT") && !strictQuantumUpdates()) {
+            if (migrationWarnings != null) migrationWarnings.add(diagnostic);
+            return;
+        }
+        if (rule.equals("QUANTUM_AMOUNT_READS_POSITION")
+                && "warning".equals(System.getProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"))) {
             if (migrationWarnings != null) migrationWarnings.add(diagnostic);
             return;
         }

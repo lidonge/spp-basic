@@ -1,18 +1,39 @@
-# QUANTUM_AMOUNT_READS_POSITION (warning)
+# QUANTUM_AMOUNT_READS_POSITION (error)
 
-A transfer amount reads a position that the same quantum update also transfers (A-536).
+A quantum update reads a balance it also transfers (A-536, error since A-546).
 
-Quantum transfers may run in any order, and every read in a quantum update sees the snapshot taken when it starts.
-Deciding an amount from a balance inside the update is therefore the wrong shape: S++ computes first, then runs the
-transaction.
+Inside a quantum update, amounts are parameters or precomputed results only. A quantum group is one transaction and
+its transfers are unordered; every read sees the snapshot taken when the update starts. Reading a balance that the same
+update transfers is ambiguous:
+
+```spp
+a -> b : a / 2;
+a -> c : a / 2;
+```
+
+Read as a snapshot, c receives half of the original `a`. Read sequentially, c receives a quarter. Both readings are
+plausible, so S++ rejects the code and the developer states the intended amounts, computed before `transaction {`:
+
+```spp
+rest = a;  toB = rest / 2;  rest -= toB;  toC = rest / 2;   // before transaction {
+a -> b : toB;
+a -> c : toC;
+```
+
+The check follows block-local variables. A local assigned from a read of a transferred position is tainted, and using
+it in a transfer amount or in an if/loop condition is the same error. Conditions that read a transferred position
+directly are errors too.
 
 ```spp
 quantum update releaseAll(Order) {
-    rest.hold -> rest.pay.balance : rest.hold;            // warning: the amount reads rest.hold
+    rest.hold -> rest.pay.balance : rest.hold;            // error: the amount reads rest.hold
+    decimal x = rest.hold;                                // x is tainted
+    if (x > 0) { ... }                                    // error: the condition uses a tainted local
 }
 ```
 
-Compute the amount from facts, or in a calculate before the transaction:
+Fix: compute the value before `transaction {` (a calculate the scenario runs first) and pass it in, or compute the
+amount from facts:
 
 ```spp
 quantum update releaseAll(Order) {
@@ -20,4 +41,7 @@ quantum update releaseAll(Order) {
 }
 ```
 
-The warning does not change the generated code. Block-local variables are not positions and never trigger it.
+Reading a position the update does not transfer, or reading parameters, is fine.
+
+There is no exception: APP push group members are checked too. The only fix is to compute the value before
+`transaction {`. `-Dspp.rule.QUANTUM_AMOUNT_READS_POSITION=warning` turns the error into a warning while a corpus is migrated.

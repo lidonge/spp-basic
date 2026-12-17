@@ -36,6 +36,9 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
 
 public class AppSemanticsTest {
+    /** A-546: these fixtures exercise balance-dependent amounts on purpose, so the rule is a warning here. */
+    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
+    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Test public void appDeclaresTheDefaultDecimalRepresentation() throws Exception {
         var domain = compileDomain("domain rules;", "domain rules; decimal default (32,14) as long128;");
         assertEquals(new RuleBlock.DecimalRepresentation(32, 14, true), domain.getRuleBlock().getDecimalDefault());

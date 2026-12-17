@@ -36,6 +36,9 @@ import static java.math.BigDecimal.ZERO;
 import static org.junit.Assert.*;
 
 public class OpexV011RuntimeTest {
+    /** A-546: this fixture is a legacy matcher whose amounts read the balances it transfers; the rule is a warning here. */
+    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
+    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void generatedOrderArithmeticUsesFixedPointOnly() throws Exception {

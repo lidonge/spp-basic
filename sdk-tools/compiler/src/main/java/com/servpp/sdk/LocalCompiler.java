@@ -31,7 +31,7 @@ public final class LocalCompiler {
         var command = new ArrayList<>(List.of(javaExecutable));
         command.addAll(jvmOptions);
         for (String key : List.of("spp.lint.maxParticipants", "spp.lint.maxCalculateStatements", "spp.lint.maxNesting",
-                "spp.rule.CALC_BEFORE_QUANTUM")) {
+                "spp.rule.CALC_BEFORE_QUANTUM", "spp.rule.QUANTUM_AMOUNT_READS_POSITION")) {
             String value = System.getProperty(key);
             if (value != null) command.add("-D" + key + "=" + value);
         }

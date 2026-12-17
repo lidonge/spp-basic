@@ -27,6 +27,9 @@ import spp.lib.AbstractJournaledCollection;
  * unchanged); a binding the hosted unit cannot use is a compile error, not a silent default.
  */
 public class HostedBoundCollectionTest {
+    /** A-546: this fixture is a legacy matcher whose amounts read the balances it transfers; the rule is a warning here. */
+    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
+    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     /** A bound class the host can use: it implements SppCollection and is not a hot-book class. */
     public static final class Sorted<E> extends AbstractJournaledCollection<E> {
         private final ArrayList<E> members = new ArrayList<>();
