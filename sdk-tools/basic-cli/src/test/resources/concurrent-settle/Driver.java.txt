@@ -1,0 +1,144 @@
+package concurrentsettle;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generated.tally.model.*;
+import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
+import com.servpp.service.test.GeneratedApp;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Settles the same rows from many threads through the generated services; returns outcome counts and stored state. */
+public final class Driver {
+    private Driver() { }
+
+    public static Map<String, Object> run(String url, String scenario, int threads, int rounds) throws Exception {
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        GeneratedApp.reset();
+        var app = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null), mapper);
+        app.install("tallyApp");
+        if (scenario.startsWith("settleSlot")) {
+            var open = new OpenSlotRequest();
+            var slot = new Slot(); slot.setCode(scenario); slot.setOpen(true); slot.setHits(0L); slot.setVersion(1L);
+            open.setSlot(slot); open.setPick(new Pick());
+            execute(app, "tally.openSlot", open);
+        } else for (String code : codes(scenario)) {
+            var open = new OpenRequest();
+            open.setCounter(counter(code, true));
+            open.setTick(new Tick());
+            execute(app, "tally.open", open);
+        }
+        for (int t = 0; t < threads; t++) for (int r = 0; r < rounds; r++) {
+            var raise = new RaiseRequest();
+            var event = new Event(); event.setId(scenario + t + "-" + r); event.setState(EventState.NEW); event.setVersion(1L);
+            raise.setEvent(event); raise.setTick(new Tick());
+            execute(app, "tally.raise", raise);
+        }
+        var outcomes = new ConcurrentHashMap<String, Integer>();
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(threads);
+        var futures = new ArrayList<Future<?>>();
+        for (int t = 0; t < threads; t++) {
+            int thread = t;
+            futures.add(pool.submit(() -> {
+                start.await();
+                for (int r = 0; r < rounds; r++) {
+                    String outcome;
+                    try {
+                        execute(app, "tally." + scenario, request(scenario, thread, r));
+                        outcome = "accepted";
+                    } catch (Rejected rejected) {
+                        outcome = "rejected " + rejected.getMessage();
+                    } catch (RuntimeException | Error failure) {
+                        outcome = describe(failure);
+                    }
+                    outcomes.merge(outcome, 1, Integer::sum);
+                }
+                return null;
+            }));
+        }
+        start.countDown();
+        for (var future : futures) future.get(120, TimeUnit.SECONDS);
+        pool.shutdown();
+        var result = new TreeMap<String, Object>(outcomes);
+        try (var connection = java.sql.DriverManager.getConnection(url)) {
+            for (String code : codes(scenario))
+                try (var rows = connection.createStatement().executeQuery("select hits, version from " + (scenario.startsWith("settleSlot") ? "SLOT" : "COUNTER") + " where code = '" + code + "'")) {
+                    rows.next();
+                    // Every row of a scenario moves together: report a row that differs from the first one.
+                    result.merge("$hits", rows.getLong(1), (a, b) -> a.equals(b) ? a : "differs " + a + "/" + b);
+                    result.merge("$version", rows.getLong(2), (a, b) -> a.equals(b) ? a : "differs " + a + "/" + b);
+                }
+            try (var rows = connection.createStatement().executeQuery("select count(*) from EVENT where state = 'HELD' and id like '" + scenario + "%'")) {
+                rows.next();
+                result.put("$held", rows.getLong(1));
+            }
+        }
+        GeneratedApp.reset();
+        return result;
+    }
+
+    private static Object request(String scenario, int thread, int round) {
+        var tick = new Tick(); tick.setCode(scenario); tick.setOpen(true); tick.setAmount(1L);
+        switch (scenario) {
+            case "settleKeyed" -> { var r = new SettleKeyedRequest(); r.setCounter(counter(scenario, null)); r.setTick(tick); return r; }
+            case "settleInside" -> { var r = new SettleInsideRequest(); r.setCounter(counter(scenario, null)); r.setTick(tick); return r; }
+            case "settleOpenLocked" -> { var r = new SettleOpenLockedRequest(); r.setCounter(new Counter()); r.setTick(tick); return r; }
+            case "settleBatchInside" -> { var r = new SettleBatchInsideRequest(); r.setCounters(batch(scenario, thread)); r.setTick(tick); return r; }
+            case "settleSlot" -> { var r = new SettleSlotRequest(); r.setSlot(new Slot()); r.setPick(pick(scenario)); return r; }
+            case "settleSlotKeyed" -> {
+                var r = new SettleSlotKeyedRequest(); var slot = new Slot(); slot.setCode(scenario); slot.setOpen(true);
+                r.setSlot(slot); r.setPick(pick(scenario)); return r;
+            }
+            case "settleOpen" -> { var r = new SettleOpenRequest(); r.setCounter(new Counter()); r.setTick(tick); return r; }
+            case "settleFlagged" -> { var r = new SettleFlaggedRequest(); r.setCounter(new Counter()); r.setTick(tick); return r; }
+            case "settleEvent" -> {
+                var r = new SettleEventRequest(); r.setCounter(counter(scenario, null)); r.setTick(tick);
+                var event = new Event(); event.setId(scenario + thread + "-" + round); r.setEvent(event); return r;
+            }
+            default -> throw new IllegalArgumentException(scenario);
+        }
+    }
+
+    private static Pick pick(String code) {
+        var pick = new Pick(); pick.setCode(code); pick.setAmount(1L); return pick;
+    }
+
+    private static List<String> codes(String scenario) {
+        return scenario.startsWith("settleBatch") ? List.of(scenario + "-0", scenario + "-1", scenario + "-2") : List.of(scenario);
+    }
+
+    /** The rows of a batch in an order that depends on the thread: the keyed read locks them in key order anyway. */
+    private static List<Counter> batch(String scenario, int thread) {
+        var rows = new ArrayList<Counter>();
+        for (String code : codes(scenario)) rows.add(counter(code, null));
+        Collections.rotate(rows, thread);
+        return rows;
+    }
+
+    private static Counter counter(String code, Boolean open) {
+        var counter = new Counter(); counter.setCode(code);
+        if (open != null) { counter.setOpen(open); counter.setHits(0L); counter.setVersion(1L); }
+        return counter;
+    }
+
+    private static void execute(GeneratedApp app, String service, Object request) {
+        com.servpp.service.runtime.BusinessChecks.restoreScenarioResult(null);
+        app.execute(service, request);
+        var checked = com.servpp.service.runtime.BusinessChecks.scenarioResult();
+        if (!checked.passed()) throw new Rejected(checked.code());
+    }
+
+    private static final class Rejected extends RuntimeException {
+        Rejected(String code) { super(code, null, false, false); }
+    }
+
+    private static String describe(Throwable failure) {
+        var text = new StringBuilder();
+        for (Throwable t = failure; t != null; t = t.getCause()) {
+            if (text.length() > 0) text.append(" <- ");
+            text.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+            if (t.getCause() == t) break;
+        }
+        return text.toString();
+    }
+}

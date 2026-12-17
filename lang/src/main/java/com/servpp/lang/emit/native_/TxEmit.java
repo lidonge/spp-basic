@@ -164,9 +164,7 @@ public final class TxEmit {
         int first = 0, emitted = 0;
         for (int i = 0; i < statements.size(); i++) {
             var statement = statements.get(i);
-            if (statement instanceof SppServiceCall call && call.getGuardStatements() == null
-                    && (call.getCallee() == null || call.getCallee().getType() == IConstance.CompilationUnitType.atomicservice))
-                continue;
+            if (continuesStep(statement)) continue;
             var step = statements.subList(first, i + 1);
             if (statement instanceof TransactionBlock tx && retryable(self, step, tx)) {
                 if (emitted < first) appendScenarioStatements(self, java, statements.subList(emitted, first), depth);
@@ -178,7 +176,12 @@ public final class TxEmit {
         if (emitted < statements.size()) appendScenarioStatements(self, java, statements.subList(emitted, statements.size()), depth);
     }
 
-    private static boolean retryable(SppService self, List<IServiceBodyStatement> step, TransactionBlock tx) {
+    /**
+     * True when {@code step} (the statements since the previous step, ending at {@code tx}) is an A-556 optimistic step:
+     * a top-level REQUIRED transaction with an ordinary versioned write, a repository read in the step and no separate
+     * nested commit. Every emit target groups and replays steps with this one rule.
+     */
+    public static boolean retryable(SppService self, List<IServiceBodyStatement> step, TransactionBlock tx) {
         if (enclosingTransaction(self, tx) != null || !"REQUIRED".equals(tx.getPropagation())) return false;
         var writes = new ArrayList<SppService>();
         collectScopeCallees(self, tx.getTransactionCallList(), writes);
@@ -192,6 +195,12 @@ public final class TxEmit {
         }
         return versioned && step.stream().anyMatch(TxEmit::readsForRetry)
                 && tx.getTransactionCallList().stream().noneMatch(TxEmit::independentCommit);
+    }
+
+    /** An unguarded atomic call joins the step that the next transaction ends; any other statement starts a new one. */
+    public static boolean continuesStep(IServiceBodyStatement statement) {
+        return statement instanceof SppServiceCall call && call.getGuardStatements() == null
+                && (call.getCallee() == null || call.getCallee().getType() == IConstance.CompilationUnitType.atomicservice);
     }
 
     private static boolean readsForRetry(IServiceBodyStatement statement) {

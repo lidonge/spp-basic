@@ -461,9 +461,8 @@ final class SpringDomainEmitter {
     }
 
     private void validateDomain() throws CompilationException {
-        if (com.servpp.lang.models.app.InterfaceDeclarations.hasOptimisticRetry(domain)
-                && com.servpp.lang.models.app.InterfaceDeclarations.optimisticRetries(domain) > 0)
-            throw unsupported("APP @optimisticRetry (serial step replay)");
+        // Validates the A-556 budget (@optimisticRetry); the scenarios replay their optimistic steps with it.
+        InterfaceDeclarations.optimisticRetries(domain);
         var rules = domain.getRuleBlock();
         reportIf(!rules.getForms().isEmpty(), "APP record forms");
         for (var play : rules.getRolePlays()) {
@@ -1437,6 +1436,10 @@ final class SpringDomainEmitter {
                 statement -> statement instanceof ExecuteBlock group && isSerialBlock(group)
                         && containsStatement(group.getExecuteCallList(), SpringDomainEmitter::isCheck)))
             transaction = false;
+        // A-556: an optimistic step replays outside its transaction, so the scenario does not hold one of its own.
+        if (transaction && optimisticRetries(scenario) > 0
+                && com.servpp.lang.emit.native_.TxEmit.retryable(scenario, statements, (TransactionBlock) statements.getFirst()))
+            transaction = false;
         if (transaction) {
             var block = (TransactionBlock) statements.getFirst();
             project.lower(domain.getName() + "." + name, () -> validateTransaction(scenario, block));
@@ -1489,7 +1492,8 @@ final class SpringDomainEmitter {
             var steps = new StringBuilder();
             emitScenarioStatements(steps, scenario, statements, true);
             emitScenarioStage(java, scenario, statements, steps, "Transaction");
-        } else emitScenarioStatements(java, scenario, statements, transaction);
+        } else if (!transaction && optimisticRetries(scenario) > 0) emitOptimisticSteps(java, scenario, participants, statements);
+        else emitScenarioStatements(java, scenario, statements, transaction);
         if (scenario.isUsesSystemResult()) {
             String system = variable("ResultInfo");
             line(java, 2, "if (\"PENDING\".equals(" + system + ".getStatus())) " + system + ".setStatus(\"SUCCEEDED\");");
@@ -1507,6 +1511,53 @@ final class SpringDomainEmitter {
         if (header != null) result += result.isEmpty() ? "null" : ", null";
         line(java, 2, "return new " + request + "(" + result + ");");
         line(java, 1, "}");
+    }
+
+    private int optimisticRetries(SppScenario scenario) {
+        return scenario.isReadonly() ? 0 : InterfaceDeclarations.optimisticRetries(domain);
+    }
+
+    /**
+     * A-556 on Spring: a serial read, calculation and versioned write that ends at a top-level transaction is replayed
+     * after that transaction rolled back with PERSISTENCE_VERSION_CONFLICT. The step's participants (facts, read
+     * baselines, identification) return to their state at the start of the step, then the reads run again. Steps are
+     * grouped and selected with the native rule ({@code TxEmit.retryable}); a step inside a caller's transaction is not
+     * replayed (its rollback is not confirmed).
+     */
+    private void emitOptimisticSteps(StringBuilder java, SppScenario scenario, List<SppLocalVar> participants,
+                                     List<IServiceBodyStatement> statements) throws CompilationException {
+        int first = 0, emitted = 0;
+        for (int i = 0; i < statements.size(); i++) {
+            var statement = statements.get(i);
+            if (com.servpp.lang.emit.native_.TxEmit.continuesStep(statement)) continue;
+            var step = statements.subList(first, i + 1);
+            if (statement instanceof TransactionBlock block && com.servpp.lang.emit.native_.TxEmit.retryable(scenario, step, block)) {
+                if (emitted < first) emitScenarioStatements(java, scenario, statements.subList(emitted, first), false);
+                var body = new StringBuilder();
+                emitScenarioStatements(body, scenario, step, false);
+                String checkpoint = "$retry" + queryOrdinal++;
+                line(java, 2, "{");
+                var names = new ArrayList<String>();
+                for (var participant : participants) names.add(variable(participant.getName()));
+                line(java, 3, "var " + checkpoint + " = $work.checkpoint(" + String.join(", ", names) + ");");
+                line(java, 3, "for (int $attempt = 0; ; $attempt++) {");
+                line(java, 4, "try {");
+                java.append(body.toString().indent(6));
+                line(java, 5, "break;");
+                line(java, 4, "} catch (BusinessException $conflict) {");
+                line(java, 5, "if (!\"PERSISTENCE_VERSION_CONFLICT\".equals($conflict.getMessage()) || $attempt >= "
+                        + InterfaceDeclarations.optimisticRetries(domain) + "");
+                line(java, 7, "|| org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())");
+                line(java, 6, "throw $conflict;");
+                line(java, 5, checkpoint + ".run();");
+                line(java, 4, "}");
+                line(java, 3, "}");
+                line(java, 2, "}");
+                emitted = i + 1;
+            }
+            first = i + 1;
+        }
+        if (emitted < statements.size()) emitScenarioStatements(java, scenario, statements.subList(emitted, statements.size()), false);
     }
 
     private static boolean isScenarioParticipant(SppParameter value) {
