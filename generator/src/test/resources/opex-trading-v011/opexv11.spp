@@ -142,9 +142,6 @@ quantum update recordBuy(OrderRequest, TraderContract, Position, Settlement, Mar
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
     item.left = request.quantity;
-    item.gain = 0;                    // hosted rows have no implicit zero for plain numbers
-    item.release = 0;
-    item.doneAt = 0;
     level.items += item;
     market.fresh += item;
     pay.balance -> market.cash : request.quantity * request.price;   // money to the market
@@ -171,7 +168,6 @@ quantum update recordSell(OrderRequest, TraderContract, Position, Settlement, Ma
     item.makerRate = rates.makerRate;
     item.takerRate = rates.takerRate;
     item.left = request.quantity;
-    item.release = 0;                 // hosted rows have no implicit zero for plain numbers
     level.items += item;
     market.fresh += item;
     pay.balance -> item.qty : request.quantity;                       // goods to the market

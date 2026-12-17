@@ -65,6 +65,8 @@ public class TwoBooksRuntimeTest {
             new Fixture(args[0]).oppositeMakerAndFok();
             new Fixture(args[0]).arrivalExample(false, "346.55", "early");
             new Fixture(args[0]).arrivalExample(true, "350", "late");
+            new Fixture(args[0]).stalePlanCannotFillAFokPartly();
+            new Fixture(args[0]).cancelledAskFailsTheFokRound();
         }
 
         private Order order(boolean buy, String name, long no, long ts, String limit, String quantity, String tif) {
@@ -93,6 +95,7 @@ public class TwoBooksRuntimeTest {
             Object cancellation = create("CancelRequest", "OrderId", get(order.request(), "OrderId"),
                     "Price", get(order.request(), "Price"), "Side", code("OrderSide", order.buy() ? "BUY" : "SELL"));
             Object ticket = create("CancelTicket");
+            calculate("planCancel", cancellation, market, ticket);
             execute("cancelOrder", cancellation, market, ticket);
             assertEquals(get(order.request(), "OrderId"), get(ticket, "Cancelled"));
             conserve();
@@ -155,7 +158,7 @@ public class TwoBooksRuntimeTest {
             Object request = create("FillOrKillRequest", "Request", fok.request(), "Rates", rates,
                     "Pay", fok.pay(), "Receive", fok.receive(), "Market", market, "Config", config,
                     "FeeBase", feeBase, "FeeQuote", feeQuote, "Report", report);
-            for (String name : List.of("planFill", "verifyFull", "recordBuy", "matchBooks", "settleBooks"))
+            for (String name : List.of("planFill", "verifyFull", "recordBuy", "matchBooks", "killShort", "settleBooks", "closeFok"))
                 DefaultServiceContainer.getInstance().registerService(name, service(name));
             var scenario = com.servpp.service.server.DefaultServiceContainer.construct(Class.forName("generated.books.service.SimpleFillOrKill"), com.servpp.service.server.DefaultServiceContainer.getInstance());
             DefaultServiceContainer.getInstance().registerService("fillOrKill", scenario);
@@ -176,6 +179,73 @@ public class TwoBooksRuntimeTest {
             equalsAmount("9654", get(fok.pay(), "Balance"));
             equalsAmount("0.98", get(fok.receive(), "Balance"));
             conserve();
+        }
+
+        // A-536: the FOK round is planned on a snapshot; a rival takes part of the ask before it commits. The stale round
+        // must fail whole (nothing moves); matched again, the FOK is killed and fully released.
+        private void stalePlanCannotFillAFokPartly() {
+            record(order(false, "S1", 1, 10, "346", "2", "GTC"));
+            Order fok = order(true, "F1", 2, 11, "350", "2", "FOK");
+            Object plan = create("MatchReport");
+            calculate("planFill", fok.request(), market, plan);
+            equalsAmount("0", get(plan, "Remaining"));
+            record(fok);
+            calculate("matchBooks", config, market, plan);
+            calculate("killShort", fok.request(), plan);
+            equalsAmount("2", get(members(plan, "Fills").getFirst(), "Quantity"));
+            record(order(true, "R1", 3, 12, "360", "1", "GTC"));
+            reconcile();
+            assertEquals(List.of("R1"), members(report, "Fills").stream().map(fill -> get(fill, "BidId")).toList());
+            assertThrows(com.servpp.service.transaction.QuantumConstraintRejection.class, () -> settleFok(fok, plan));
+            equalsAmount("0", get(fok.receive(), "Balance"));
+            equalsAmount("-2", get(members(members(market, "Bids").getLast(), "Items").getFirst(), "Qty"));
+            conserve();
+            Object again = create("MatchReport");   // the retried round plans afresh
+            calculate("matchBooks", config, market, again);
+            calculate("killShort", fok.request(), again);
+            equalsAmount("2", get(again, "Remaining"));
+            settleFok(fok, again);
+            equalsAmount("10000", get(fok.pay(), "Balance"));
+            equalsAmount("0", get(fok.receive(), "Balance"));
+            assertEquals(0, members(market, "Bids").size());
+            conserve();
+        }
+
+        // The same with the ask cancelled after matchBooks: settleBooks cannot find it, closeFok's check fails the round.
+        private void cancelledAskFailsTheFokRound() {
+            Order ask = order(false, "S1", 1, 10, "346", "1", "GTC");
+            record(ask);
+            Order fok = order(true, "F1", 2, 11, "350", "1", "FOK");
+            Object plan = create("MatchReport");
+            calculate("planFill", fok.request(), market, plan);
+            record(fok);
+            calculate("matchBooks", config, market, plan);
+            calculate("killShort", fok.request(), plan);
+            assertEquals(1, members(plan, "Fills").size());
+            cancel(ask);
+            assertThrows(com.servpp.service.transaction.QuantumConstraintRejection.class, () -> settleFok(fok, plan));
+            conserve();
+            Object again = create("MatchReport");
+            calculate("matchBooks", config, market, again);
+            calculate("killShort", fok.request(), again);
+            settleFok(fok, again);
+            equalsAmount("10000", get(fok.pay(), "Balance"));
+            assertEquals(0, members(market, "Bids").size());
+            conserve();
+        }
+
+        private void settleFok(Order fok, Object plan) {
+            var settle = service("settleBooks");
+            var close = service("closeFok");
+            GeneratedServiceEntry.inTestScenario(() -> {
+                SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, TransactionMode.QUANTUM, () -> {
+                    Object[] settled = {market, feeBase, feeQuote, plan};
+                    Object[] closed = {fok.request(), market, plan};
+                    com.servpp.service.ngr.LocalBlocks.single(settle, settled, null, true, () -> invoke(settle, "settleBooks", settled));
+                    com.servpp.service.ngr.LocalBlocks.single(close, closed, null, true, () -> invoke(close, "closeFok", closed));
+                });
+                return null;
+            });
         }
 
         private void conserve() {

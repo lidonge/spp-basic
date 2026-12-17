@@ -53,6 +53,9 @@ public class OpexV011RuntimeTest {
             assertTrue(service, start >= 0 && end > start);
             assertFalse(service, java.substring(start, end).contains("BigDecimal"));
         }
+        // plain numeric fields not declared nullable read 0 when unset, as on every other target
+        for (String plain : List.of("left", "gain", "release", "doneAt"))
+            assertFalse(plain, java.matches("(?s).*requiredWideHigh\\(\\w+\\.field_" + plain + "_hi\\).*"));
         assertTrue(java.contains("local_budgetLeft_hi"));
         assertTrue(java.contains("HostedPushNumbers.productHigh("));
         assertTrue(java.contains("HostedPushNumbers.compare128("));
@@ -173,12 +176,12 @@ public class OpexV011RuntimeTest {
         String absolute = String.join("\n",
                 "long local_need_hi, local_need_lo;",
                 "{",
-                "long $q86 = local_incoming.field_qty_hi;",
-                "long $h87 = $q86 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q86; long $l88 = $q86 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
-                "boolean $n89 = $h87 < 0;",
-                "long $h90 = $n89 ? HostedPushNumbers.negateHighChecked($h87, $l88) : $h87; long $l91 = $n89 ? -$l88 : $l88;",
-                "HostedPushNumbers.checkWideHigh($h90, $l91, 32);",
-                "local_need_hi = $h90; local_need_lo = $l91;",
+                "long $q79 = local_incoming.field_qty_hi;",
+                "long $h80 = $q79 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q79; long $l81 = $q79 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
+                "boolean $n82 = $h80 < 0;",
+                "long $h83 = $n82 ? HostedPushNumbers.negateHighChecked($h80, $l81) : $h80; long $l84 = $n82 ? -$l81 : $l81;",
+                "HostedPushNumbers.checkWideHigh($h83, $l84, 32);",
+                "local_need_hi = $h83; local_need_lo = $l84;",
                 "}");
         assertTrue(java, java.contains(absolute));
     }

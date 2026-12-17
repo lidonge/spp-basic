@@ -1727,8 +1727,10 @@ public final class HostedPushJava {
                 + "_lo, " + normalizedWideHigh(right) + ", " + right.owner + "." + member(right.field) + "_lo) " + operator + " 0)";
     }
 
+    private static boolean defaultsToZero(SppField field) { return field.isQuantum() || !field.isNullableNumeric(); }
+
     private String normalizedWideHigh(Address field) {
-        return "HostedPushNumbers." + (field.field.isQuantum() ? "zeroWideHigh" : "requiredWideHigh")
+        return "HostedPushNumbers." + (defaultsToZero(field.field) ? "zeroWideHigh" : "requiredWideHigh")
                 + "(" + field.owner + "." + member(field.field) + "_hi)";
     }
 
@@ -2144,17 +2146,20 @@ public final class HostedPushJava {
                         : Node.of("word", address.owner));
             } else {
                 var field = address.field;
-                if (wide(field)) return new Fixed(fixedCall(field.isQuantum() ? "quantum" : "words",
+                // An unset numeric field reads 0 (a quantum position, or a plain field not declared nullable).
+                boolean zero = defaultsToZero(field);
+                if (wide(field)) return new Fixed(fixedCall(zero ? "quantum" : "words",
                         wideArguments(address.owner, field)), scale(field),
-                        Node.of(field.isQuantum() ? "quantum" : "words", address.owner + "." + member(field) + "_hi",
+                        Node.of(zero ? "quantum" : "words", address.owner + "." + member(field) + "_hi",
                                 address.owner + "." + member(field) + "_lo"));
                 String value = address.owner + "." + member(field);
                 if (compact(field)) return new Fixed(fixedCall("word",
-                        field.isQuantum() ? "HostedPushNumbers.zeroWord(" + value + ")" : value), scale(field),
-                        Node.of("word", field.isQuantum() ? "HostedPushNumbers.zeroWord(" + value + ")" : value));
-                if (integer(field)) return new Fixed(fixedCall("integral",
-                        "HostedPushNumbers.integerWord(" + value + ")"), 0,
-                        Node.of("integral", "HostedPushNumbers.integerWord(" + value + ")"));
+                        zero ? "HostedPushNumbers.zeroWord(" + value + ")" : value), scale(field),
+                        Node.of("word", zero ? "HostedPushNumbers.zeroWord(" + value + ")" : value));
+                if (integer(field)) {
+                    String word = "(" + value + " == null ? 0L : " + value + ".longValue())";
+                    return new Fixed(fixedCall("integral", word), 0, Node.of("integral", word));
+                }
             }
         }
         if (expr instanceof ConditionalExpression choice) {
