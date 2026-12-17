@@ -10,6 +10,7 @@ import com.servpp.lang.general.IFileGenerator;
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.AnnotationDefine;
 import com.servpp.lang.models.app.InterfaceDeclarations;
+import com.servpp.lang.models.app.ApiRejections;
 import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.AppIndex;
 import com.servpp.lang.models.app.AppColumn;
@@ -1305,8 +1306,17 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         if (declared != null) for (String query : declared.queryNames())
             operation.addParametersItem(new Parameter().name(query).in("query").required(false)
                     .schema(new Schema<>().type("string")));
-        rejectionStatusResponses().forEach(status -> operation.getResponses().addApiResponse(status,
-                new ApiResponse().description("Business rejection")));
+        ApiRejections.responses(sppService, rejectionStatuses, rejectionFallback).forEach((status, codes) -> {
+            var response = new ApiResponse().description(codes.isEmpty() ? "Business rejection" : String.join(", ", codes))
+                    .content(new Content().addMediaType("application/problem+json",
+                            new MediaType().schema(new Schema<>().type("object")
+                                    .addProperty("status", new Schema<>().type("integer"))
+                                    .addProperty("title", new Schema<>().type("string"))
+                                    .addProperty("detail", new Schema<>().type("string"))
+                                    .addProperty("code", new Schema<>().type("string")))));
+            response.addExtension("x-spp-codes", codes);
+            operation.getResponses().addApiResponse(status.toString(), response);
+        });
 
         String path = null;
         if(param != null && (path =param.getParameters().get("path") )!= null){
@@ -1338,13 +1348,6 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             default -> throw new IllegalStateException("Unsupported HTTP method " + method);
         }
         return operation;
-    }
-
-    /** Distinct HTTP statuses of the declared rejection mapping, as OpenAPI response keys. */
-    private List<String> rejectionStatusResponses() {
-        java.util.TreeSet<Integer> statuses = new java.util.TreeSet<>(rejectionStatuses.values());
-        if (rejectionFallback != null) statuses.add(rejectionFallback);
-        return statuses.stream().map(String::valueOf).toList();
     }
 
     private void createAParameter(OpenAPI openAPI, String sparam) {

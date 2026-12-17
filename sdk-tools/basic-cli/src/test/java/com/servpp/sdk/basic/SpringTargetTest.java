@@ -194,10 +194,16 @@ public class SpringTargetTest {
                 Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
             }
         }
+        Files.writeString(source.resolve("scoped.app"), "\n@rejectionStatus(DENIED=\"403\") { }\n",
+                java.nio.file.StandardOpenOption.APPEND);
         Path output = temporary.getRoot().toPath().resolve("emitted");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString()});
         Path domain = output.resolve("src/main/java/com/servpp/generated/scoped");
+        String controller = Files.readString(domain.resolve("WriteAndRollbackController.java"));
+        assertTrue(controller, controller.contains("responseCode = \"403\""));
+        assertTrue(controller, controller.contains("description = \"DENIED\""));
+        assertTrue(controller, controller.contains("application/problem+json"));
         assertTrue(Files.readString(domain.resolve("GuardService.java")).contains("BusinessException.checkPassed("));
         assertTrue(Files.readString(domain.resolve("ReadItemService.java")).contains("item.setId(readKey0)"));
         assertTrue(Files.readString(domain.resolve("WriteAndContinueTransaction.java")).contains("break serial"));
@@ -249,6 +255,9 @@ public class SpringTargetTest {
                 "--out", output.toString()});
         String rules = Files.readString(output.resolve("src/main/java/com/servpp/generated/limits/BusinessRules.java"));
         assertTrue(rules.contains("quote.getCeiling() == null"));
+        String quote = Files.readString(output.resolve("src/main/java/com/servpp/generated/limits/Quote.java"));
+        assertTrue(quote.contains("RequiredMode.NOT_REQUIRED"));
+        assertTrue(quote.contains("RequiredMode.REQUIRED"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 

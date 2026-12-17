@@ -48,6 +48,9 @@ public class InterfaceGenerationTest {
         assertEquals("query", retrieve.get("get").get("parameters").get(0).get("in").asText());
         for (String status : new String[] {"200", "400", "403", "404"})
             assertNotNull(status, retrieve.get("get").get("responses").get(status));
+        var forbidden = retrieve.at("/get/responses/403");
+        assertEquals("FROZEN", forbidden.at("/x-spp-codes/0").asText());
+        assertEquals("string", forbidden.at("/content/application~1problem+json/schema/properties/code/type").asText());
         assertEquals("Issuance", paths.at("/~1bank~1Open/post/tags/0").asText());
         assertEquals("bank", retrieve.at("/get/tags/0").asText());
         assertNotNull("an undeclared method keeps today's PUT", paths.get("/bank/{no}/Close").get("put"));

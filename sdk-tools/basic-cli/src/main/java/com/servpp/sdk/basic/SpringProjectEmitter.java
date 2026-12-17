@@ -245,10 +245,8 @@ final class SpringProjectEmitter {
         if (!schema.isEmpty()) resource("schema.sql", schema.toString());
         emitBusinessErrors();
         if (webCallContext) helper(basePackage, "WebCallContext");
-        if (scenarioResponses) {
-            helper(basePackage, "ScenarioResponse");
-            helper(basePackage, "RestProblems");
-        }
+        if (scenarioResponses) helper(basePackage, "ScenarioResponse");
+        helper(basePackage, "RestProblems");
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
         if (scalarSettlement) helper(basePackage, "SppScalarSettlement");
         if (sourceTransactions) helper(basePackage, "SourceTransactions");

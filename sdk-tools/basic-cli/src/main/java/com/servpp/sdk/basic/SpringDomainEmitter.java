@@ -2,6 +2,7 @@ package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.AppHeader;
+import com.servpp.lang.models.app.ApiRejections;
 import com.servpp.lang.models.app.AppTable;
 import com.servpp.lang.models.app.BlankPolicy;
 import com.servpp.lang.models.app.InterfaceDeclarations;
@@ -4860,7 +4861,7 @@ final class SpringDomainEmitter {
         if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
         else {
             emitRecord(java, replyType, response);
-            emitOperation(java, scenario);
+            emitOperation(java, scenario, createsRoot && method.equals("POST") ? 201 : 200, false);
         }
         String mapping = switch (method) {
             case "GET" -> "@GetMapping(";
@@ -4934,9 +4935,19 @@ final class SpringDomainEmitter {
         line(java, 1, "}");
     }
 
+    private void emitMalformedRequest(StringBuilder java) {
+        line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({"
+                + "org.springframework.http.converter.HttpMessageNotReadableException.class, "
+                + "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})");
+        line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest() {");
+        line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\");");
+        line(java, 1, "}");
+    }
+
     private void emitResourceErrors(StringBuilder java) {
         var statuses = InterfaceDeclarations.rejectionStatuses(domain);
         Integer fallback = InterfaceDeclarations.fallbackStatus(domain);
+        emitMalformedRequest(java);
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({BusinessException.class, ArithmeticException.class})");
         line(java, 1, "public org.springframework.http.ProblemDetail rejection(RuntimeException rejected) {");
         line(java, 2, "String code = rejected instanceof BusinessException ? rejected.getMessage() : \"QUANTUM_AMOUNT_ARITHMETIC\";");
@@ -4958,7 +4969,27 @@ final class SpringDomainEmitter {
         line(java, 1, "}");
     }
 
-    private static void emitOperation(StringBuilder java, SppScenario scenario) {
+    private void emitOperation(StringBuilder java, SppScenario scenario, int success, boolean projected) {
+        var statuses = InterfaceDeclarations.rejectionStatuses(domain);
+        Integer fallback = InterfaceDeclarations.fallbackStatus(domain);
+        if (projected) fallback = Objects.requireNonNullElse(fallback, 400);
+        else {
+            statuses.values().removeIf(status -> status < 400 || status >= 500);
+            if (fallback != null && (fallback < 400 || fallback >= 500)) fallback = null;
+        }
+        var errors = ApiRejections.responses(scenario, statuses, fallback);
+        errors.computeIfAbsent(400, ignored -> new TreeSet<>()).add("MALFORMED_REQUEST");
+        String annotation = "io.swagger.v3.oas.annotations.";
+        String response = "@" + annotation + "responses.ApiResponse(";
+        line(java, 1, response + "responseCode = " + quote(Integer.toString(success))
+                + ", description = " + quote(success == 201 ? "Created" : "OK") + ", useReturnTypeSchema = true)");
+        errors.forEach((status, codes) -> {
+            String description = codes.isEmpty() ? "Business rejection" : String.join(", ", codes);
+            line(java, 1, response + "responseCode = " + quote(status.toString()) + ", description = " + quote(description)
+                    + ", content = @" + annotation + "media.Content(mediaType = \"application/problem+json\", schema = @"
+                    + annotation + "media.Schema(implementation = " + project.basePackage() + ".RestProblems.Problem.class)))");
+        });
+
         String text = scenario.getDocumentation();
         line(java, 1, "@io.swagger.v3.oas.annotations.Operation(summary = " + quote(description(scenario.getFuncName()))
                 + (text == null ? "" : ", description = " + quote(text)) + ")");
@@ -5100,7 +5131,7 @@ final class SpringDomainEmitter {
             throw unsupported("REST declaration without an explicit path and request mapping on " + name);
         String method = Objects.toString(operation.method(), "PUT");
         java.append('\n');
-        emitOperation(java, scenario);
+        emitOperation(java, scenario, 200, true);
         line(java, 1, "@RequestMapping(method = RequestMethod." + method + ", path = " + quote(webPath(name, operation)) + ")");
         line(java, 1, "public ResponseEntity<?> " + name + "(@PathVariable java.util.Map<String, String> path,");
         line(java, 2, "@RequestParam java.util.Map<String, String> query, @RequestBody(required = false) JsonNode body"
@@ -5166,12 +5197,14 @@ final class SpringDomainEmitter {
             line(java, 4, "default -> " + fallback + ";");
             line(java, 3, "};");
         }
-        line(java, 3, "return ResponseEntity.status(status).body(java.util.Map.of(\"code\", code, \"message\", \"Business rejection \" + code));");
+        line(java, 3, "return ResponseEntity.status(status).contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
+                + ".body(" + project.basePackage() + ".RestProblems.rejection(status, code));");
         line(java, 2, "} catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {");
-        line(java, 3, "return ResponseEntity.badRequest().body(java.util.Map.of(\"code\", \"MALFORMED_REQUEST\", \"message\",");
-        line(java, 4, "\"Request does not fit the declared fields: \" + invalid.getMessage()));");
+        line(java, 3, "return ResponseEntity.badRequest().contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
+                + ".body(malformedRequest());");
         line(java, 2, "}");
         line(java, 1, "}");
+        emitMalformedRequest(java);
     }
 
     static String jsonPointer(String dotted) {
