@@ -222,6 +222,7 @@ public final class BusinessCalculationValidator {
                         && service.getServiceBody().getSppLocalVarList().stream().anyMatch(parameter ->
                             parameter.getName().equals(ref.getValue()) && parameter.isParticipantCollection());
                 var take = takeMapping(assignment.getRight(), assignment.getLeft().getReturnType());
+                if (take != null) reportQuantumTargets(take);
                 boolean mappedScalar = take != null && right == Kind.OBJECT && dimensions(assignment.getRight()) == 0
                         && dimensions(assignment.getLeft()) == 0 && operator.getAssocOperation() == null;
                 if (!(assignment.getLeft() instanceof Reference reference) || !reference.getValue().contains(".") && !local && !entranceCollection && !mappedScalar) {
@@ -543,6 +544,10 @@ public final class BusinessCalculationValidator {
                     if (expected == Kind.OBJECT && actual == Kind.OBJECT
                             && control.local.getArrayDimension() != dimensions(control.condition)) {
                         error("Local initializer requires the same collection dimension.");
+                    }
+                    if (expected == Kind.OBJECT && actual == Kind.OBJECT) {
+                        var quantumTake = takeMapping(control.condition, control.local.getType());
+                        if (quantumTake != null) reportQuantumTargets(quantumTake);
                     }
                     if (migrationWarnings != null && expected == Kind.OBJECT && actual == Kind.OBJECT) {
                         var take = takeMapping(control.condition, control.local.getType());
@@ -1211,6 +1216,13 @@ public final class BusinessCalculationValidator {
         return source.getName().equals(target.getName()) || source instanceof SppClass from && target instanceof SppClass to
                 && (SharedPlayerBinding.resolve(service.getDeclaringDomain(), from, to) != null
                     || SppRoleMapper.valueMapping(service.getDeclaringDomain(), from, to) != null);
+    }
+
+    /** A take used as a value never copies quantum role facts (positions of the role player): name them instead of skipping them silently. */
+    private void reportQuantumTargets(SppRoleMapper take) {
+        for (String lost : take.quantumTargetsNotMapped())
+            error("A take copies no quantum fact: " + lost + " is a position of the role player, not a value. "
+                    + "Leave the quantum fact out of the take, or map it to a plain role fact.");
     }
 
     private SppRoleMapper takeMapping(IExpression source, SppCompilationUnit target) {

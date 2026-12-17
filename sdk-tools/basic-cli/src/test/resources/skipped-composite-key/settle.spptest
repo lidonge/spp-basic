@@ -1,0 +1,20 @@
+domain pool;
+application poolApp;
+test "both composite-key players settle when both transfers run" scenario burnPool {
+    given Pool "spp-composite:QQ.MQ" { uid = "A"; slot = "1"; left = 10; used = 0 }
+    given Pool "spp-composite:Qg.Mg" { uid = "B"; slot = "2"; left = 5; used = 1 }
+    request burnPool { spend = { uid = "A"; slot = "1"; otherUid = "B"; otherSlot = "2"; first = 3; second = 4 } }
+    expect accepted;
+    expect Pool "spp-composite:QQ.MQ".left == 7;
+    expect Pool "spp-composite:QQ.MQ".used == 3;
+    expect Pool "spp-composite:Qg.Mg".left == 1;
+    expect Pool "spp-composite:Qg.Mg".used == 5;
+}
+test "an overdraft of a composite-key player is rejected and nothing moves" scenario burnPool {
+    given Pool "spp-composite:QQ.MQ" { uid = "A"; slot = "1"; left = 10; used = 0 }
+    given Pool "spp-composite:Qg.Mg" { uid = "B"; slot = "2"; left = 5; used = 1 }
+    request burnPool { spend = { uid = "A"; slot = "1"; otherUid = "B"; otherSlot = "2"; first = 3; second = 9 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect Pool "spp-composite:QQ.MQ".left == 10;
+    expect Pool "spp-composite:Qg.Mg".left == 5;
+}

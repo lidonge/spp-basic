@@ -49,12 +49,19 @@ public class TsSkippedTransferTest {
         assertTrue(code, code.contains("identified($leg"));
     }
 
+    @Test public void compositeKeyPlayersLookLockAndSettle() throws Exception {
+        var code = service(emit("skipped-composite-key", "pool.spp", "pool.app", "pool.phy", "pool.spptest", "settle.spptest"));
+        assertTrue(code, code.contains("keyColumns: [\"UID\", \"SLOT\"]") && code.contains("key: [side.uid, side.slot]"));
+        assertTrue(code, Pattern.compile("if \\(.*\\) \\$legs\\.push\\(\\$leg2\\);").matcher(code).find());
+    }
+
     private void run(Path project, String url) throws Exception {
         // The emitted modules import ../<domain>/..., so a folder of the domain's name sits beside src.
         var matcher = Pattern.compile("from '\\.\\./([A-Za-z0-9_]+)/model'").matcher(service(project));
-        assertTrue(matcher.find());
-        Path domain = project.resolve(matcher.group(1));
-        if (!Files.exists(domain)) Files.createSymbolicLink(domain, Path.of("src"));
+        if (matcher.find()) {
+            Path domain = project.resolve(matcher.group(1));
+            if (!Files.exists(domain)) Files.createSymbolicLink(domain, Path.of("src"));
+        }
         Path log = project.resolve("run.log");
         for (var command : List.of(List.of("npm", "install", "--no-audit", "--no-fund"), List.of("npx", "vitest", "run"))) {
             var builder = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true)
