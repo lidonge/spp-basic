@@ -542,7 +542,12 @@ final class SpringDomainEmitter {
         reportIf(!scope.getCompensationServiceNames().isEmpty() || !scope.getRemoteCompensationServiceNames().isEmpty(),
                 "APP compensation binding" + location);
         reportIf(!scope.getTccReservationRules().isEmpty(), "APP TCC reservation" + location);
-        reportIf(!scope.getPersistenceVersions().isEmpty(), "explicit APP persistence versioning" + location);
+        for (var version : scope.getPersistenceVersions()) {
+            var column = version.proposed();
+            if (!needsExplicitPersistence(service) || version.expected().argumentIndex() != column.argumentIndex()
+                    || column.getObjectIdPath().startsWith("@") || column.getObjectIdPath().contains("."))
+                throw unsupported("external or platform APP version" + location);
+        }
         reportIf(!scope.getObjectSnapshotRules().isEmpty(), "APP object snapshot rule" + location);
         reportIf(!scope.getRecordValues().isEmpty(), "APP record-level value producer" + location);
         var mode = scope.getTransactionType();
@@ -2109,6 +2114,19 @@ final class SpringDomainEmitter {
         if (provider == null || provider.hasLocalServiceBinding())
             throw unsupported(limitation + " with an unresolved or delegated provider");
         String owner = identifier(target.substring(0, target.indexOf('.')));
+        if (domain.getName().equals(owner) && Set.of(calculate, check).contains(provider.getServiceType())
+                && !provider.isDeclaredQuantumService() && provider.hasBusinessImplementation()) {
+            var parameters = provider.getServiceBody().getSppLocalVarList();
+            if (parameters.size() != actuals.size() || IntStream.range(0, actuals.size())
+                    .anyMatch(i -> !SharedPlayerBinding.exact(actuals.get(i), parameters.get(i))))
+                throw unsupported(limitation + " with mismatched local arguments");
+            atomics.add(provider);
+            var args = new ArrayList<>(arguments);
+            if (atomicNeedsWork(provider)) args.addFirst("$work");
+            args.addFirst("$traceArgument");
+            line(java, 2, atomicCall(identifier(provider.getFuncName())) + "(" + String.join(", ", args) + ");");
+            return;
+        }
         if (domain.getName().equals(owner)
                 || !project.sharesApplication(domain.getName(), owner) && !project.distributedClaimed())
             throw unsupported(limitation + " without distinct domains in the same Spring application");
@@ -3052,7 +3070,6 @@ final class SpringDomainEmitter {
         String detail = "explicit APP persistence rule on " + service.getFuncName();
         if (service.hasBusinessImplementation() || service.hasLocalServiceBinding()
                 || service.getServiceType() != update || !scope.isLocal() || scope.isAsync()
-                || !scope.getPersistenceVersions().isEmpty()
                 || !service.getOwnedRoleWrites().isEmpty())
             throw unsupported(detail + " with a business body, delegated storage or custom versioning");
         var formals = service.getServiceBody().getSppLocalVarList();
@@ -3233,17 +3250,21 @@ final class SpringDomainEmitter {
         String mapper = table.variable();
         if (table.hasRevision())
             line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
+        String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
         if ("insertIfAbsent".equals(write.operation())) {
             line(java, 2, "try {");
             line(java, 3, "$transactions.nested(() -> {");
             rejectPersistenceIf(java, 4, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
             line(java, 3, "});");
+            // Only our successful insert establishes a new baseline. On a duplicate keep the earlier read.
+            if (table.hasRevision())
+                line(java, 3, "if ($work.tracksRevisions()) $work.remember(" + argument + ", "
+                        + mapper + ".findForUpdate(" + key + "));");
             line(java, 2, "} catch (org.springframework.dao.DuplicateKeyException existing) {");
             line(java, 3, "// The savepoint has already recovered the enclosing transaction.");
             line(java, 2, "}");
             return;
         }
-        String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
         line(java, 2, "if (" + mapper + ".findForUpdate(" + key + ") == null) {");
         emitInsertRow(java, 3, mapper, argument);
         if (!table.ordinary().isEmpty()) {
@@ -3308,7 +3329,19 @@ final class SpringDomainEmitter {
             throw unsupported("deletion of a row containing quantum balances on " + callee.getFuncName());
         if ("insert".equals(operation) && callee.isImplicitParticipantCrud() && callee.getScopeItem() != null)
             for (var number : callee.getScopeItem().getBusinessNumbers()) emitNumber(java, table, argument, number);
-        if ("update".equals(operation)) emitOptimisticCheck(java, table, argument, key);
+        if ("update".equals(operation)) {
+            // The locked revision check also compares every ordinary field against the query baseline.
+            String current = emitOptimisticCheck(java, table, argument, key);
+            if (callee.getScopeItem() != null) for (var version : callee.getScopeItem().getPersistenceVersions()) {
+                if (!version.proposed().getObjectType().equals(table.model().getName())) continue;
+                var column = table.column(version.proposed().getObjectIdPath());
+                if (column == null || !table.ordinary().contains(column))
+                    throw unsupported("version outside ordinary columns on " + callee.getFuncName());
+                if (version.advanceVersion())
+                    line(java, 2, argument + ".set" + upper(column.property()) + "(Math.incrementExact("
+                            + getter(current, column) + "));");
+            }
+        }
         if (table.relationships() != null) {
             if ("insert".equals(operation)) {
                 line(java, 2, "if (" + key + " == null) " + argument
@@ -3450,8 +3483,8 @@ final class SpringDomainEmitter {
         line(java, depth, target + ".set" + upper(to.getName()) + "(" + getter(source, from.getName()) + ");");
     }
 
-    private void emitOptimisticCheck(StringBuilder java, Table table, String argument, String key) {
-        emitOptimisticCheck(java, table, argument, key, table.variable(), table.model().getName(),
+    private String emitOptimisticCheck(StringBuilder java, Table table, String argument, String key) {
+        return emitOptimisticCheck(java, table, argument, key, table.variable(), table.model().getName(),
                 table.keys().stream().map(column -> getter(argument, column)).toList());
     }
 
@@ -3953,7 +3986,7 @@ final class SpringDomainEmitter {
             picks.put(pick.local.getName(), settlementMember(atomic, pick.local, collections.get(reference.getValue()), receiver));
         }
         var transfers = body.subList(start, body.size());
-        if (transfers.isEmpty() || transfers.stream().anyMatch(statement -> !(statement instanceof QuantumTransferStatement)))
+        if (transfers.isEmpty())
             throw unsupported("collection quantum loop without direct transfer legs in " + atomic.getFuncName());
         var positions = new LinkedHashMap<String, ScalarPosition>();
         var staging = new StringBuilder();

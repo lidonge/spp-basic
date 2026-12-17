@@ -244,6 +244,10 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 - For MyBatis, select every directly mapped player key. The generated query fills mapped quantum fields from the ledger for a single APP player.
 - A persist-only domain can use `transactions { default at resource records; }`. See [query and persist](app-query-and-persist.md).
 
+### Spring MyBatis
+
+An explicit `persist entry insert keys (no) number(entry.no, "EV") createEntry;` assigns missing numbers before key validation. A played integral quantum balance can use a composite player key. Map each key column. See [Spring generation](design/emit-spring-mybatis.md).
+
 ### Native optimistic writes
 
 APP `@optimisticRetry(retries="3") { }` sets the retries after a rolled-back serial read/compute/write conflict (three by default, zero disables replay). Map exhaustion with `@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }`. See [query and persist](app-query-and-persist.md) for scope and target support.
