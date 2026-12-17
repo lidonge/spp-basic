@@ -9,9 +9,10 @@ take SeatRequest as SeatReport { String code = reportCode; }
 atomic check checkOpen(OpenFlag);
 atomic update addPoolEntry(PoolEntry);
 atomic query readPoolEntry(PoolEntry);
+atomic query lockPoolEntry(PoolEntry);
 
 atomic calculate forgetSize(PoolEntry) { poolEntry.size = 0; }
-atomic calculate noteSize(PoolEntry, SeatReport) { report.seenSize = poolEntry.size; }
+atomic calculate noteSize(PoolEntry, SeatReport) { report.seenSize += poolEntry.size; }
 
 Scenario recordEntry(SeatRequest, OpenFlag, PoolEntry, SeatReport) {
     findSeatReport by request;
@@ -19,6 +20,9 @@ Scenario recordEntry(SeatRequest, OpenFlag, PoolEntry, SeatReport) {
         addPoolEntry(poolEntry);
         forgetSize(poolEntry);
         readPoolEntry(poolEntry);
+        noteSize(poolEntry, report);
+        forgetSize(poolEntry);
+        lockPoolEntry(poolEntry);
         noteSize(poolEntry, report);
         updateSeatReport(report);
         checkOpen(openFlag),breakTransaction;

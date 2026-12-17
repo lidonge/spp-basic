@@ -1,11 +1,11 @@
 domain seats;
 application seatApp;
 
-test "A cross-domain bound read in the block sees the row the block wrote" scenario recordEntry {
+test "Cross-domain bound reads in the block, plain and for update, see the row the block wrote" scenario recordEntry {
     given SeatReport "R1" { code = "R1"; seenSize = 0 }
     request { request = { reportCode = "R1" }; poolEntry = { code = "P1"; size = 5 }; openFlag = { open = true } }
     expect accepted;
-    expect SeatReport "R1".seenSize == 5;
+    expect SeatReport "R1".seenSize == 10;
     expect PoolEntry "P1".size == 5;
     request pools.openPool { opening = { code = "P9"; size = 1 }; entry = { code = "P9"; size = 1 } }
     expect accepted;

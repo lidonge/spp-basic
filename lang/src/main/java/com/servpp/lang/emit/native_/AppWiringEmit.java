@@ -297,7 +297,9 @@ public final class AppWiringEmit {
         for (var node : order) {
             var arguments = new ArrayList<String>();
             for (var field : TransactionCoordinatorEmit.fields(node.service)) arguments.add("this." + field.name());
-            for (var dependency : node.dependencies) arguments.add(dependency.argument());
+            var callees = new ArrayList<String>();
+            for (var dependency : node.dependencies) callees.add(dependency.argument());
+            arguments.addAll(calleeArguments(node.simple(), arguments.size(), callees));
             String construct = "new " + node.simple() + "(" + String.join(", ", arguments) + ")";
             if (node.wired()) out.append("        { var service = ").append(construct).append("; if (wiring != null) service.sppWire(wiring); this.")
                     .append(node.field()).append(" = service; }\n");
@@ -577,11 +579,66 @@ public final class AppWiringEmit {
             out.append("    private final ").append(field.getType().getName()).append(' ').append(field.getName()).append(";\n");
         var parameters = new ArrayList<String>();
         for (var field : txFields) parameters.add(field.declaration());
-        for (var field : fields) parameters.add("final " + field.getType().getName() + " " + field.getName());
+        var callees = new ArrayList<String[]>();
+        for (var field : fields) callees.add(new String[] {field.getType().getName(), field.getName()});
+        var assignments = calleeParameters(out, txFields.size(), callees, parameters);
         out.append("    public Simple").append(service.getName()).append('(').append(String.join(", ", parameters)).append(") {\n");
         for (var field : txFields) out.append("        this.").append(field.name()).append(" = ").append(field.name()).append(";\n");
-        for (var field : fields) out.append("        this.").append(field.getName()).append(" = ").append(field.getName()).append(";\n");
+        for (int i = 0; i < callees.size(); i++)
+            out.append("        this.").append(callees.get(i)[1]).append(" = ").append(assignments.get(i)).append(";\n");
         return out.append("    }").toString();
+    }
+
+    /**
+     * Constructor parameters above which a generated service takes its callees in generated holder classes: a JVM
+     * method has at most 255 parameter slots (one is {@code this}). Below it the constructor lists every callee.
+     */
+    static final int DIRECT_PARAMETERS = 250;
+    /** Callees per generated holder class ({@code Callees0}, {@code Callees1}, ...). */
+    static final int CALLEE_GROUP = 200;
+
+    private static boolean groupedCallees(int fixed, int callees) { return fixed + callees > DIRECT_PARAMETERS; }
+
+    /**
+     * Adds the callee parameters of a generated constructor and returns, per callee, the expression that reads it.
+     * A wide service gets one nested {@code CalleesN} class per {@link #CALLEE_GROUP} callees, each a plain typed
+     * holder with its own constructor; the generated application builds them in the same order (see
+     * {@link #calleeArguments}). Nothing is looked up.
+     */
+    private static List<String> calleeParameters(StringBuilder out, int fixed, List<String[]> callees, List<String> parameters) {
+        var reads = new ArrayList<String>();
+        if (!groupedCallees(fixed, callees.size())) {
+            for (var callee : callees) { parameters.add("final " + callee[0] + " " + callee[1]); reads.add(callee[1]); }
+            return reads;
+        }
+        for (int group = 0, from = 0; from < callees.size(); group++, from += CALLEE_GROUP) {
+            var part = callees.subList(from, Math.min(callees.size(), from + CALLEE_GROUP));
+            String holder = "Callees" + group, parameter = "$callees" + group;
+            out.append("    /** Callees ").append(from + 1).append('-').append(from + part.size())
+                    .append(" of the constructor below, grouped under the JVM parameter limit; built by the generated application. */\n");
+            out.append("    public static final class ").append(holder).append(" {\n");
+            var holderParameters = new ArrayList<String>();
+            for (var callee : part) {
+                out.append("        final ").append(callee[0]).append(' ').append(callee[1]).append(";\n");
+                holderParameters.add("final " + callee[0] + " " + callee[1]);
+                reads.add(parameter + "." + callee[1]);
+            }
+            out.append("        public ").append(holder).append('(').append(String.join(", ", holderParameters)).append(") {\n");
+            for (var callee : part) out.append("            this.").append(callee[1]).append(" = ").append(callee[1]).append(";\n");
+            out.append("        }\n    }\n");
+            parameters.add("final " + holder + " " + parameter);
+        }
+        return reads;
+    }
+
+    /** The callee arguments of a generated constructor call: as listed, or wrapped in the service's {@code CalleesN} holders. */
+    static List<String> calleeArguments(String serviceClass, int fixed, List<String> callees) {
+        if (!groupedCallees(fixed, callees.size())) return callees;
+        var arguments = new ArrayList<String>();
+        for (int group = 0, from = 0; from < callees.size(); group++, from += CALLEE_GROUP)
+            arguments.add("new " + serviceClass + ".Callees" + group + "("
+                    + String.join(", ", callees.subList(from, Math.min(callees.size(), from + CALLEE_GROUP))) + ")");
+        return arguments;
     }
 
     /** The field of a generated atomic service that holds the calculate it calls by {@code name}. */
@@ -613,13 +670,16 @@ public final class AppWiringEmit {
         if (calls.isEmpty()) return "";
         var out = new StringBuilder();
         var parameters = new ArrayList<String>();
+        var callees = new ArrayList<String[]>();
         calls.forEach((name, callee) -> {
             String type = callee.getBasePackage() + "." + callee.getDomainName() + ".handler." + callee.getName();
             out.append("    private final ").append(type).append(' ').append(calculationField(name)).append(";\n");
-            parameters.add("final " + type + " " + calculationField(name));
+            callees.add(new String[] {type, calculationField(name)});
         });
+        var reads = calleeParameters(out, 0, callees, parameters);
         out.append("    public Simple").append(service.getName()).append('(').append(String.join(", ", parameters)).append(") {\n");
-        for (String name : calls.keySet()) out.append("        this.").append(calculationField(name)).append(" = ").append(calculationField(name)).append(";\n");
+        for (int i = 0; i < callees.size(); i++)
+            out.append("        this.").append(callees.get(i)[1]).append(" = ").append(reads.get(i)).append(";\n");
         return out.append("    }\n").toString();
     }
 }

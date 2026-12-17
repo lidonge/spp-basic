@@ -78,7 +78,7 @@ phy { environment develop {
 ```
 Quantum positions addressed by technical account number (QService): `quantumStore q { attribute Account.cash account Account.code; }` names the business account field; see `docs/quantum-account-numbers.md`.
 A collection read keyed by its own elements: `optional repository rows where (key == rows.key) using store for update lockRows;` (`atomic query lockRows(Row[]);`; every primary-key column; each element read in place, ascending key order for the locks, missing keys stay unidentified; native + Spring, TS refuses), see `docs/app-query-and-persist.md`.
-A `bind` to a check, calculate or query (also of another domain of the application) may be called inside `transaction { }`, also in a checked block: it runs on the block's connection and sees its writes.
+A `bind` to a check, calculate or query (also of another domain of the application) may be called inside `transaction { }`, also in a checked block, also a `for update` query: it runs on the block's connection, sees its writes and holds its locks to the block's end.
 A repository where-term may compare a column with a named `const` of the same type instead of a parameter field: `repository rows where (groupCode == HOME and sequence >= FIRST) homeFrom;` with `const String HOME = "H"; const int FIRST = 2;` (String, number or boolean constants; not with `in`; there is no inline literal, declare a `const`).
 Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), never a calculate over found rows:
 `scope { local { query tots using mybatis "mappers/x.xml#totals" totalsFor; } }` (service `atomic query totalsFor(Account, Totals[]);`, `Role Totals short tot, tots {..}`).

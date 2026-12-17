@@ -25,7 +25,7 @@ import static org.junit.Assert.assertTrue;
  * branches runs on a generated LocalTx (a failing check rolls back the writes); an APP-bound read of another domain
  * inside a block joins the block's connection and sees its writes; a by-constant names a result column
  * through the type the receiver is taken from; an APP repository read keyed by the elements of a collection locks each
- * element's row. Native runs them; Spring and TypeScript run or refuse them with their documented target errors.
+ * element's row; a scenario with more callees than the JVM parameter limit is wired through generated holders. Native runs them; Spring and TypeScript run or refuse them with their documented target errors.
  */
 public class NgrCompletenessGapsTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -105,6 +105,77 @@ public class NgrCompletenessGapsTest {
             verify(temporary.getRoot().toPath().resolve("keyed-lock-spring-mybatis"));
         String ts = build("keyed-lock", "ts-nest");
         assertTrue(ts, ts.startsWith("TS_TARGET_UNSUPPORTED") && ts.contains("predicate accountNumber of APP repository query lockDormants"));
+    }
+
+    /**
+     * A scenario with more callees than a JVM method takes parameters (255 slots) gets them in generated typed holder
+     * classes ({@code Callees0}, {@code Callees1}) that the generated application builds; every callee still runs.
+     */
+    @Test public void scenarioWithMoreCalleesThanTheParameterLimitIsWired() throws Throwable {
+        Path source = wideFixture(300);
+        assertEquals(1, runNativeSuite(source, source.resolve("wide.spptest")));
+        String scenario = Files.readString(temporary.getRoot().toPath()
+                .resolve("generated-wide/src/main/java/com/servpp/generated/wide/service/SimpleCountAll.java"));
+        assertTrue(scenario.contains("public static final class Callees0 {"));
+        assertTrue(scenario.contains("public static final class Callees1 {"));
+        assertTrue(scenario.contains("final Callees0 $callees0, final Callees1 $callees1)"));
+    }
+
+    /** Domain {@code wide}: {@code count} calculates that each add one to a tally, all called by one scenario. */
+    private Path wideFixture(int count) throws Exception {
+        Path source = temporary.newFolder("wide").toPath();
+        var spp = new StringBuilder("""
+                domain wide;
+
+                Contract TallyRequest short request { String(8) code; }
+                Entity Tally short tally { String(8) code; long count; }
+                take TallyRequest as Tally { String code = code; }
+
+                """);
+        var calls = new StringBuilder();
+        var scope = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            spp.append("atomic calculate step").append(i).append("(Tally) { tally.count += 1; }\n");
+            calls.append("    step").append(i).append("(tally);\n");
+            scope.append("    step").append(i).append(";\n");
+        }
+        spp.append("\nScenario countAll(TallyRequest, Tally) {\n    findTally by request;\n").append(calls)
+                .append("    transaction { updateTally(tally); }\n}\n");
+        Files.writeString(source.resolve("wide.spp"), spp);
+        Files.writeString(source.resolve("wide.app"), """
+                domain wide;
+                application wideApp { environment testing { deploy wide; transactions { mode: LOCAL; resource: wideDb; } } }
+                tables entities { table WIDE_TALLIES(Tally) { primarykey(Tally.code); } }
+                scope { local {
+                    at resource(wideDb) persist tally insert keys (code) insertTally;
+                    at resource(wideDb) persist tally update keys (code) updateTally;
+                    countAll;
+                """ + scope + "} }\n");
+        Files.writeString(source.resolve("wide.phy"), """
+                domain wide;
+                phy { environment testing {
+                    repository wideRecords {
+                        adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:wide;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver";
+                    }
+                    backend wideDatabase {
+                        adapter localJdbc; at wideDb; repository wideRecords;
+                        config datasourceUrl = "jdbc:h2:mem:wide;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver";
+                    }
+                } }
+                """);
+        Files.writeString(source.resolve("wide.spptest"), """
+                domain wide;
+                application wideApp;
+
+                test "Every one of the callees runs" scenario countAll {
+                    given Tally "T" { code = "T"; count = 0 }
+                    request { request = { code = "T" } }
+                    expect accepted;
+                    expect Tally "T".count == %d;
+                }
+                """.formatted(count));
+        return source;
     }
 
     /** Runs the emitted Spring project's own tests (as SpringTargetTest does under the same property). */
