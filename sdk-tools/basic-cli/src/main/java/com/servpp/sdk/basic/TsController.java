@@ -111,7 +111,8 @@ final class TsController {
             if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass model)
                     || model.getType() == null) {
                 String value = endpoint.input().stream().filter(fact -> fact.participant() == participant)
-                        .findFirst().map(fact -> "fields[" + quote(fact.name()) + "]").orElse("undefined");
+                        .findFirst().map(fact -> "fields[" + quote(endpoint.queryParameters()
+                                ? fact.name() : participant.getParticipantWireName()) + "]").orElse("undefined");
                 ts.append("      ").append(decodeParticipant(participant, value)).append(",\n");
                 continue;
             }
@@ -121,8 +122,11 @@ final class TsController {
                     ts.append("        ").append(fact.field().getName()).append(": path.").append(fact.name()).append(",\n");
             }
             for (var fact : endpoint.input()) {
-                if (fact.participant() == participant)
-                    ts.append("        ").append(fact.field().getName()).append(": fields.").append(fact.name()).append(",\n");
+                if (fact.participant() != participant) continue;
+                String field = fact.field().getName();
+                String value = endpoint.queryParameters() ? "fields." + fact.name()
+                        : "inputAt(fields, " + json(List.of(participant.getParticipantWireName(), field)) + ")";
+                ts.append("        ").append(field).append(": ").append(value).append(",\n");
             }
             ts.append("      }),\n");
         }

@@ -752,13 +752,13 @@ parent posts to the child collection. For example, `addLine` inserts an
 routes collide, the emitter appends the scenario name and, if needed, prefixes
 the domain. Explicit routes take their declared form.
 
-A request body and successful reply use Java records with business facts as
-properties. The path provides the primary key without repeating it in the
-body. An identified participant supplies its other facts from storage. The
-request also omits scalar facts assigned unconditionally by a rule before they
-are read. When business fact names repeat across participants, path and
-request fields get first use of the unqualified name. The emitter prefixes
-other occurrences with the participant name. Rejected resource requests
+Derived JSON requests group inputs by participant wire name. For example,
+`{"debit":{"amount":5},"credit":{"amount":5}}` keeps both field names.
+Path keys, facts loaded for identified participants and scalar facts assigned
+unconditionally before their first read stay out of the body. A participant
+with no remaining inputs is omitted. Arrays and scalars use their participant
+names directly. Successful resource replies keep the existing flat names
+and disambiguating prefixes. Rejected resource requests
 return `application/problem+json` with a stable `code`. The default status is
 404 for a missing participant, 409 for a conflict, 400 for an invalid request
 and 422 for other business rejections. APP can assign domain-specific statuses

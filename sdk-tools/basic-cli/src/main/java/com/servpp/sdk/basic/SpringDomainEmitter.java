@@ -4655,7 +4655,6 @@ final class SpringDomainEmitter {
         var declaration = InterfaceDeclarations.operation(scenario);
         var operation = webOperation(name);
         var header = inputHeader(scenario);
-        boolean usesProjection = operation != null;
         boolean localized = !bindings.isEmpty();
         boolean coordinates = coordinated(scenario);
         boolean tracesReplay = coordinates && !scenario.getTechnicalBindings().isEmpty();
@@ -4679,13 +4678,13 @@ final class SpringDomainEmitter {
         }
         if (coordinates) java.append("import ").append(project.basePackage()).append(".RequestCoordinator;\n");
         if (tracesReplay) java.append("import ").append(project.basePackage()).append(".InvocationTrace;\n");
-        if (usesProjection || localized || coordinates) java.append("""
+        java.append("""
                 import com.fasterxml.jackson.databind.JsonNode;
                 import com.fasterxml.jackson.databind.ObjectMapper;
                 """);
         if (localized) java.append("import ").append(project.basePackage()).append(".LocalizedReplies;\n")
                 .append("import org.springframework.web.bind.annotation.RequestHeader;\n");
-        if (usesProjection) java.append("""
+        if (operation != null) java.append("""
                 import org.springframework.http.ResponseEntity;
                 """);
         java.append("\n/** HTTP endpoint for ").append(description(name).toLowerCase(Locale.ROOT)).append(". */\n");
@@ -4693,18 +4692,18 @@ final class SpringDomainEmitter {
                 + quote(InterfaceDeclarations.tag(scenario, domain.getName())) + ")");
         java.append("@RestController\npublic class ").append(controller).append(" {\n");
         line(java, 1, "private final " + serviceName + " service;");
-        if (usesProjection || localized || coordinates) line(java, 1, "private final ObjectMapper json;");
+        line(java, 1, "private final ObjectMapper json;");
         if (localized) line(java, 1, "private final LocalizedReplies replies;");
         if (coordinates) line(java, 1, "private final RequestCoordinator requests;");
         if (tracesReplay) line(java, 1, "private final InvocationTrace $invocationTrace;");
         java.append('\n');
         line(java, 1, "public " + controller + "(" + serviceName + " service"
-                + (usesProjection || localized || coordinates ? ", ObjectMapper json" : "")
+                + ", ObjectMapper json"
                 + (localized ? ", LocalizedReplies replies" : "")
                 + (coordinates ? ", RequestCoordinator requests" : "")
                 + (tracesReplay ? ", InvocationTrace invocationTrace" : "") + ") {");
         line(java, 2, "this.service = service;");
-        if (usesProjection || localized || coordinates) line(java, 2, "this.json = json;");
+        line(java, 2, "this.json = json;");
         if (localized) line(java, 2, "this.replies = replies;");
         if (coordinates) line(java, 2, "this.requests = requests;");
         if (tracesReplay) line(java, 2, "this.$invocationTrace = invocationTrace;");
@@ -4845,7 +4844,7 @@ final class SpringDomainEmitter {
         String prefix = upper(scenarioName);
         String requestType = prefix + "Request";
         String replyType = prefix + "Response";
-        if (!queryParameters && !input.isEmpty()) emitRecord(java, requestType, input);
+        if (!queryParameters && !input.isEmpty()) emitRequest(java, requestType, input);
         emitRecord(java, replyType, response);
         String mapping = switch (method) {
             case "GET" -> "@GetMapping(";
@@ -4871,18 +4870,22 @@ final class SpringDomainEmitter {
             String local = "$" + variable(participant.getName()) + "_model";
             if (participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass model
                     && model.getType() != null) {
-                line(java, 2, "var " + local + " = new " + javaType(participant) + "();");
+                String type = javaType(participant);
+                String part = "body." + participant.getParticipantWireName() + "()";
+                boolean fromBody = !queryParameters && input.stream().anyMatch(f -> f.participant() == participant);
+                String modelValue = fromBody ? part + " == null ? new " + type + "() : json.convertValue("
+                        + part + ", " + type + ".class)" : "new " + type + "()";
+                line(java, 2, "var " + local + " = " + modelValue + ";");
                 for (var fact : pathFacts)
                     if (fact.participant() == participant)
                         line(java, 2, local + ".set" + upper(fact.field().getName()) + "($" + fact.name() + ");");
-                for (var fact : input)
+                if (queryParameters) for (var fact : input)
                     if (fact.participant() == participant)
-                        line(java, 2, local + ".set" + upper(fact.field().getName()) + "("
-                                + (queryParameters ? "$" : "body.") + fact.name() + (queryParameters ? "" : "()") + ");");
+                        line(java, 2, local + ".set" + upper(fact.field().getName()) + "($" + fact.name() + ");");
                 callArguments.add(local);
             } else {
                 var fact = input.stream().filter(field -> field.participant() == participant).findFirst().orElse(null);
-                callArguments.add(fact == null ? "null" : queryParameters ? "$" + fact.name() : "body." + fact.name() + "()");
+                callArguments.add(fact == null ? "null" : queryParameters ? "$" + fact.name() : "body." + participant.getParticipantWireName() + "()");
             }
         }
         String arguments = String.join(", ", callArguments);
@@ -4936,6 +4939,29 @@ final class SpringDomainEmitter {
         line(java, 2, "};");
         line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(status, code);");
         line(java, 1, "}");
+    }
+
+    // A role can expose a subset of its model. Bind only those fields, including when two
+    // participants use the same model with different path keys or server-assigned facts.
+    private static void emitRequest(StringBuilder java, String name, List<RestFact> input) throws CompilationException {
+        var components = new ArrayList<String>();
+        for (var group : requestGroups(input).entrySet()) {
+            String role = identifier(group.getKey().getParticipantWireName());
+            var facts = group.getValue();
+            String type = facts.getFirst().type();
+            if (facts.getFirst().field() != null) {
+                type = name + upper(role);
+                var members = new ArrayList<String>();
+                for (var fact : facts) members.add(fact.type() + " " + identifier(fact.field().getName()));
+                line(java, 1, "public record " + type + "(" + String.join(", ", members) + ") {}");
+            }
+            components.add(type + " " + role);
+        }
+        line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
+    }
+
+    private static Map<SppParameter, List<RestFact>> requestGroups(List<RestFact> input) {
+        return input.stream().collect(Collectors.groupingBy(RestFact::participant, LinkedHashMap::new, Collectors.toList()));
     }
 
     private static void emitRecord(StringBuilder java, String name, List<RestFact> facts) throws CompilationException {
