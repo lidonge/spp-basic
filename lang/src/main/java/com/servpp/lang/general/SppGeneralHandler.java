@@ -16,6 +16,29 @@ public class SppGeneralHandler extends CompilationUnitHandler {
     }
 
 
+    private org.antlr.v4.runtime.CommonTokenStream sourceTokens;
+
+    public void setSourceTokens(org.antlr.v4.runtime.CommonTokenStream tokens) { sourceTokens = tokens; }
+
+    /** Only the adjacent documentation block belongs to a declaration. Ignore ordinary comments and tags. */
+    @Override public String documentation(org.antlr.v4.runtime.Token token) {
+        if (sourceTokens == null || token.getTokenIndex() <= 0 || token.getTokenSource() != sourceTokens.getTokenSource())
+            return null;
+        for (int index = token.getTokenIndex() - 1; index >= 0; index--) {
+            var previous = sourceTokens.get(index);
+            if (previous.getChannel() == org.antlr.v4.runtime.Token.DEFAULT_CHANNEL) break;
+            String text = previous.getText();
+            if (text.isBlank()) continue;
+            if (!text.startsWith("/**") || text.length() < 5) break;
+            String description = text.substring(3, text.length() - 2).lines()
+                    .map(line -> line.strip().replaceFirst("^\\*\\s*", ""))
+                    .takeWhile(line -> !line.startsWith("@"))
+                    .collect(java.util.stream.Collectors.joining("\n")).strip();
+            return description.isEmpty() ? null : description;
+        }
+        return null;
+    }
+
     private boolean enumsDeclared;
 
     /** The enums of this source were already declared by {@code SppCompiler.declareParticipantTypes}. */

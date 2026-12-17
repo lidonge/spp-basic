@@ -612,6 +612,8 @@ final class SpringDomainEmitter {
         if (types.values().stream().anyMatch(type -> type.contains("LocalDate"))) java.append("import java.time.LocalDate;\n");
         if (!java.isEmpty()) java.append('\n');
         java.append("/** ").append(sourceDoc(model, name)).append(" */\n");
+        if (model.getDocumentation() != null)
+            line(java, 0, "@io.swagger.v3.oas.annotations.media.Schema(description = " + quote(model.getDocumentation()) + ")");
         java.append("public class ").append(name).append(" {\n");
         for (var entry : types.entrySet()) {
             var field = entry.getKey();
@@ -627,6 +629,7 @@ final class SpringDomainEmitter {
                 };
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
+            line(java, 1, schema(field));
             line(java, 1, "private " + entry.getValue() + " " + property + initial + ";");
         }
         var table = tables.get(model.getName());
@@ -4855,7 +4858,10 @@ final class SpringDomainEmitter {
         String replyType = prefix + "Response";
         if (!queryParameters && !input.isEmpty()) emitRequest(java, requestType, input);
         if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
-        else emitRecord(java, replyType, response);
+        else {
+            emitRecord(java, replyType, response);
+            emitOperation(java, scenario);
+        }
         String mapping = switch (method) {
             case "GET" -> "@GetMapping(";
             case "POST" -> "@PostMapping(";
@@ -4864,7 +4870,9 @@ final class SpringDomainEmitter {
         line(java, 1, mapping + quote(path) + ")");
         if (createsRoot && method.equals("POST")) line(java, 1, "@ResponseStatus(org.springframework.http.HttpStatus.CREATED)");
         var args = new ArrayList<String>();
-        for (var fact : pathFacts) args.add("@PathVariable(" + quote(fact.name()) + ") " + fact.type() + " $" + fact.name());
+        for (var fact : pathFacts) args.add((fact.field().apiDescription() == null ? ""
+                : "@io.swagger.v3.oas.annotations.Parameter(description = " + quote(fact.field().apiDescription()) + ") ")
+                + "@PathVariable(" + quote(fact.name()) + ") " + fact.type() + " $" + fact.name());
         if (queryParameters) {
             for (var fact : input) args.add("@RequestParam(name = " + quote(fact.name())
                     + ", required = false) " + fact.type() + " $" + fact.name());
@@ -4950,6 +4958,20 @@ final class SpringDomainEmitter {
         line(java, 1, "}");
     }
 
+    private static void emitOperation(StringBuilder java, SppScenario scenario) {
+        String text = scenario.getDocumentation();
+        line(java, 1, "@io.swagger.v3.oas.annotations.Operation(summary = " + quote(description(scenario.getFuncName()))
+                + (text == null ? "" : ", description = " + quote(text)) + ")");
+    }
+
+    private static String schema(SppField field) {
+        String annotation = "io.swagger.v3.oas.annotations.media.Schema";
+        String text = field == null ? null : field.apiDescription();
+        boolean required = field == null || !field.isNullableNumeric() && !field.isSystemResult();
+        return "@" + annotation + "(requiredMode = " + annotation + ".RequiredMode."
+                + (required ? "REQUIRED" : "NOT_REQUIRED") + (text == null ? "" : ", description = " + quote(text)) + ") ";
+    }
+
     // A role can expose a subset of its model. Bind only those fields, including when two
     // participants use the same model with different path keys or server-assigned facts.
     private static void emitRequest(StringBuilder java, String name, List<RestFact> input) throws CompilationException {
@@ -4961,10 +4983,10 @@ final class SpringDomainEmitter {
             if (facts.getFirst().field() != null) {
                 type = name + upper(role);
                 var members = new ArrayList<String>();
-                for (var fact : facts) members.add(fact.type() + " " + identifier(fact.field().getName()));
+                for (var fact : facts) members.add(schema(fact.field()) + fact.type() + " " + identifier(fact.field().getName()));
                 line(java, 1, "public record " + type + "(" + String.join(", ", members) + ") {}");
             }
-            components.add(type + " " + role);
+            components.add(schema(null) + type + " " + role);
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
     }
@@ -4975,7 +4997,7 @@ final class SpringDomainEmitter {
 
     private static void emitRecord(StringBuilder java, String name, List<RestFact> facts) throws CompilationException {
         var components = new ArrayList<String>();
-        for (var field : facts) components.add(field.type() + " " + field.name());
+        for (var field : facts) components.add(schema(field.field()) + field.type() + " " + field.name());
         line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
     }
 
@@ -5078,6 +5100,7 @@ final class SpringDomainEmitter {
             throw unsupported("REST declaration without an explicit path and request mapping on " + name);
         String method = Objects.toString(operation.method(), "PUT");
         java.append('\n');
+        emitOperation(java, scenario);
         line(java, 1, "@RequestMapping(method = RequestMethod." + method + ", path = " + quote(webPath(name, operation)) + ")");
         line(java, 1, "public ResponseEntity<?> " + name + "(@PathVariable java.util.Map<String, String> path,");
         line(java, 2, "@RequestParam java.util.Map<String, String> query, @RequestBody(required = false) JsonNode body"

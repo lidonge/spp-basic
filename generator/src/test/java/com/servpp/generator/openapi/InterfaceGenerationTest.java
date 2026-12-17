@@ -37,6 +37,8 @@ public class InterfaceGenerationTest {
 
         var yaml = new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
                 .readTree(Files.readString(yamlDir.resolve("bank.spp.yaml")));
+        assertEquals("holder", yaml.at("/components/schemas/Account/required/0").asText());
+        assertEquals("account", yaml.at("/components/schemas/OpenRequest/required/0").asText());
         var paths = yaml.get("paths");
         var retrieve = paths.get("/bank/{no}/Retrieve");
         assertNotNull(yaml.toString(), retrieve.get("get"));

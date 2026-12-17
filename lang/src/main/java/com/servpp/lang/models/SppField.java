@@ -57,6 +57,9 @@ public class SppField extends SppLocalVar {
     public boolean isStoredHere() { return !systemResult && (snapshotStorageFact || !borrowedStorageFact || performerStorageIdentity); }
     private boolean syntheticRolePerformer;
     private String businessMeaning;
+    private String documentation;
+    public void setDocumentation(String value) { documentation = value; }
+    public String apiDescription() { return businessMeaning != null ? businessMeaning : documentation; }
     private Integer defaultStringLength;
     private boolean defaultParticipantName;
     public boolean isDefaultParticipantName() { return defaultParticipantName; }
@@ -95,6 +98,7 @@ public class SppField extends SppLocalVar {
         field.performerRelation = performerRelation;
         field.syntheticRolePerformer = syntheticRolePerformer;
         field.businessMeaning = businessMeaning;
+        field.documentation = documentation;
         field.defaultStringLength = defaultStringLength;
         field.defaultParticipantName = defaultParticipantName;
         field.systemResult = systemResult;

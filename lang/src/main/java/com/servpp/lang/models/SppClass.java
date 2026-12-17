@@ -17,6 +17,10 @@ public class SppClass extends SppCompilationUnit implements INamedObject {
     public com.servpp.lang.models.app.expr.IExpression getRetireCondition() { return retireCondition; }
     public void setRetireCondition(com.servpp.lang.models.app.expr.IExpression condition) { retireCondition = condition; }
 
+    private String documentation;
+    public String getDocumentation() { return documentation; }
+    public void setDocumentation(String value) { documentation = value; }
+
     private boolean systemBuiltin;
     public boolean isSystemBuiltin() { return systemBuiltin; }
     public void setSystemBuiltin(boolean value) { systemBuiltin = value; }

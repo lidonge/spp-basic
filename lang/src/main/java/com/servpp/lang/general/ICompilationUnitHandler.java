@@ -10,6 +10,7 @@ import java.util.List;
  * @author lidong@date 2023-11-01@version 1.0
  */
 public interface ICompilationUnitHandler extends SppListener, IConstance, ISppErrorLogger {
+    default String documentation(org.antlr.v4.runtime.Token token) { return null; }
     SppDomain getSppDomain();
     void setSppDomain(SppDomain sppDomain);
 
@@ -68,6 +69,7 @@ public interface ICompilationUnitHandler extends SppListener, IConstance, ISppEr
         cls.setType(type);
         cls = (SppClass) glbChecker.addClass(cls);
         glbChecker.recordSource(cls, ctx.getStart());
+        cls.setDocumentation(documentation(ctx.getStart()));
         return cls;
     }
     default SppDomain checkClass(ParserRuleContext ctx, String type) {

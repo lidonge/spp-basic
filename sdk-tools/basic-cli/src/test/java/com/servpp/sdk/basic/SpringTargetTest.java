@@ -513,7 +513,7 @@ public class SpringTargetTest {
                 }
                 tables entities { table ACCOUNTS(Account) { primarykey(Account.accountId); } }
                 scope { local { move; transfer; readAccount; } }
-                @parameter(path="balances/{accountId}", method="GET") { readAccount; }
+                @parameter(path="balances/{accountId}", method="GET", tag="Balances") { readAccount; }
                 web { expose transfer; expose readAccount; }
                 """);
         try (var input = getClass().getResourceAsStream("/spring-mybatis/transfer/transfercase.phy")) {
@@ -545,6 +545,11 @@ public class SpringTargetTest {
         assertTrue(lookup.contains("participant.setBalance"));
         String controller = Files.readString(output.resolve("src/main/java/example/client/ledger/ReadAccountController.java"));
         assertTrue(controller.contains("@GetMapping(\"/ledger/balances/{accountId}\")"));
+        assertTrue(controller.contains("Tag(name = \"Balances\")"));
+        String transfer = Files.readString(output.resolve("src/main/java/example/client/ledger/TransferController.java"));
+        assertTrue(transfer.contains("description = \"Transfer between two accounts using source bounds.\""));
+        assertTrue(transfer.contains("description = \"Credit account number\""));
+        assertTrue(transfer.contains("RequiredMode.REQUIRED"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = output.resolve("src/test/java/example/client/ledger/ConcurrentTransferTest.java");
             Files.createDirectories(test.getParent());

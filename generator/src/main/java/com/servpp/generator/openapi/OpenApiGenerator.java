@@ -1298,6 +1298,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         Operation operation = (declaredMethod != null ? declaredOperation(declaredMethod, pathItem)
                 : findMethod(serviceType, sppService, pathItem)).addTagsItem(tag);
         operation.setOperationId(sppService.getFuncName());
+        operation.setDescription(sppService.getDocumentation());
         addARequestBody(operation, sppService, openAPI);
         if ("GET".equals(declaredMethod) || "DELETE".equals(declaredMethod)) operation.setRequestBody(null);
         addResponsesBody(openAPI,sppService, operation);
@@ -1563,6 +1564,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
     private void createASchema(SppClass sppClass, OpenAPI openAPI) {
         Schema schema = new Schema();
         schema.setName(sppClass.getName());
+        schema.setDescription(sppClass.getDocumentation());
         schema.setType("object");
         if (propertyTracking) {
             trackingExtension.modelExtensions().forEach(schema::addExtension);
@@ -1583,6 +1585,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         boolean isArray = field.getArrayDimension() != 0;
         Schema prop = isArray ? new ArraySchema() : new Schema();
         prop.setName(field.getName());
+        prop.setDescription(field.apiDescription());
+        if (!field.isNullableNumeric() && !field.isSystemResult() && !(field instanceof SppExtendField))
+            schema.addRequiredItem(field.getName());
         if (field.isNullableNumeric()) prop.addExtension("x-spp-nullable-number", true);
         if (field.defaultsToZero()) prop.addExtension("x-setter-extra-annotation",
                 "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
