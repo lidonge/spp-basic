@@ -734,9 +734,20 @@ names. Lookups can supply prerequisites for a create. When the scenario inserts
 a participant without updating the existing primary participant, the first
 inserted participant becomes the resource for the collection POST.
 
-Resource names are plural, kebab-case model names. APP primary key fields form
+Spring and Nest use kebab-case model names and inflect the last word. A final
+`s` stays unchanged (`BillingTerms` becomes `billing-terms`), except that
+`ss` and `us` take `es` and `analysis`, `basis` and `crisis` change
+`is` to `es`. A consonant plus `y` changes to `ies`, endings `x`,
+`z`, `ch` and `sh` take `es`, and other names take `s`. Use APP
+`@parameter(path="...")` for irregular names or to pin a previous spelling.
+Declared paths have priority over inferred routes. APP primary key fields form
 the path in declared order, including composite keys. A read-only scenario or
-query entry uses GET and takes other inputs as query parameters. A mutation of
+query entry with only path keys (or no input) uses GET. With additional
+inputs, the public operation uses POST with a participant body. The original
+GET with its query parameters stays callable as a compatibility route and is
+hidden from Spring OpenAPI. An unkeyed collection read appends the scenario
+name to its POST path to leave the collection POST available for creation.
+An explicit APP method wins, including GET with query parameters. A mutation of
 an existing resource uses POST followed by its key and the kebab-case scenario
 verb. The emitter drops a trailing resource name from that verb. An `add`
 scenario that updates its parent and inserts a model named for a child of that
@@ -746,17 +757,33 @@ parent posts to the child collection. For example, `addLine` inserts an
 routes collide, the emitter appends the scenario name and, if needed, prefixes
 the domain. Explicit routes take their declared form.
 
-A request body and successful reply use Java records with business facts as
-properties. The path provides the primary key without repeating it in the
-body. An identified participant supplies its other facts from storage. The
-request also omits scalar facts assigned unconditionally by a rule before they
-are read. When business fact names repeat across participants, path and
-request fields get first use of the unqualified name. The emitter prefixes
-other occurrences with the participant name. Rejected resource requests
+Derived JSON requests group inputs by participant wire name. For example,
+`{"debit":{"amount":5},"credit":{"amount":5}}` keeps both field names.
+Path keys, facts loaded for identified participants and scalar facts assigned
+unconditionally before their first read stay out of the body. A participant
+with no remaining inputs is omitted. Arrays and scalars use their participant
+names directly. Successful resource replies keep the existing flat names
+and disambiguating prefixes. Rejected resource requests
 return `application/problem+json` with a stable `code`. The default status is
 404 for a missing participant, 409 for a conflict, 400 for an invalid request
 and 422 for other business rejections. APP can assign domain-specific statuses
-with `@rejectionStatus`.
+with `@rejectionStatus`. The OpenAPI response description lists candidate
+codes for that operation and status. A malformed body or path value returns
+400 with `MALFORMED_REQUEST`.
+
+The default OpenAPI tag is the SPP domain. Use
+`@parameter(tag="Billing") { readInvoice; }` to override it. The same
+annotation can include the path and method. The
+[APP reference](../app-interface-adapters.md) describes how field
+documentation, nullable fields and check codes reach the contract.
+
+Clients sending a flat JSON body must group the existing values under the
+participant names or keep the original wire mapping with an explicit
+`@payload` request. Clients can migrate GET reads individually. For example,
+send `{"payment":{"gross":10}}` to `POST /transfercase/preview-payment`
+in place of `GET /transfercase/preview-payment?gross=10`. A route that uses a
+corrected plural also needs a path update. A gateway rewrite can retain the
+previous public URL when it lacks the domain prefix required by APP paths.
 
 Use an APP `@parameter` annotation to override an ambiguous public path or
 method while keeping the derived DTOs. Write the path relative to the domain

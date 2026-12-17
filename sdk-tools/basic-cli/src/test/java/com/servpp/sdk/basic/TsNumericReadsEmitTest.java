@@ -40,12 +40,21 @@ public class TsNumericReadsEmitTest {
                 domain reads;
                 application readsDemo { environment develop { deploy reads; } }
                 scope { local { inspect; numericReads; } }
+                @parameter(tag="Analysis") { numericReads; }
+                web { expose numericReads; }
                 """);
 
         Path output = temporary.getRoot().toPath().resolve("ts");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
                 "--out", output.toString()});
 
+        var api = new com.fasterxml.jackson.databind.ObjectMapper().readTree(output.resolve("openapi.json").toFile());
+        var operation = api.at("/paths/~1reads~1numeric-reads/post");
+        assertTrue(operation.toString(), operation.at("/tags/0").asText().equals("Analysis"));
+        var input = api.at("/components/schemas/reads.numericReadsRequest/properties");
+        assertTrue(input.toString(), input.at("/rows/items/$ref").asText().endsWith("/reads.Row"));
+        assertTrue(input.toString(), input.at("/reply/properties").has("input"));
+        assertTrue(input.toString(), !input.at("/reply/required").toString().contains("\"input\""));
         String rules = Files.readString(output.resolve("src/rules.ts"));
         assertTrue(rules, rules.contains("decimal(collect.at(reply.values, decimal(\"0\")))"));
         assertTrue(rules, rules.contains("decimal(collect.atOf(rows, $local_index,"));

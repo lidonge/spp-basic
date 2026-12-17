@@ -20,6 +20,7 @@ import java.io.*;
  */
 public class SppCompiler extends AntlrCompiler {
     SppProject sppProject;
+    private CommonTokenStream sourceTokens;
     public SppCompiler(File sppFile,
                        SppProject sppProject) {
         super(sppFile);
@@ -51,6 +52,7 @@ public class SppCompiler extends AntlrCompiler {
         if (lexicalErrors.length() != 0) {
             throw new IOException("SPP lexical error(s):" + lexicalErrors);
         }
+        sourceTokens = tokens;
         return new SppParser(tokens);
     }
     public SppParser.ProgramContext parse() throws IOException {
@@ -118,6 +120,7 @@ public class SppCompiler extends AntlrCompiler {
         var listener = new SppGeneralHandler(sppProject);
         listener.setSppFile(antlrFile);
         listener.setEnumsDeclared(enumsDeclared);
+        listener.setSourceTokens(sourceTokens);
         sppProject.addDomain(ParticipantNames.domain(tree)).setParticipantNames(names);
         expandScenarioAliases(tree);
         names.bind(tree);
@@ -168,6 +171,7 @@ public class SppCompiler extends AntlrCompiler {
             }
             var parser = new SppParser(tokens);
             var expanded = parser.scenario();
+            expanded.start = scenario.start;
             int at = unit.children.indexOf(scenario);
             unit.children.set(at, expanded);
             expanded.setParent(unit);

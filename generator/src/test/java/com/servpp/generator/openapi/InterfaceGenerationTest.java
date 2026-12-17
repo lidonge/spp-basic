@@ -28,7 +28,7 @@ public class InterfaceGenerationTest {
                 @parameter(path="{no}/Retrieve", method="GET")
                 @payload(request="account.number=path.no, account.holder=query.holder",
                          response="AccountNumber=account.number, Holder.Name=account.holder") { retrieve; }
-                @parameter(path="Open", method="POST") { open; }
+                @parameter(path="Open", method="POST", tag="Issuance") { open; }
                 @parameter(path="{no}/Close") { close; }
                 @rejectionStatus(NOT_FOUND="404", FROZEN="403", fallback="400") { }
                 """);
@@ -37,6 +37,8 @@ public class InterfaceGenerationTest {
 
         var yaml = new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
                 .readTree(Files.readString(yamlDir.resolve("bank.spp.yaml")));
+        assertEquals("holder", yaml.at("/components/schemas/Account/required/0").asText());
+        assertEquals("account", yaml.at("/components/schemas/OpenRequest/required/0").asText());
         var paths = yaml.get("paths");
         var retrieve = paths.get("/bank/{no}/Retrieve");
         assertNotNull(yaml.toString(), retrieve.get("get"));
@@ -46,7 +48,11 @@ public class InterfaceGenerationTest {
         assertEquals("query", retrieve.get("get").get("parameters").get(0).get("in").asText());
         for (String status : new String[] {"200", "400", "403", "404"})
             assertNotNull(status, retrieve.get("get").get("responses").get(status));
-        assertNotNull(paths.get("/bank/Open").get("post"));
+        var forbidden = retrieve.at("/get/responses/403");
+        assertEquals("FROZEN", forbidden.at("/x-spp-codes/0").asText());
+        assertEquals("string", forbidden.at("/content/application~1problem+json/schema/properties/code/type").asText());
+        assertEquals("Issuance", paths.at("/~1bank~1Open/post/tags/0").asText());
+        assertEquals("bank", retrieve.at("/get/tags/0").asText());
         assertNotNull("an undeclared method keeps today's PUT", paths.get("/bank/{no}/Close").get("put"));
 
         String catalog = Files.readString(javaDir.resolve("com/servpp/openapi/bank/catalog/BankInterface.java"));

@@ -51,12 +51,20 @@ public final class InterfaceDeclarations {
 
     private InterfaceDeclarations() { }
 
+    /** Public OpenAPI grouping is independent of routing and payload mapping. */
+    public static String tag(SppService service, String domain) {
+        var parameter = find(service, PARAMETER);
+        String tag = parameter == null ? null : parameter.getParameters().get("tag");
+        return tag == null || tag.isBlank() ? domain : tag.strip();
+    }
+
     /** The declared interface of a service, or null when it has neither a parameter nor a payload annotation. */
     public static Operation operation(SppService service) {
         AnnotationDefine parameter = find(service, PARAMETER);
         AnnotationDefine payload = find(service, PAYLOAD);
         String method = parameter == null ? null : parameter.getParameters().get("method");
-        if (parameter == null && payload == null) return null;
+        if (payload == null && method == null && (parameter == null || parameter.getParameters().get("path") == null))
+            return null;
         return new Operation(method == null ? null : method.toUpperCase(),
                 parameter == null ? null : parameter.getParameters().get("path"),
                 payload == null ? List.of() : parseRequest(payload.getParameters().get("request")),

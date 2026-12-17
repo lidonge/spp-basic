@@ -194,10 +194,16 @@ public class SpringTargetTest {
                 Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
             }
         }
+        Files.writeString(source.resolve("scoped.app"), "\n@rejectionStatus(DENIED=\"403\") { }\n",
+                java.nio.file.StandardOpenOption.APPEND);
         Path output = temporary.getRoot().toPath().resolve("emitted");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString()});
         Path domain = output.resolve("src/main/java/com/servpp/generated/scoped");
+        String controller = Files.readString(domain.resolve("WriteAndRollbackController.java"));
+        assertTrue(controller, controller.contains("responseCode = \"403\""));
+        assertTrue(controller, controller.contains("description = \"DENIED\""));
+        assertTrue(controller, controller.contains("application/problem+json"));
         assertTrue(Files.readString(domain.resolve("GuardService.java")).contains("BusinessException.checkPassed("));
         assertTrue(Files.readString(domain.resolve("ReadItemService.java")).contains("item.setId(readKey0)"));
         assertTrue(Files.readString(domain.resolve("WriteAndContinueTransaction.java")).contains("break serial"));
@@ -249,6 +255,9 @@ public class SpringTargetTest {
                 "--out", output.toString()});
         String rules = Files.readString(output.resolve("src/main/java/com/servpp/generated/limits/BusinessRules.java"));
         assertTrue(rules.contains("quote.getCeiling() == null"));
+        String quote = Files.readString(output.resolve("src/main/java/com/servpp/generated/limits/Quote.java"));
+        assertTrue(quote.contains("RequiredMode.NOT_REQUIRED"));
+        assertTrue(quote.contains("RequiredMode.REQUIRED"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
@@ -513,7 +522,7 @@ public class SpringTargetTest {
                 }
                 tables entities { table ACCOUNTS(Account) { primarykey(Account.accountId); } }
                 scope { local { move; transfer; readAccount; } }
-                @parameter(path="balances/{accountId}", method="GET") { readAccount; }
+                @parameter(path="balances/{accountId}", method="GET", tag="Balances") { readAccount; }
                 web { expose transfer; expose readAccount; }
                 """);
         try (var input = getClass().getResourceAsStream("/spring-mybatis/transfer/transfercase.phy")) {
@@ -545,6 +554,11 @@ public class SpringTargetTest {
         assertTrue(lookup.contains("participant.setBalance"));
         String controller = Files.readString(output.resolve("src/main/java/example/client/ledger/ReadAccountController.java"));
         assertTrue(controller.contains("@GetMapping(\"/ledger/balances/{accountId}\")"));
+        assertTrue(controller.contains("Tag(name = \"Balances\")"));
+        String transfer = Files.readString(output.resolve("src/main/java/example/client/ledger/TransferController.java"));
+        assertTrue(transfer.contains("description = \"Transfer between two accounts using source bounds.\""));
+        assertTrue(transfer.contains("description = \"Credit account number\""));
+        assertTrue(transfer.contains("RequiredMode.REQUIRED"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = output.resolve("src/test/java/example/client/ledger/ConcurrentTransferTest.java");
             Files.createDirectories(test.getParent());
@@ -1187,6 +1201,11 @@ public class SpringTargetTest {
         String rules = Files.readString(output.resolve("src/main/java/example/client/counters/BusinessRules.java"));
         assertTrue(rules.contains("continue;"));
         assertTrue(rules.contains("REJECTION_CODE_REQUIRED"));
+        String controller = Files.readString(output.resolve("src/main/java/example/client/counters/CountController.java"));
+        assertTrue(controller, controller.contains("List<Row> rows"));
+        assertTrue(controller, controller.contains("@PostMapping(\"/counters/count\")"));
+        assertTrue(controller, controller.contains("@GetMapping(\"/counters/count\")"));
+        assertTrue(controller, controller.contains("description = \"LIMIT\""));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 

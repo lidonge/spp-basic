@@ -14,7 +14,7 @@ import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 /** The APP resource route and transport projection shared by standalone targets. */
 final class ResourceRoutes {
     record Endpoint(String method, String path, boolean queryParameters, boolean createsRoot,
-                    List<RestFact> pathFacts, List<RestFact> input, List<RestFact> response) { }
+                    List<RestFact> pathFacts, List<RestFact> input, List<RestFact> response, Endpoint legacyGet) { }
 
     @FunctionalInterface
     interface FieldUsage {
@@ -207,7 +207,45 @@ final class ResourceRoutes {
         pathFacts.replaceAll(renamed::get);
         input.replaceAll(renamed::get);
         response.replaceAll(renamed::get);
-        return new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response);
+        var original = new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response, null);
+        if (!read || override != null && override.method() != null) return original;
+        // The old GET could not carry participant arrays. A calculation may consume them,
+        // while a collection populated by a query is normally an output.
+        var body = new ArrayList<>(input);
+        for (var fact : response)
+            if (fact.field() == null && fact.participant().getArrayDimension() > 0
+                    && !queryOutput(calls, fact.participant())) body.add(fact);
+        if (body.isEmpty()) return original;
+
+        // Allocate the old GET first, so later GET collisions keep their existing paths.
+        // Keep unkeyed collection POSTs free for creates regardless of scenario order.
+        String postPath = path;
+        if (overriddenKeys != null) paths.reserveResourcePath("POST", postPath);
+        else {
+            String suffix = "/" + kebab(scenarioName);
+            if (primary != null && !keyed && !postPath.endsWith(suffix)) postPath += suffix;
+            postPath = paths.resourcePath("POST", postPath, kebab(scenarioName), kebab(domain.getName()));
+        }
+        return new Endpoint("POST", postPath, false, false, pathFacts, body, response, original);
+    }
+
+    private static boolean queryOutput(List<SppServiceCall> calls, SppParameter array) {
+        for (var call : calls) {
+            var arguments = call.getSppParameterList();
+            for (int index = 0; index < arguments.size(); index++) {
+                if (!arguments.get(index).getName().equals(array.getName())) continue;
+                var service = call.getCallee();
+                if (service == null || service.getServiceType() != query) return false;
+                var scope = service.getScopeItem();
+                if (scope == null) return true;
+                int position = index;
+                if (scope.getRepositoryHydrationRules().stream().flatMap(rule -> rule.keyTargets().stream())
+                        .anyMatch(key -> !key.isConstant() && key.argumentIndex() == position)) return false;
+                return !scope.hasQueryBindings() || scope.getQueryBindings().stream()
+                        .anyMatch(rule -> rule.argumentIndex() == position);
+            }
+        }
+        return false;
     }
 
     private static String factName(Set<String> names, SppParameter participant, String field) throws CompilationException {
@@ -224,14 +262,39 @@ final class ResourceRoutes {
                 .replaceAll("([a-z0-9])([A-Z])", "$1-$2").replace('_', '-').toLowerCase(Locale.ROOT);
     }
 
-    private static String collection(String name) {
+    static String collection(String name) {
         String word = kebab(name);
+        // Inflect only the last word. Preserve plural nouns such as Terms and Limits.
+        String noun = word.substring(word.lastIndexOf('-') + 1);
+        if (noun.equals("analysis") || noun.equals("basis") || noun.equals("crisis"))
+            return word.substring(0, word.length() - 2) + "es";
+        if (noun.endsWith("s") && !noun.endsWith("ss") && !noun.endsWith("us")) return word;
         if (word.matches(".*[^aeiou]y$")) return word.substring(0, word.length() - 1) + "ies";
         return word + (word.matches(".*(s|x|z|ch|sh)$") ? "es" : "s");
     }
 
     static final class Paths {
         private final Set<String> resourcePaths = new HashSet<>();
+        private final Set<String> explicit = new HashSet<>();
+
+        // Protect APP routes even when the convention-based controller is emitted first.
+        void preferDeclared(Collection<SppDomain> domains) {
+            for (var domain : domains) {
+                var web = domain.getRuleBlock().getWebServiceNames();
+                for (var unit : domain.getMapsOfClass().values()) {
+                    if (!(unit instanceof SppScenario scenario) || !web.contains(scenario.getFuncName())) continue;
+                    var operation = InterfaceDeclarations.operation(scenario);
+                    if (operation == null || operation.path() == null) continue;
+                    String path = "/" + domain.getName() + "/" + operation.path();
+                    if (operation.method() != null) explicit.add(resourceRouteKey(operation.method(), path));
+                    else if (operation.hasRequestMapping()) explicit.add(resourceRouteKey("PUT", path));
+                    else {
+                        explicit.add(resourceRouteKey("GET", path));
+                        explicit.add(resourceRouteKey("POST", path));
+                    }
+                }
+            }
+        }
 
         private static String resourceRouteKey(String method, String path) {
             return method + " " + path.replaceAll("\\{[^}]+}", "{}");
@@ -244,7 +307,8 @@ final class ResourceRoutes {
 
         String resourcePath(String method, String path, String operation, String domain) throws CompilationException {
             for (String candidate : List.of(path, path + "/" + operation, "/" + domain + path + "/" + operation)) {
-                if (resourcePaths.add(resourceRouteKey(method, candidate))) return candidate;
+                String key = resourceRouteKey(method, candidate);
+                if (!explicit.contains(key) && resourcePaths.add(key)) return candidate;
             }
             throw unsupported("duplicate REST route for " + domain + "." + operation + " (" + method + " " + path + ")");
         }

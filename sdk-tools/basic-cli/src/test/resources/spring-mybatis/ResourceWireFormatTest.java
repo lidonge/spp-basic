@@ -30,7 +30,7 @@ class ResourceWireFormatTest {
         var failure = http.perform(post("/debit-accounts/D1/submit-payment")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"creditAccountId":"C1","amount":5.00}
+                        {"credit":{"accountId":"C1"},"payment":{"amount":5.00}}
                         """)).andReturn().getResponse();
         assertTrue(failure.getStatus() >= 400 && failure.getStatus() < 500);
         assertEquals(MediaType.APPLICATION_PROBLEM_JSON_VALUE, failure.getContentType());
@@ -44,7 +44,24 @@ class ResourceWireFormatTest {
         assertEquals(200, api.getStatus());
         var definition = json.readTree(api.getContentAsString());
         assertFalse(definition.at("/paths/~1debit-accounts~1{accountId}~1submit-payment/post").isMissingNode());
-        assertTrue(definition.at("/components/schemas/SubmitPaymentRequest/properties").has("amount"));
+        var request = definition.at("/components/schemas/SubmitPaymentRequest/properties");
+        assertFalse(request.has("amount"));
+        assertTrue(request.has("credit"));
+        assertTrue(request.has("payment"));
+        var credit = definition.at(request.at("/credit/$ref").asText().substring(1));
+        assertEquals("Destination account number", credit.at("/properties/accountId/description").asText());
+        assertTrue(credit.path("required").toString().contains("accountId"));
+        var read = definition.at("/paths/~1transfercase~1preview-payment");
+        assertFalse(read.has("get"));
+        assertTrue(read.path("post").has("requestBody"));
+        assertEquals("transfercase", read.at("/post/tags/0").asText());
+        assertTrue(read.at("/post/responses/400/content").has("application/problem+json"));
+        var nested = http.perform(post("/transfercase/preview-payment").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"payment":{"gross":10.00}}
+                        """)).andReturn().getResponse();
+        assertEquals(200, nested.getStatus());
+        assertEquals(reply, json.readTree(nested.getContentAsString()));
         assertTrue(definition.at("/components/schemas/PreviewPaymentResponse/properties").has("amount"));
         assertFalse(definition.path("paths").has("/api/transfercase.submitPayment"));
         assertEquals(302, http.perform(get("/swagger-ui.html")).andReturn().getResponse().getStatus());

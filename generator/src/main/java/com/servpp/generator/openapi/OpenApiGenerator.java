@@ -9,6 +9,8 @@ import com.servpp.lang.general.IConstance;
 import com.servpp.lang.general.IFileGenerator;
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.AnnotationDefine;
+import com.servpp.lang.models.app.InterfaceDeclarations;
+import com.servpp.lang.models.app.ApiRejections;
 import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.AppIndex;
 import com.servpp.lang.models.app.AppColumn;
@@ -1290,18 +1292,33 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         IConstance.ServiceType serviceType = sppService.getServiceType();
         PathItem pathItem = new PathItem();
         var declared = com.servpp.lang.models.app.InterfaceDeclarations.operation(sppService);
+        String tag = InterfaceDeclarations.tag(sppService, domainName);
+        if (openAPI.getTags().stream().noneMatch(existing -> tag.equals(existing.getName())))
+            openAPI.addTagsItem(new Tag().name(tag));
         String declaredMethod = declared == null ? null : declared.method();
         Operation operation = (declaredMethod != null ? declaredOperation(declaredMethod, pathItem)
-                : findMethod(serviceType, sppService, pathItem)).addTagsItem(domainName);
+                : findMethod(serviceType, sppService, pathItem)).addTagsItem(tag);
         operation.setOperationId(sppService.getFuncName());
+        operation.setDescription(sppService.getDocumentation());
         addARequestBody(operation, sppService, openAPI);
         if ("GET".equals(declaredMethod) || "DELETE".equals(declaredMethod)) operation.setRequestBody(null);
         addResponsesBody(openAPI,sppService, operation);
         if (declared != null) for (String query : declared.queryNames())
             operation.addParametersItem(new Parameter().name(query).in("query").required(false)
                     .schema(new Schema<>().type("string")));
-        rejectionStatusResponses().forEach(status -> operation.getResponses().addApiResponse(status,
-                new ApiResponse().description("Business rejection")));
+        // Native InterfaceCatalog.statusOf defaults to 400, unlike inferred resource routes.
+        int fallback = rejectionFallback == null ? 400 : rejectionFallback;
+        ApiRejections.responses(sppService, rejectionStatuses, fallback).forEach((status, codes) -> {
+            var response = new ApiResponse().description(codes.isEmpty() ? "Business rejection" : String.join(", ", codes))
+                    .content(new Content().addMediaType("application/problem+json",
+                            new MediaType().schema(new Schema<>().type("object")
+                                    .addProperty("status", new Schema<>().type("integer"))
+                                    .addProperty("title", new Schema<>().type("string"))
+                                    .addProperty("detail", new Schema<>().type("string"))
+                                    .addProperty("code", new Schema<>().type("string")))));
+            response.addExtension("x-spp-codes", codes);
+            operation.getResponses().addApiResponse(status.toString(), response);
+        });
 
         String path = null;
         if(param != null && (path =param.getParameters().get("path") )!= null){
@@ -1333,13 +1350,6 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             default -> throw new IllegalStateException("Unsupported HTTP method " + method);
         }
         return operation;
-    }
-
-    /** Distinct HTTP statuses of the declared rejection mapping, as OpenAPI response keys. */
-    private List<String> rejectionStatusResponses() {
-        java.util.TreeSet<Integer> statuses = new java.util.TreeSet<>(rejectionStatuses.values());
-        if (rejectionFallback != null) statuses.add(rejectionFallback);
-        return statuses.stream().map(String::valueOf).toList();
     }
 
     private void createAParameter(OpenAPI openAPI, String sparam) {
@@ -1559,6 +1569,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
     private void createASchema(SppClass sppClass, OpenAPI openAPI) {
         Schema schema = new Schema();
         schema.setName(sppClass.getName());
+        schema.setDescription(sppClass.getDocumentation());
         schema.setType("object");
         if (propertyTracking) {
             trackingExtension.modelExtensions().forEach(schema::addExtension);
@@ -1579,6 +1590,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         boolean isArray = field.getArrayDimension() != 0;
         Schema prop = isArray ? new ArraySchema() : new Schema();
         prop.setName(field.getName());
+        prop.setDescription(field.apiDescription());
+        if (!field.isNullableNumeric() && !field.isSystemResult() && !(field instanceof SppExtendField))
+            schema.addRequiredItem(field.getName());
         if (field.isNullableNumeric()) prop.addExtension("x-spp-nullable-number", true);
         if (field.defaultsToZero()) prop.addExtension("x-setter-extra-annotation",
                 "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");

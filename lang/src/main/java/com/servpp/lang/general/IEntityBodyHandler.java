@@ -61,6 +61,7 @@ public interface IEntityBodyHandler extends ICompilationUnitHandler {
         ((com.servpp.lang.models.SppClass)sppDomain.getCurrentClass()).getField(name)
                 .setDefaultParticipantName(defaultParticipantName);
         var field = ((com.servpp.lang.models.SppClass)sppDomain.getCurrentClass()).getField(name);
+        field.setDocumentation(documentation(ctx.getStart()));
         if (ctx.nullable != null) {
             if (dim != 0 || name.contains("[") || !com.servpp.lang.models.app.NumericBinding.isNumeric(sdims[0])) {
                 String message = "Field " + name + ": ? requires a scalar numeric field.";

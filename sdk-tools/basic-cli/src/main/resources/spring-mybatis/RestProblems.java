@@ -4,6 +4,9 @@ import org.springframework.http.ProblemDetail;
 public final class RestProblems {
     private RestProblems() {}
 
+    /** Wire representation of ProblemDetail with the application code extension. */
+    public record Problem(String type, String title, int status, String detail, String instance, String code) {}
+
     public static int status(String code, int configuredFallback) {
         if (configuredFallback != 0) return configuredFallback;
         if (code.equals("PARTICIPANT_NOT_IDENTIFIED") || code.endsWith("_NOT_FOUND")) return 404;

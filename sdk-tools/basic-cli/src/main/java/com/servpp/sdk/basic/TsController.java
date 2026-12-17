@@ -38,7 +38,7 @@ final class TsController {
         routes = new ResourceRoutes(domain, repository::keys, paths, scenarios::fieldUsage);
     }
 
-    String emit() throws CompilationException {
+    String emit(TsOpenApi api) throws CompilationException {
         var ts = new StringBuilder("""
                 import { Body, Controller as NestController, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
                 import * as model from './model';
@@ -56,7 +56,7 @@ final class TsController {
                 """);
         var web = domain.getRuleBlock().getWebServiceNames();
         var exposed = scenarios.all().stream().filter(scenario -> web.contains(scenario.getFuncName())).toList();
-        for (var scenario : exposed) emitEndpoint(ts, scenario);
+        for (var scenario : exposed) emitEndpoint(ts, scenario, api);
         return ts.append("}\n").toString();
     }
 
@@ -84,19 +84,28 @@ final class TsController {
         return ts.append("}\n").toString().replace("from './", "from '" + imports);
     }
 
-    private void emitEndpoint(StringBuilder ts, SppScenario scenario) throws CompilationException {
+    private void emitEndpoint(StringBuilder ts, SppScenario scenario, TsOpenApi api) throws CompilationException {
         var declaration = InterfaceDeclarations.operation(scenario);
         if (declaration != null && declaration.hasRequestMapping()) {
             emitProjectedEndpoint(ts, scenario, declaration);
+            api.add(domain, scenario, null, declaration);
             return;
         }
         var endpoint = routes.derive(scenario, declaration);
+        api.add(domain, scenario, endpoint, declaration);
+        emitResource(ts, scenario, declaration, endpoint, scenario.getFuncName());
+        if (endpoint.legacyGet() != null)
+            emitResource(ts, scenario, declaration, endpoint.legacyGet(), scenario.getFuncName() + "LegacyGet");
+    }
+
+    private void emitResource(StringBuilder ts, SppScenario scenario, InterfaceDeclarations.Operation declaration,
+                              ResourceRoutes.Endpoint endpoint, String handler) throws CompilationException {
         String decorator = DECORATORS.get(endpoint.method());
         if (decorator == null) throw unsupported("HTTP method " + endpoint.method());
         ts.append("\n  @").append(decorator).append("(")
                 .append(quote(endpoint.path().replaceAll("\\{([^}]+)}", ":$1"))).append(")\n")
                 .append("  @HttpCode(").append(endpoint.createsRoot() && "POST".equals(endpoint.method()) ? 201 : 200)
-                .append(")\n  async ").append(scenario.getFuncName()).append("(");
+                .append(")\n  async ").append(handler).append("(");
         var args = new ArrayList<String>();
         if (!endpoint.pathFacts().isEmpty()) args.add("@Param() path: Record<string, string>");
         if (!endpoint.input().isEmpty()) args.add((endpoint.queryParameters() ? "@Query()" : "@Body()") + " input: unknown");
@@ -111,7 +120,8 @@ final class TsController {
             if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass model)
                     || model.getType() == null) {
                 String value = endpoint.input().stream().filter(fact -> fact.participant() == participant)
-                        .findFirst().map(fact -> "fields[" + quote(fact.name()) + "]").orElse("undefined");
+                        .findFirst().map(fact -> "fields[" + quote(endpoint.queryParameters()
+                                ? fact.name() : participant.getParticipantWireName()) + "]").orElse("undefined");
                 ts.append("      ").append(decodeParticipant(participant, value)).append(",\n");
                 continue;
             }
@@ -121,8 +131,11 @@ final class TsController {
                     ts.append("        ").append(fact.field().getName()).append(": path.").append(fact.name()).append(",\n");
             }
             for (var fact : endpoint.input()) {
-                if (fact.participant() == participant)
-                    ts.append("        ").append(fact.field().getName()).append(": fields.").append(fact.name()).append(",\n");
+                if (fact.participant() != participant) continue;
+                String field = fact.field().getName();
+                String value = endpoint.queryParameters() ? "fields." + fact.name()
+                        : "inputAt(fields, " + json(List.of(participant.getParticipantWireName(), field)) + ")";
+                ts.append("        ").append(field).append(": ").append(value).append(",\n");
             }
             ts.append("      }),\n");
         }

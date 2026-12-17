@@ -2,6 +2,7 @@ package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.AppHeader;
+import com.servpp.lang.models.app.ApiRejections;
 import com.servpp.lang.models.app.AppTable;
 import com.servpp.lang.models.app.BlankPolicy;
 import com.servpp.lang.models.app.InterfaceDeclarations;
@@ -612,6 +613,8 @@ final class SpringDomainEmitter {
         if (types.values().stream().anyMatch(type -> type.contains("LocalDate"))) java.append("import java.time.LocalDate;\n");
         if (!java.isEmpty()) java.append('\n');
         java.append("/** ").append(sourceDoc(model, name)).append(" */\n");
+        if (model.getDocumentation() != null)
+            line(java, 0, "@io.swagger.v3.oas.annotations.media.Schema(description = " + quote(model.getDocumentation()) + ")");
         java.append("public class ").append(name).append(" {\n");
         for (var entry : types.entrySet()) {
             var field = entry.getKey();
@@ -627,6 +630,7 @@ final class SpringDomainEmitter {
                 };
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
+            line(java, 1, schema(field));
             line(java, 1, "private " + entry.getValue() + " " + property + initial + ";");
         }
         var table = tables.get(model.getName());
@@ -4655,7 +4659,6 @@ final class SpringDomainEmitter {
         var declaration = InterfaceDeclarations.operation(scenario);
         var operation = webOperation(name);
         var header = inputHeader(scenario);
-        boolean usesProjection = operation != null;
         boolean localized = !bindings.isEmpty();
         boolean coordinates = coordinated(scenario);
         boolean tracesReplay = coordinates && !scenario.getTechnicalBindings().isEmpty();
@@ -4679,30 +4682,32 @@ final class SpringDomainEmitter {
         }
         if (coordinates) java.append("import ").append(project.basePackage()).append(".RequestCoordinator;\n");
         if (tracesReplay) java.append("import ").append(project.basePackage()).append(".InvocationTrace;\n");
-        if (usesProjection || localized || coordinates) java.append("""
+        java.append("""
                 import com.fasterxml.jackson.databind.JsonNode;
                 import com.fasterxml.jackson.databind.ObjectMapper;
                 """);
         if (localized) java.append("import ").append(project.basePackage()).append(".LocalizedReplies;\n")
                 .append("import org.springframework.web.bind.annotation.RequestHeader;\n");
-        if (usesProjection) java.append("""
+        if (operation != null) java.append("""
                 import org.springframework.http.ResponseEntity;
                 """);
         java.append("\n/** HTTP endpoint for ").append(description(name).toLowerCase(Locale.ROOT)).append(". */\n");
+        line(java, 0, "@io.swagger.v3.oas.annotations.tags.Tag(name = "
+                + quote(InterfaceDeclarations.tag(scenario, domain.getName())) + ")");
         java.append("@RestController\npublic class ").append(controller).append(" {\n");
         line(java, 1, "private final " + serviceName + " service;");
-        if (usesProjection || localized || coordinates) line(java, 1, "private final ObjectMapper json;");
+        line(java, 1, "private final ObjectMapper json;");
         if (localized) line(java, 1, "private final LocalizedReplies replies;");
         if (coordinates) line(java, 1, "private final RequestCoordinator requests;");
         if (tracesReplay) line(java, 1, "private final InvocationTrace $invocationTrace;");
         java.append('\n');
         line(java, 1, "public " + controller + "(" + serviceName + " service"
-                + (usesProjection || localized || coordinates ? ", ObjectMapper json" : "")
+                + ", ObjectMapper json"
                 + (localized ? ", LocalizedReplies replies" : "")
                 + (coordinates ? ", RequestCoordinator requests" : "")
                 + (tracesReplay ? ", InvocationTrace invocationTrace" : "") + ") {");
         line(java, 2, "this.service = service;");
-        if (usesProjection || localized || coordinates) line(java, 2, "this.json = json;");
+        line(java, 2, "this.json = json;");
         if (localized) line(java, 2, "this.replies = replies;");
         if (coordinates) line(java, 2, "this.requests = requests;");
         if (tracesReplay) line(java, 2, "this.$invocationTrace = invocationTrace;");
@@ -4831,6 +4836,15 @@ final class SpringDomainEmitter {
             var table = tables.get(model);
             return table == null ? null : table.keys().stream().map(Column::property).toList();
         }, project.resourcePaths, this::ruleFieldUse).derive(scenario, override);
+        emitResourceHandler(java, scenario, endpoint, serviceRequest, hasHeader, coordinates, localized, false);
+        if (endpoint.legacyGet() != null)
+            emitResourceHandler(java, scenario, endpoint.legacyGet(), serviceRequest, hasHeader, coordinates, localized, true);
+        emitResourceErrors(java);
+    }
+
+    private void emitResourceHandler(StringBuilder java, SppScenario scenario, ResourceRoutes.Endpoint endpoint,
+                                     String serviceRequest, boolean hasHeader, boolean coordinates,
+                                     boolean localized, boolean legacy) throws CompilationException {
         var participants = scenario.getServiceBody().getSppLocalVarList();
         String scenarioName = scenario.getFuncName();
         String method = endpoint.method();
@@ -4843,8 +4857,12 @@ final class SpringDomainEmitter {
         String prefix = upper(scenarioName);
         String requestType = prefix + "Request";
         String replyType = prefix + "Response";
-        if (!queryParameters && !input.isEmpty()) emitRecord(java, requestType, input);
-        emitRecord(java, replyType, response);
+        if (!queryParameters && !input.isEmpty()) emitRequest(java, requestType, input);
+        if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
+        else {
+            emitRecord(java, replyType, response);
+            emitOperation(java, scenario, createsRoot && method.equals("POST") ? 201 : 200, false);
+        }
         String mapping = switch (method) {
             case "GET" -> "@GetMapping(";
             case "POST" -> "@PostMapping(";
@@ -4853,7 +4871,9 @@ final class SpringDomainEmitter {
         line(java, 1, mapping + quote(path) + ")");
         if (createsRoot && method.equals("POST")) line(java, 1, "@ResponseStatus(org.springframework.http.HttpStatus.CREATED)");
         var args = new ArrayList<String>();
-        for (var fact : pathFacts) args.add("@PathVariable(" + quote(fact.name()) + ") " + fact.type() + " $" + fact.name());
+        for (var fact : pathFacts) args.add((fact.field().apiDescription() == null ? ""
+                : "@io.swagger.v3.oas.annotations.Parameter(description = " + quote(fact.field().apiDescription()) + ") ")
+                + "@PathVariable(" + quote(fact.name()) + ") " + fact.type() + " $" + fact.name());
         if (queryParameters) {
             for (var fact : input) args.add("@RequestParam(name = " + quote(fact.name())
                     + ", required = false) " + fact.type() + " $" + fact.name());
@@ -4863,24 +4883,28 @@ final class SpringDomainEmitter {
             args.add("HttpServletResponse response");
             if (localized) args.add("@RequestHeader(name = \"Accept-Language\", required = false) String language");
         }
-        line(java, 1, "public " + replyType + " " + identifier(scenarioName) + "Rest(" + String.join(", ", args) + ") {");
+        line(java, 1, "public " + replyType + " " + identifier(scenarioName) + (legacy ? "LegacyGet(" : "Rest(") + String.join(", ", args) + ") {");
         var callArguments = new ArrayList<String>();
         for (var participant : participants) {
             String local = "$" + variable(participant.getName()) + "_model";
             if (participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass model
                     && model.getType() != null) {
-                line(java, 2, "var " + local + " = new " + javaType(participant) + "();");
+                String type = javaType(participant);
+                String part = "body." + participant.getParticipantWireName() + "()";
+                boolean fromBody = !queryParameters && input.stream().anyMatch(f -> f.participant() == participant);
+                String modelValue = fromBody ? part + " == null ? new " + type + "() : json.convertValue("
+                        + part + ", " + type + ".class)" : "new " + type + "()";
+                line(java, 2, "var " + local + " = " + modelValue + ";");
                 for (var fact : pathFacts)
                     if (fact.participant() == participant)
                         line(java, 2, local + ".set" + upper(fact.field().getName()) + "($" + fact.name() + ");");
-                for (var fact : input)
+                if (queryParameters) for (var fact : input)
                     if (fact.participant() == participant)
-                        line(java, 2, local + ".set" + upper(fact.field().getName()) + "("
-                                + (queryParameters ? "$" : "body.") + fact.name() + (queryParameters ? "" : "()") + ");");
+                        line(java, 2, local + ".set" + upper(fact.field().getName()) + "($" + fact.name() + ");");
                 callArguments.add(local);
             } else {
                 var fact = input.stream().filter(field -> field.participant() == participant).findFirst().orElse(null);
-                callArguments.add(fact == null ? "null" : queryParameters ? "$" + fact.name() : "body." + fact.name() + "()");
+                callArguments.add(fact == null ? "null" : queryParameters ? "$" + fact.name() : "body." + participant.getParticipantWireName() + "()");
             }
         }
         String arguments = String.join(", ", callArguments);
@@ -4909,12 +4933,21 @@ final class SpringDomainEmitter {
             return fact.field() == null ? value : getter(value, fact.field().getName());
         }).collect(Collectors.joining(", ")) + ");");
         line(java, 1, "}");
-        emitResourceErrors(java);
+    }
+
+    private void emitMalformedRequest(StringBuilder java) {
+        line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({"
+                + "org.springframework.http.converter.HttpMessageNotReadableException.class, "
+                + "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})");
+        line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest() {");
+        line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\");");
+        line(java, 1, "}");
     }
 
     private void emitResourceErrors(StringBuilder java) {
         var statuses = InterfaceDeclarations.rejectionStatuses(domain);
         Integer fallback = InterfaceDeclarations.fallbackStatus(domain);
+        emitMalformedRequest(java);
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({BusinessException.class, ArithmeticException.class})");
         line(java, 1, "public org.springframework.http.ProblemDetail rejection(RuntimeException rejected) {");
         line(java, 2, "String code = rejected instanceof BusinessException ? rejected.getMessage() : \"QUANTUM_AMOUNT_ARITHMETIC\";");
@@ -4936,9 +4969,66 @@ final class SpringDomainEmitter {
         line(java, 1, "}");
     }
 
+    private void emitOperation(StringBuilder java, SppScenario scenario, int success, boolean projected) {
+        var statuses = InterfaceDeclarations.rejectionStatuses(domain);
+        Integer fallback = InterfaceDeclarations.fallbackStatus(domain);
+        if (projected) fallback = Objects.requireNonNullElse(fallback, 400);
+        else {
+            statuses.values().removeIf(status -> status < 400 || status >= 500);
+            if (fallback != null && (fallback < 400 || fallback >= 500)) fallback = null;
+        }
+        var errors = ApiRejections.responses(scenario, statuses, fallback);
+        errors.computeIfAbsent(400, ignored -> new TreeSet<>()).add("MALFORMED_REQUEST");
+        String annotation = "io.swagger.v3.oas.annotations.";
+        String response = "@" + annotation + "responses.ApiResponse(";
+        line(java, 1, response + "responseCode = " + quote(Integer.toString(success))
+                + ", description = " + quote(success == 201 ? "Created" : "OK") + ", useReturnTypeSchema = true)");
+        errors.forEach((status, codes) -> {
+            String description = codes.isEmpty() ? "Business rejection" : String.join(", ", codes);
+            line(java, 1, response + "responseCode = " + quote(status.toString()) + ", description = " + quote(description)
+                    + ", content = @" + annotation + "media.Content(mediaType = \"application/problem+json\", schema = @"
+                    + annotation + "media.Schema(implementation = " + project.basePackage() + ".RestProblems.Problem.class)))");
+        });
+
+        String text = scenario.getDocumentation();
+        line(java, 1, "@io.swagger.v3.oas.annotations.Operation(summary = " + quote(description(scenario.getFuncName()))
+                + (text == null ? "" : ", description = " + quote(text)) + ")");
+    }
+
+    private static String schema(SppField field) {
+        String annotation = "io.swagger.v3.oas.annotations.media.Schema";
+        String text = field == null ? null : field.apiDescription();
+        boolean required = field == null || !field.isNullableNumeric() && !field.isSystemResult();
+        return "@" + annotation + "(requiredMode = " + annotation + ".RequiredMode."
+                + (required ? "REQUIRED" : "NOT_REQUIRED") + (text == null ? "" : ", description = " + quote(text)) + ") ";
+    }
+
+    // A role can expose a subset of its model. Bind only those fields, including when two
+    // participants use the same model with different path keys or server-assigned facts.
+    private static void emitRequest(StringBuilder java, String name, List<RestFact> input) throws CompilationException {
+        var components = new ArrayList<String>();
+        for (var group : requestGroups(input).entrySet()) {
+            String role = identifier(group.getKey().getParticipantWireName());
+            var facts = group.getValue();
+            String type = facts.getFirst().type();
+            if (facts.getFirst().field() != null) {
+                type = name + upper(role);
+                var members = new ArrayList<String>();
+                for (var fact : facts) members.add(schema(fact.field()) + fact.type() + " " + identifier(fact.field().getName()));
+                line(java, 1, "public record " + type + "(" + String.join(", ", members) + ") {}");
+            }
+            components.add(schema(null) + type + " " + role);
+        }
+        line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
+    }
+
+    private static Map<SppParameter, List<RestFact>> requestGroups(List<RestFact> input) {
+        return input.stream().collect(Collectors.groupingBy(RestFact::participant, LinkedHashMap::new, Collectors.toList()));
+    }
+
     private static void emitRecord(StringBuilder java, String name, List<RestFact> facts) throws CompilationException {
         var components = new ArrayList<String>();
-        for (var field : facts) components.add(field.type() + " " + field.name());
+        for (var field : facts) components.add(schema(field.field()) + field.type() + " " + field.name());
         line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
     }
 
@@ -5041,6 +5131,7 @@ final class SpringDomainEmitter {
             throw unsupported("REST declaration without an explicit path and request mapping on " + name);
         String method = Objects.toString(operation.method(), "PUT");
         java.append('\n');
+        emitOperation(java, scenario, 200, true);
         line(java, 1, "@RequestMapping(method = RequestMethod." + method + ", path = " + quote(webPath(name, operation)) + ")");
         line(java, 1, "public ResponseEntity<?> " + name + "(@PathVariable java.util.Map<String, String> path,");
         line(java, 2, "@RequestParam java.util.Map<String, String> query, @RequestBody(required = false) JsonNode body"
@@ -5106,12 +5197,14 @@ final class SpringDomainEmitter {
             line(java, 4, "default -> " + fallback + ";");
             line(java, 3, "};");
         }
-        line(java, 3, "return ResponseEntity.status(status).body(java.util.Map.of(\"code\", code, \"message\", \"Business rejection \" + code));");
+        line(java, 3, "return ResponseEntity.status(status).contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
+                + ".body(" + project.basePackage() + ".RestProblems.rejection(status, code));");
         line(java, 2, "} catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {");
-        line(java, 3, "return ResponseEntity.badRequest().body(java.util.Map.of(\"code\", \"MALFORMED_REQUEST\", \"message\",");
-        line(java, 4, "\"Request does not fit the declared fields: \" + invalid.getMessage()));");
+        line(java, 3, "return ResponseEntity.badRequest().contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
+                + ".body(malformedRequest());");
         line(java, 2, "}");
         line(java, 1, "}");
+        emitMalformedRequest(java);
     }
 
     static String jsonPointer(String dotted) {

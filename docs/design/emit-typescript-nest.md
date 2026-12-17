@@ -22,6 +22,12 @@ database transactions and needs no S++ runtime. The compatibility contract is
 | REST | Reuse phase 1i route derivation, including resource paths, nested creates, composite keys, field projections and explicit route overrides. Generate Nest controllers with path, query and body inputs. |
 | `.spptest` | Translate the parsed fixture, request, seed and assertion model to Vitest, with isolated PostgreSQL schemas and HTTP, reply and database assertions. |
 
+The Nest target emits a static `openapi.json` next to `schema.sql`. It describes
+public APP routes, including `@payload` projections, participant request objects,
+domain tags (`@parameter(tag="Payments")` overrides the default), and problem
+responses. It omits legacy GET aliases and the test envelope. The generated
+server does not require a Swagger runtime dependency.
+
 The targets share the typed compiler front end, APP route derivation and the
 parsed test model. Java and TypeScript lower the resolved rules independently.
 The parity method follows
