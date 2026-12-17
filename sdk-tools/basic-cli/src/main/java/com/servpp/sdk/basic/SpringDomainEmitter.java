@@ -4124,6 +4124,7 @@ final class SpringDomainEmitter {
             bounds.remove(endpoint.argument().getName() + "." + endpoint.balanceProperty());
         }
         if (!bounds.isEmpty()) throw unsupported("bound on a fact outside the transfer in " + scenario.getFuncName());
+        emitScalarUses(java, 3, call, statements.subList(start, statements.size()), expressions, positions, picks);
         line(java, 3, "$settlement.lock();");
         java.append(staging);
         if (constraints.isEmpty()) line(java, 3, "$settlement.apply();");
@@ -4194,6 +4195,58 @@ final class SpringDomainEmitter {
                         + " (this target lowers only transfer, if, each, pick and block statements in a quantum update; use the native target for this program, see docs/design/emit-typescript-nest.md, section Community key and storage shapes)");
             }
         }
+    }
+
+    /**
+     * Before the lock, marks the positions of the transfers that will execute, mirroring the guards of the update, so
+     * a skipped transfer neither needs the identity of its players nor locks their rows. A guard that reads a balance
+     * can only be decided after the lock; its branches are marked as far as their players are identified.
+     */
+    private void emitScalarUses(StringBuilder java, int depth, SppServiceCall call, List<IJavaStatement> statements,
+                                SpringExpressions expressions, Map<String, ScalarPosition> positions,
+                                Map<String, PickedMember> picks) throws CompilationException {
+        emitScalarUses(java, depth, call, statements, expressions, positions, picks, false);
+    }
+
+    private void emitScalarUses(StringBuilder java, int depth, SppServiceCall call, List<IJavaStatement> statements,
+                                SpringExpressions expressions, Map<String, ScalarPosition> positions,
+                                Map<String, PickedMember> picks, boolean tentative) throws CompilationException {
+        for (var statement : statements) {
+            if (statement instanceof QuantumTransferStatement transfer) {
+                line(java, depth, "$settlement." + (tentative ? "useIfIdentified(" : "use(")
+                        + scalarPosition(call, transfer.source(), positions, picks).variable() + ", "
+                        + scalarPosition(call, transfer.destination(), positions, picks).variable() + ");");
+            } else if (statement instanceof CalculationRule rule) {
+                if (tentative || readsQuantum(call.getCallee(), rule.getCondition())) {
+                    emitScalarUses(java, depth, call, rule.getWhenTrue(), expressions, positions, picks, true);
+                    emitScalarUses(java, depth, call, rule.getWhenFalse(), expressions, positions, picks, true);
+                } else {
+                    line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
+                    emitScalarUses(java, depth + 1, call, rule.getWhenTrue(), expressions, positions, picks, false);
+                    if (!rule.getWhenFalse().isEmpty()) {
+                        line(java, depth, "} else {");
+                        emitScalarUses(java, depth + 1, call, rule.getWhenFalse(), expressions, positions, picks, false);
+                    }
+                    line(java, depth, "}");
+                }
+            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.BLOCK) {
+                emitScalarUses(java, depth, call, control.body, expressions, positions, picks, tentative);
+            }
+        }
+    }
+
+    /** True when a guard may read a quantum fact, which holds its value only after the rows are locked. */
+    private static boolean readsQuantum(SppService atomic, IExpression condition) {
+        var matcher = java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\s*\\.\\s*([A-Za-z_][A-Za-z0-9_]*)")
+                .matcher(String.valueOf(condition.getExpr()));
+        while (matcher.find()) {
+            for (var formal : atomic.getServiceBody().getSppLocalVarList()) {
+                if (formal.getName().equals(matcher.group(1)) && formal.getType() instanceof SppClass model
+                        && model.getField(matcher.group(2)) != null && model.getField(matcher.group(2)).isQuantum())
+                    return true;
+            }
+        }
+        return false;
     }
 
     private ScalarPosition scalarPosition(SppServiceCall call, Reference reference,
