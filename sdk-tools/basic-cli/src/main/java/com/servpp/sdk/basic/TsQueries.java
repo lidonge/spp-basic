@@ -42,6 +42,8 @@ final class TsQueries {
     private Query plan(SppService service, RepositoryHydrationRule rule) throws CompilationException {
         var table = repository.table(rule.objectType());
         String context = "APP repository query " + service.getFuncName();
+        if (rule.keyTargets().stream().anyMatch(key -> service.getScopeItem().queryPath(key) != null))
+            throw unsupported("performer or reference path predicate of " + context);
         if (table == null || !rule.keyRewrites().isEmpty())
             throw unsupported(context);
         var formals = parameters(service);
