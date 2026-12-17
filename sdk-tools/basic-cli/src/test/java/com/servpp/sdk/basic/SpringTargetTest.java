@@ -1201,6 +1201,11 @@ public class SpringTargetTest {
         String rules = Files.readString(output.resolve("src/main/java/example/client/counters/BusinessRules.java"));
         assertTrue(rules.contains("continue;"));
         assertTrue(rules.contains("REJECTION_CODE_REQUIRED"));
+        String controller = Files.readString(output.resolve("src/main/java/example/client/counters/CountController.java"));
+        assertTrue(controller, controller.contains("List<Row> rows"));
+        assertTrue(controller, controller.contains("@PostMapping(\"/counters/count\")"));
+        assertTrue(controller, controller.contains("@GetMapping(\"/counters/count\")"));
+        assertTrue(controller, controller.contains("description = \"LIMIT\""));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 

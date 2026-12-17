@@ -208,7 +208,14 @@ final class ResourceRoutes {
         input.replaceAll(renamed::get);
         response.replaceAll(renamed::get);
         var original = new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response, null);
-        if (!read || input.isEmpty() || override != null && override.method() != null) return original;
+        if (!read || override != null && override.method() != null) return original;
+        // The old GET could not carry participant arrays. A calculation may consume them,
+        // while a collection populated by a query is normally an output.
+        var body = new ArrayList<>(input);
+        for (var fact : response)
+            if (fact.field() == null && fact.participant().getArrayDimension() > 0
+                    && !queryOutput(calls, fact.participant())) body.add(fact);
+        if (body.isEmpty()) return original;
 
         // Allocate the old GET first, so later GET collisions keep their existing paths.
         // Keep unkeyed collection POSTs free for creates regardless of scenario order.
@@ -219,7 +226,26 @@ final class ResourceRoutes {
             if (primary != null && !keyed && !postPath.endsWith(suffix)) postPath += suffix;
             postPath = paths.resourcePath("POST", postPath, kebab(scenarioName), kebab(domain.getName()));
         }
-        return new Endpoint("POST", postPath, false, false, pathFacts, input, response, original);
+        return new Endpoint("POST", postPath, false, false, pathFacts, body, response, original);
+    }
+
+    private static boolean queryOutput(List<SppServiceCall> calls, SppParameter array) {
+        for (var call : calls) {
+            var arguments = call.getSppParameterList();
+            for (int index = 0; index < arguments.size(); index++) {
+                if (!arguments.get(index).getName().equals(array.getName())) continue;
+                var service = call.getCallee();
+                if (service == null || service.getServiceType() != query) return false;
+                var scope = service.getScopeItem();
+                if (scope == null) return true;
+                int position = index;
+                if (scope.getRepositoryHydrationRules().stream().flatMap(rule -> rule.keyTargets().stream())
+                        .anyMatch(key -> !key.isConstant() && key.argumentIndex() == position)) return false;
+                return !scope.hasQueryBindings() || scope.getQueryBindings().stream()
+                        .anyMatch(rule -> rule.argumentIndex() == position);
+            }
+        }
+        return false;
     }
 
     private static String factName(Set<String> names, SppParameter participant, String field) throws CompilationException {
