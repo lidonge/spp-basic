@@ -1,0 +1,13 @@
+domain snaploop;
+application loopApp;
+test "a loop of transfers reads the snapshot in every iteration" scenario spreadAll {
+    given Account "A" { code = "A"; cash = 100 }
+    given Account "B" { code = "B"; cash = 0 }
+    given Account "C" { code = "C"; cash = 0 }
+    request { plan = { moves = [{ fromCode = "A"; toCode = "B" }, { fromCode = "A"; toCode = "C" }] };
+              accounts = [{ code = "A" }, { code = "B" }, { code = "C" }] }
+    expect accepted;
+    expect Account "A".cash == 0;
+    expect Account "B".cash == 50;
+    expect Account "C".cash == 50;
+}

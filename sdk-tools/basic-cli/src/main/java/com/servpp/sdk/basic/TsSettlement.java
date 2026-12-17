@@ -23,6 +23,7 @@ final class TsSettlement {
         final StringBuilder maps = new StringBuilder();
         final StringBuilder locks = new StringBuilder();
         final StringBuilder stages = new StringBuilder();
+        final List<String> constraints = new ArrayList<>();
         int legCount;
     }
 
@@ -32,15 +33,31 @@ final class TsSettlement {
 
     void emit(StringBuilder ts, String indent, SppScenario scenario, List<SppServiceCall> calls)
             throws CompilationException {
-        var transfers = new TransferPlan();
+        // A-534: one update is one command: its own snapshot, its own lock/stage/apply and its own bounds on its net result.
+        int legs = 0;
         for (var call : calls) {
+            var transfers = new TransferPlan();
+            transfers.legCount = legs;
+            emitCall(ts, indent, scenario, call, transfers);
+            legs = transfers.legCount;
+        }
+    }
+
+    private void emitCall(StringBuilder ts, String indent, SppScenario scenario, SppServiceCall call, TransferPlan transfers)
+            throws CompilationException {
+        {
             var callee = call.getCallee();
             var atomic = callee.hasLocalServiceBinding() ? callee.getLocalServiceProvider() : callee;
             var repository = roles.repository(atomic.getDeclaringDomain().getName());
             if (repository == null || atomic.hasLocalServiceBinding())
                 throw unsupported("quantum provider outside the local project");
-            var statements = atomic.getDeclaredJavaStatements();
-            if (statements == null || statements.isEmpty()) throw unsupported("empty quantum update " + atomic.getFuncName());
+            var declared = atomic.getDeclaredJavaStatements();
+            if (declared == null || declared.isEmpty()) throw unsupported("empty quantum update " + atomic.getFuncName());
+            // A-534 Q4: check(...) reads the values after the transfers; it runs once, before the bounds of the net result.
+            var constraints = declared.stream().filter(statement -> statement instanceof RequireStatement require
+                    && require.isQuantumConstraint()).map(RequireStatement.class::cast).toList();
+            var statements = declared.stream().filter(statement -> !constraints.contains(statement)).toList();
+            if (statements.isEmpty()) throw unsupported("quantum update without a transfer " + atomic.getFuncName());
             if (!call.getSharedPlayerBindings().isEmpty())
                 throw unsupported("projected quantum update " + atomic.getFuncName());
             var bounds = new HashMap<String, QuantumCallBound>();
@@ -70,13 +87,23 @@ final class TsSettlement {
             if (fake != null) emitFakeStages(transfers.stages, stageIndent, fake, fakeLegs);
             if (!plan.usedBounds().containsAll(bounds.keySet()))
                 throw unsupported("a bound outside the transfer in " + scenario.getFuncName());
+            for (var constraint : constraints)
+                transfers.constraints.add(plan.expressions().ruleCondition(constraint.getCondition()));
         }
         ts.append(indent).append("{\n").append(indent).append("  const $legs: Leg[] = [];\n")
                 .append(transfers.maps.toString().indent(indent.length() + 2)).append(transfers.locks);
         ts.append(indent).append("  const $settlement = new Settlement(trx);\n");
         ts.append(indent).append("  await $settlement.lock($legs);\n");
         ts.append(transfers.stages);
-        ts.append(indent).append("  await $settlement.apply();\n").append(indent).append("}\n");
+        if (transfers.constraints.isEmpty()) ts.append(indent).append("  await $settlement.apply();\n");
+        else {
+            ts.append(indent).append("  await $settlement.apply(() => {\n");
+            for (var condition : transfers.constraints)
+                ts.append(indent).append("    if (!(").append(condition)
+                        .append(")) throw new Rejection(\"QUANTUM_CONSTRAINT_REJECTED\");\n");
+            ts.append(indent).append("  });\n");
+        }
+        ts.append(indent).append("}\n");
     }
 
     private static void emitFakeStages(StringBuilder ts, String indent, String fake, String fakeLegs) {

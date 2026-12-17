@@ -1,0 +1,50 @@
+domain snap;
+Entity Account { String code; quantum long cash; quantum long hold; }
+Role Origin short origin;   Role Dest short dest;   Role Third short third;
+take Account as Origin;     take Account as Dest;   take Account as Third;
+Contract Transfer short transfer { long amount; }
+
+quantum update halves(Origin, Dest, Third) {
+    origin.cash -> dest.cash : origin.cash / 2;
+    origin.cash -> third.cash : origin.cash / 2;
+}
+quantum update guarded(Origin, Dest, Third, Transfer) {
+    origin.cash -> dest.cash : transfer.amount;
+    if (origin.cash >= 100) { origin.cash -> third.cash : 5; }
+}
+quantum update shift(Origin, Dest, Transfer) {
+    origin.cash -> dest.cash : transfer.amount;
+}
+quantum update halfOf(Origin, Third) {
+    origin.cash -> third.cash : origin.cash / 2;
+}
+quantum update checked(Origin, Dest, Transfer) {
+    origin.cash -> dest.cash : transfer.amount;
+    check(origin.cash >= 0);
+}
+
+quantum update back(Origin, Dest) {
+    dest.cash -> origin.cash : 100;
+}
+Scenario splitHalves(Origin, Dest, Third, Transfer) {
+    transaction { halves bounds { origin.cash: [0, null]; dest.cash: [0, null]; third.cash: [0, null]; }; }
+}
+Scenario guardedMove(Origin, Dest, Third, Transfer) {
+    transaction { guarded bounds { origin.cash: [0, null]; dest.cash: [0, null]; third.cash: [0, null]; }; }
+}
+Scenario shiftThenHalf(Origin, Dest, Third, Transfer) {
+    transaction {
+        shift bounds { origin.cash: [0, null]; dest.cash: [0, null]; };
+        halfOf bounds { origin.cash: [0, null]; third.cash: [0, null]; };
+    }
+}
+Scenario checkedMove(Origin, Dest, Transfer) {
+    transaction { checked bounds { origin.cash: [null, null]; dest.cash: [0, null]; }; }
+}
+Scenario openAccount(Account, Transfer) { transaction { insertAccount; } }
+Scenario outAndBack(Origin, Dest, Transfer) {
+    transaction {
+        shift bounds { origin.cash: [0, null]; dest.cash: [0, null]; };
+        back bounds { dest.cash: [0, null]; origin.cash: [0, null]; };
+    }
+}

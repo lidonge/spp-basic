@@ -1,0 +1,17 @@
+domain snaploop;
+Entity Account { String code; quantum long cash; }
+Role Move { String fromCode; String toCode; }
+Contract Plan short plan { Move[] moves; }
+Contract Dummy short dummy { long unused; }
+
+quantum update spreadOut(Plan, Account[]) {
+    for (Move move : plan.moves) {
+        Account source = accounts[code == move.fromCode].one;
+        Account target = accounts[code == move.toCode].one;
+        source.cash -> target.cash : source.cash / 2;
+    }
+}
+Scenario spreadAll(Plan, Account[]) {
+    transaction { spreadOut(plan, accounts) bounds { accounts.cash: [0, null]; }; }
+}
+Scenario openAccount(Account, Dummy) { transaction { insertAccount; } }

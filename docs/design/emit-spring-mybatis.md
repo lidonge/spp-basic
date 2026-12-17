@@ -784,3 +784,7 @@ databases. The smoke checks also verified the OpenAPI paths and record schemas,
 Swagger UI, problem responses and the default status of the envelope routes.
 Native generation with the phase 1i CLI and a freshly built `140e913` CLI
 matched byte for byte across 2,601 files from these five inputs.
+
+## Snapshot reads and check (A-534)
+
+A scalar settlement locks and hydrates its rows once and only stages movements, so every amount and condition of the update reads the balance held when the update started; each update call of a transaction is its own settlement and its own bounds check. A top-level `check(expr)` runs inside `SppScalarSettlement.apply(Runnable)`, on rows hydrated with the balances after the transfers and before the bounds of the net result, and rejects with `QUANTUM_CONSTRAINT_REJECTED`. A collection settlement whose amount reads a balance stays a build error. `scripts/quantum-snapshot-parity.sh` runs the same `.spptest` on both targets; the native result is checked in `QuantumSnapshotBackendsTest`.

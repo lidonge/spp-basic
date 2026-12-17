@@ -3975,6 +3975,10 @@ final class SpringDomainEmitter {
     private void emitScalarSettlement(StringBuilder java, SppScenario scenario, SppServiceCall call,
                                       List<IJavaStatement> statements) throws CompilationException {
         var atomic = call.getCallee();
+        // A-534 Q4: check(...) reads the values after the transfers; it runs once, before the bounds of the net result.
+        var constraints = statements.stream().filter(statement -> statement instanceof RequireStatement require
+                && require.isQuantumConstraint()).map(RequireStatement.class::cast).toList();
+        if (!constraints.isEmpty()) statements = statements.stream().filter(statement -> !constraints.contains(statement)).toList();
         var aliases = new LinkedHashMap<String, String>();
         var formals = atomic.getServiceBody().getSppLocalVarList();
         for (int index = 0; index < formals.size(); index++)
@@ -4021,7 +4025,14 @@ final class SpringDomainEmitter {
         if (!bounds.isEmpty()) throw unsupported("bound on a fact outside the transfer in " + scenario.getFuncName());
         line(java, 3, "$settlement.lock();");
         java.append(staging);
-        line(java, 3, "$settlement.apply();");
+        if (constraints.isEmpty()) line(java, 3, "$settlement.apply();");
+        else {
+            line(java, 3, "$settlement.apply(() -> {");
+            for (var constraint : constraints)
+                line(java, 4, "if (!(" + expressions.condition(constraint.getCondition())
+                        + ")) throw new BusinessException(\"QUANTUM_CONSTRAINT_REJECTED\");");
+            line(java, 3, "});");
+        }
         line(java, 2, "}");
         project.useScalarSettlement();
         project.useTransferJournal();

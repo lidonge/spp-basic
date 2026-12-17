@@ -112,13 +112,26 @@ export class Settlement {
     this.transfers.push({ debit: debit.leg, credit: credit.leg, amount });
   }
 
-  async apply() {
+  /**
+   * Applies the net movement of the update. `constraints` is the update's check(...) list: it runs once, after the
+   * transfers and before the bounds of the net result, on facts that hold the balances after the update (A-534 Q4).
+   */
+  async apply(constraints?: () => void) {
     const used = this.ordered().filter(
       (position) => position.active.length !== 0,
     );
     const final = new Map<Position, Decimal>();
+    for (const position of used)
+      final.set(position, add(position.balance, position.movement));
+    if (constraints) {
+      for (const [leg, position] of this.included) {
+        const balance = final.get(position);
+        if (balance !== undefined) leg.hydrate(balance);
+      }
+      constraints();
+    }
     for (const position of used) {
-      const proposed = add(position.balance, position.movement);
+      const proposed = final.get(position)!;
       for (const leg of position.active) {
         const { minimum, maximum } = leg;
         if (minimum !== null && maximum !== null && minimum.gt(maximum))
@@ -135,7 +148,6 @@ export class Settlement {
             maximum: maximum?.toFixed(),
           });
       }
-      final.set(position, proposed);
     }
 
     try {

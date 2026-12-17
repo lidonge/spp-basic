@@ -1,0 +1,56 @@
+domain snap;
+application snapApp;
+test "two halves of one balance are both taken from the snapshot" scenario splitHalves {
+    given Account "A" { code = "A"; cash = 100; hold = 0 }
+    given Account "B" { code = "B"; cash = 0; hold = 0 }
+    given Account "C" { code = "C"; cash = 0; hold = 0 }
+    request { origin = { code = "A" }; dest = { code = "B" }; third = { code = "C" }; transfer = { amount = 0 } }
+    expect accepted;
+    expect Account "A".cash == 0;
+    expect Account "B".cash == 50;
+    expect Account "C".cash == 50;
+}
+test "an if on a transferred position reads the snapshot" scenario guardedMove {
+    given Account "A" { code = "A"; cash = 100; hold = 0 }
+    given Account "B" { code = "B"; cash = 0; hold = 0 }
+    given Account "C" { code = "C"; cash = 0; hold = 0 }
+    request { origin = { code = "A" }; dest = { code = "B" }; third = { code = "C" }; transfer = { amount = 10 } }
+    expect accepted;
+    expect Account "A".cash == 85;
+    expect Account "B".cash == 10;
+    expect Account "C".cash == 5;
+}
+test "a second update of the transaction reads what the first one left" scenario shiftThenHalf {
+    given Account "A" { code = "A"; cash = 100; hold = 0 }
+    given Account "B" { code = "B"; cash = 0; hold = 0 }
+    given Account "C" { code = "C"; cash = 0; hold = 0 }
+    request { origin = { code = "A" }; dest = { code = "B" }; third = { code = "C" }; transfer = { amount = 10 } }
+    expect accepted;
+    expect Account "A".cash == 45;
+    expect Account "B".cash == 10;
+    expect Account "C".cash == 45;
+}
+test "a check reads the value after the transfers and rejects an overdraft" scenario checkedMove {
+    given Account "A" { code = "A"; cash = 100; hold = 0 }
+    given Account "B" { code = "B"; cash = 0; hold = 0 }
+    request { origin = { code = "A" }; dest = { code = "B" }; transfer = { amount = 150 } }
+    expect rejected QUANTUM_CONSTRAINT_REJECTED;
+    expect Account "A".cash == 100;
+    expect Account "B".cash == 0;
+}
+test "a check passes when the running value stays in range" scenario checkedMove {
+    given Account "A" { code = "A"; cash = 100; hold = 0 }
+    given Account "B" { code = "B"; cash = 0; hold = 0 }
+    request { origin = { code = "A" }; dest = { code = "B" }; transfer = { amount = 100 } }
+    expect accepted;
+    expect Account "A".cash == 0;
+    expect Account "B".cash == 100;
+}
+test "bounds are checked per update, not on the net of two updates" scenario outAndBack {
+    given Account "A" { code = "A"; cash = 100; hold = 0 }
+    given Account "B" { code = "B"; cash = 0; hold = 0 }
+    request { origin = { code = "A" }; dest = { code = "B" }; transfer = { amount = 150 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect Account "A".cash == 100;
+    expect Account "B".cash == 0;
+}

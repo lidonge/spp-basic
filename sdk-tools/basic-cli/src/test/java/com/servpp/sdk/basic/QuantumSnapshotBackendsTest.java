@@ -1,0 +1,129 @@
+package com.servpp.sdk.basic;
+
+import com.servpp.lang.test.SppTestCompiler;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import javax.tools.ToolProvider;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * A-534 on every backend: the same .spptest (src/test/resources/quantum-snapshot) runs on the native LOCAL backend here;
+ * the Spring and TypeScript emit targets run it through scripts/quantum-snapshot-parity.sh and are checked by emit tests below.
+ */
+public class QuantumSnapshotBackendsTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void nativeBackendReadsTheSnapshot() throws Throwable {
+        var source = Path.of("src", "test", "resources", "quantum-snapshot").toAbsolutePath();
+        var results = runNativeSuite(source, source.resolve("snap.spptest"), "testing");
+        System.out.println("NATIVE " + results);
+        assertEquals(results.toString(), 6, results.size());
+        results.forEach((name, outcome) -> assertEquals(name, "pass", outcome));
+    }
+
+    @Test public void nativeBackendReadsTheSnapshotInALoop() throws Throwable {
+        var source = Path.of("src", "test", "resources", "quantum-snapshot-loop").toAbsolutePath();
+        var results = runNativeSuite(source, source.resolve("loop.spptest"), "testing");
+        System.out.println("NATIVE-LOOP " + results);
+        assertEquals(results.toString(), 1, results.size());
+        results.forEach((name, outcome) -> assertEquals(name, "pass", outcome));
+    }
+
+    private Path emit(String target, String resource) throws Exception {
+        Path source = Path.of("src", "test", "resources", resource).toAbsolutePath();
+        Path output = temporary.getRoot().toPath().resolve(target + "-" + resource);
+        Main.run(new String[]{"build", "--target", target, "--environment", "testing", "--source", source.toString(),
+                "--tests", source.toString(), "--out", output.toString()});
+        return output;
+    }
+
+    @Test public void tsLowersEachUpdateAsItsOwnCommandWithChecksBeforeTheBounds() throws Exception {
+        Path output = emit("ts-nest", "quantum-snapshot");
+        String service = Files.readString(output.resolve("src/service.ts"));
+        // one lock/stage/apply per update: halfOf must not join shift's settlement
+        assertEquals(service, 7, service.split("new Settlement\\(trx\\)", -1).length - 1);
+        assertTrue(service, service.contains("await $settlement.apply(() => {"));
+        assertTrue(service, service.contains("QUANTUM_CONSTRAINT_REJECTED"));
+        String settlement = Files.readString(output.resolve("src/settlement.ts"));
+        assertTrue(settlement, settlement.contains("async apply(constraints?: () => void)"));
+    }
+
+    @Test public void springStagesAgainstTheLockedSnapshotAndChecksBeforeTheBounds() throws Exception {
+        Path output = emit("spring-mybatis", "quantum-snapshot");
+        String all;
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            all = String.join("\n", files.filter(file -> file.toString().endsWith(".java")).map(file -> {
+                try { return Files.readString(file); } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+            }).toList());
+        }
+        assertTrue(all, all.contains("settlement.apply(") && all.contains("() ->"));
+        assertTrue(all, all.contains("QUANTUM_CONSTRAINT_REJECTED"));
+    }
+
+    @Test public void springRefusesABalanceDependentCollectionAmountInsteadOfReadingTheWrongValue() throws Exception {
+        try {
+            emit("spring-mybatis", "quantum-snapshot-loop");
+            org.junit.Assert.fail("a collection amount that reads a balance is not lowered on spring-mybatis");
+        } catch (Exception expected) {
+            assertTrue(String.valueOf(expected), expected.getMessage() != null);
+        }
+    }
+
+    private java.util.Map<String, String> runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite, String environment) throws Throwable {
+        var output = temporary.getRoot().toPath().resolve("generated");
+        Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
+                "--environment", environment});
+        var generated = SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
+        var testJava = temporary.newFile(generated.className() + ".java").toPath();
+        Files.writeString(testJava, generated.javaSource());
+
+        var classes = temporary.newFolder().toPath();
+        String classpath = System.getProperty("java.class.path");
+        var arguments = new ArrayList<>(List.of("-classpath", classpath, "-d", classes.toString(), testJava.toString()));
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            files.filter(file -> file.toString().endsWith(".java")).map(Object::toString).sorted().forEach(arguments::add);
+        }
+        var diagnostics = new ByteArrayOutputStream();
+        int compiled = ToolProvider.getSystemJavaCompiler()
+                .run(null, diagnostics, diagnostics, arguments.toArray(String[]::new));
+        assertEquals(diagnostics.toString(), 0, compiled);
+
+        // The native runner loads generated catalogues from its own classloader.
+        var urls = new ArrayList<>(List.of(classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()));
+        for (String entry : classpath.split(File.pathSeparator)) urls.add(new File(entry).toURI().toURL());
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
+        try (var loader = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
+            thread.setContextClassLoader(loader);
+            var testClass = loader.loadClass(SppTestCompiler.PACKAGE + "." + generated.className());
+            var nativeTest = loader.loadClass("org.junit.jupiter.api.Test").asSubclass(java.lang.annotation.Annotation.class);
+            var test = testClass.getConstructor().newInstance();
+            var results = new java.util.TreeMap<String, String>();
+            for (var method : testClass.getDeclaredMethods()) {
+                if (!method.isAnnotationPresent(nativeTest)) continue;
+                method.setAccessible(true);
+                try {
+                    method.invoke(test);
+                    results.put(method.getName(), "pass");
+                } catch (InvocationTargetException failure) {
+                    results.put(method.getName(), "FAIL " + failure.getCause());
+                }
+            }
+            return results;
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+    }
+}
