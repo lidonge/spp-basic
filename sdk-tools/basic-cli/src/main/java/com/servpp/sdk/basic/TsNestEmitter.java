@@ -100,7 +100,7 @@ final class TsNestEmitter {
         write("schema.sql", schema.toString());
         write("src/ibm037.ts", ibm037());
         if (multiple) write("src/repository.ts", database.append("}\n").toString());
-        writeApplication(parts);
+        var api = writeApplication(parts);
         var paths = new ResourceRoutes.Paths();
         paths.preferDeclared(ordered.values());
         int testCount = 0;
@@ -108,7 +108,7 @@ final class TsNestEmitter {
         var testControllers = new StringBuilder();
         var testNames = new ArrayList<String>();
         for (var part : parts) {
-            var controller = part.files().emitDomain(part, paths, services.get(part.domain().getName()));
+            var controller = part.files().emitDomain(part, paths, services.get(part.domain().getName()), api);
             if (!testInputs.isEmpty()) {
                 String file = "test-controller";
                 String name = "TestController" + testNames.size();
@@ -122,6 +122,7 @@ final class TsNestEmitter {
                     .emit(testInputs, part.files());
             part.files().write("src/rules.ts", part.scenarios().rules());
         }
+        write("openapi.json", api.render());
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
                 "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts", "src/dates.ts", "src/text.ts", "src/collections.ts"))
             copy(file);
@@ -203,7 +204,7 @@ final class TsNestEmitter {
             throw unsupported("multiple domains outside one LOCAL application");
     }
 
-    private void writeApplication(List<DomainOutput> parts) throws IOException, CompilationException {
+    private TsOpenApi writeApplication(List<DomainOutput> parts) throws IOException, CompilationException {
         var ts = new StringBuilder("import type { Kysely } from 'kysely';\nimport type { Database } from './repository';\n");
         var providers = new ArrayList<String>();
         var controllers = new ArrayList<String>();
@@ -239,9 +240,10 @@ final class TsNestEmitter {
                 .append("export const rejectionStatuses = ").append(json(statuses)).append(";\n")
                 .append("export const fallbackStatus = ").append(fallback).append(";\n");
         write("src/application.ts", ts.toString());
+        return new TsOpenApi(statuses, fallback);
     }
 
-    private TsController emitDomain(DomainOutput part, ResourceRoutes.Paths paths, String service) throws IOException, CompilationException {
+    private TsController emitDomain(DomainOutput part, ResourceRoutes.Paths paths, String service, TsOpenApi api) throws IOException, CompilationException {
         var domain = part.domain();
         var repository = part.repository();
         var scenarios = part.scenarios();
@@ -258,7 +260,7 @@ final class TsNestEmitter {
         write("src/service.ts", service);
         write("src/queries.ts", scenarios.queries());
         if (scenarios.hasRoleHydration()) write("src/roles.ts", scenarios.roles());
-        write("src/controller.ts", controller.emit());
+        write("src/controller.ts", controller.emit(api));
         write("src/envelope-controller.ts", controller.envelope(false, "./"));
         return controller;
     }

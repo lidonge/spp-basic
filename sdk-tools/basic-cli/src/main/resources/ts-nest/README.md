@@ -15,7 +15,9 @@ Run `npm test` with a database account that can create isolated schemas.
 When tests are generated, `vitest.config.ts` raises the vitest test and hook timeout to 30 seconds; creating a schema can exceed the 5 second default on a loaded database.
 Run `npm run format` to format the generated sources and tests.
 
-APP resource endpoints are public. The participant envelope for
+The generated `openapi.json` describes public APP resource endpoints.
+Request bodies group fields by participant. Reads with additional inputs
+accept POST and retain the old GET for existing clients. The participant envelope for
 `.spptest` is disabled by default. Enable it with
 `SPP_WEB_ENVELOPE_ENABLED=true`. Set `SPP_WEB_ASSET_DIRECTORY` to serve an
 existing web client from the same server when the envelope is enabled.

@@ -38,7 +38,7 @@ final class TsController {
         routes = new ResourceRoutes(domain, repository::keys, paths, scenarios::fieldUsage);
     }
 
-    String emit() throws CompilationException {
+    String emit(TsOpenApi api) throws CompilationException {
         var ts = new StringBuilder("""
                 import { Body, Controller as NestController, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
                 import * as model from './model';
@@ -56,7 +56,7 @@ final class TsController {
                 """);
         var web = domain.getRuleBlock().getWebServiceNames();
         var exposed = scenarios.all().stream().filter(scenario -> web.contains(scenario.getFuncName())).toList();
-        for (var scenario : exposed) emitEndpoint(ts, scenario);
+        for (var scenario : exposed) emitEndpoint(ts, scenario, api);
         return ts.append("}\n").toString();
     }
 
@@ -84,13 +84,15 @@ final class TsController {
         return ts.append("}\n").toString().replace("from './", "from '" + imports);
     }
 
-    private void emitEndpoint(StringBuilder ts, SppScenario scenario) throws CompilationException {
+    private void emitEndpoint(StringBuilder ts, SppScenario scenario, TsOpenApi api) throws CompilationException {
         var declaration = InterfaceDeclarations.operation(scenario);
         if (declaration != null && declaration.hasRequestMapping()) {
             emitProjectedEndpoint(ts, scenario, declaration);
+            api.add(domain, scenario, null, declaration);
             return;
         }
         var endpoint = routes.derive(scenario, declaration);
+        api.add(domain, scenario, endpoint, declaration);
         emitResource(ts, scenario, declaration, endpoint, scenario.getFuncName());
         if (endpoint.legacyGet() != null)
             emitResource(ts, scenario, declaration, endpoint.legacyGet(), scenario.getFuncName() + "LegacyGet");
