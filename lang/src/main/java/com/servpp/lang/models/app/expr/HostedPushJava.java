@@ -2835,7 +2835,7 @@ public final class HostedPushJava {
         var field = address.field;
         if (field.getArrayDimension() != 0 || !decimal(field.getType()) || !compact(field)) return null;
         String value = address.owner + "." + member(field);
-        return new WordOperand(field.isQuantum() ? "HostedPushNumbers.zeroWord(" + value + ")"
+        return new WordOperand(defaultsToZero(field) ? "HostedPushNumbers.zeroWord(" + value + ")"
                 : "HostedPushNumbers.requiredWord(" + value + ")", scale(field));
     }
 
@@ -3043,7 +3043,8 @@ public final class HostedPushJava {
             int digits = precision(field) + extra;
             if (digits > 18) return null;
             String value = address.field == null ? address.owner : address.owner + "." + member(address.field);
-            if (field.isQuantum()) value = "HostedPushNumbers.zeroWord(" + value + ")";
+            if (field.isQuantum() || address.field != null && defaultsToZero(address.field))
+                value = "HostedPushNumbers.zeroWord(" + value + ")";
             else if (!nullable) value = "HostedPushNumbers.requiredWord(" + value + ")";
             if (extra != 0)
                 value = "HostedPushNumbers.rescaleWord(" + value + ", 1" + "0".repeat(extra) + "L)";
