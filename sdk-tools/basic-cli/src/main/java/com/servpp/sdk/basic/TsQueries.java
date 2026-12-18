@@ -355,7 +355,10 @@ final class TsQueries {
         var keys = new ArrayList<String>();
         for (var input : query.inputs()) {
             String value = "$item." + input.property().replace(".", "?.");
-            keys.add("String(" + repository.keyValue(table, input.column(), "(" + value + " ?? null)") + " ?? '')"
+            String nullable = "(" + value + " ?? null)";
+            String key = repository.keyValue(table, input.column(), nullable);
+            // Without a blank policy the key is the value itself; "x ?? null ?? ''" is rejected by tsc (TS2871).
+            keys.add("String(" + (key.equals(nullable) ? value : key) + " ?? '')"
                     + (query.inputs().size() == 1 ? "" : ".replaceAll('%', '%25').replaceAll('|', '%7C')"));
         }
         String order = keys.size() == 1 ? keys.getFirst() : "[" + String.join(", ", keys) + "].join('|')";

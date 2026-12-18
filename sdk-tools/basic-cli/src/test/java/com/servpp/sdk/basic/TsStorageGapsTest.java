@@ -46,6 +46,11 @@ public class TsStorageGapsTest {
         }
     }
 
+    @Test public void versionedWritesReuseInsertRevisionsAndReturnAssignedNumbers() throws Exception {
+        Path output = build(FIXTURES.resolve("revisions"));
+        ConcurrentSettleTsTargetTest.runPostgres(output, "suite-entries-1-entries-spptest.test.ts", false);
+    }
+
     @Test public void booleanKeyPartsLockAndUpdateSeparatePositions() throws Exception {
         Path source = temporary.newFolder().toPath();
         var wallet = Path.of("src/test/resources/analysis-stages/full");

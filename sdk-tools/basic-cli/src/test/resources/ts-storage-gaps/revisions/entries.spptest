@@ -1,0 +1,20 @@
+domain entries;
+application entryApp;
+test "conditional insert gives a new row a revision and preserves an existing read" scenario ensureAndIncrement {
+    request ensureAndIncrement { entry = { code = "A"; version = 7; quantity = 9 }; addition = { amount = 1 } }
+    expect accepted;
+    expect reply.entry.version == 8;
+    expect Entry "A".quantity == 10;
+
+    request ensureAndIncrement { entry = { code = "A"; version = 0; quantity = 0 }; addition = { amount = 1 } }
+    expect accepted;
+    expect reply.entry.version == 9;
+    expect Entry "A".quantity == 11;
+}
+test "numbered insert followed by a versioned write returns the committed code" scenario issueAndIncrement {
+    request issueAndIncrement { entry = { version = 3; quantity = 5 }; addition = { amount = 1 } }
+    request inspect { entry = { code = reply.entry.code } }
+    expect accepted;
+    expect reply.entry.version == 4;
+    expect reply.entry.quantity == 6;
+}

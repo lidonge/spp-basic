@@ -1,0 +1,17 @@
+domain entries;
+phy {
+    repository storage {
+        adapter jdbcObjectRepository;
+        config default = true;
+        config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:entries";
+        config driverClassName = "org.h2.Driver";
+    }
+    backend database {
+        adapter localJdbc;
+        at records;
+        repository storage;
+        config datasourceUrl = "jdbc:h2:mem:entries";
+        config driverClassName = "org.h2.Driver";
+    }
+}
