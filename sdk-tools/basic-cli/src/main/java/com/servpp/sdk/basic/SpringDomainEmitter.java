@@ -5211,8 +5211,13 @@ final class SpringDomainEmitter {
             if (field.isSyntheticRolePerformer()) continue;
             String memberPath = path + "." + field.getName();
             String type = requestType(java, name + upper(field.getName()), field, memberPath, inputs, ancestors);
+            String wireName = field.getName();
+            String property = javaName(wireName);
+            boolean renamed = !wireName.equals(property) || Set.of("clone", "finalize", "getClass", "hashCode",
+                    "notify", "notifyAll", "toString", "wait").contains(property);
+            String jsonName = renamed ? "@com.fasterxml.jackson.annotation.JsonProperty(" + quote(wireName) + ") " : "";
             members.add(schema(field, ParticipantFactFlow.requires(inputs, memberPath, field))
-                    + type + " " + identifier(field.getName()));
+                    + jsonName + type + " " + (renamed ? "$" + wireName : property));
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", members) + ") {}");
         ancestors.remove(model);
