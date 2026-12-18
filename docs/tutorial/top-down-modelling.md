@@ -13,7 +13,9 @@ Run `spp-basic check --stage <stage> --source <dir>` after each layer.
 The first three stages read `.spp` and `.enum` sources. They run the usual S++
 language checks on the code you have written, including service calls, quantum
 assignments, debit bounds, and calculation order and reads around transfers.
-APP/PHY bindings are checked at `full`, the default stage. Earlier stages also
+APP/PHY bindings are checked at `full`, the default stage. Early checks and
+`req` emit `SPP_READ_KEYS_DEFERRED` for `find ... by ...` because its key
+source mappings depend on APP. Earlier stages also
 accept work from subsequent layers. The progress summary lists defined scenarios,
 scenarios with flow, quantum updates with transfers, implemented and empty
 atomic services, and the presence of source citations. With `--format json`,

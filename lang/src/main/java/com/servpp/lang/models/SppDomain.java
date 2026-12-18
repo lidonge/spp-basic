@@ -389,7 +389,7 @@ public class SppDomain {
         }
         errors.addAll(validateBusinessFieldMeanings());
         prepareRoleProviderUpdates(); // Establish hidden inputs before scenario binding; validation reports errors below.
-        errors.addAll(bindParticipantCalls());
+        errors.addAll(bindParticipantCalls(deployment));
         errors.addAll(validateServiceContextDeclarations());
         errors.addAll(validateBusinessCalculations());
         errors.addAll(validateScenarioParticipants());
@@ -465,7 +465,7 @@ public class SppDomain {
         return errors;
     }
 
-    private List<String> bindParticipantCalls() {
+    private List<String> bindParticipantCalls(boolean deployment) {
         List<String> errors = new ArrayList<>();
         for (var unit : mapsOfClass.values()) {
             if (!(unit instanceof SppService service) || unit instanceof SppRoleMapper) continue;
@@ -493,11 +493,12 @@ public class SppDomain {
                         IConstance.CompilationUnitType.reference).contains(type.getType()))
                     errors.add("Service " + service.getFuncName() + " entrance requires a participant, not " + (type==null?"unknown":type.getName()));
             }
-            if (service instanceof SppScenario) bindParticipantCalls(service, service.getServiceBody().getSppServiceCallList(), errors);
+            if (service instanceof SppScenario) bindParticipantCalls(service, service.getServiceBody().getSppServiceCallList(), errors, deployment);
         }
         return errors;
     }
-    private void bindParticipantCalls(SppService owner, List<IServiceBodyStatement> statements, List<String> errors) {
+    private void bindParticipantCalls(SppService owner, List<IServiceBodyStatement> statements, List<String> errors,
+                                      boolean deployment) {
         if(statements==null) return;
         for(var statement:statements) {
             if(statement instanceof SppServiceCall call) {
@@ -546,7 +547,7 @@ public class SppDomain {
                     if(call.getGuardStatements()!=null && call.getCallee().getServiceType()!=IConstance.ServiceType.check)
                         errors.add("Only check/identify can guard a block: " + call.getCallee().getFuncName());
                 }
-                if (!call.getReadKeys().isEmpty()) ReadKeyBindings.bind(this, owner, call, errors);
+                if (!call.getReadKeys().isEmpty()) ReadKeyBindings.bind(this, owner, call, errors, deployment);
                 if (call.getGuardStatements() == null && (call.getIdentityTarget() != null
                         || call.getCallee() != null && call.getCallee().getServiceType() == IConstance.ServiceType.check)
                         && call.getParent() instanceof ExecuteBlock group && group.getScenarioType() == IConstance.ScenarioType.parallel)
@@ -560,7 +561,7 @@ public class SppDomain {
                         errors.add("breakTransaction applies only to check/identify");
                 }
             }
-            for(var children:statementChildren(statement)) bindParticipantCalls(owner,children,errors);
+            for(var children:statementChildren(statement)) bindParticipantCalls(owner,children,errors,deployment);
         }
     }
 

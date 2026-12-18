@@ -1,0 +1,15 @@
+domain receipts;
+Entity Receipt short receipt, receipts { business("Receipt number") String code; long copies; }
+Contract ReceiptAction short action { String note; }
+atomic update createReceipt(Receipt);
+atomic update saveRows(Receipt[]);
+atomic update ensureRows(Receipt[]);
+atomic update deleteRows(Receipt[]);
+Scenario create(Receipt, ReceiptAction) { transaction { createReceipt; } }
+Scenario save(Receipt[], ReceiptAction) { transaction { saveRows; } }
+Scenario ensure(Receipt[], ReceiptAction) { transaction { ensureRows; } }
+Scenario remove(Receipt[], ReceiptAction) { transaction { deleteRows; } }
+Contract ReceiptFilter short filter { String code; }
+Role ReceiptCount short tally { long quantity; }
+atomic query countReceipts(ReceiptFilter, ReceiptCount);
+readonly Scenario countMatching(ReceiptFilter, ReceiptCount) { countReceipts; }

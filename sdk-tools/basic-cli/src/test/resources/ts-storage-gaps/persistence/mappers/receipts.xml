@@ -1,0 +1,5 @@
+<mapper namespace="receipts">
+  <select id="count" resultType="result">
+    select count(*) as quantity from RECEIPT where (#{filter.code} is null or code = #{filter.code})
+  </select>
+</mapper>

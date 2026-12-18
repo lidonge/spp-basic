@@ -7,7 +7,7 @@ Earlier examples were checked on 2026-12-13 on `ngr/main` at `392a7070` with `fi
 or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
 Check: `java -jar sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar check --source <dir>` (add `--environment <env>` for multi-domain
 sources); `spp-basic explain <CODE>` explains a diagnostic.
-For [staged analysis](tutorial/top-down-modelling.md), use `spp-basic check --stage scenarios|model|flow|full` (default `full`) and `spp-basic req --source DIR --lang zh|en --out FILE.md`.
+For [staged analysis](tutorial/top-down-modelling.md), use `spp-basic check --stage scenarios|model|flow|full` (default `full`) and `spp-basic req --source DIR --lang zh|en --out FILE.md`. The early stages and `req` defer APP-backed `find by` key checks to `full`.
 
 ## 1. Files and sections
 
@@ -264,6 +264,15 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 ### Spring MyBatis
 
 An explicit `persist entry insert keys (no) number(entry.no, "EV") createEntry;` assigns missing numbers before key validation. A played integral quantum balance can use a composite player key. Map each key column. See [Spring generation](design/emit-spring-mybatis.md).
+
+### TypeScript Nest
+
+| Construct | LOCAL target support |
+|---|---|
+| Explicit collection writes | `persist rows upsert`, `insertIfAbsent` and `delete` use each row's full primary key in one transaction. No `compareVersion` is required. |
+| Quantum endpoint keys | Scalar and composite keys support boolean parts. A cross-domain APP `play` in one application maps every key part of the stored player. |
+| APP insert numbering | `number(row.code, "RC")` on an explicit `persist ... insert` fills a missing or blank direct business String field before validating keys. |
+| MyBatis mapped queries | Static `<select>` with bound `#{...}` parameters. Express `<if>` as a SQL predicate and inline `<include>` fragments. |
 
 ### Optimistic retries (A-556)
 

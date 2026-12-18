@@ -220,6 +220,11 @@ MyBatis 3 mapper XML:
 - A bad reference (`QUERY_REFERENCE`, `QUERY_MAPPER_UNREADABLE`,
   `QUERY_STATEMENT_UNKNOWN`) fails at the first call.
 
+TypeScript Nest reads static MyBatis `<select>` statements under the source
+directory at generation time. Use bound `#{...}` parameters. For an optional
+equality filter, write `where (#{filter.market} is null or market = #{filter.market})`.
+Expand `<include>` fragments directly into the statement.
+
 ### Reading a rejection from an APP endpoint
 
 A business rejection of a query or scenario does not throw. The call returns
@@ -277,6 +282,12 @@ The write applies to each row of the named participant or collection. List
 the key columns explicitly. A version check, business number, or argument
 snapshot names the signature parameter and field, for example
 `snapshot(entry.accountId)` or `number(entry.receiptNumber, "RC")`.
+
+TypeScript Nest applies `upsert`, `insertIfAbsent` and `delete` to an array of
+stored participants without a version declaration. All rows use the enclosing
+transaction, so a rejected row rolls back preceding writes in that transaction.
+On an explicit `insert`, `number(...)` can fill a missing or blank direct
+business String field before the primary-key check.
 
 ## Retired forms
 

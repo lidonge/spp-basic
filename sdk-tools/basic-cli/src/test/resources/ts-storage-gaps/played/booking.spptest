@@ -1,0 +1,13 @@
+domain booking;
+application bookingApp;
+test "a renamed composite player key selects one provider row" scenario holdFunds {
+    given Purse "spp-composite:QQ.MQ" { available = 10; reserved = 0 }
+    given Purse "spp-composite:QQ.Mg" { available = 20; reserved = 1 }
+    request { source = { code = "A"; pocket = "2" }; draw = { units = 4 } }
+    expect accepted;
+    expect reply.source.cash == 16;
+    expect reply.source.hold == 5;
+    expect Purse "spp-composite:QQ.MQ".available == 10;
+    expect Purse "spp-composite:QQ.Mg".reserved == 5;
+    expect transfer Purse "spp-composite:QQ.Mg".available -> Purse "spp-composite:QQ.Mg".reserved : 4;
+}

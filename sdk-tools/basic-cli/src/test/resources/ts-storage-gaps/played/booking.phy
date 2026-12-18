@@ -1,0 +1,8 @@
+domain booking;
+phy {
+    backend database {
+        adapter localJdbc;
+        config datasourceUrl = "jdbc:h2:mem:booking";
+        config driverClassName = "org.h2.Driver";
+    }
+}

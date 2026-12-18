@@ -558,7 +558,7 @@ final class TsScenarios {
                 argument = "$member";
             }
             String line = inside + (collection ? "  " : "");
-            if ("insert".equals(verb)) emitBusinessNumbers(ts, line, provider, table, argument);
+            if ("insert".equals(verb)) emitBusinessNumbers(ts, line, provider, table, argument, 0);
             if ("update".equals(verb) && binding.getParticipantFacts().get(0) != null) {
                 // The provider view carries only the facts the caller shows: the stored row keeps all the others.
                 String type = model.getName();
@@ -618,6 +618,7 @@ final class TsScenarios {
                     argument = "$member";
                     line = inside + "  ";
                 }
+                if (operation.equals("insert")) emitBusinessNumbers(ts, line, provider, table, argument, write.argumentIndex());
                 for (var column : table.keys()) {
                     String value = TsRepository.fact(argument, column.property());
                     String missing = peer.repository.keyValue(table, column, value) + " == null";
@@ -736,7 +737,7 @@ final class TsScenarios {
             var target = call.getSppParameterList().get(write.argumentIndex());
             var version = scope.getPersistenceVersions().stream()
                     .filter(rule -> rule.proposed().argumentIndex() == write.argumentIndex()).findFirst().orElse(null);
-            boolean collection = target.isParticipantCollection() && version != null;
+            boolean collection = target.isParticipantCollection();
             String operation = write.operation();
             if (table == null || target.getType() != table.model() || target.getArrayDimension() != 0 && !collection
                     || !Set.of("insert", "insertIfAbsent", "upsert", "update", "delete").contains(operation)
@@ -757,7 +758,9 @@ final class TsScenarios {
                 ts.append(line).append("for (const $member of ").append(argument).append(") {\n");
                 argument = "$member";
                 line += "  ";
+                ts.append(line).append("if ($member == null) throw new Rejection('PERSISTENCE_MISSING_TARGET');\n");
             }
+            if (operation.equals("insert")) emitBusinessNumbers(ts, line, callee, table, argument, write.argumentIndex());
             for (var column : table.keys()) {
                 String value = TsRepository.fact(argument, column.property());
                 String effective = repository.keyValue(table, column, value);
@@ -769,14 +772,14 @@ final class TsScenarios {
             }
             if (version != null) {
                 emitVersionedWrite(ts, line, call, table, version, argument);
-                if (collection) ts.append(indent).append("}\n");
-                continue;
+            } else {
+                boolean alternate = operation.equals("upsert") || operation.equals("insertIfAbsent");
+                ts.append(line).append("await repository.").append(alternate ? "insert" : operation)
+                        .append(table.model().getName()).append("(trx, ").append(argument);
+                if (alternate) ts.append(", ").append(quote(operation));
+                ts.append(");\n");
             }
-            boolean alternate = operation.equals("upsert") || operation.equals("insertIfAbsent");
-            ts.append(line).append("await repository.").append(alternate ? "insert" : operation)
-                    .append(table.model().getName()).append("(trx, ").append(argument);
-            if (alternate) ts.append(", ").append(quote(operation));
-            ts.append(");\n");
+            if (collection) ts.append(indent).append("}\n");
         }
     }
 
@@ -840,7 +843,7 @@ final class TsScenarios {
             ts.append(indent).append("{\n");
             if (identified) ts.append(indent).append("  let $found = ").append(parameter).append(".length > 0;\n");
             ts.append(indent).append("  for (const $member of ").append(parameter).append(") {\n");
-            if ("insert".equals(verb)) emitBusinessNumbers(ts, indent + "    ", callee, table, "$member");
+            if ("insert".equals(verb)) emitBusinessNumbers(ts, indent + "    ", callee, table, "$member", 0);
             ts.append(indent).append("    ");
             if (identified || hydrate) ts.append("const $identified = ");
             ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
@@ -856,7 +859,7 @@ final class TsScenarios {
             ts.append(indent).append("}\n");
             return;
         }
-        if ("insert".equals(verb)) emitBusinessNumbers(ts, indent, callee, table, parameter);
+        if ("insert".equals(verb)) emitBusinessNumbers(ts, indent, callee, table, parameter, 0);
         ts.append(indent);
         if (identified)
             ts.append(identityFlag(argument.getName())).append(" = ");
@@ -923,9 +926,11 @@ final class TsScenarios {
     }
 
     private static void emitBusinessNumbers(StringBuilder ts, String indent, SppService callee,
-                                            SpringDomainEmitter.Table table, String parameter) throws CompilationException {
+                                            SpringDomainEmitter.Table table, String parameter, int argumentIndex)
+            throws CompilationException {
         if (callee.getScopeItem() != null) {
             for (var number : callee.getScopeItem().getBusinessNumbers()) {
+                if (number.target().argumentIndex() != argumentIndex) continue;
                 var column = table.column(number.target().getObjectIdPath());
                 if (column == null) throw unsupported("unmapped business number on " + callee.getFuncName());
                 String path = parameter + "." + column.property();

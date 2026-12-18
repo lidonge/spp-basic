@@ -97,6 +97,33 @@ public class StagedAnalysisTest {
         }
     }
 
+    @Test public void stagedWorkDefersAppReadKeysButFullCheckValidatesThem() throws Exception {
+        Path source = temporary.newFolder("keyed-reads").toPath();
+        for (String file : new String[]{"wallet.spp", "wallet.app", "wallet.phy"})
+            Files.copy(FIXTURE.resolve("full").resolve(file), source.resolve(file));
+        Path spp = source.resolve("wallet.spp");
+        String model = Files.readString(spp);
+        String lookup = """
+                Contract Lookup short lookup { String code; }
+                take Lookup as Wallet { mapsame; }
+                readonly Scenario walletOf(Lookup, Wallet) { findWallet by lookup; }
+                """;
+        Files.writeString(spp, model + lookup);
+        for (String stage : new String[]{"scenarios", "model", "flow"}) {
+            var report = check(source, stage);
+            progress(report);
+            assertTrue(report.toString(), report.get("diagnostics").toString().contains("SPP_READ_KEYS_DEFERRED"));
+        }
+        progress(check(source, "full"));
+        Path out = temporary.getRoot().toPath().resolve("keyed-requirements.md");
+        Main.run(new String[]{"req", "--source", source.toString(), "--lang", "en", "--out", out.toString()});
+        assertTrue(Files.readString(out).contains("walletOf"));
+
+        Files.writeString(spp, model + lookup.replace("findWallet by lookup", "findWallet by absent"));
+        progress(check(source, "flow"));
+        assertDiagnostic(check(source, "full"), "SPP_COMPILATION_FAILED", "unknown or ambiguous scalar participant: absent");
+    }
+
     @Test public void unknownStageAndLanguageAreRejected() {
         var stage = assertThrows(CompilationException.class,
                 () -> Main.run(new String[]{"check", "--stage", "unknown"}));

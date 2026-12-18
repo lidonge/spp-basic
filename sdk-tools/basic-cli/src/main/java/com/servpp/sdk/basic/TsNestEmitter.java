@@ -317,15 +317,19 @@ final class TsNestEmitter {
                 if (scope != null && (!scope.isLocal() && !scope.isImplicitDefaultBinding() || scope.isAsync()))
                     throw unsupported("scope policy on " + service.getFuncName());
                 if (scope != null) for (var number : scope.getBusinessNumbers()) {
-                    var model = service.getImplicitCrudTarget();
                     var key = number.target();
                     var formals = TsScenarios.parameters(service);
-                    var field = model == null ? null : model.getField(key.getObjectIdPath());
-                    if (!service.isImplicitParticipantCrud() || !"insert".equals(service.getPersistenceOperation())
-                            || formals.size() != 1 || key.argumentIndex() != 0 || formals.getFirst().getType() != model
-                            || formals.getFirst().getArrayDimension() > 1 || !model.getName().equals(key.getObjectType())
-                            || field == null || field.getArrayDimension() != 0 || !"String".equals(field.getType().getName()))
-                        throw unsupported("APP business numbering on " + service.getFuncName());
+                    var formal = formals.get(key.argumentIndex());
+                    boolean insert = service.isImplicitParticipantCrud()
+                            ? formals.size() == 1 && "insert".equals(service.getPersistenceOperation())
+                            : scope.getPersistenceRules().stream().anyMatch(write -> write.argumentIndex() == key.argumentIndex()
+                                    && write.objectType().equals(key.getObjectType()) && "insert".equals(write.operation()));
+                    var field = formal.getType() instanceof SppClass model && model.getName().equals(key.getObjectType())
+                            ? model.getField(key.getObjectIdPath()) : null;
+                    if (!insert || formal.getArrayDimension() > 1 || field == null || field.getArrayDimension() != 0
+                            || !"String".equals(field.getType().getName()))
+                        throw unsupported("APP number(...) on " + service.getFuncName()
+                                + " (use persist ... insert on a stored participant with a direct String field)");
                 }
             }
         }
