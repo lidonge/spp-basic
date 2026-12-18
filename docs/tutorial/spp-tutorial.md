@@ -747,7 +747,8 @@ transaction locks every position of both collections in the order of attribute
 then position key, so two slips moving between the same positions in opposite
 directions never wait on each other, however they find the two collections. A
 non-quantum fact changed by another transaction since the find is rejected at the
-write with `PERSISTENCE_VERSION_CONFLICT`. A native serial step can retry after rollback. A position is
+write with `PERSISTENCE_VERSION_CONFLICT`. Native and Spring MyBatis can retry
+an eligible serial step after rollback. A position is
 one object: key it once in its collection however many lines move it, and the
 legs that touch it accumulate on it. A key that occurs twice in a collection, or
 once in each of two collections, is rejected with
@@ -774,24 +775,39 @@ of another participant is refused with `SPP_QUANTUM_LOOP_ENDPOINT`. Run
 to read the rule and an example. An empty slip completes without moving funds or
 creating a transfer journal entry. A boolean fact that nothing set is `false` in a generated model.
 
-#### One update, one snapshot
+#### Compute a transfer plan before the transaction
 
-A `quantum update` is one command. An amount that reads a quantum field reads
-the value the position held when the command started, whatever the order of the
-statements. An earlier transfer of the same update does not change what a later
-statement reads:
+Read the destination balance and calculate the sweep amount before opening the
+transaction (A-536). The update takes the amount from the plan.
 
 ```spp
-quantum update move(Origin, Dest, Transfer) {
+Role TransferPlan short plan { long sweepAmount; }
+
+atomic calculate planSweep(Dest, TransferPlan) {
+    plan.sweepAmount = dest.cash;
+}
+
+quantum update move(Origin, Dest, Transfer, TransferPlan) {
     origin.cash -> dest.cash : transfer.amount;
-    dest.cash -> origin.hold : dest.cash;
+    dest.cash -> origin.hold : plan.sweepAmount;
+}
+
+Scenario transferCash(Origin, Dest, Transfer, TransferPlan) {
+    findDest;
+    identify(dest);
+    planSweep;
+    transaction {
+        move bounds { origin.cash: [0, null]; dest.cash: [0, null]; };
+    }
 }
 ```
 
-With `dest.cash` equal to 30 and `transfer.amount` equal to 10, the second
-transfer moves 30 (the old value), not 40. The legs of the command net as one
-group and the bounds are checked once on the net result. To use the result of a
-transfer, read it after the update, in the scenario or in a later update.
+If the plan reads 30 and the request adds 10, the second leg moves the planned
+30. Both legs net as one command, and bounds apply to that net result. An
+amount or guard that reads a position the same update transfers triggers
+`QUANTUM_AMOUNT_READS_POSITION` (A-546), including reads through block-local
+variables. To use the settled balance, read it after the update. For the
+surrounding model and bindings, see the [complete ledger example](../spp-cheatsheet.md#1-files-and-sections).
 
 ### Bind a quantum role across domains
 

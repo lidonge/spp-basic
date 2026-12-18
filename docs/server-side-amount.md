@@ -1,11 +1,14 @@
 # Server-side evaluation of a balance-dependent transfer amount
 
-Requirement QT-2, builds on [QT-1](quantum-transfer.md). Status: design plus the implementation listed under
-"Status" at the end.
+Requirement QT-2, builds on [QT-1](quantum-transfer.md). This design records the
+amount-expression protocol. Current S++ applies A-546 to amounts and guards
+that read positions the same update transfers. For current source syntax,
+compute those amounts before the transaction and pass a plan field as shown in
+the [tutorial sweep](tutorial/spp-tutorial.md#compute-a-transfer-plan-before-the-transaction).
 
 ## Why
 
-`A.balance -> B.balance : A.balance * 0.5` read `A.balance` before the transfer. In a composed deployment the
+The original QT-2 case transferred half the source balance. In a composed deployment the
 read is a committed read and the transfer a later command, so two concurrent withdrawals both see 100 and both
 move 50 (the account ends at 0, serialized it must end at 25). A transfer amount that depends on a balance
 must be evaluated **inside the entanglement**, in the locked step, in every deployment mode. The compare-and-set
