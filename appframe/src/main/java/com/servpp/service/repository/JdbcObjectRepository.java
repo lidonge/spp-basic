@@ -258,9 +258,17 @@ public class JdbcObjectRepository implements ObjectRepository {
                 RepositoryParticipantSnapshots.loadedByInsert(value, root, new ObjectSnapshot(objectType, objectId, null, null, savedRevision));
             else stored(objectType, objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.loadedByInsert(value, root, snapshot));
             acknowledgeAfterCommit(value);
-        } else if (com.servpp.service.runtime.DatabaseInitializationContext.isActive() && quantumFacts != null) {
-            quantumFacts.initialize(objectType, objectId, value);
+        } else {
+            RepositoryParticipantSnapshots.skippedInsert(value, root, objectType, objectId);
+            if (com.servpp.service.runtime.DatabaseInitializationContext.isActive() && quantumFacts != null)
+                quantumFacts.initialize(objectType, objectId, value);
         }
+    }
+
+    boolean confirmSkippedInsert(ObjectRepository origin, String type, String id) {
+        // A mapped insert can violate another unique index. Check the primary key on the write connection.
+        return root == origin && (!mapped(type)
+                || new JdbcObjectRepository(root, bound, ReadRoute.PRIMARY).physicalRow(type, id, false).isPresent());
     }
 
     @Override public void update(String objectType, String objectId, Object value) {

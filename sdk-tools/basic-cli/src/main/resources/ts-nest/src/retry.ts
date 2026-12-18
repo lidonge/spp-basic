@@ -1,0 +1,49 @@
+import type { Kysely, Transaction } from "kysely";
+import { Rejection } from "./problem";
+
+type RunTransaction<Database> = (
+  body: (trx: Transaction<Database>) => Promise<void>,
+) => Promise<void>;
+
+class RolledBackConflict {
+  constructor(readonly cause: Rejection) {}
+}
+
+export async function optimisticStep<Database>(
+  db: Kysely<Database>,
+  retries: number,
+  checkpoint: () => () => void,
+  execute: (transaction: RunTransaction<Database>) => Promise<void>,
+) {
+  if (db.isTransaction) {
+    await execute((body) => body(db as Transaction<Database>));
+    return;
+  }
+  const restore = checkpoint();
+  for (let attempt = 0; ; attempt++) {
+    let rollback: RolledBackConflict | undefined;
+    try {
+      await execute((body) =>
+        db.transaction().execute(async (trx) => {
+          try {
+            await body(trx);
+          } catch (error) {
+            if (
+              !(error instanceof Rejection) ||
+              error.code !== "PERSISTENCE_VERSION_CONFLICT"
+            )
+              throw error;
+            rollback = new RolledBackConflict(error);
+            throw rollback;
+          }
+        }),
+      );
+      return;
+    } catch (error) {
+      // Kysely returns the callback's error only after rollback and connection cleanup.
+      if (rollback === undefined || error !== rollback) throw error;
+      restore();
+      if (attempt >= retries) throw rollback.cause;
+    }
+  }
+}

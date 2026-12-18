@@ -1,0 +1,76 @@
+package com.servpp.sdk.basic;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class ConcurrentSettleTsTargetTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void retriesAConflictAfterRollback() throws Exception {
+        Path output = build(false);
+        String service = Files.readString(output.resolve("src/service.ts"));
+        assertTrue(service, service.contains("await optimisticStep(this.db, 3,"));
+        assertTrue(service, service.contains("checkpointParticipants([counter, tick, event])"));
+        runPostgres(output, false);
+    }
+
+    @Test public void zeroBudgetAttemptsTheStepOnce() throws Exception {
+        Path output = build(true);
+        String service = Files.readString(output.resolve("src/service.ts"));
+        assertFalse(service, service.contains("optimisticStep"));
+        runPostgres(output, true);
+    }
+
+    private Path build(boolean zeroBudget) throws Exception {
+        Path fixture = Path.of("src/test/resources/concurrent-settle");
+        Path source = temporary.newFolder("source").toPath();
+        Files.copy(fixture.resolve("tally.spp"), source.resolve("tally.spp"));
+        String app = Files.readString(fixture.resolve("tally.app"));
+        if (zeroBudget) app = app.replace("\ntransactions { default", "\n@optimisticRetry(retries=\"0\") { }\ntransactions { default");
+        Files.writeString(source.resolve("tally.app"), app);
+        Files.writeString(source.resolve("tally.phy"), """
+                domain tally;
+                phy { environment testing {
+                    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "jdbc:postgresql://localhost/tally"; config driverClassName = "org.postgresql.Driver"; }
+                    backend tallyDb { adapter localJdbc; at tallyResource; repository records;
+                        config datasourceUrl = "jdbc:postgresql://localhost/tally"; config driverClassName = "org.postgresql.Driver"; }
+                } }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("generated");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        Files.copy(fixture.resolve("concurrent-settle.test.ts"), output.resolve("concurrent-settle.test.ts"));
+        return output;
+    }
+
+    private static void runPostgres(Path output, boolean zeroBudget) throws Exception {
+        String database = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (database == null) return;
+        Path log = output.resolve("run.log");
+        for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"),
+                List.of("npm", "run", "build"), List.of("npm", "test", "--", "concurrent-settle.test.ts"))) {
+            var builder = new ProcessBuilder(command).directory(output.toFile()).redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
+            builder.environment().put("DATABASE_URL", database);
+            builder.environment().put("SPP_RETRY_DISABLED", Boolean.toString(zeroBudget));
+            var process = builder.start();
+            if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+                throw new AssertionError("Timed out: " + command + "\n" + Files.readString(log));
+            }
+            assertEquals(Files.readString(log), 0, process.exitValue());
+        }
+        if (System.getenv("SPP_TS_TEST_LOG") != null) System.out.println(Files.readString(log));
+    }
+}
