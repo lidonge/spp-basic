@@ -1,6 +1,6 @@
 import { sql, type Transaction } from "kysely";
 import { add, decimal, DecimalValue, type Decimal } from "./decimal";
-import { Rejection } from "./problem";
+import { QuantumBoundRejection, Rejection } from "./problem";
 import type { Database } from "./repository";
 import { storageError } from "./storage/errors";
 
@@ -145,7 +145,7 @@ export class Settlement {
           (minimum !== null && proposed.lt(minimum)) ||
           (maximum !== null && proposed.gt(maximum))
         )
-          throw new Rejection("QUANTUM_BOUND_REJECTED", {
+          throw new QuantumBoundRejection({
             phase: "QUANTUM_SETTLEMENT",
             attribute: leg.attribute,
             actualValue: proposed.toFixed(),

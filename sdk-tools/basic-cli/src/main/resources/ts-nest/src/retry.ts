@@ -1,11 +1,11 @@
 import type { Kysely, Transaction } from "kysely";
-import { Rejection } from "./problem";
+import { QuantumBoundRejection, Rejection } from "./problem";
 
 type RunTransaction<Database> = (
   body: (trx: Transaction<Database>) => Promise<void>,
 ) => Promise<void>;
 
-class RolledBackConflict {
+class RolledBackRejection {
   constructor(readonly cause: Rejection) {}
 }
 
@@ -21,7 +21,7 @@ export async function optimisticStep<Database>(
   }
   const restore = checkpoint();
   for (let attempt = 0; ; attempt++) {
-    let rollback: RolledBackConflict | undefined;
+    let rollback: RolledBackRejection | undefined;
     try {
       await execute((body) =>
         db.transaction().execute(async (trx) => {
@@ -30,10 +30,11 @@ export async function optimisticStep<Database>(
           } catch (error) {
             if (
               !(error instanceof Rejection) ||
-              error.code !== "PERSISTENCE_VERSION_CONFLICT"
+              (error.code !== "PERSISTENCE_VERSION_CONFLICT" &&
+                !(error instanceof QuantumBoundRejection))
             )
               throw error;
-            rollback = new RolledBackConflict(error);
+            rollback = new RolledBackRejection(error);
             throw rollback;
           }
         }),
