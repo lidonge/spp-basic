@@ -4814,7 +4814,10 @@ final class SpringDomainEmitter {
         String serviceName = scenarioClass(name);
         String controller = upper(name) + "Controller";
         var bindings = domain.getRuleBlock().getReplyFormats().bindings(domain, scenario);
-        var declaration = InterfaceDeclarations.operation(scenario);
+        var declarations = InterfaceDeclarations.operations(scenario);
+        var declaration = declarations.isEmpty() ? null : declarations.getFirst();
+        var aliases = declarations.size() < 2 ? List.<InterfaceDeclarations.Operation>of()
+                : declarations.subList(1, declarations.size());
         var operation = webOperation(name);
         var header = inputHeader(scenario);
         boolean localized = !bindings.isEmpty();
@@ -4846,7 +4849,7 @@ final class SpringDomainEmitter {
                 """);
         if (localized) java.append("import ").append(project.basePackage()).append(".LocalizedReplies;\n")
                 .append("import org.springframework.web.bind.annotation.RequestHeader;\n");
-        if (operation != null) java.append("""
+        if (operation != null || !aliases.isEmpty()) java.append("""
                 import org.springframework.http.ResponseEntity;
                 """);
         java.append("\n/** HTTP endpoint for ").append(description(name).toLowerCase(Locale.ROOT)).append(". */\n");
@@ -4874,11 +4877,11 @@ final class SpringDomainEmitter {
 
         String request = serviceName + "." + upper(name) + "Request";
         boolean coordinate = coordinates;
-        if (coordinate && (operation != null || header == null))
+        if (coordinate && (operation != null || header == null || !aliases.isEmpty()))
             throw unsupported("APP request coordination without a technical header on " + name);
         if (operation != null) {
             project.resourcePaths.reserveResourcePath(Objects.toString(operation.method(), "PUT"), webPath(name, operation));
-            project.lower(domain.getName() + "." + name, () -> emitProjectedEndpoint(java, scenario, operation, bindings));
+            project.lower(domain.getName() + "." + name, () -> emitProjectedEndpoint(java, scenario, operation, bindings, name, true));
         } else {
             project.useScenarioResponses();
             java.append('\n');
@@ -4936,6 +4939,17 @@ final class SpringDomainEmitter {
             line(java, 3, "return " + participants + ";");
             line(java, 2, "});");
             line(java, 1, "}");
+        }
+        // Further APP interface blocks on the same scenario: each its own route, handler and projection.
+        for (int index = 0; index < aliases.size(); index++) {
+            var alias = aliases.get(index);
+            String handler = name + "_" + (index + 2);
+            project.lower(domain.getName() + "." + handler, () -> {
+                if (alias.path() == null || !alias.hasRequestMapping())
+                    throw unsupported("additional APP interface block without an explicit path and @payload request on " + name);
+                project.resourcePaths.reserveResourcePath(Objects.toString(alias.method(), "PUT"), webPath(name, alias));
+                emitProjectedEndpoint(java, scenario, alias, bindings, handler, false);
+            });
         }
         java.append("}\n");
         if (operation == null) {
@@ -5319,7 +5333,8 @@ final class SpringDomainEmitter {
     }
 
     private void emitProjectedEndpoint(StringBuilder java, SppScenario scenario, InterfaceDeclarations.Operation operation,
-                                       List<ReplyFormats.Binding> bindings) throws CompilationException {
+                                       List<ReplyFormats.Binding> bindings, String handler, boolean malformedHandler)
+            throws CompilationException {
         String name = scenario.getFuncName();
         if (operation.path() == null || !operation.hasRequestMapping())
             throw unsupported("REST declaration without an explicit path and request mapping on " + name);
@@ -5327,14 +5342,22 @@ final class SpringDomainEmitter {
         java.append('\n');
         emitOperation(java, scenario, 200, true);
         line(java, 1, "@RequestMapping(method = RequestMethod." + method + ", path = " + quote(webPath(name, operation)) + ")");
-        line(java, 1, "public ResponseEntity<?> " + name + "(@PathVariable java.util.Map<String, String> path,");
+        if (!handler.equals(name)) line(java, 1, "@io.swagger.v3.oas.annotations.tags.Tag(name = "
+                + quote(InterfaceDeclarations.tag(scenario, operation, domain.getName())) + ")");
+        line(java, 1, "public ResponseEntity<?> " + handler + "(@PathVariable java.util.Map<String, String> path,");
         line(java, 2, "@RequestParam java.util.Map<String, String> query, @RequestBody(required = false) JsonNode body"
                 + acceptLanguage(bindings) + ") {");
         line(java, 2, "try {");
         var parameters = scenario.getServiceBody().getSppLocalVarList();
         for (var parameter : parameters) {
-            if (!(parameter.getType() instanceof SppClass model) || model.getType() == null || parameter.getArrayDimension() != 0)
-                throw unsupported("collection or scalar REST participant on " + name);
+            if (!(parameter.getType() instanceof SppClass model) || model.getType() == null)
+                throw unsupported("scalar REST participant on " + name);
+            if (parameter.isParticipantCollection()) {
+                // A collection participant is filled by the scenario itself (find ... into); the route starts it empty.
+                line(java, 3, javaType(parameter) + " $" + variable(parameter.getName()) + " = new java.util.ArrayList<>();");
+                continue;
+            }
+            if (parameter.getArrayDimension() != 0) throw unsupported("array REST participant on " + name);
             line(java, 3, "var $" + variable(parameter.getName()) + " = new " + javaType(parameter) + "();");
         }
         int nextValue = 0;
@@ -5398,7 +5421,7 @@ final class SpringDomainEmitter {
                 + ".body(malformedRequest());");
         line(java, 2, "}");
         line(java, 1, "}");
-        emitMalformedRequest(java);
+        if (malformedHandler) emitMalformedRequest(java);
     }
 
     static String jsonPointer(String dotted) {

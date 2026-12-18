@@ -1,0 +1,20 @@
+domain listing;
+Contract Entry short item {
+    String groupCode;
+    String itemCode;
+    int sequence;
+    String detail;
+}
+Role EntryView short result {
+    String groupCode;
+    String itemCode;
+    int sequence;
+    String detail;
+}
+take Entry as EntryView { mapsame; }
+Role Cursor { String groupCode; String itemCode; int sequence; }
+atomic query scan(Cursor start, EntryView[] rows);
+readonly Scenario readRange(Cursor, EntryView[]) { scan; }
+Scenario addEntry(Entry) { transaction { insertEntry; } }
+atomic calculate touch(Entry) { item.sequence += 1; }
+readonly Scenario preview(Entry) { touch(item); }

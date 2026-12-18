@@ -302,14 +302,15 @@ final class ResourceRoutes {
                 var web = domain.getRuleBlock().getWebServiceNames();
                 for (var unit : domain.getMapsOfClass().values()) {
                     if (!(unit instanceof SppScenario scenario) || !web.contains(scenario.getFuncName())) continue;
-                    var operation = InterfaceDeclarations.operation(scenario);
-                    if (operation == null || operation.path() == null) continue;
-                    String path = "/" + domain.getName() + "/" + operation.path();
-                    if (operation.method() != null) explicit.add(resourceRouteKey(operation.method(), path));
-                    else if (operation.hasRequestMapping()) explicit.add(resourceRouteKey("PUT", path));
-                    else {
-                        explicit.add(resourceRouteKey("GET", path));
-                        explicit.add(resourceRouteKey("POST", path));
+                    for (var operation : InterfaceDeclarations.operations(scenario)) {
+                        if (operation.path() == null) continue;
+                        String path = "/" + domain.getName() + "/" + operation.path();
+                        if (operation.method() != null) explicit.add(resourceRouteKey(operation.method(), path));
+                        else if (operation.hasRequestMapping()) explicit.add(resourceRouteKey("PUT", path));
+                        else {
+                            explicit.add(resourceRouteKey("GET", path));
+                            explicit.add(resourceRouteKey("POST", path));
+                        }
                     }
                 }
             }

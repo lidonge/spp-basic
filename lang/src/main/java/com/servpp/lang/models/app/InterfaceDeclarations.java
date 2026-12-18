@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -29,6 +30,11 @@ import java.util.TreeMap;
  * A request entry is {@code participant.field=source}; the source is {@code path.NAME}, {@code query.NAME},
  * {@code body.A.B} (nested wire name) or {@code generate.uuid} (a server generated instance reference). A response entry is {@code wire.name=participant.field}; dotted wire names
  * produce nested objects.
+ *
+ * A scenario may be listed in several such blocks: each block is one operation with its own verb, path, tag and
+ * payload mapping (for example a second route that serves the same behaviour under another resource). The first block
+ * is the scenario's primary operation. Two blocks of one scenario that resolve to the same method and path are a
+ * compile error.
  */
 public final class InterfaceDeclarations {
     public static final String PARAMETER = "parameter";
@@ -42,7 +48,12 @@ public final class InterfaceDeclarations {
 
     public record ResponseEntry(String wireName, String participant, String field) { }
 
-    public record Operation(String method, String path, List<RequestEntry> request, List<ResponseEntry> response) {
+    /** {@code tag} is the block's own OpenAPI tag, null when the block declares none. */
+    public record Operation(String method, String path, List<RequestEntry> request, List<ResponseEntry> response,
+                            String tag) {
+        public Operation(String method, String path, List<RequestEntry> request, List<ResponseEntry> response) {
+            this(method, path, request, response, null);
+        }
         public boolean hasRequestMapping() { return !request.isEmpty(); }
         public List<String> queryNames() {
             return request.stream().filter(entry -> entry.kind().equals("query")).map(RequestEntry::name).distinct().toList();
@@ -58,17 +69,63 @@ public final class InterfaceDeclarations {
         return tag == null || tag.isBlank() ? domain : tag.strip();
     }
 
-    /** The declared interface of a service, or null when it has neither a parameter nor a payload annotation. */
+    /**
+     * The OpenAPI tag of one operation of a service: the service's tag for the primary operation, else the operation's
+     * own tag, else the service's tag.
+     */
+    public static String tag(SppService service, Operation operation, String domain) {
+        return operation == null || operation.tag() == null || operation.tag().isBlank()
+                || operation.equals(operation(service)) ? tag(service, domain) : operation.tag().strip();
+    }
+
+    /**
+     * The primary declared interface of a service (its first operation block), or null when it has neither a parameter
+     * nor a payload annotation.
+     */
     public static Operation operation(SppService service) {
-        AnnotationDefine parameter = find(service, PARAMETER);
-        AnnotationDefine payload = find(service, PAYLOAD);
+        var operations = operations(service);
+        return operations.isEmpty() ? null : operations.getFirst();
+    }
+
+    /**
+     * Every declared interface operation of a service, one per APP annotation block that lists the service, in
+     * declaration order. A block that declares neither a method, a path nor a payload (for example only a tag) is not an
+     * operation.
+     */
+    public static List<Operation> operations(SppService service) {
+        if (service.getAnnotations() == null) return List.of();
+        Map<Object, AnnotationDefine[]> blocks = new LinkedHashMap<>();
+        Object line = new Object();
+        for (AnnotationDefine define : service.getAnnotations()) {
+            int slot = PARAMETER.equals(define.getName()) ? 0 : PAYLOAD.equals(define.getName()) ? 1 : -1;
+            if (slot < 0) continue;
+            var block = blocks.computeIfAbsent(define.getBlock() == null ? line : define.getBlock(),
+                    ignored -> new AnnotationDefine[2]);
+            if (block[slot] == null) block[slot] = define;
+        }
+        List<Operation> operations = new ArrayList<>();
+        for (AnnotationDefine[] block : blocks.values()) {
+            Operation operation = operation(block[0], block[1]);
+            if (operation != null) operations.add(operation);
+        }
+        return List.copyOf(operations);
+    }
+
+    private static Operation operation(AnnotationDefine parameter, AnnotationDefine payload) {
         String method = parameter == null ? null : parameter.getParameters().get("method");
         if (payload == null && method == null && (parameter == null || parameter.getParameters().get("path") == null))
             return null;
         return new Operation(method == null ? null : method.toUpperCase(),
                 parameter == null ? null : parameter.getParameters().get("path"),
                 payload == null ? List.of() : parseRequest(payload.getParameters().get("request")),
-                payload == null ? List.of() : parseResponse(payload.getParameters().get("response")));
+                payload == null ? List.of() : parseResponse(payload.getParameters().get("response")),
+                parameter == null ? null : parameter.getParameters().get("tag"));
+    }
+
+    /** Route identity of an operation: the method and the path with placeholder names erased. */
+    public static String routeKey(Operation operation) {
+        return Objects.toString(operation.method(), "") + " "
+                + Objects.toString(operation.path(), "").replaceAll("\\{\\w+}", "{}");
     }
 
     /**
@@ -189,48 +246,59 @@ public final class InterfaceDeclarations {
         errors.addAll(sharedWireCodeConflicts(domain));
         for (var unit : domain.getMapsOfClass().values()) {
             if (!(unit instanceof SppService service)) continue;
-            Operation operation;
+            List<Operation> operations;
             try {
-                operation = operation(service);
+                operations = operations(service);
             } catch (IllegalArgumentException failure) {
                 errors.add("Service " + service.getFuncName() + " " + failure.getMessage() + ".");
                 continue;
             }
-            if (operation == null) continue;
-            String name = "Service " + service.getFuncName();
-            if (operation.method() != null && !METHODS.contains(operation.method()))
-                errors.add(name + " declares unsupported HTTP method " + operation.method() + ".");
-            Set<String> placeholders = placeholders(operation.path());
-            Map<String, SppLocalVar> participants = new LinkedHashMap<>();
-            for (SppLocalVar variable : service.getServiceBody().getSppLocalVarList()) participants.put(variable.getName(), variable);
-            Set<String> usedPath = new java.util.HashSet<>();
-            for (RequestEntry entry : operation.request()) {
-                checkField(name, "request", entry.participant(), entry.field(), participants, errors);
-                switch (entry.kind()) {
-                    case "path" -> {
-                        usedPath.add(entry.name());
-                        if (!placeholders.contains(entry.name()))
-                            errors.add(name + " request maps path." + entry.name() + " but the path has no {" + entry.name() + "}.");
-                    }
-                    case "query" -> { }
-                    case "generate" -> {
-                        if (!entry.name().equals("uuid"))
-                            errors.add(name + " request can only generate uuid, not " + entry.name() + ".");
-                    }
-                    case "body" -> {
-                        if (operation.method() != null && (operation.method().equals("GET") || operation.method().equals("DELETE")))
-                            errors.add(name + " maps body." + entry.name() + " but " + operation.method() + " carries no body.");
-                    }
-                    default -> errors.add(name + " request source must be path., query., body. or generate.uuid: " + entry.kind() + "." + entry.name() + ".");
-                }
+            Set<String> routes = new java.util.HashSet<>();
+            for (Operation operation : operations) {
+                if (!routes.add(routeKey(operation)))
+                    errors.add("Service " + service.getFuncName() + " declares the interface route "
+                            + (Objects.toString(operation.method(), "(default method)") + " "
+                            + Objects.toString(operation.path(), "(default path)")).strip()
+                            + " in more than one @parameter/@payload block; give each block its own method or path.");
+                validate(service, operation, errors);
             }
-            if (!operation.request().isEmpty()) for (String placeholder : placeholders)
-                if (!usedPath.contains(placeholder))
-                    errors.add(name + " path {" + placeholder + "} is not mapped by a request entry.");
-            for (ResponseEntry entry : operation.response())
-                checkField(name, "response", entry.participant(), entry.field(), participants, errors);
         }
         return errors;
+    }
+
+    private static void validate(SppService service, Operation operation, List<String> errors) {
+        String name = "Service " + service.getFuncName();
+        if (operation.method() != null && !METHODS.contains(operation.method()))
+            errors.add(name + " declares unsupported HTTP method " + operation.method() + ".");
+        Set<String> placeholders = placeholders(operation.path());
+        Map<String, SppLocalVar> participants = new LinkedHashMap<>();
+        for (SppLocalVar variable : service.getServiceBody().getSppLocalVarList()) participants.put(variable.getName(), variable);
+        Set<String> usedPath = new java.util.HashSet<>();
+        for (RequestEntry entry : operation.request()) {
+            checkField(name, "request", entry.participant(), entry.field(), participants, errors);
+            switch (entry.kind()) {
+                case "path" -> {
+                    usedPath.add(entry.name());
+                    if (!placeholders.contains(entry.name()))
+                        errors.add(name + " request maps path." + entry.name() + " but the path has no {" + entry.name() + "}.");
+                }
+                case "query" -> { }
+                case "generate" -> {
+                    if (!entry.name().equals("uuid"))
+                        errors.add(name + " request can only generate uuid, not " + entry.name() + ".");
+                }
+                case "body" -> {
+                    if (operation.method() != null && (operation.method().equals("GET") || operation.method().equals("DELETE")))
+                        errors.add(name + " maps body." + entry.name() + " but " + operation.method() + " carries no body.");
+                }
+                default -> errors.add(name + " request source must be path., query., body. or generate.uuid: " + entry.kind() + "." + entry.name() + ".");
+            }
+        }
+        if (!operation.request().isEmpty()) for (String placeholder : placeholders)
+            if (!usedPath.contains(placeholder))
+                errors.add(name + " path {" + placeholder + "} is not mapped by a request entry.");
+        for (ResponseEntry entry : operation.response())
+            checkField(name, "response", entry.participant(), entry.field(), participants, errors);
     }
 
     /** Two members declared with different statuses cannot both apply to the one wire code they share. */

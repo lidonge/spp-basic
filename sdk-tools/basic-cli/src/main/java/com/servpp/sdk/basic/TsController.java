@@ -85,17 +85,28 @@ final class TsController {
     }
 
     private void emitEndpoint(StringBuilder ts, SppScenario scenario, TsOpenApi api) throws CompilationException {
-        var declaration = InterfaceDeclarations.operation(scenario);
+        var declarations = InterfaceDeclarations.operations(scenario);
+        var declaration = declarations.isEmpty() ? null : declarations.getFirst();
         if (declaration != null && declaration.hasRequestMapping()) {
-            emitProjectedEndpoint(ts, scenario, declaration);
+            emitProjectedEndpoint(ts, scenario, declaration, scenario.getFuncName());
             api.add(domain, scenario, null, declaration);
-            return;
+        } else {
+            var endpoint = routes.derive(scenario, declaration);
+            api.add(domain, scenario, endpoint, declaration);
+            emitResource(ts, scenario, declaration, endpoint, scenario.getFuncName());
+            if (endpoint.legacyGet() != null)
+                emitResource(ts, scenario, declaration, endpoint.legacyGet(), scenario.getFuncName() + "LegacyGet");
         }
-        var endpoint = routes.derive(scenario, declaration);
-        api.add(domain, scenario, endpoint, declaration);
-        emitResource(ts, scenario, declaration, endpoint, scenario.getFuncName());
-        if (endpoint.legacyGet() != null)
-            emitResource(ts, scenario, declaration, endpoint.legacyGet(), scenario.getFuncName() + "LegacyGet");
+        // Further APP interface blocks on the same scenario: each its own route, handler and projection.
+        for (int index = 1; index < declarations.size(); index++) {
+            var alias = declarations.get(index);
+            if (alias.path() == null || !alias.hasRequestMapping())
+                throw unsupported("additional APP interface block without an explicit path and @payload request on "
+                        + scenario.getFuncName());
+            String handler = scenario.getFuncName() + "_" + (index + 1);
+            emitProjectedEndpoint(ts, scenario, alias, handler);
+            api.add(domain, scenario, null, alias, handler);
+        }
     }
 
     private void emitResource(StringBuilder ts, SppScenario scenario, InterfaceDeclarations.Operation declaration,
@@ -172,8 +183,8 @@ final class TsController {
         return operation != null && operation.hasRequestMapping();
     }
 
-    private void emitProjectedEndpoint(StringBuilder ts, SppScenario scenario, InterfaceDeclarations.Operation operation)
-            throws CompilationException {
+    private void emitProjectedEndpoint(StringBuilder ts, SppScenario scenario, InterfaceDeclarations.Operation operation,
+                                       String handler) throws CompilationException {
         if (operation.path() == null) throw unsupported("APP payload without an explicit path on " + scenario.getFuncName());
         String method = Objects.requireNonNullElse(operation.method(), "PUT");
         String path = "/" + domain.getName() + "/" + operation.path();
@@ -201,12 +212,14 @@ final class TsController {
         if (!formats.isEmpty()) args.add("@Headers('accept-language') language?: string");
         ts.append("\n  @").append(DECORATORS.get(method)).append("(")
                 .append(quote(path.replaceAll("\\{([^}]+)}", ":$1"))).append(")\n  @HttpCode(200)\n  async ")
-                .append(scenario.getFuncName()).append("(").append(String.join(", ", args)).append(") {\n");
+                .append(handler).append("(").append(String.join(", ", args)).append(") {\n");
         if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
         ts.append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
         for (var participant : parameters(scenario)) {
-            ts.append("      ").append(decodeParticipant(participant,
-                    "{ " + String.join(", ", inputs.getOrDefault(participant, List.of())) + " }")).append(",\n");
+            // A collection participant is filled by the scenario itself (find ... into); the route starts it empty.
+            String value = participant.getArrayDimension() != 0 && !inputs.containsKey(participant) ? "undefined"
+                    : "{ " + String.join(", ", inputs.getOrDefault(participant, List.of())) + " }";
+            ts.append("      ").append(decodeParticipant(participant, value)).append(",\n");
         }
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append("    );\n");

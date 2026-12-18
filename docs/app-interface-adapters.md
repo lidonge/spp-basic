@@ -45,6 +45,35 @@ calls other REST services, and the design (not yet built) for publishing events.
 * Names are checked at compile time: unknown participants and fields, a path placeholder that no entry maps, a body
   source on GET or DELETE, and unknown source kinds are errors.
 
+Several operation blocks on one scenario
+
+* A scenario may be listed in more than one `@parameter`/`@payload` block. Each block is its own operation with its
+  own path, method, tag and request/response projection, so one behaviour can be served under several resources:
+
+  ```
+  @parameter(path="CreditCard/{cardId}/IssuedDevice/{deviceId}/Retrieve", method="GET", tag="CreditCard")
+  @payload(request="Card.accountId=path.cardId, Card.cardNumber=path.deviceId", response="IssuedDeviceReference=Card.cardNumber")
+  { viewCard; }
+  @parameter(path="IssuedDeviceAdministration/{adminId}/Retrieve", method="GET", tag="IssuedDeviceAdministration")
+  @payload(request="Card.cardNumber=path.adminId", response="IssuedDeviceAllocation.IssuedDeviceReference=Card.cardNumber")
+  { viewCard; }
+  ```
+
+* The first block is the scenario's primary operation: it keeps the scenario name as operation id and handler name,
+  and its response projection is the one applied to in-process replies and `.spptest` replies. A further block gets the
+  operation id and handler `<scenario>_2`, `<scenario>_3`, ... (native YAML marks it with `x-spp-scenario`).
+* Two blocks of one scenario that resolve to the same method and path (placeholder names do not matter) are a compile
+  error. A block that declares only a `tag` is grouping, not an operation.
+* Spring and Nest emit a further block as a projected route, so it needs an explicit `path` and a `@payload` request;
+  without them the target reports it as unsupported. The native YAML and `InterfaceCatalog` list every block.
+
+Scenarios with collection participants
+
+* An explicit projection may target a scenario whose participants include a collection (`Scenario authorize(...,
+  PendingAuthorization[])`). Request entries address single participants only; the route starts each collection
+  participant empty and the scenario fills it (`find ... into`), as on the native target. Without a response mapping
+  the reply is the whole result, collections included.
+
 `@rejectionStatus(CODE="status", ..., fallback="status") { }` (once per domain)
 
 * Maps a business rejection code (a member of an enum of the domain, checked at compile time) to an HTTP status.

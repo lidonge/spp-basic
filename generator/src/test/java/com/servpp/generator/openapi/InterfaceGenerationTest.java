@@ -64,4 +64,44 @@ public class InterfaceGenerationTest {
         assertTrue(catalog, catalog.contains("java.util.Map.entry(\"NOT_FOUND\", 404)"));
         assertTrue(catalog, catalog.endsWith("}\n") && catalog.contains(", 400);"));
     }
+
+    /** A-571 G1: two interface blocks on one scenario reach the native YAML and catalog as two operations. */
+    @Test public void secondInterfaceBlockOnOneScenarioIsItsOwnOperation() throws Exception {
+        Path sourceDir = Files.createTempDirectory("spp-interface-alias-src");
+        Path yamlDir = Files.createTempDirectory("spp-interface-alias-yaml");
+        Path javaDir = Files.createTempDirectory("spp-interface-alias-java");
+        Files.writeString(sourceDir.resolve("bank.spp"), """
+                domain bank;
+                Entity Account short account { String number; String holder; }
+                atomic query readAccount(Account);
+                Scenario retrieve(Account) { readAccount(account); }
+                """);
+        Files.writeString(sourceDir.resolve("bank.app"), """
+                domain bank;
+                @parameter(path="Account/{no}/Retrieve", method="GET")
+                @payload(request="account.number=path.no", response="AccountNumber=account.number") { retrieve; }
+                @parameter(path="Holder/{holderId}/Retrieve", method="GET", tag="Holders")
+                @payload(request="account.holder=path.holderId", response="Holder.Name=account.holder") { retrieve; }
+                """);
+
+        GeneratorUtil.execute(sourceDir.toFile(), yamlDir.toFile(), javaDir.toFile(), "com.servpp.openapi");
+
+        var yaml = new com.fasterxml.jackson.databind.ObjectMapper(new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
+                .readTree(Files.readString(yamlDir.resolve("bank.spp.yaml")));
+        var primary = yaml.at("/paths/~1bank~1Account~1{no}~1Retrieve/get");
+        var alias = yaml.at("/paths/~1bank~1Holder~1{holderId}~1Retrieve/get");
+        assertFalse(yaml.toString(), primary.isMissingNode());
+        assertFalse(yaml.toString(), alias.isMissingNode());
+        assertEquals("retrieve", primary.get("operationId").asText());
+        assertEquals("retrieve_2", alias.get("operationId").asText());
+        assertEquals("retrieve", alias.get("x-spp-scenario").asText());
+        assertEquals("bank", primary.at("/tags/0").asText());
+        assertEquals("Holders", alias.at("/tags/0").asText());
+
+        String catalog = Files.readString(javaDir.resolve("com/servpp/openapi/bank/catalog/BankInterface.java"));
+        assertTrue(catalog, catalog.contains("\"GET\", \"/bank/Account/{no}/Retrieve\""));
+        assertTrue(catalog, catalog.contains("\"GET\", \"/bank/Holder/{holderId}/Retrieve\""));
+        assertTrue(catalog, catalog.contains("new InterfaceCatalog.Input(\"account\", \"holder\", \"path\", \"holderId\")"));
+        assertTrue(catalog, catalog.contains("new InterfaceCatalog.Output(\"Holder.Name\", \"account\", \"holder\")"));
+    }
 }

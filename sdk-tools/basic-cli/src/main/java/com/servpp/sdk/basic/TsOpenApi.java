@@ -32,12 +32,18 @@ final class TsOpenApi {
 
     void add(SppDomain domain, SppScenario scenario, ResourceRoutes.Endpoint route,
              InterfaceDeclarations.Operation declaration) throws CompilationException {
+        add(domain, scenario, route, declaration, scenario.getFuncName());
+    }
+
+    /** {@code handler} names the operation: the scenario name, or a suffixed name for a further APP interface block. */
+    void add(SppDomain domain, SppScenario scenario, ResourceRoutes.Endpoint route,
+             InterfaceDeclarations.Operation declaration, String handler) throws CompilationException {
         boolean projected = declaration != null && declaration.hasRequestMapping();
-        String name = domain.getName() + "." + scenario.getFuncName();
+        String name = domain.getName() + "." + handler;
         String path = projected ? "/" + domain.getName() + "/" + declaration.path() : route.path();
         String method = projected ? Objects.requireNonNullElse(declaration.method(), "PUT") : route.method();
         var operation = paths.withObjectProperty(path).putObject(method.toLowerCase(Locale.ROOT)).put("operationId", name);
-        operation.putArray("tags").add(InterfaceDeclarations.tag(scenario, domain.getName()));
+        operation.putArray("tags").add(InterfaceDeclarations.tag(scenario, declaration, domain.getName()));
         if (scenario.getDocumentation() != null) operation.put("description", scenario.getDocumentation());
         var types = new Types(domain.getName(), schemas);
         var input = object();

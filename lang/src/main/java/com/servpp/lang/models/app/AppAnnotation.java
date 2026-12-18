@@ -27,6 +27,7 @@ public class AppAnnotation implements IContainer {
         }
         annotationDefineHashMap.put(annotationDefine.getName(),annotationDefine);
         annotationDefineList.add(annotationDefine);
+        if (annotationDefine.getBlock() == null) annotationDefine.setBlock(this);
         return annotationDefine;
     }
 

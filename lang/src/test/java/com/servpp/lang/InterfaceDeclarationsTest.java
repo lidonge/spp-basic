@@ -104,4 +104,46 @@ public class InterfaceDeclarationsTest {
         rejects("@rejectionStatus(NO_SUCH_CODE=\"404\") { }", "not a member of any enum");
         rejects("@rejectionStatus(NOT_FOUND=\"999\") { }", "HTTP status 100..599");
     }
+
+    /** A-571 G1: each APP interface block on one scenario is its own operation (route, tag and projection). */
+    @Test public void severalBlocksOnOneScenarioAreSeparateOperations() throws Exception {
+        var domain = compile("""
+                @parameter(path="Account/{no}/Retrieve", method="GET", tag="Accounts")
+                @payload(request="account.number=path.no", response="AccountNumber=account.number") { retrieve; }
+                @parameter(path="Holder/{holderId}/Account/Retrieve", method="GET", tag="Holders")
+                @payload(request="account.holder=path.holderId", response="Holder.Name=account.holder") { retrieve; }
+                @parameter(tag="Ignored") { close; }
+                """);
+        var errors = domain.validateAppDeclarations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var retrieve = (SppService) domain.getSppClass("Retrieve");
+        var operations = InterfaceDeclarations.operations(retrieve);
+        assertEquals(2, operations.size());
+        assertEquals("Account/{no}/Retrieve", operations.get(0).path());
+        assertEquals("Holder/{holderId}/Account/Retrieve", operations.get(1).path());
+        assertEquals("holderId", operations.get(1).request().getFirst().name());
+        assertEquals("Holder.Name", operations.get(1).response().getFirst().wireName());
+        assertEquals(operations.get(0), InterfaceDeclarations.operation(retrieve));
+        assertEquals("Accounts", InterfaceDeclarations.tag(retrieve, operations.get(0), "bank"));
+        assertEquals("Holders", InterfaceDeclarations.tag(retrieve, operations.get(1), "bank"));
+        // A tag-only block is grouping, not an operation.
+        assertTrue(InterfaceDeclarations.operations((SppService) domain.getSppClass("Close")).isEmpty());
+    }
+
+    /** A-571 G1: a second block that resolves to the same method and path is an error, no longer silently ignored. */
+    @Test public void aRepeatedRouteOnOneScenarioIsAnError() throws Exception {
+        rejects("""
+                @parameter(path="{no}/Retrieve", method="GET") @payload(request="account.number=path.no") { retrieve; }
+                @parameter(path="{id}/Retrieve", method="GET") @payload(request="account.holder=path.id") { retrieve; }
+                """, "declares the interface route GET {id}/Retrieve in more than one @parameter/@payload block");
+        rejects("@payload(response=\"A=account.number\") { retrieve; } @payload(response=\"B=account.holder\") { retrieve; }",
+                "in more than one @parameter/@payload block");
+        // Same path, different method: two operations.
+        var domain = compile("""
+                @parameter(path="{no}", method="GET") @payload(request="account.number=path.no") { retrieve; }
+                @parameter(path="{no}", method="DELETE") @payload(request="account.number=path.no") { retrieve; }
+                """);
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        assertEquals(2, InterfaceDeclarations.operations((SppService) domain.getSppClass("Retrieve")).size());
+    }
 }

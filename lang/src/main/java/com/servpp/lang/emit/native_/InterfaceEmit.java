@@ -23,23 +23,17 @@ public final class InterfaceEmit {
         var operations = new java.util.ArrayList<String>();
         var registrations = new java.util.ArrayList<String>();
         for (SppService service : scenarios) {
-            var declared = InterfaceDeclarations.operation(service);
+            var declarations = InterfaceDeclarations.operations(service);
+            var declared = declarations.isEmpty() ? null : declarations.getFirst();
             boolean replies = ReplyEmit.hasReplies(domain, service);
             String presenter = replies ? ReplyEmit.packageName(domain, basePackage) + "." + ReplyEmit.className(domain) + "::" + service.getFuncName() : "null";
-            var outputs = new StringBuilder("java.util.List.of(");
-            if (declared != null) {
-                boolean first = true;
-                for (var entry : declared.response()) {
-                    outputs.append(first ? "" : ", ").append("new InterfaceCatalog.Output(").append(ReplyEmit.lit(entry.wireName()))
-                            .append(", ").append(ReplyEmit.lit(entry.participant())).append(", ").append(ReplyEmit.lit(entry.field())).append(")");
-                    first = false;
-                }
-            }
-            outputs.append(")");
-            if (declared != null) {
+            // The reply registration (in-process callers and .spptest) carries the primary operation's projection; every
+            // operation, aliases included, is a catalog route with its own projection.
+            String primaryOutputs = outputs(declared);
+            for (var operation : declarations) {
                 var inputs = new StringBuilder("java.util.List.of(");
                 boolean first = true;
-                for (var entry : declared.request()) {
+                for (var entry : operation.request()) {
                     inputs.append(first ? "" : ", ").append("new InterfaceCatalog.Input(").append(ReplyEmit.lit(entry.participant()))
                             .append(", ").append(ReplyEmit.lit(entry.field())).append(", ").append(ReplyEmit.lit(entry.kind()))
                             .append(", ").append(ReplyEmit.lit(entry.name())).append(")");
@@ -48,12 +42,12 @@ public final class InterfaceEmit {
                 inputs.append(")");
                 operations.add("            new InterfaceCatalog.Operation(" + ReplyEmit.lit(service.getDeploymentServiceName()) + ", "
                         + ReplyEmit.lit(service.getBasePackage() + "." + service.getDomainName() + ".model." + service.getName() + service.getRequestSuffix())
-                        + ", " + ReplyEmit.lit(declared.method() == null ? "PUT" : declared.method()) + ", "
-                        + (declared.path() == null ? "null" : ReplyEmit.lit("/" + service.getDomainName() + "/" + declared.path()))
-                        + ", " + inputs + ", " + outputs + ", " + presenter + ")");
+                        + ", " + ReplyEmit.lit(operation.method() == null ? "PUT" : operation.method()) + ", "
+                        + (operation.path() == null ? "null" : ReplyEmit.lit("/" + service.getDomainName() + "/" + operation.path()))
+                        + ", " + inputs + ", " + outputs(operation) + ", " + presenter + ")");
             }
             if (replies || declared != null)
-                registrations.add("        ReplyPresentation.register(" + ReplyEmit.lit(service.getDeploymentServiceName()) + ", " + presenter + ", " + outputs + ");\n");
+                registrations.add("        ReplyPresentation.register(" + ReplyEmit.lit(service.getDeploymentServiceName()) + ", " + presenter + ", " + primaryOutputs + ");\n");
         }
         if (operations.isEmpty() && statuses.isEmpty() && fallback == null && registrations.isEmpty()) return null;
         var out = new StringBuilder();
@@ -73,5 +67,18 @@ public final class InterfaceEmit {
         out.append("    /** Registers the reply presenters and response projections of this domain's scenarios. */\n");
         out.append("    public static void register() {\n").append(String.join("", registrations)).append("    }\n}\n");
         return out.toString();
+    }
+
+    private static String outputs(InterfaceDeclarations.Operation declared) {
+        var outputs = new StringBuilder("java.util.List.of(");
+        if (declared != null) {
+            boolean first = true;
+            for (var entry : declared.response()) {
+                outputs.append(first ? "" : ", ").append("new InterfaceCatalog.Output(").append(ReplyEmit.lit(entry.wireName()))
+                        .append(", ").append(ReplyEmit.lit(entry.participant())).append(", ").append(ReplyEmit.lit(entry.field())).append(")");
+                first = false;
+            }
+        }
+        return outputs.append(")").toString();
     }
 }

@@ -1283,23 +1283,32 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
 
     private void createAPath(String domainName, SppClass sppClass, OpenAPI openAPI) {
         SppService sppService = (SppService) sppClass;
-        AnnotationDefine param = null;
-        for(AnnotationDefine annotation : sppService.getAnnotations()){
-            if("parameter".equals(annotation.getName())){
-                param = annotation;
-                break;
-            }
+        var declarations = InterfaceDeclarations.operations(sppService);
+        if (declarations.isEmpty()) {
+            createAPath(domainName, sppService, null, sppService.getFuncName(), openAPI);
+            return;
         }
+        // One path operation per APP interface block; an alias block gets its own operation id.
+        for (int index = 0; index < declarations.size(); index++)
+            createAPath(domainName, sppService, declarations.get(index),
+                    index == 0 ? sppService.getFuncName() : sppService.getFuncName() + "_" + (index + 1), openAPI);
+    }
+
+    private void createAPath(String domainName, SppService sppService, InterfaceDeclarations.Operation declared,
+                             String operationId, OpenAPI openAPI) {
         IConstance.ServiceType serviceType = sppService.getServiceType();
-        PathItem pathItem = new PathItem();
-        var declared = com.servpp.lang.models.app.InterfaceDeclarations.operation(sppService);
-        String tag = InterfaceDeclarations.tag(sppService, domainName);
+        String path = declared == null ? null : declared.path();
+        String route = "/" + domainName + "/" + (path != null ? path : sppService.getFuncName());
+        PathItem pathItem = openAPI.getPaths() == null ? null : openAPI.getPaths().get(route);
+        if (pathItem == null) pathItem = new PathItem();
+        String tag = InterfaceDeclarations.tag(sppService, declared, domainName);
         if (openAPI.getTags().stream().noneMatch(existing -> tag.equals(existing.getName())))
             openAPI.addTagsItem(new Tag().name(tag));
         String declaredMethod = declared == null ? null : declared.method();
         Operation operation = (declaredMethod != null ? declaredOperation(declaredMethod, pathItem)
                 : findMethod(serviceType, sppService, pathItem)).addTagsItem(tag);
-        operation.setOperationId(sppService.getFuncName());
+        operation.setOperationId(operationId);
+        if (!operationId.equals(sppService.getFuncName())) operation.addExtension("x-spp-scenario", sppService.getFuncName());
         operation.setDescription(sppService.getDocumentation());
         addARequestBody(operation, sppService, openAPI);
         if ("GET".equals(declaredMethod) || "DELETE".equals(declaredMethod)) operation.setRequestBody(null);
@@ -1321,8 +1330,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             operation.getResponses().addApiResponse(status.toString(), response);
         });
 
-        String path = null;
-        if(param != null && (path =param.getParameters().get("path") )!= null){
+        if (path != null) {
             String[] params = path.split("\\{");
             if(params.length >1) {
                 for (String s : params) {
@@ -1334,10 +1342,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                     }
                 }
             }
-            openAPI.path("/" + domainName + "/" + path, pathItem);
-        }else {
-            openAPI.path("/" + domainName + "/" + sppService.getFuncName(), pathItem);
         }
+        openAPI.path(route, pathItem);
     }
 
     private static Operation declaredOperation(String method, PathItem pathItem) {
@@ -1378,7 +1384,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 if (operation.getRequestBody() == null) continue;
                 var service = domain.getMapsOfClass().values().stream()
                         .filter(unit -> unit instanceof SppScenario scenario
-                                && scenario.getFuncName().equals(operation.getOperationId()))
+                                && scenario.getFuncName().equals(operation.getExtensions() != null
+                                        && operation.getExtensions().get("x-spp-scenario") instanceof String scenarioName
+                                        ? scenarioName : operation.getOperationId()))
                         .map(SppScenario.class::cast).findFirst().orElse(null);
                 if (service == null) continue;
                 var participants = service.getServiceBody().getSppLocalVarList();

@@ -9,6 +9,8 @@ import java.util.Map;
 public class AnnotationDefine {
     private String name;
     private Map<String,String> parameters = new HashMap<>();
+    /** The APP annotation block that declares this annotation; null for a line annotation. */
+    private AppAnnotation block;
 
     public AnnotationDefine(String name) {
         this.name = name;
@@ -20,6 +22,14 @@ public class AnnotationDefine {
 
     public void addParameter(String name, String value) {
         parameters.put(name,value);
+    }
+
+    public AppAnnotation getBlock() {
+        return block;
+    }
+
+    void setBlock(AppAnnotation block) {
+        this.block = block;
     }
 
     public String getName() {
