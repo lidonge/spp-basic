@@ -11,3 +11,11 @@ test "a renamed composite player key selects one provider row" scenario holdFund
     expect Purse "spp-composite:QQ.Mg".reserved == 5;
     expect transfer Purse "spp-composite:QQ.Mg".available -> Purse "spp-composite:QQ.Mg".reserved : 4;
 }
+test "a cross-domain lookup confirms the role only when the player exists" scenario inspectSource {
+    given Purse "spp-composite:QQ.Mg" { available = 20; reserved = 1 }
+    request inspectSource { source = { code = "A"; pocket = "2" } }
+    expect accepted;
+    expect reply.source.cash == 20;
+    request inspectSource { source = { code = "A"; pocket = "3" } }
+    expect rejected MISSING_SOURCE;
+}

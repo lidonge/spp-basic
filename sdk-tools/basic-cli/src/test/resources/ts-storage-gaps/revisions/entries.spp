@@ -1,0 +1,16 @@
+domain entries;
+Entity Entry { business("Entry number") String code; business("Edit count") long version; long quantity; }
+Contract Addition { long amount; }
+atomic update ensureEntry(Entry);
+atomic update issueEntry(Entry);
+atomic update saveEntry(Entry);
+atomic query readEntry(Entry);
+atomic calculate increment(Entry, Addition) { entry.quantity += addition.amount; }
+Scenario ensureAndIncrement(Entry, Addition) {
+    readEntry;
+    transaction { ensureEntry; increment; saveEntry; }
+}
+Scenario issueAndIncrement(Entry, Addition) {
+    transaction { issueEntry; increment; saveEntry; }
+}
+readonly Scenario inspect(Entry) { readEntry; identify(entry); }

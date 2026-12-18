@@ -916,6 +916,7 @@ final class TsScenarios {
                     .append(", type: ").append(quote(type)).append(", value: $player, read: model_").append(owner)
                     .append(".read").append(type).append(" }]) || $stored;\n");
         else ts.append(indent).append("  const $found = ").append(lookup).append(";\n");
+        ts.append(indent).append("  confirmIdentity(").append(parameter).append(", $found);\n");
         if (identities.contains(argument.getName()))
             ts.append(indent).append("  ").append(identityFlag(argument.getName())).append(" = $found;\n");
         ts.append(indent).append("  if ($found) {\n");
