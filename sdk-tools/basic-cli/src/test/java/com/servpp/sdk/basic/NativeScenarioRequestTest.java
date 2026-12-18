@@ -12,13 +12,54 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class NativeScenarioRequestTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void calculationMetadataIncludesDateAndIndexedMemberOperands() throws Throwable {
+        var source = temporary.newFolder().toPath();
+        Files.writeString(source.resolve("members.spp"), """
+                domain members;
+                Contract Input short in { int year; int at; }
+                Contract Output short out { int value; }
+                Contract Entry short entry, entries { int number; }
+                atomic calculate calculateValue(Input, Output, Entry[]) {
+                    out.value = Date(in.year, 1, 2).day + entries[in.at].number;
+                }
+                readonly Scenario measure = calculateValue;
+                """);
+        Files.writeString(source.resolve("members.app"), """
+                domain members;
+                application membersApp { environment testing { deploy members; } }
+                """);
+        var suite = temporary.newFile("members.spptest").toPath();
+        Files.writeString(suite, """
+                domain members;
+                application membersApp;
+                test "Members of a constructed date and an indexed item" scenario measure {
+                    request { in = { year = 2024; at = 1 }; entries = [{ number = 4 }, { number = 7 }] }
+                    expect accepted;
+                    expect reply.out.value == 9;
+                }
+                """);
+        assertEquals(1, runNativeSuite(source, suite));
+        var java = Files.readString(temporary.getRoot().toPath().resolve(
+                "generated/src/main/java/com/servpp/generated/members/service/SimpleCalculateValue.java"));
+        assertTrue(java, java.contains("getCalculationAssignments()"));
+        assertTrue(java, java.contains("java.util.List.of(\"Input.year\", \"entries\", \"Input.at\")"));
+        assertTrue(java, java.contains(".day + entries[in.at].number"));
+    }
+
+    @Test public void nativeUsesPhysicalDecimalInCalculations() throws Throwable {
+        Path source = Path.of("src/test/resources/physical-decimal").toAbsolutePath();
+        assertEquals(1, runNativeSuite(source, source.resolve("amounts.spptest")));
+    }
 
     @Test public void nativeCalculateExecutesMathAndReportsBusinessErrors() throws Throwable {
         var source = temporary.newFolder().toPath();

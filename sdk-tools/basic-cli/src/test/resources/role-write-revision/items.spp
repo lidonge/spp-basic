@@ -1,0 +1,19 @@
+domain items;
+Entity Item short item { int id; int quantity; }
+Entity Reservation { int id; Item item; }
+Role ItemView short view;
+take Item as ItemView;
+Contract PurgeCommand short command { int id; }
+
+atomic calculate increaseQuantity(Item) { item.quantity += 1; }
+atomic update storeItem(Item);
+atomic update removeItem(Item);
+
+Scenario replaceThenDelete(PurgeCommand, ItemView) {
+    transaction {
+        findItem(view);
+        increaseQuantity(view);
+        storeItem(view);
+        removeItem(view);
+    }
+}

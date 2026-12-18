@@ -14,6 +14,13 @@ public final class RoleArgumentAliases {
     private static final ThreadLocal<Map<Object, Alias>> CURRENT = new ThreadLocal<>();
     private RoleArgumentAliases() { }
 
+    /** The immediate caller's participant, when this argument is a call-site projection. */
+    public static Object caller(Object view) {
+        var aliases = CURRENT.get();
+        Alias alias = aliases == null ? null : aliases.get(view);
+        return alias == null ? null : alias.participant();
+    }
+
     /** The participant a projected view was made from, or the object itself. */
     public static Object original(Object view) {
         var aliases = CURRENT.get();
