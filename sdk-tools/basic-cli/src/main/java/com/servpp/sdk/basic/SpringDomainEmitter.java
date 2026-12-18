@@ -1518,8 +1518,10 @@ final class SpringDomainEmitter {
     }
 
     /**
-     * A-556 on Spring: a serial read, calculation and versioned write that ends at a top-level transaction is replayed
-     * after that transaction rolled back with PERSISTENCE_VERSION_CONFLICT. The step's participants (facts, read
+     * A-556 on Spring: a serial read, calculation and versioned write (or quantum transfer, A-563) that ends at a
+     * top-level transaction is replayed after that transaction rolled back with PERSISTENCE_VERSION_CONFLICT or with a
+     * quantum bound rejection raised by the transfer ({@code BusinessException.isBoundRejection()}; an explicit reject
+     * naming QUANTUM_BOUND_REJECTED is not replayed). The step's participants (facts, read
      * baselines, identification) return to their state at the start of the step, then the reads run again. Steps are
      * grouped and selected with the native rule ({@code TxEmit.retryable}); a step inside a caller's transaction is not
      * replayed (its rollback is not confirmed).
@@ -1545,8 +1547,8 @@ final class SpringDomainEmitter {
                 java.append(body.toString().indent(6));
                 line(java, 5, "break;");
                 line(java, 4, "} catch (BusinessException $conflict) {");
-                line(java, 5, "if (!\"PERSISTENCE_VERSION_CONFLICT\".equals($conflict.getMessage()) || $attempt >= "
-                        + InterfaceDeclarations.optimisticRetries(domain) + "");
+                line(java, 5, "if (!(\"PERSISTENCE_VERSION_CONFLICT\".equals($conflict.getMessage()) || $conflict.isBoundRejection())");
+                line(java, 7, "|| $attempt >= " + InterfaceDeclarations.optimisticRetries(domain));
                 line(java, 7, "|| org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())");
                 line(java, 6, "throw $conflict;");
                 line(java, 5, checkpoint + ".run();");
@@ -4476,8 +4478,10 @@ final class SpringDomainEmitter {
 
     private void emitMovement(StringBuilder java, Endpoint endpoint, TransferBounds bounds, boolean debit)
             throws CompilationException {
-        rejectIf(java, 2, endpoint.mapper() + "." + movement(endpoint.column(), debit) + "(" + endpoint.key()
-                + ", $transferAmount, " + bounds.minimum() + ", " + bounds.maximum() + ") != 1", "QUANTUM_BOUND_REJECTED");
+        line(java, 2, "if (" + endpoint.mapper() + "." + movement(endpoint.column(), debit) + "(" + endpoint.key()
+                + ", $transferAmount, " + bounds.minimum() + ", " + bounds.maximum() + ") != 1) {");
+        line(java, 3, "throw BusinessException.boundRejected();");
+        line(java, 2, "}");
     }
 
     private void emitAtomic(StringBuilder java, SppService atomic) throws IOException, CompilationException {
