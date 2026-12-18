@@ -80,7 +80,9 @@ public class TwoBooksRuntimeTest {
         }
 
         private void record(Order order) {
-            execute(order.buy() ? "recordBuy" : "recordSell", order.request(), rates, order.pay(), order.receive(), market);
+            String side = order.buy() ? "Buy" : "Sell";
+            execute("record" + side, () -> calculate("finishRecord" + side, order.request(), market),
+                    order.request(), rates, order.pay(), order.receive(), market);
             conserve();
         }
 
@@ -96,7 +98,8 @@ public class TwoBooksRuntimeTest {
                     "Price", get(order.request(), "Price"), "Side", code("OrderSide", order.buy() ? "BUY" : "SELL"));
             Object ticket = create("CancelTicket");
             calculate("planCancel", cancellation, market, ticket);
-            execute("cancelOrder", cancellation, market, ticket);
+            execute("cancelOrder", () -> calculate("finishCancel", cancellation, market, ticket),
+                    cancellation, market, ticket);
             assertEquals(get(order.request(), "OrderId"), get(ticket, "Cancelled"));
             conserve();
         }
@@ -158,7 +161,7 @@ public class TwoBooksRuntimeTest {
             Object request = create("FillOrKillRequest", "Request", fok.request(), "Rates", rates,
                     "Pay", fok.pay(), "Receive", fok.receive(), "Market", market, "Config", config,
                     "FeeBase", feeBase, "FeeQuote", feeQuote, "Report", report);
-            for (String name : List.of("planFill", "verifyFull", "recordBuy", "matchBooks", "killShort", "settleBooks", "closeFok"))
+            for (String name : List.of("planFill", "verifyFull", "recordBuy", "finishRecordBuy", "matchBooks", "killShort", "settleBooks", "closeFok"))
                 DefaultServiceContainer.getInstance().registerService(name, service(name));
             var scenario = com.servpp.service.server.DefaultServiceContainer.construct(Class.forName("generated.books.service.SimpleFillOrKill"), com.servpp.service.server.DefaultServiceContainer.getInstance());
             DefaultServiceContainer.getInstance().registerService("fillOrKill", scenario);
@@ -281,11 +284,18 @@ public class TwoBooksRuntimeTest {
         }
 
         private static void execute(String name, Object... arguments) {
+            execute(name, () -> {}, arguments);
+        }
+
+        private static void execute(String name, Runnable finish, Object... arguments) {
             var service = service(name);
             GeneratedServiceEntry.inTestScenario(() -> {
                 // One quantum update in a declared QUANTUM transaction, as a generated single call runs it (NGR).
                 SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, TransactionMode.QUANTUM,
-                        () -> com.servpp.service.ngr.LocalBlocks.single(service, arguments, null, true, () -> invoke(service, name, arguments)));
+                        () -> {
+                            com.servpp.service.ngr.LocalBlocks.single(service, arguments, null, true, () -> invoke(service, name, arguments));
+                            finish.run();
+                        });
                 return null;
             });
         }
