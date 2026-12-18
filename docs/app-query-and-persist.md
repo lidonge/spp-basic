@@ -307,7 +307,7 @@ The default is three retries after the initial attempt. Set the domain APP budge
 
 Spring MyBatis applies the same rule and budget. It restores the step's participants, their read baselines and their identification, then reads again. A step that runs inside a caller's Spring transaction is not replayed, because its rollback is not yet confirmed. A scenario whose whole body is one replayable transaction opens that transaction for each attempt instead of holding one for the whole call. A failed attempt rolls back all of its writes on both targets, including writes to other rows in the same transaction.
 
-TypeScript Nest rejects an explicit positive budget at build time with `TS_TARGET_UNSUPPORTED`. Without the annotation it makes one attempt, also after a bound rejection.
+TypeScript Nest applies the same rule and budget (A-563 included): after a confirmed rollback it replays the step on `PERSISTENCE_VERSION_CONFLICT` or on the settlement bound check's own `QUANTUM_BOUND_REJECTED`; a step that borrows the caller's transaction runs once, and exhaustion rethrows the last rejection. Read-only scenarios and distributed modes make one attempt.
 
 ### Played rows and explicit writes
 
