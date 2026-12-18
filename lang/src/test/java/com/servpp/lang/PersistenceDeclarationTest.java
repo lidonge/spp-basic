@@ -49,7 +49,7 @@ public class PersistenceDeclarationTest {
         var d=compile("Stored record","persist record update keys (id) compareVersion(record.version, record.version)");
         assertTrue(d.validatePersistenceDeclarations().toString(), d.validatePersistenceDeclarations().isEmpty());
         var service=(SppService)d.getSppClass("Store");
-        assertTrue(service.getPersistencePreparationStatement().contains("RepositoryParticipantSnapshots.require(record)"));
+        assertTrue(service.getPersistencePreparationStatement().contains("RepositoryParticipantSnapshots.requireForWrite(record, $sppRepo, \"Stored\""));
         assertTrue(service.getPersistenceCompletionStatement().contains("\"version\", $sppV0)"));
     }
     @Test public void insertCannotCarryVersionUpdateGuard() throws Exception {
