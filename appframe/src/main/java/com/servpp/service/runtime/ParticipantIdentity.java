@@ -12,6 +12,7 @@ public final class ParticipantIdentity {
     private static final ThreadLocal<Map<Object, Boolean>> CURRENT = ThreadLocal.withInitial(ParticipantIdentity::newScope);
     private static Map<Object,Boolean> newScope() { return Collections.synchronizedMap(new IdentityHashMap<>()); }
     private ParticipantIdentity() { }
+    static boolean hasConfirmations() { return !CURRENT.get().isEmpty(); }
     public static boolean isIdentified(Object participant) {
         return participant != null && Boolean.TRUE.equals(CURRENT.get().get(participant));
     }

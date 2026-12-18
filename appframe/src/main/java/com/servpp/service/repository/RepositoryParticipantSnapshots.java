@@ -12,6 +12,9 @@ public final class RepositoryParticipantSnapshots {
             () -> Collections.synchronizedMap(new IdentityHashMap<>()));
     private RepositoryParticipantSnapshots() { }
 
+    /** Whether the current invocation has any repository or storage identity evidence. */
+    public static boolean hasMetadata() { return !CURRENT.get().isEmpty(); }
+
     private static void put(Object participant, Object baseline) {
         CURRENT.get().put(participant, baseline);
         sync(participant);

@@ -30,6 +30,27 @@ public class ParticipantCopiesTest {
             assertEquals("row-1", RepositoryParticipantSnapshots.objectIdentity(copiedChild, "Value").orElseThrow());
         });
     }
+
+    @Test public void copyingKeepsRoleBindingsWithoutRepositoryOrConfirmationMetadata() {
+        ParticipantIdentity.execute(() -> {
+            Value role = new Value();
+            Value performer = new Value();
+            performer.amount = BigDecimal.TEN;
+            RoleIdentityContext.attachPerformers(role, "Value", performer);
+            try {
+                Value copy = ParticipantCopies.copy(role);
+                try {
+                    Value copiedPerformer = (Value) RoleIdentityContext.performers(copy, "Value").orElseThrow().getFirst();
+                    assertNotSame(performer, copiedPerformer);
+                    assertEquals(BigDecimal.TEN, copiedPerformer.amount);
+                } finally {
+                    RoleIdentityContext.clear(copy);
+                }
+            } finally {
+                RoleIdentityContext.clear(role);
+            }
+        });
+    }
     @Test public void nestedParticipantsAndPhysicalNumbersAreIndependent() {
         Value child=new Value();child.amount=new BigDecimal("12345678901234567890.12345678901234567890");
         Value original=new Value();original.children=List.of(child);
