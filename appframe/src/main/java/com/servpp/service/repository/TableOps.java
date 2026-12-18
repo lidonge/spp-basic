@@ -197,20 +197,45 @@ public abstract class TableOps {
         return SqlIdentifiers.render(name);
     }
 
-    /** Binds a textual identity to an integral key column as a number: strict databases reject integer = varchar. */
+    /**
+     * Binds a textual key to its column's declared type. A composite storage identity carries every key part as text
+     * (CompositeObjectId), so a boolean or numeric part arrives as a string. Strict databases reject integer = varchar,
+     * and H2 accepts boolean = varchar only until it recompiles the cached statement (concurrent schema or statistics
+     * changes), when it fails with "BOOLEAN and CHARACTER VARYING are not comparable".
+     */
     private Object columnValue(String path, Object value) {
         if (!(value instanceof String text)) return value;
         String name = columnForPath(path).orElse(null);
-        if (name == null) return value;
-        int i = index(name);
-        String type = types()[i] == null ? "" : types()[i].toUpperCase(Locale.ROOT);
+        return name == null ? value : typedColumnValue(index(name), text);
+    }
+
+    private Object typedColumnValue(int column, String text) {
+        if (column < 0) return text;
+        String type = types()[column] == null ? "" : types()[column].toUpperCase(Locale.ROOT);
         try {
-            if (type.equals("INTEGER") || type.equals("INT") || type.equals("SMALLINT")) return Integer.valueOf(text.trim());
-            if (type.equals("BIGINT")) return Long.valueOf(text.trim());
+            switch (type) {
+                case "INTEGER", "INT", "SMALLINT" -> { return Integer.valueOf(text.trim()); }
+                case "BIGINT" -> { return Long.valueOf(text.trim()); }
+                case "DECIMAL", "NUMERIC" -> { return new BigDecimal(text.trim()); }
+                case "BOOLEAN", "BIT" -> {
+                    String flag = text.trim();
+                    if (flag.equalsIgnoreCase("true")) return Boolean.TRUE;
+                    if (flag.equalsIgnoreCase("false")) return Boolean.FALSE;
+                    return text;
+                }
+                default -> { return text; }
+            }
         } catch (NumberFormatException notNumeric) {
-            return value;
+            return text;
         }
-        return value;
+    }
+
+    /** {@link #typedColumnValue} for the values of the named columns, in order. */
+    private List<Object> typedColumnValues(List<String> columns, List<?> values) {
+        var typed = new ArrayList<Object>(values.size());
+        for (int i = 0; i < values.size(); i++)
+            typed.add(values.get(i) instanceof String text && i < columns.size() ? typedColumnValue(index(columns.get(i)), text) : values.get(i));
+        return typed;
     }
 
     private String predicateColumn(String path) {
@@ -441,7 +466,7 @@ public abstract class TableOps {
         String sql = "select " + identifier(columnName) + " from " + identifier(name()) + " where " + whereSql(keyPredicate.columns());
         try {
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                RowValues.bind(statement, keyPredicate.values(), 1);
+                RowValues.bind(statement, typedColumnValues(keyPredicate.columns(), keyPredicate.values()), 1);
                 try (ResultSet resultSet = statement.executeQuery()) {
                     if (!resultSet.next()) return Optional.empty();
                     Object result = resultSet.getObject(1);
@@ -481,7 +506,16 @@ public abstract class TableOps {
         return null;
     }
 
+    /** The key values as bound to SQL: a part decoded from the identity text takes its column's type. */
     private List<Object> primaryKeyValues(String objectId, Object value) {
+        var values = new ArrayList<Object>(primaryKeyTexts(objectId, value));
+        for (int i = 0; i < values.size(); i++)
+            if (values.get(i) instanceof String text) values.set(i, typedColumnValue(index(keys()[i]), text));
+        return values;
+    }
+
+    /** The key values as the identity text spells them (decoded parts stay text). */
+    private List<Object> primaryKeyTexts(String objectId, Object value) {
         List<Object> values = new ArrayList<>();
         List<String> decoded = decodeObjectId(objectId);
         for (int i = 0; i < keys().length; i++) {
@@ -493,7 +527,7 @@ public abstract class TableOps {
     }
 
     public final String physicalId(String objectId, Object value) {
-        var keys = primaryKeyValues(objectId, value);
+        var keys = primaryKeyTexts(objectId, value);
         if (keys.isEmpty()) throw new IllegalStateException("PERSISTENCE_NATIVE_KEY_MISSING");
         return keys.size() == 1 ? keys.get(0).toString() : CompositeObjectId.encode(keys);
     }
@@ -684,13 +718,8 @@ public abstract class TableOps {
         ReadIdentityCache.invalidate(name());
         SharedReadCaches.written(connection, this);
         try {
-            List<Object> primaryKeyValues = new ArrayList<>();
-            List<String> decoded = decodeObjectId(objectId);
-            for (int i = 0; i < keys().length; i++) {
-                Object keyValue = readPrimaryKeyValue(i, decoded, objectId, value);
-                if (keyValue == null) return;
-                primaryKeyValues.add(RowValues.jdbc(keyValue));
-            }
+            List<Object> primaryKeyValues = primaryKeyValues(objectId, value);
+            if (primaryKeyValues.size() != keys().length) return;
             int count = columns().length;
             List<Object> existing = !replace ? Collections.nCopies(count, null)
                     : lockedColumns != null && !primaryKeyValues.isEmpty() && !hasClob()

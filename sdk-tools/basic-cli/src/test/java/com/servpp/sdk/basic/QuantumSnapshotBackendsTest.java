@@ -70,14 +70,17 @@ public class QuantumSnapshotBackendsTest {
                     expect Bin "A".version == 3;
                 }
                 """);
-        for (String target : List.of("spring-mybatis", "ts-nest")) {
-            Path out = temporary.getRoot().toPath().resolve(target);
-            var error = org.junit.Assert.assertThrows(com.servpp.sdk.CompilationException.class,
-                    () -> Main.run(new String[]{"build", "--target", target, "--source", source.toString(),
-                            "--environment", "testing", "--out", out.toString()}));
-            assertEquals(target.startsWith("spring") ? "SPRING_TARGET_UNSUPPORTED" : "TS_TARGET_UNSUPPORTED", error.code());
-            assertTrue(error.getMessage(), error.getMessage().contains("@optimisticRetry"));
-        }
+        Path spring = temporary.getRoot().toPath().resolve("spring-mybatis");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--environment", "testing", "--out", spring.toString()});
+        String revise = Files.readString(spring.resolve("src/main/java/com/servpp/generated/snap/ReviseService.java"));
+        assertTrue(revise, revise.contains("attempt >= 1"));
+        Path nest = temporary.getRoot().toPath().resolve("ts-nest");
+        var error = org.junit.Assert.assertThrows(com.servpp.sdk.CompilationException.class,
+                () -> Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                        "--environment", "testing", "--out", nest.toString()}));
+        assertEquals("TS_TARGET_UNSUPPORTED", error.code());
+        assertTrue(error.getMessage(), error.getMessage().contains("@optimisticRetry"));
         var results = runNativeSuite(source, suite, "testing");
         try (var files = Files.walk(temporary.getRoot().toPath().resolve("generated/src/main/java"))) {
             var scenario = files.filter(f -> f.endsWith("SimpleRevise.java")).findFirst().orElseThrow();

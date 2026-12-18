@@ -257,7 +257,7 @@ An explicit `persist entry insert keys (no) number(entry.no, "EV") createEntry;`
 
 ### Native optimistic writes
 
-APP `@optimisticRetry(retries="3") { }` sets the retries after a rolled-back serial read/compute/write conflict (three by default, zero disables replay). Map exhaustion with `@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }`. See [query and persist](app-query-and-persist.md) for scope and target support.
+APP `@optimisticRetry(retries="3") { }` sets the retries after a rolled-back serial read/compute/write conflict (three by default, zero disables replay). Map exhaustion with `@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }`. Native and Spring replay; TS Nest refuses a positive budget. See [query and persist](app-query-and-persist.md) for scope and target support.
 
 ### Named test replies (native)
 

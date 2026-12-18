@@ -1,0 +1,174 @@
+package com.servpp.generated.tally;
+
+import com.servpp.generated.BusinessException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** A-556 on Spring: threads settle the same versioned rows; each attempt commits or ends with the exhaustion code. */
+@SpringBootTest
+@org.springframework.context.annotation.Import(ConcurrentSettleSpringTest.Interference.class)
+class ConcurrentSettleSpringTest {
+    /** One committed change lands between the read and the write of row "R" (the first read only). */
+    static final java.util.concurrent.atomic.AtomicInteger INTERFERE = new java.util.concurrent.atomic.AtomicInteger(1);
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class Interference {
+        @org.springframework.context.annotation.Bean
+        static org.springframework.beans.factory.config.BeanPostProcessor interfere(
+                org.springframework.beans.factory.ObjectProvider<JdbcTemplate> jdbc) {
+            return new org.springframework.beans.factory.config.BeanPostProcessor() {
+                @Override public Object postProcessAfterInitialization(Object bean, String name) {
+                    if (!(bean instanceof CounterMapper mapper)) return bean;
+                    return java.lang.reflect.Proxy.newProxyInstance(CounterMapper.class.getClassLoader(), new Class<?>[]{CounterMapper.class},
+                            (proxy, method, arguments) -> {
+                                Object result;
+                                try { result = method.invoke(mapper, arguments); }
+                                catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                                if (method.getName().equals("selectReadCounter") && "R".equals(arguments[0]) && INTERFERE.getAndDecrement() > 0)
+                                    jdbc.getObject().update("UPDATE \"COUNTER\" SET \"HITS\" = \"HITS\" + 100, \"VERSION\" = \"VERSION\" + 1,"
+                                            + " \"SPP_REVISION\" = 'other' WHERE \"CODE\" = 'R'");
+                                return result;
+                            });
+                }
+            };
+        }
+    }
+
+    @Test void conflictingCommitIsReplayedOnce() {
+        counters("R");
+        keyed.settleKeyed(counter("R"), tick("R"));
+        var row = db.queryForMap("SELECT \"HITS\", \"VERSION\" FROM \"COUNTER\" WHERE \"CODE\" = 'R'");
+        assertEquals(101, ((Number) row.get("HITS")).intValue(), row.toString());
+        assertEquals(3, ((Number) row.get("VERSION")).intValue(), row.toString());
+    }
+
+    private static final int THREADS = 8, ROUNDS = 10;
+    @Autowired JdbcTemplate db;
+    @Autowired OpenService open;
+    @Autowired OpenSlotService openSlot;
+    @Autowired RaiseService raise;
+    @Autowired SettleKeyedService keyed;
+    @Autowired SettleInsideService inside;
+    @Autowired SettleOpenService openFind;
+    @Autowired SettleFlaggedService flagged;
+    @Autowired SettleOpenLockedService locked;
+    @Autowired SettleSlotService slot;
+    @Autowired SettleSlotKeyedService slotKeyed;
+    @Autowired SettleBatchInsideService batch;
+    @Autowired SettleEventService event;
+
+    @Test void keyedReadThenVersionedUpdate() throws Exception {
+        verify(counters("K"), settle((t, r) -> keyed.settleKeyed(counter("K"), tick("K"))), "COUNTER", "K");
+    }
+
+    @Test void keyedReadInsideTheTransaction() throws Exception {
+        verify(counters("I"), settle((t, r) -> inside.settleInside(counter("I"), tick("I"))), "COUNTER", "I");
+    }
+
+    @Test void booleanFilteredFinds() throws Exception {
+        verify(counters("O"), settle((t, r) -> openFind.settleOpen(new Counter(), tick("O"))), "COUNTER", "O");
+        verify(counters("F"), settle((t, r) -> flagged.settleFlagged(new Counter(), tick("F"))), "COUNTER", "F");
+        verify(counters("L"), settle((t, r) -> locked.settleOpenLocked(new Counter(), tick("L"))), "COUNTER", "L");
+    }
+
+    @Test void compositeBooleanKey() throws Exception {
+        verify(slots("S"), settle((t, r) -> slot.settleSlot(new Slot(), pick("S"))), "SLOT", "S");
+        verify(slots("T"), settle((t, r) -> {
+            var key = new Slot(); key.setCode("T"); key.setOpen(true);
+            slotKeyed.settleSlotKeyed(key, pick("T"));
+        }), "SLOT", "T");
+    }
+
+    @Test void keyedCollectionInsideTheTransaction() throws Exception {
+        var codes = List.of("B0", "B1", "B2");
+        for (String code : codes) counters(code);
+        var outcome = settle((t, r) -> {
+            var rows = new ArrayList<Counter>();
+            for (String code : codes) rows.add(counter(code));
+            Collections.rotate(rows, t);
+            batch.settleBatchInside(rows, tick("B"));
+        });
+        for (String code : codes) verify(0, outcome, "COUNTER", code);
+    }
+
+    @Test void rolledBackAttemptLeavesNoHeldEvent() throws Exception {
+        counters("E");
+        for (int t = 0; t < THREADS; t++) for (int r = 0; r < ROUNDS; r++) {
+            var e = new Event(); e.setId("E" + t + "-" + r); e.setState(EventState.NEW); e.setVersion(1L);
+            raise.raise(e, new Tick());
+        }
+        var outcome = settle((t, r) -> {
+            var e = new Event(); e.setId("E" + t + "-" + r);
+            event.settleEvent(counter("E"), tick("E"), e);
+        });
+        verify(0, outcome, "COUNTER", "E");
+        assertEquals(outcome.get("accepted"), db.queryForObject(
+                "SELECT COUNT(*) FROM \"EVENT\" WHERE \"STATE\" = 'HELD' AND \"ID\" LIKE 'E%'", Long.class).intValue(), outcome.toString());
+    }
+
+    private int counters(String code) {
+        var c = new Counter(); c.setCode(code); c.setOpen(true); c.setHits(0L); c.setVersion(1L);
+        open.open(c, new Tick());
+        return 0;
+    }
+
+    private int slots(String code) {
+        var s = new Slot(); s.setCode(code); s.setOpen(true); s.setHits(0L); s.setVersion(1L);
+        openSlot.openSlot(s, new Pick());
+        return 0;
+    }
+
+    private static Counter counter(String code) { var c = new Counter(); c.setCode(code); return c; }
+    private static Tick tick(String code) { var t = new Tick(); t.setCode(code); t.setOpen(true); t.setAmount(1L); return t; }
+    private static Pick pick(String code) { var p = new Pick(); p.setCode(code); p.setAmount(1L); return p; }
+
+    private Map<String, Integer> settle(BiConsumer<Integer, Integer> attempt) throws Exception {
+        var outcomes = new ConcurrentHashMap<String, Integer>();
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(THREADS);
+        var futures = new ArrayList<java.util.concurrent.Future<?>>();
+        for (int t = 0; t < THREADS; t++) {
+            int thread = t;
+            futures.add(pool.submit(() -> {
+                start.await();
+                for (int r = 0; r < ROUNDS; r++) {
+                    String outcome;
+                    try { attempt.accept(thread, r); outcome = "accepted"; }
+                    catch (BusinessException rejected) { outcome = "rejected " + rejected.getMessage(); }
+                    catch (RuntimeException failure) { outcome = failure.toString(); }
+                    outcomes.merge(outcome, 1, Integer::sum);
+                }
+                return null;
+            }));
+        }
+        start.countDown();
+        for (var future : futures) future.get(120, TimeUnit.SECONDS);
+        pool.shutdown();
+        return new TreeMap<>(outcomes);
+    }
+
+    private void verify(int ignored, Map<String, Integer> outcome, String table, String code) {
+        int accepted = outcome.getOrDefault("accepted", 0);
+        int exhausted = outcome.getOrDefault("rejected PERSISTENCE_VERSION_CONFLICT", 0);
+        assertEquals(THREADS * ROUNDS, accepted + exhausted, outcome.toString());
+        assertTrue(accepted > 0, outcome.toString());
+        var row = db.queryForMap("SELECT \"HITS\", \"VERSION\" FROM \"" + table + "\" WHERE \"CODE\" = ?", code);
+        assertEquals(accepted, ((Number) row.get("HITS")).intValue(), outcome + " " + row);
+        assertEquals(accepted + 1, ((Number) row.get("VERSION")).intValue(), outcome + " " + row);
+    }
+}

@@ -1,0 +1,36 @@
+domain tally;
+const boolean OPEN = true;
+Enum EventState { NEW, HELD }
+Entity Counter { String code; boolean open; business("Edit count") long version; long hits; }
+Entity Event { String id; EventState state; business("Edit count") long version; }
+Entity Slot { String code; boolean open; business("Edit count") long version; long hits; }
+Contract Tick { String code; boolean open; long amount; }
+Contract Pick { String code; long amount; }
+take Pick as Slot { mapsame; }
+atomic calculate bump(Counter, Tick) { counter.hits += tick.amount; }
+atomic calculate bumpAll(Counter[], Tick) { for (Counter c : counters) { c.hits += tick.amount; } }
+atomic calculate hold(Event) { event.state = EventState.HELD; }
+atomic calculate bumpSlot(Slot, Pick) { slot.hits += pick.amount; }
+atomic update save(Counter);
+atomic update saveSlot(Slot);
+atomic query readSlot(Slot);
+atomic update saveAll(Counter[]);
+atomic update saveEvent(Event);
+atomic query readCounter(Counter);
+atomic query readEvent(Event);
+atomic query lockCounters(Counter[]);
+atomic query findOpen(Tick, Counter);
+atomic query findFlagged(Tick, Counter);
+atomic query findOpenLocked(Tick, Counter);
+Scenario settleKeyed(Counter, Tick) { readCounter; bump; transaction { save; } }
+Scenario settleInside(Counter, Tick) { transaction { readCounter; bump; save; } }
+Scenario settleOpen(Counter, Tick) { findOpen; bump; transaction { save; } }
+Scenario settleFlagged(Counter, Tick) { findFlagged; bump; transaction { save; } }
+Scenario settleOpenLocked(Counter, Tick) { transaction { findOpenLocked; bump; save; } }
+Scenario settleSlot(Slot, Pick) { findSlot by pick, slot.open = OPEN; bumpSlot; transaction { saveSlot; } }
+Scenario settleSlotKeyed(Slot, Pick) { readSlot; bumpSlot; transaction { saveSlot; } }
+Scenario settleBatchInside(Counter[], Tick) { transaction { lockCounters; bumpAll; saveAll; } }
+Scenario settleEvent(Counter, Tick, Event) { readEvent; hold; readCounter; bump; transaction { saveEvent; save; } }
+Scenario open(Counter, Tick) { transaction { insertCounter; } }
+Scenario raise(Event, Tick) { transaction { insertEvent; } }
+Scenario openSlot(Slot, Pick) { transaction { insertSlot; } }
