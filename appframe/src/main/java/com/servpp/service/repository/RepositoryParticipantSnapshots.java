@@ -4,6 +4,8 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 import com.servpp.service.runtime.ParticipantCopies;
 
 /** Physical query baselines, keyed by the stable participant instance. */
@@ -46,6 +48,21 @@ public final class RepositoryParticipantSnapshots {
     }
 
     private record Baseline(Object facts,Map<String,Object> platform, Map<String,Revision> revisions) { }
+    private record SkippedInsert(ObjectRepository repository, String type, String id) { }
+    private record SkippedInserts(Set<SkippedInsert> rows) { }
+
+    /** A duplicate can invalidate a plan for a fresh participant without providing that participant a read baseline. */
+    static void skippedInsert(Object participant, ObjectRepository repository, String type, String id) {
+        var baselines = CURRENT.get();
+        synchronized (baselines) {
+            Object previous = baselines.get(participant);
+            if (previous != null && !(previous instanceof SkippedInserts)) return;
+            var rows = new java.util.HashSet<SkippedInsert>();
+            if (previous instanceof SkippedInserts skipped) rows.addAll(skipped.rows());
+            rows.add(new SkippedInsert(repository, type, id));
+            baselines.put(participant, new SkippedInserts(Set.copyOf(rows)));
+        }
+    }
     public record Revision(ObjectRepository repository, String objectType, String objectId, String token, String origin) {
         public Revision(ObjectRepository repository, String objectType, String objectId, String token) {
             this(repository, objectType, objectId, token, null);
@@ -89,6 +106,9 @@ public final class RepositoryParticipantSnapshots {
 
     public static void transfer(Object source, Object target, java.util.function.UnaryOperator<Object> projectFacts) {
         Object baseline = CURRENT.get().get(source);
+        if (baseline instanceof SkippedInserts skipped) {
+            for (var row : skipped.rows()) skippedInsert(target, row.repository(), row.type(), row.id());
+        }
         if (baseline instanceof Baseline data) {
             Map<String,Revision> revisions = new java.util.HashMap<>();
             Object current = CURRENT.get().get(target);
@@ -110,7 +130,8 @@ public final class RepositoryParticipantSnapshots {
     public static void adoptRoleRead(Object source, Object target, java.util.function.UnaryOperator<Object> projectFacts) {
         var baselines = CURRENT.get();
         synchronized (baselines) {
-            if (!baselines.containsKey(target)) transfer(source, target, projectFacts);
+            Object baseline = baselines.get(target);
+            if (baseline == null || baseline instanceof SkippedInserts) transfer(source, target, projectFacts);
         }
     }
     public static String requireRevision(Object participant, ObjectRepository repository, String type, String id) {
@@ -206,7 +227,9 @@ public final class RepositoryParticipantSnapshots {
     }
     public static void copyMetadata(Object source, Object target) {
         Object baseline = CURRENT.get().get(source);
-        if (baseline != null) put(target,baseline);
+        if (baseline instanceof SkippedInserts skipped) {
+            for (var row : skipped.rows()) skippedInsert(target, row.repository(), row.type(), row.id());
+        } else if (baseline != null) put(target,baseline);
     }
     public static Object platform(Object participant,String column) {
         Object baseline=CURRENT.get().get(participant);
@@ -224,8 +247,24 @@ public final class RepositoryParticipantSnapshots {
     }
 
     public static Object require(Object participant) {
+        return requireFacts(CURRENT.get().get(participant));
+    }
+
+    /** A same-key insert collision is retriable. The generated key accessor is needed only on this path. */
+    public static Object requireForWrite(Object participant, ObjectRepository repository, String type, Supplier<String> id) {
         Object baseline = CURRENT.get().get(participant);
-        if (baseline == null) throw new IllegalStateException("PERSISTENCE_QUERY_SNAPSHOT_REQUIRED");
+        if (baseline instanceof SkippedInserts skipped && repository instanceof JdbcObjectRepository jdbc) {
+            String key = id.get();
+            for (var row : skipped.rows()) {
+                if (row.type().equals(type) && row.id().equals(key) && jdbc.confirmSkippedInsert(row.repository(), type, key))
+                    throw new IllegalStateException("PERSISTENCE_VERSION_CONFLICT");
+            }
+        }
+        return requireFacts(baseline);
+    }
+
+    private static Object requireFacts(Object baseline) {
+        if (baseline == null || baseline instanceof SkippedInserts) throw new IllegalStateException("PERSISTENCE_QUERY_SNAPSHOT_REQUIRED");
         return baseline instanceof Baseline data ? data.facts() : baseline;
     }
 
