@@ -384,10 +384,9 @@ final class RepoWriteEmit {
                     j.append("        if (true) throw new IllegalStateException(\"PERSISTENCE_COLLECTION_VERSION_REQUIRES_INTERNAL_BASELINE\");\n");
                     continue;
                 }
-                String type = modelType(rule.cls());
                 j.append("        if (").append(arg).append(" != null) { var $sppSeen = new java.util.HashSet<String>();\n");
                 j.append("            for (var $sppM : ").append(arg).append(") {\n");
-                j.append("                var $sppBase = (").append(type).append(") ").append(SNAP).append(".require($sppM);\n");
+                writeBaseline(j, "                ", self, rule, rule.cls(), "$sppM");
                 j.append("                String $sppEi;\n");
                 expectedIdentity(j, "                ", self, rule, "$sppM", rule.cls(), "$sppBase", "$sppEi");
                 j.append("                ").append(RW).append(".distinct($sppSeen, $sppEi);\n");
@@ -399,15 +398,22 @@ final class RepoWriteEmit {
             SppLocalVar expectedParameter = expectedIndex >= 0 && expectedIndex < parameters.size() ? parameters.get(expectedIndex) : null;
             if (expectedParameter == null) { j.append("        if (true) throw new IllegalStateException(\"PERSISTENCE_ARGUMENT_NOT_FOUND\");\n"); continue; }
             SppClass baseClass = classOf(self, expectedParameter, rule.write().type());
-            String baseType = modelType(baseClass);
             j.append("        Object $sppV").append(i).append(";\n        String $sppI").append(i).append(";\n        {\n");
-            j.append("            var $sppBase = (").append(baseType).append(") ")
-                    .append(expectedIndex == rule.rule().argumentIndex() ? SNAP + ".require(" + arg + ")" : expectedParameter.getName()).append(";\n");
+            if (expectedIndex == rule.rule().argumentIndex()) writeBaseline(j, "            ", self, rule, baseClass, arg);
+            else j.append("            var $sppBase = (").append(modelType(baseClass)).append(") ").append(expectedParameter.getName()).append(";\n");
             expectedValue(j, "            ", self, expectedPath, arg, baseClass, "$sppBase", "$sppV" + i);
             expectedIdentity(j, "            ", self, rule, arg, baseClass, "$sppBase", "$sppI" + i);
             j.append("        }\n");
         }
         return j.toString();
+    }
+
+    private static void writeBaseline(StringBuilder j, String indent, SppService self, Rule rule, SppClass cls, String participant) {
+        j.append(indent).append("var $sppBase = (").append(modelType(cls)).append(") ").append(SNAP)
+                .append(".requireForWrite(").append(participant).append(", $sppRepo, ").append(str(rule.write().type())).append(", () -> {\n");
+        j.append(indent).append("    String $sppReadKey;\n");
+        expectedIdentity(j, indent + "    ", self, rule, participant, cls, participant, "$sppReadKey");
+        j.append(indent).append("    return $sppReadKey;\n").append(indent).append("});\n");
     }
 
     private static void expectedValue(StringBuilder j, String indent, SppService self, String path, String participant, SppClass baseClass,
