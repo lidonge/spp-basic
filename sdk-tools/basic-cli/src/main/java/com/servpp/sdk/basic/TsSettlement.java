@@ -266,30 +266,37 @@ final class TsSettlement {
                     Reference endpoint, String argument, String name, String fact) throws CompilationException {
         var table = call.repository().playerTable(model);
         String columnFact = fact;
-        String keyFact = null;
+        Map<String, String> roleKeys = null;
         if (table == null) {
             // A role played by a fact of another domain: the leg addresses that domain's table.
             var play = call.atomic().getDeclaringDomain().getRuleBlock().getRolePlays().stream()
                     .filter(candidate -> candidate.role().equals(model.getName())).findFirst().orElse(null);
             var peer = play == null ? null : roles.repository(play.providerDomain());
             table = peer == null || !play.codeTables().isEmpty() ? null : peer.table(play.providerType());
-            if (table != null && table.keys().size() == 1) {
+            if (table != null) {
                 columnFact = play.fields().get(fact);
-                final var keyProperty = table.key().property();
-                keyFact = play.fields().entrySet().stream().filter(entry -> entry.getValue().equals(keyProperty))
-                        .map(Map.Entry::getKey).findFirst().orElse(null);
-                if (columnFact == null || keyFact == null) table = null;
+                roleKeys = new HashMap<>();
+                for (var mapping : play.fields().entrySet()) roleKeys.putIfAbsent(mapping.getValue(), mapping.getKey());
             }
         }
-        var column = table == null ? null : table.column(columnFact);
+        var column = table == null || columnFact == null ? null : table.column(columnFact);
         if (table == null || column == null || !column.field().isQuantum()
                 || !column.type().startsWith("DECIMAL(") && !Set.of("INTEGER", "BIGINT").contains(column.type())
-                || !table.keys().stream().allMatch(key -> (Set.of("int", "long", "String").contains(key.field().getType().getName())
+                || !table.keys().stream().allMatch(key -> (Set.of("int", "long", "String", "boolean").contains(key.field().getType().getName())
                         || key.field().getType() instanceof SppEnum) && key.field().getArrayDimension() == 0))
             throw unsupported("transfer endpoint without a scalar key and fixed-scale balance " + endpoint.getValue());
-        // A composite key is passed as the list of its parts, in key order; the journal names the row by their encoding.
-        if (table.keys().size() != 1 && keyFact != null)
-            throw unsupported("transfer endpoint on a composite key played by a role of another domain " + endpoint.getValue());
+        var parts = new ArrayList<String>();
+        for (var key : table.keys()) {
+            String property = key.property();
+            if (roleKeys != null) {
+                String[] path = property.split("\\.", 2);
+                String roleKey = roleKeys.get(path[0]);
+                if (roleKey == null)
+                    throw unsupported("transfer endpoint " + endpoint.getValue() + " without mapped player key " + property);
+                property = path.length == 1 ? roleKey : roleKey + "." + path[1];
+            }
+            parts.add(TsRepository.fact(name, property));
+        }
         String boundPath = argument + "." + fact;
         var bound = call.bounds().get(boundPath);
         if (bound != null) call.usedBounds().add(boundPath);
@@ -299,10 +306,8 @@ final class TsSettlement {
         property(ts, indent, "keyColumns", "[" + String.join(", ", table.keys().stream().map(key -> key.name()).toList()) + "]");
         property(ts, indent, "balanceColumn", column.name());
         property(ts, indent, "attribute", quote(table.model().getName() + "." + column.property()));
-        if (table.keys().size() == 1)
-            property(ts, indent, "key", TsRepository.fact(name, keyFact == null ? table.key().property() : keyFact));
-        else property(ts, indent, "key", "[" + String.join(", ", table.keys().stream()
-                .map(key -> TsRepository.fact(name, key.property())).toList()) + "]");
+        // Composite legs pass the key parts in provider table order.
+        property(ts, indent, "key", parts.size() == 1 ? parts.getFirst() : "[" + String.join(", ", parts) + "]");
         property(ts, indent, "minimum", bound == null || bound.minimum == null ? "null" : expressions.value(bound.minimum));
         property(ts, indent, "maximum", bound == null || bound.maximum == null ? "null" : expressions.value(bound.maximum));
         property(ts, indent, "hydrate", "($balance) => { " + name + "." + fact + " = $balance; }");

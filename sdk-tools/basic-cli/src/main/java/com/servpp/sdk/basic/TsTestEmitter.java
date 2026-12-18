@@ -485,6 +485,13 @@ final class TsTestEmitter {
                 String field = parts[parts.length - 1];
                 var supplied = owner.get(field);
                 var effective = keyValues.isEmpty() ? supplied : keyValues.get(index);
+                if ("BOOLEAN".equals(column.type()) && effective != null && effective.isTextual()) {
+                    effective = switch (effective.asText()) {
+                        case "true" -> JSON.getNodeFactory().booleanNode(true);
+                        case "false" -> JSON.getNodeFactory().booleanNode(false);
+                        default -> throw unsupported("invalid boolean test fixture key " + column.property() + " for " + table.name());
+                    };
+                }
                 if (effective == null || effective.isNull())
                     throw unsupported("missing test fixture key " + column.property() + " for " + table.name());
                 if (supplied != null && !equivalentKey(column, supplied, effective))

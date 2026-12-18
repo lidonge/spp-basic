@@ -5,7 +5,7 @@ import type { Database } from "./repository";
 import { storageError } from "./storage/errors";
 
 /** One part of a row key. */
-export type KeyPart = Decimal | string;
+export type KeyPart = Decimal | string | boolean;
 
 export interface Leg {
   table: string;

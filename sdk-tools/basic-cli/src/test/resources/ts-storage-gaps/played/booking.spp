@@ -1,0 +1,7 @@
+domain booking;
+Role Source short source { String code; String pocket; quantum long cash; quantum long hold; }
+Contract Draw short draw { long units; }
+quantum update planHold(Source, Draw) { source.cash -> source.hold : draw.units; }
+Scenario holdFunds(Source, Draw) {
+    transaction { planHold bounds { source.cash: [0, null]; }; }
+}

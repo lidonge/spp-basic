@@ -131,8 +131,16 @@ final class TsMappedQueries {
             if (select == null || select.hasAttribute("resultMap") || select.hasAttribute("parameterMap")
                     || select.hasAttribute("databaseId") || select.hasAttribute("parameterType")
                     || !Set.of("", "result", resultType).contains(select.getAttribute("resultType"))
-                    || select.getElementsByTagName("*").getLength() > 0 || select.getTextContent().contains("${"))
+                    || select.getTextContent().contains("${"))
                 throw unsupported("APP MyBatis query mapping " + reference);
+            if (select.getElementsByTagName("*").item(0) instanceof Element tag) {
+                String alternative = switch (tag.getTagName()) {
+                    case "if" -> "express the condition in static SQL with bound #{...} values";
+                    case "include" -> "inline the referenced SQL fragment in the <select>";
+                    default -> "use a static <select> with bound #{...} values";
+                };
+                throw unsupported("MyBatis <" + tag.getTagName() + "> in " + reference + " (" + alternative + ")");
+            }
             return select.getTextContent().trim();
         } catch (CompilationException failure) {
             throw failure;
