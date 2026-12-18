@@ -1,0 +1,60 @@
+domain walletdemo;
+/** @source Wallet requirements §3 */
+Entity Funding {
+    String code;
+    /** Settlement cash.
+     * @bounds [0, null]
+     * @counterparty Wallet.balance
+     * @position virtual
+     */
+    quantum long cash;
+}
+
+Entity Wallet {
+    String code;
+    /** Spendable wallet units.
+     * @bounds [0, null]
+     * @counterparty Funding.cash
+     * @position real
+     */
+    quantum long balance;
+}
+
+Role WalletView;
+take Wallet as WalletView;
+Entity Receipt { String code; }
+Contract TopUp { long amount; String receiptCode; }
+Enum Rejection { INVALID_AMOUNT }
+
+
+atomic check validateTopUp(TopUp) {
+    /** @source Wallet requirements §5 */
+    require(topUp.amount > 0, Rejection.INVALID_AMOUNT);
+}
+atomic calculate prepareReceipt(TopUp, Receipt) {
+    receipt.code = topUp.receiptCode;
+}
+
+/** @source Wallet requirements §4 */
+quantum update moveTopUp(Funding, Wallet, TopUp) {
+    funding.cash -> wallet.balance : topUp.amount;
+}
+
+/**
+ * The wallet is credited and a top-up receipt is recorded.
+ * @source Wallet requirements §1 | Top-up result
+ */
+Scenario postTopUp(Funding, Wallet, Receipt, TopUp) {
+    findWallet;
+    validateTopUp;
+    prepareReceipt;
+    transaction {
+        moveTopUp bounds { funding.cash: [0, null]; wallet.balance: [0, null]; };
+    }
+    insertReceipt;
+}
+
+/** The wallet can be identified.
+ * @source Wallet requirements §2
+ */
+readonly Scenario inspectWallet(WalletView) { identify(walletView); }

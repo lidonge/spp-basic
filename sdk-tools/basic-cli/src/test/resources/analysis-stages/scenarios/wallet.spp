@@ -1,0 +1,12 @@
+domain walletdemo;
+
+/**
+ * The wallet is credited and a top-up receipt is recorded.
+ * @source Wallet requirements §1 | Top-up result
+ */
+Scenario postTopUp() { }
+
+/** The wallet can be identified.
+ * @source Wallet requirements §2
+ */
+readonly Scenario inspectWallet() { }

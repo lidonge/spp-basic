@@ -8,6 +8,7 @@ import com.servpp.generator.openapi.OpenApiGenerator;
 import com.servpp.lang.AppCompiler;
 import com.servpp.lang.lint.RedundancyLint;
 import com.servpp.lang.SppCompiler;
+import com.servpp.lang.antlr.SppParser;
 import com.servpp.lang.general.SppGeneralHandler;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppProject;
@@ -58,7 +59,24 @@ public class GeneratorUtil {
                                String basePackage, String physicalProfile, java.util.function.Consumer<SppProject> inspection,
                                java.util.function.BiConsumer<List<RedundancyLint.Source>, RedundancyLint.Finding> diagnostics)
             throws MojoExecutionException, MojoFailureException {
-        var compiled = compileProject(sppSourceDirectory, physicalProfile, inspection, diagnostics);
+        executeInspected(sppSourceDirectory, yamlOutputDirectory, javaOutputDirectory, basePackage, physicalProfile,
+                (project, sources) -> inspection.accept(project), diagnostics);
+    }
+
+    @FunctionalInterface
+    public interface SppInspection {
+        void inspect(SppProject project, List<SppSource> sources);
+    }
+
+    public record SppSource(String path, SppParser.ProgramContext tree, SppCompiler compiler) {
+        public String domain() { return tree.servicedomain().domainname().getText(); }
+    }
+
+    public static void executeInspected(File sppSourceDirectory, File yamlOutputDirectory, File javaOutputDirectory,
+                               String basePackage, String physicalProfile, SppInspection inspection,
+                               java.util.function.BiConsumer<List<RedundancyLint.Source>, RedundancyLint.Finding> diagnostics)
+            throws MojoExecutionException, MojoFailureException {
+        var compiled = compileProject(sppSourceDirectory, physicalProfile, true, inspection, diagnostics);
         var hooks = GeneratorArtifactHook.all();
         try (var selections = TransactionCoordinatorEmit.open(compiled.project(), hooks)) {
             generate(compiled, sppSourceDirectory, yamlOutputDirectory, javaOutputDirectory, basePackage, physicalProfile, hooks);
@@ -167,16 +185,27 @@ public class GeneratorUtil {
     /** Resolve and validate the shared front end without emitting the runtime backend. */
     public static SppProject compileProject(File source, String physicalProfile)
             throws MojoExecutionException, MojoFailureException {
-        return compileProject(source, physicalProfile, project -> {}, null).project();
+        return compileProject(source, physicalProfile, true, (project, sources) -> {}, null).project();
     }
 
-    private record CompiledProject(SppProject project, java.util.Map<String, SppGeneralHandler> handlers) { }
+    /** Resolve and validate business sources without reading deployment declarations or generating artifacts. */
+    public static BusinessSources checkSpp(File source,
+                                java.util.function.BiConsumer<List<RedundancyLint.Source>, RedundancyLint.Finding> diagnostics)
+            throws MojoExecutionException, MojoFailureException {
+        var compiled = compileProject(source, null, false, (project, sources) -> {}, diagnostics);
+        return new BusinessSources(compiled.project(), compiled.sppSources());
+    }
 
-    private static CompiledProject compileProject(File sppSourceDirectory, String physicalProfile,
-            java.util.function.Consumer<SppProject> inspection,
+    public record BusinessSources(SppProject project, List<SppSource> sources) { }
+
+    private record CompiledProject(SppProject project, java.util.Map<String, SppGeneralHandler> handlers,
+                                   List<SppSource> sppSources) { }
+
+    private static CompiledProject compileProject(File sppSourceDirectory, String physicalProfile, boolean deployment,
+            SppInspection inspection,
             java.util.function.BiConsumer<List<RedundancyLint.Source>, RedundancyLint.Finding> diagnostics)
             throws MojoExecutionException, MojoFailureException {
-        var parsed = parseProject(sppSourceDirectory, physicalProfile);
+        var parsed = parseProject(sppSourceDirectory, physicalProfile, deployment);
         var project = parsed.project();
         var sources = parsed.sources();
         var sppHandlers = parsed.handlers();
@@ -201,11 +230,17 @@ public class GeneratorUtil {
                     + String.join(", ", RedundancyLint.ERROR_CODES) + " findings above.");
         if (strict && diagnostics == null && !findings.isEmpty())
             throw new MojoFailureException("Strict redundancy checks reported " + findings.size() + " error(s).");
-        List<String> deploymentErrors = com.servpp.lang.models.DomainDeploymentValidator.validate(project);
-        if (!deploymentErrors.isEmpty()) throw new MojoFailureException("S++ domain deployment validation failed:\n"
-                + String.join("\n", deploymentErrors));
+        if (deployment) {
+            List<String> deploymentErrors = com.servpp.lang.models.DomainDeploymentValidator.validate(project);
+            if (!deploymentErrors.isEmpty()) throw new MojoFailureException("S++ domain deployment validation failed:\n"
+                    + String.join("\n", deploymentErrors));
+        } else {
+            List<String> businessErrors = com.servpp.lang.models.DomainDeploymentValidator.validateBusinessSources(project);
+            if (!businessErrors.isEmpty()) throw new MojoFailureException("S++ domain validation failed:\n"
+                    + String.join("\n", businessErrors));
+        }
 
-        java.util.Objects.requireNonNull(inspection,"inspection").accept(project);
+        inspection.inspect(project, List.copyOf(parsed.sppSources()));
 
         java.util.Set<String> reportedParticipantWarnings = new java.util.HashSet<>();
         // Split sources share one domain model; validate and emit that model once.
@@ -219,9 +254,9 @@ public class GeneratorUtil {
             SppDomain sppDomain = sppGeneralHandler.getSppDomain();
             sppDomain.dealAnnotations(sppDomain.getRuleBlock().getAppAnnotationList());
             sppDomain.checkSemanticFinally(sppGeneralHandler);
-            List<String> validationErrors = sppDomain.validateAppDeclarations();
+            List<String> validationErrors = deployment ? sppDomain.validateAppDeclarations() : sppDomain.validateSppDeclarations();
             if (!validationErrors.isEmpty()) {
-                throw new MojoFailureException("S++ transaction validation failed:\n"
+                throw new MojoFailureException((deployment ? "S++ transaction validation failed:\n" : "S++ source validation failed:\n")
                         + String.join("\n", validationErrors));
             }
             for (String warning : sppDomain.unusedParticipantWarnings()) {
@@ -235,6 +270,7 @@ public class GeneratorUtil {
             for (String warning : sppDomain.numericRoundingWarnings()) {
                 modelWarning(sources, sppDomain.getName(), warning, "SPP_NUMERIC_ROUNDING");
             }
+            if (!deployment) continue;
             // NGR S7: what the runtime used to log at start-up from app-semantic-migration.properties, located at its declaration.
             for (String warning : com.servpp.lang.models.NativeReadinessDiagnostics.appMigrationWarnings(sppDomain))
                 modelWarning(sources, sppDomain.getName(), warning, "SPP_APP_MIGRATION");
@@ -244,16 +280,16 @@ public class GeneratorUtil {
                         + String.join("\n", physicalCatalogErrors));
             }
         }
-        return new CompiledProject(project, domainHandlers);
+        return new CompiledProject(project, domainHandlers, List.copyOf(parsed.sppSources()));
     }
 
     private record ParsedProject(SppProject project, List<RedundancyLint.Source> sources,
-                                 java.util.Map<SppDomain, SppGeneralHandler> handlers) { }
+                                 java.util.Map<SppDomain, SppGeneralHandler> handlers, List<SppSource> sppSources) { }
 
     /** Reads the same sources as generation, including incomplete translation bundles. */
     public static SppProject readTranslationProject(File source, String physicalProfile)
             throws MojoExecutionException, MojoFailureException {
-        var project = parseProject(source, physicalProfile).project();
+        var project = parseProject(source, physicalProfile, true).project();
         for (var domain : project.getSppDomainMap().values()) {
             domain.dealAnnotations(domain.getRuleBlock().getAppAnnotationList());
             if (!domain.getAppParseErrors().isEmpty())
@@ -262,7 +298,7 @@ public class GeneratorUtil {
         return project;
     }
 
-    private static ParsedProject parseProject(File sppSourceDirectory, String physicalProfile)
+    private static ParsedProject parseProject(File sppSourceDirectory, String physicalProfile, boolean deployment)
             throws MojoExecutionException, MojoFailureException {
         SppProject project = new SppProject();
         List<RedundancyLint.Source> sources = new ArrayList<>();
@@ -274,15 +310,15 @@ public class GeneratorUtil {
             return compiler.compile(tree -> sources.add(new RedundancyLint.Source(path, tree)));
         };
         var names = new com.servpp.lang.ParticipantNames();
-        record SourceFile(File file, SppCompiler compiler, com.servpp.lang.antlr.SppParser.ProgramContext tree) { }
-        List<SourceFile> sppFiles = new ArrayList<>();
+        List<SppSource> sppFiles = new ArrayList<>();
         for (String suffix : List.of(".enum", ".spp")) {
             for (File file : sourceFiles(sppSourceDirectory, suffix, ignored -> true, Comparator.comparing(File::getName))) {
                 var compiler = new SppCompiler(file, project);
                 try {
                     var tree = compiler.parse();
                     names.add(tree);
-                    sppFiles.add(new SourceFile(file, compiler, tree));
+                    String path = sppSourceDirectory.toPath().relativize(file.toPath()).toString();
+                    sppFiles.add(new SppSource(path, tree, compiler));
                 } catch (IOException failure) {
                     throw new MojoExecutionException("Failed to compile S++ source file " + file + ".", failure);
                 }
@@ -293,9 +329,8 @@ public class GeneratorUtil {
         java.util.Map<SppDomain, SppGeneralHandler> sppHandlers = new java.util.LinkedHashMap<>();
         for (var source : sppFiles) {
             var handler = source.compiler().compile(source.tree(), names);
-            sources.add(new RedundancyLint.Source(sppSourceDirectory.toPath().relativize(source.file().toPath()).toString(),
-                    source.tree()));
-            if (source.file().getName().endsWith(".spp")) {
+            sources.add(new RedundancyLint.Source(source.path(), source.tree()));
+            if (source.path().endsWith(".spp") || !deployment) {
                 sppHandlers.put(handler.getSppDomain(), handler);
             }
         }
@@ -303,13 +338,12 @@ public class GeneratorUtil {
             domain.dealEntityToRoleMaps();
             domain.generateDefaultServices(handler);
         });
-        //parse app file
-        compileAppSources(sppSourceDirectory, project, sources);
-        //parse rdb file
-        compileAntlr(sppSourceDirectory, project, ".rdb", parse);
-        //parse phy file
-        compilePhysicalAntlr(sppSourceDirectory, project, physicalProfile, parse);
-        return new ParsedProject(project, sources, sppHandlers);
+        if (deployment) {
+            compileAppSources(sppSourceDirectory, project, sources);
+            compileAntlr(sppSourceDirectory, project, ".rdb", parse);
+            compilePhysicalAntlr(sppSourceDirectory, project, physicalProfile, parse);
+        }
+        return new ParsedProject(project, sources, sppHandlers, sppFiles);
     }
 
     private static final java.util.regex.Pattern MODEL_CODE = java.util.regex.Pattern.compile(

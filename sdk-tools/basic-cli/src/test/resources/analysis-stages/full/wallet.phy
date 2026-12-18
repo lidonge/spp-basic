@@ -1,0 +1,27 @@
+domain walletdemo;
+phy {
+    repository records {
+        adapter jdbcObjectRepository;
+        config default = true;
+        config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:analysis_wallet;DB_CLOSE_DELAY=-1";
+        config driverClassName = "org.h2.Driver";
+        config table = "wallet_records";
+    }
+    backend walletDb {
+        adapter localJdbc;
+        at walletResource;
+        repository records;
+        quantumStore localValues;
+        config datasourceUrl = "jdbc:h2:mem:analysis_wallet;DB_CLOSE_DELAY=-1";
+        config driverClassName = "org.h2.Driver";
+    }
+    quantumStore localValues {
+        adapter jdbcQuantum;
+        config datasourceUrl = "jdbc:h2:mem:analysis_wallet;DB_CLOSE_DELAY=-1";
+        config driverClassName = "org.h2.Driver";
+        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+        config journalTable = "wallet_journal";
+        config valueTable = "wallet_values";
+    }
+}

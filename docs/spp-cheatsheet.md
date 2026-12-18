@@ -7,6 +7,7 @@ Earlier examples were checked on 2026-12-13 on `ngr/main` at `392a7070` with `fi
 or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
 Check: `java -jar sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar check --source <dir>` (add `--environment <env>` for multi-domain
 sources); `spp-basic explain <CODE>` explains a diagnostic.
+For [staged analysis](tutorial/top-down-modelling.md), use `spp-basic check --stage scenarios|model|flow|full` (default `full`) and `spp-basic req --source DIR --lang zh|en --out FILE.md`.
 
 ## 1. Files and sections
 

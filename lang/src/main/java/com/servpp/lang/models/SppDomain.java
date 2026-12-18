@@ -356,6 +356,15 @@ public class SppDomain {
     public Map<String, PushdownCompiler.Artifacts> getPushdownArtifacts() { return pushdownArtifacts; }
 
     public List<String> validateAppDeclarations() {
+        return validateDeclarations(true);
+    }
+
+    /** Validate declarations for the SPP-only analysis front end. */
+    public List<String> validateSppDeclarations() {
+        return validateDeclarations(false);
+    }
+
+    private List<String> validateDeclarations(boolean deployment) {
         prepareSystemResults();
         prepareImplicitParticipantServices();
         resolveServiceReferences();
@@ -388,6 +397,10 @@ public class SppDomain {
         errors.addAll(validateScenarioContracts());
         errors.addAll(validateScenarioResults());
         errors.addAll(validateScenarioFailures());
+        if (!deployment) {
+            errors.addAll(validateDeclaredTransactionGroups(false));
+            return errors;
+        }
         errors.addAll(validatePhysicalRuntimeDeclarations());
         errors.addAll(com.servpp.lang.models.app.InterfaceDeclarations.validate(this));
         errors.addAll(ruleBlock.getReplyFormats().validate(this));
@@ -767,10 +780,14 @@ public class SppDomain {
     }
 
     public List<String> validateDeclaredTransactionGroups() {
+        return validateDeclaredTransactionGroups(true);
+    }
+
+    private List<String> validateDeclaredTransactionGroups(boolean deployment) {
         List<String> errors = new ArrayList<>();
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (unit instanceof SppScenario scenario) {
-                validateDeclaredTransactionGroups(scenario, scenario.getServiceBody().getSppServiceCallList(), null, errors);
+                validateDeclaredTransactionGroups(scenario, scenario.getServiceBody().getSppServiceCallList(), null, errors, deployment);
             }
         }
         return errors;
@@ -1189,7 +1206,8 @@ public class SppDomain {
     }
 
     private void validateDeclaredTransactionGroups(SppScenario scenario,
-                                                    List<IServiceBodyStatement> statements, String inheritedMode, List<String> errors) {
+                                                    List<IServiceBodyStatement> statements, String inheritedMode,
+                                                    List<String> errors, boolean deployment) {
         if (statements == null) return;
         for (IServiceBodyStatement statement : statements) {
             if (statement instanceof TransactionFailureBlock failureBlock) {
@@ -1210,7 +1228,7 @@ public class SppDomain {
                 if (inheritedMode == null || "REQUIRES_NEW".equals(group.getPropagation()))
                     validateQuantumOrder(scenario, group.getTransactionCallList(), null, errors);
                 Set<String> modes = new java.util.LinkedHashSet<>();
-                collectAppTransactionModes(group.getTransactionCallList(), modes);
+                if (deployment) collectAppTransactionModes(group.getTransactionCallList(), modes);
                 group.setSourcePlan(ruleBlock.hasTransactionPolicy());
                 group.setParallelOrdinaryUpdates(ruleBlock.isParallelOrdinaryUpdates());
                 if (group.isSourcePlan() && inheritedMode != null && "REQUIRES_NEW".equals(group.getPropagation())
@@ -1250,10 +1268,12 @@ public class SppDomain {
                         : group.isSourcePlan() && modes.size() > 1 ? "SAGA" : modes.iterator().next());
                 if (!group.getHasTransactionCall()) errors.add("Scenario " + scenario.getFuncName()
                         + " declares an empty transaction " + group.getDeclaredMode() + " group.");
-                validateTransactionMembers(scenario, group.getTransactionCallList(), group.isSourcePlan() ? null : group.getDeclaredMode(), errors);
+                validateTransactionMembers(scenario, group.getTransactionCallList(),
+                        !deployment || group.isSourcePlan() ? null : group.getDeclaredMode(), errors);
             }
             for (List<IServiceBodyStatement> children : statementChildren(statement))
-                validateDeclaredTransactionGroups(scenario, children, statement instanceof TransactionBlock group ? group.getDeclaredMode() : inheritedMode, errors);
+                validateDeclaredTransactionGroups(scenario, children,
+                        statement instanceof TransactionBlock group ? group.getDeclaredMode() : inheritedMode, errors, deployment);
         }
     }
 

@@ -16,6 +16,53 @@ public final class DomainDeploymentValidator {
                 && type.getItems().stream().anyMatch(item -> item.getName().equals(key.substring(separator + 1)));
     }
 
+    /** Validate cross-file business declarations without requiring an application deployment. */
+    public static List<String> validateBusinessSources(SppProject project) {
+        List<String> errors = new ArrayList<>();
+        for (var domain : project.getSppDomainMap().values()) errors.addAll(domain.prepareRoleCompositions());
+        for (var domain : project.getSppDomainMap().values()) {
+            setBusinessConstants(domain);
+            validateConstants(domain, errors);
+            validateReferences(project, domain, errors);
+        }
+        return errors;
+    }
+
+    private static void setBusinessConstants(SppDomain domain) {
+        for (SppCompilationUnit unit : domain.getMapsOfClass().values()) if (unit instanceof SppService service)
+            service.setBusinessConstants(domain.getConstants());
+    }
+
+    private static void validateConstants(SppDomain domain, List<String> errors) {
+        for (var constant : domain.getConstants().values()) {
+            String type = constant.getType().getName(), value = constant.getLiteral();
+            boolean valid = "String".equals(type) ? value.startsWith("\"")
+                    : "boolean".equals(type) ? value.equals("true") || value.equals("false")
+                    : "char".equals(type) ? value.startsWith("'")
+                    : "Date".equals(type) ? value.length() > 1 && value.startsWith("\"") && value.endsWith("\"")
+                    : com.servpp.lang.models.app.NumericBinding.isNumeric(type) && value.matches("-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
+            if (!valid) errors.add(domain.getName() + ": incompatible literal for constant " + constant.getName());
+        }
+    }
+
+    private static void validateReferences(SppProject project, SppDomain domain, List<String> errors) {
+        for (SppCompilationUnit unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppClass reference) || reference.getReferenceSource() == null) continue;
+            String[] source = reference.getReferenceSource().split("\\.");
+            SppDomain owner = source.length == 2 ? project.getDomain(source[0]) : null;
+            SppCompilationUnit target = owner == null ? null : owner.getSppClass(source[1]);
+            if (!(target instanceof SppClass entity) || !java.util.Set.of(IConstance.CompilationUnitType.entity, IConstance.CompilationUnitType.role, IConstance.CompilationUnitType.contract).contains(entity.getType())) {
+                errors.add(domain.getName() + ": Reference " + reference.getName() + " has undefined provider participant " + reference.getReferenceSource());
+                continue;
+            }
+            reference.setReferenceSourceKind(entity.getType());
+            for (SppField fact : reference.getSppFieldList()) {
+                SppField original = entity.getField(fact.getName());
+                if (original == null || !compatible(fact, original)) errors.add(domain.getName() + ": incompatible external fact " + reference.getName() + "." + fact.getName());
+            }
+        }
+    }
+
     public static List<String> validate(SppProject project) {
         List<String> errors = new ArrayList<>(DeploymentEnvironmentPlanner.prepare(project));
         var applications = new HashSet<String>();
@@ -45,8 +92,7 @@ public final class DomainDeploymentValidator {
         errors.addAll(DeploymentEnvironmentPlanner.validateRolePlays(project, true));
         errors.addAll(DeploymentEnvironmentPlanner.bindQuantumTransfers(project));
         for (SppDomain domain : project.getSppDomainMap().values()) {
-            for (SppCompilationUnit unit : domain.getMapsOfClass().values()) if (unit instanceof SppService service)
-                service.setBusinessConstants(domain.getConstants());
+            setBusinessConstants(domain);
             var locales = domain.getRuleBlock().getSupportedLocales();
             String defaultLocale = domain.getRuleBlock().getDefaultLocale();
             if (defaultLocale != null && (!locales.contains(defaultLocale) || new HashSet<>(locales).size() != locales.size()))
@@ -61,36 +107,14 @@ public final class DomainDeploymentValidator {
                         errors.add(domain.getName() + ": localized values must be String constants; numeric business constants retain their value");
                 }
             }
-            for (var constant : domain.getConstants().values()) {
-                String type = constant.getType().getName(), value = constant.getLiteral();
-                boolean valid = "String".equals(type) ? value.startsWith("\"")
-                        : "boolean".equals(type) ? value.equals("true") || value.equals("false")
-                        : "char".equals(type) ? value.startsWith("'")
-                        : "Date".equals(type) ? value.length() > 1 && value.startsWith("\"") && value.endsWith("\"")
-                        : com.servpp.lang.models.app.NumericBinding.isNumeric(type) && value.matches("-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
-                if (!valid) errors.add(domain.getName() + ": incompatible literal for constant " + constant.getName());
-            }
+            validateConstants(domain, errors);
             domain.getRuleBlock().getApplicationDeployments().forEach((name, deployed) -> {
                 if (!applications.add(name)) errors.add("Duplicate application " + name);
                 if (new HashSet<>(deployed).size() != deployed.size()) errors.add("Duplicate deployed domain in " + name);
                 for (String member : deployed) if (project.getDomain(member) == null) errors.add("Application " + name + " deploys undefined domain " + member);
                 if (!deployed.contains(domain.getName())) errors.add("Application " + name + " must deploy its declaring domain " + domain.getName());
             });
-            for (SppCompilationUnit unit : domain.getMapsOfClass().values()) {
-                if (!(unit instanceof SppClass reference) || reference.getReferenceSource() == null) continue;
-                String[] source = reference.getReferenceSource().split("\\.");
-                SppDomain owner = source.length == 2 ? project.getDomain(source[0]) : null;
-                SppCompilationUnit target = owner == null ? null : owner.getSppClass(source[1]);
-                if (!(target instanceof SppClass entity) || !java.util.Set.of(IConstance.CompilationUnitType.entity, IConstance.CompilationUnitType.role, IConstance.CompilationUnitType.contract).contains(entity.getType())) {
-                    errors.add(domain.getName() + ": Reference " + reference.getName() + " has undefined provider participant " + reference.getReferenceSource());
-                    continue;
-                }
-                reference.setReferenceSourceKind(entity.getType());
-                for (SppField fact : reference.getSppFieldList()) {
-                    SppField original = entity.getField(fact.getName());
-                    if (original == null || !compatible(fact, original)) errors.add(domain.getName() + ": incompatible external fact " + reference.getName() + "." + fact.getName());
-                }
-            }
+            validateReferences(project, domain, errors);
             inferReferenceBindings(project, domain, errors);
             errors.addAll(domain.prepareDefaultParticipantBindings());
             inferRoleHydrations(project, domain, errors);
