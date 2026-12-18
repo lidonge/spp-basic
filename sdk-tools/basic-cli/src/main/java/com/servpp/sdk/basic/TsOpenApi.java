@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.ApiRejections;
 import com.servpp.lang.models.app.InterfaceDeclarations;
+import com.servpp.lang.models.app.expr.ParticipantFactFlow;
 import com.servpp.sdk.CompilationException;
 
 import java.util.*;
@@ -54,8 +55,8 @@ final class TsOpenApi {
             for (var fact : route.input()) {
                 var field = fact.field() == null ? fact.participant() : fact.field();
                 if (route.queryParameters()) types.parameter(operation, "query", fact.name(), field);
-                else types.property(input, fact.participant().getParticipantWireName()
-                        + (fact.field() == null ? "" : "." + fact.field().getName()), field);
+                else types.property(input, fact.wirePath(),
+                        types.requestSchema(field, fact.sourcePath(), route.requiredInputs(), new HashSet<>()), fact.required());
             }
         }
         if (input.has("properties")) {
@@ -70,7 +71,7 @@ final class TsOpenApi {
                 types.property(output, participant.getParticipantWireName(), participant);
         } else {
             for (var fact : route.response())
-                types.property(output, fact.name(), fact.field() == null ? fact.participant() : fact.field());
+                types.property(output, fact.wirePath(), fact.field() == null ? fact.participant() : fact.field());
         }
         schemas.set(name + "Response", output);
         var responses = operation.putObject("responses");
@@ -103,13 +104,45 @@ final class TsOpenApi {
         }
 
         private void property(ObjectNode owner, String path, SppParameter field) {
+            property(owner, path, field, !(field instanceof SppField f) || !f.isNullableNumeric());
+        }
+
+        private void property(ObjectNode owner, String path, SppParameter field, boolean required) {
+            property(owner, path, schema(field), required);
+        }
+
+        private void property(ObjectNode owner, String path, ObjectNode schema, boolean required) {
             int dot = path.indexOf('.');
             String name = dot < 0 ? path : path.substring(0, dot);
             var properties = owner.withObjectProperty("properties");
-            if (!properties.has(name) && (dot >= 0 || !(field instanceof SppField f) || !f.isNullableNumeric()))
-                owner.withArray("required").add(name);
-            if (dot < 0) properties.set(name, schema(field));
-            else property(properties.withObjectProperty(name).put("type", "object"), path.substring(dot + 1), field);
+            if (required) addRequired(owner, name);
+            if (dot < 0) properties.set(name, schema);
+            else property(properties.withObjectProperty(name).put("type", "object"), path.substring(dot + 1), schema, required);
+        }
+
+        private static void addRequired(ObjectNode owner, String name) {
+            var names = owner.withArray("required");
+            for (var existing : names) if (name.equals(existing.asText())) return;
+            names.add(name);
+        }
+
+        private ObjectNode requestSchema(SppParameter parameter, String path, Set<String> inputs, Set<SppClass> ancestors) {
+            if (!(parameter.getType() instanceof SppClass model) || model.getType() == null || !ancestors.add(model))
+                return schema(parameter);
+            var result = JsonNodeFactory.instance.objectNode();
+            var item = parameter.getArrayDimension() == 0 ? result : result.put("type", "array").putObject("items");
+            item.put("type", "object");
+            if (model.getDocumentation() != null) item.put("description", model.getDocumentation());
+            if (parameter instanceof SppField field && field.apiDescription() != null)
+                result.put("description", field.apiDescription());
+            for (var field : model.getSppFieldList()) {
+                if (field.isSyntheticRolePerformer()) continue;
+                String member = path + "." + field.getName();
+                property(item, field.getName(), requestSchema(field, member, inputs, ancestors),
+                        ParticipantFactFlow.requires(inputs, member, field));
+            }
+            ancestors.remove(model);
+            return result;
         }
 
         private ObjectNode schema(SppParameter field) {

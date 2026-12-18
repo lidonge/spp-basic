@@ -2,6 +2,7 @@ package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.InterfaceDeclarations;
+import com.servpp.lang.models.app.expr.ParticipantFactFlow;
 import com.servpp.sdk.CompilationException;
 
 import java.util.*;
@@ -14,7 +15,8 @@ import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 /** The APP resource route and transport projection shared by standalone targets. */
 final class ResourceRoutes {
     record Endpoint(String method, String path, boolean queryParameters, boolean createsRoot,
-                    List<RestFact> pathFacts, List<RestFact> input, List<RestFact> response, Endpoint legacyGet) { }
+                    List<RestFact> pathFacts, List<RestFact> input, List<RestFact> response,
+                    Set<String> requiredInputs, Endpoint legacyGet) { }
 
     @FunctionalInterface
     interface FieldUsage {
@@ -36,7 +38,15 @@ final class ResourceRoutes {
 
     private record ResourceParticipant(SppParameter parameter, SppClass model, List<String> keys) { }
 
-    record RestFact(SppParameter participant, SppField field, String name) {
+    record RestFact(SppParameter participant, SppField field, String name, boolean required) {
+        String wirePath() {
+            return participant.getParticipantWireName() + (field == null ? "" : "." + field.getName());
+        }
+
+        String sourcePath() {
+            return participant.getName() + (field == null ? "" : "." + field.getName());
+        }
+
         String type() throws CompilationException {
             return qualifiedType(field == null ? participant : field);
         }
@@ -167,6 +177,7 @@ final class ResourceRoutes {
             paths.reserveResourcePath(method, path);
         } else path = paths.resourcePath(method, path, kebab(scenarioName), kebab(domain.getName()));
 
+        var requiredInputs = ParticipantFactFlow.requestInputs(scenario);
         var pathFacts = new ArrayList<RestFact>();
         var input = new ArrayList<RestFact>();
         var response = new ArrayList<RestFact>();
@@ -185,29 +196,31 @@ final class ResourceRoutes {
                     boolean key = resource != null && resource.keys().contains(field.getName());
                     boolean inPath = resource == primary && key && (overriddenKeys == null
                             ? keyed : overriddenKeys.contains(field.getName()));
-                    var fact = new RestFact(participant, field, field.getName());
+                    boolean required = ParticipantFactFlow.requires(requiredInputs,
+                            participant.getName() + "." + field.getName(), field);
+                    var fact = new RestFact(participant, field, field.getName(), inPath || required);
                     response.add(fact);
                     if (inPath) pathFacts.add(fact);
-                    else if (key || !identified.contains(resource) && !initializedByRules(scenario, participant, field))
+                    else if (required || key || !identified.contains(resource) && !initializedByRules(scenario, participant, field))
                         input.add(fact);
                 }
             } else {
-                var fact = new RestFact(participant, null, participant.getParticipantWireName());
+                var fact = new RestFact(participant, null, participant.getParticipantWireName(),
+                        ParticipantFactFlow.requires(requiredInputs, participant.getName()));
                 response.add(fact);
                 if (!queryParameters || participant.getArrayDimension() == 0) input.add(fact);
             }
         }
         var renamed = new LinkedHashMap<RestFact, RestFact>();
-        for (var group : List.of(pathFacts, input, response)) {
+        for (var group : List.of(pathFacts, input)) {
             for (var fact : group) {
                 if (!renamed.containsKey(fact))
-                    renamed.put(fact, new RestFact(fact.participant(), fact.field(), factName(names, fact.participant(), fact.name())));
+                    renamed.put(fact, new RestFact(fact.participant(), fact.field(), factName(names, fact.participant(), fact.name()), fact.required()));
             }
         }
         pathFacts.replaceAll(renamed::get);
         input.replaceAll(renamed::get);
-        response.replaceAll(renamed::get);
-        var original = new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response, null);
+        var original = new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response, requiredInputs, null);
         if (!read || override != null && override.method() != null) return original;
         // The old GET could not carry participant arrays. A calculation may consume them,
         // while a collection populated by a query is normally an output.
@@ -226,7 +239,13 @@ final class ResourceRoutes {
             if (primary != null && !keyed && !postPath.endsWith(suffix)) postPath += suffix;
             postPath = paths.resourcePath("POST", postPath, kebab(scenarioName), kebab(domain.getName()));
         }
-        return new Endpoint("POST", postPath, false, false, pathFacts, body, response, original);
+        return new Endpoint("POST", postPath, false, false, pathFacts, body, response, requiredInputs, original);
+    }
+
+    static Map<SppParameter, List<RestFact>> byParticipant(List<RestFact> facts) {
+        var groups = new LinkedHashMap<SppParameter, List<RestFact>>();
+        for (var fact : facts) groups.computeIfAbsent(fact.participant(), ignored -> new ArrayList<>()).add(fact);
+        return groups;
     }
 
     private static boolean queryOutput(List<SppServiceCall> calls, SppParameter array) {

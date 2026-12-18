@@ -1,6 +1,8 @@
 package example.client.transfercase;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -24,7 +26,7 @@ class ResourceWireFormatTest {
                 .andReturn().getResponse();
         assertEquals(200, preview.getStatus());
         var reply = json.readTree(preview.getContentAsString());
-        assertEquals("9.00", reply.get("amount").asText());
+        assertEquals("9.00", reply.at("/payment/amount").asText());
         assertFalse(reply.has("participants"));
 
         var failure = http.perform(post("/debit-accounts/D1/submit-payment")
@@ -44,13 +46,21 @@ class ResourceWireFormatTest {
         assertEquals(200, api.getStatus());
         var definition = json.readTree(api.getContentAsString());
         assertFalse(definition.at("/paths/~1debit-accounts~1{accountId}~1submit-payment/post").isMissingNode());
-        var request = definition.at("/components/schemas/SubmitPaymentRequest/properties");
-        assertFalse(request.has("amount"));
-        assertTrue(request.has("credit"));
-        assertTrue(request.has("payment"));
-        var credit = definition.at(request.at("/credit/$ref").asText().substring(1));
+        var request = definition.at("/components/schemas/SubmitPaymentRequest");
+        assertEquals(Set.of("credit", "payment"), names(request.path("required")));
+        var credit = definition.at(request.at("/properties/credit/$ref").asText().substring(1));
         assertEquals("Destination account number", credit.at("/properties/accountId/description").asText());
-        assertTrue(credit.path("required").toString().contains("accountId"));
+        assertEquals(Set.of("accountId"), names(credit.path("required")));
+        var payment = definition.at(request.at("/properties/payment/$ref").asText().substring(1));
+        assertEquals(Set.of("amount"), names(payment.path("required")));
+        var response = definition.at("/components/schemas/SubmitPaymentResponse/properties");
+        var roles = new java.util.HashSet<String>();
+        response.fieldNames().forEachRemaining(roles::add);
+        assertEquals(Set.of("debit", "credit", "payment"), roles);
+        for (String account : Set.of("debit", "credit")) {
+            var record = definition.at(response.at("/" + account + "/$ref").asText().substring(1));
+            assertTrue(record.at("/properties/accountId").isObject());
+        }
         var read = definition.at("/paths/~1transfercase~1preview-payment");
         assertFalse(read.has("get"));
         assertTrue(read.path("post").has("requestBody"));
@@ -62,8 +72,15 @@ class ResourceWireFormatTest {
                         """)).andReturn().getResponse();
         assertEquals(200, nested.getStatus());
         assertEquals(reply, json.readTree(nested.getContentAsString()));
-        assertTrue(definition.at("/components/schemas/PreviewPaymentResponse/properties").has("amount"));
+        var previewRequest = definition.at("/components/schemas/PreviewPaymentRequest/properties/payment/$ref");
+        assertEquals(Set.of("gross"), names(definition.at(previewRequest.asText().substring(1)).path("required")));
         assertFalse(definition.path("paths").has("/api/transfercase.submitPayment"));
         assertEquals(302, http.perform(get("/swagger-ui.html")).andReturn().getResponse().getStatus());
+    }
+
+    private static Set<String> names(com.fasterxml.jackson.databind.JsonNode array) {
+        var values = new java.util.HashSet<String>();
+        array.forEach(value -> values.add(value.asText()));
+        return values;
     }
 }

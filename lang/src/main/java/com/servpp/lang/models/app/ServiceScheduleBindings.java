@@ -5,7 +5,7 @@ import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppField;
 import com.servpp.lang.models.SppLocalVar;
-import com.servpp.lang.models.app.expr.ScheduleOutput;
+import com.servpp.lang.models.app.expr.ParticipantFactFlow;
 import com.servpp.lang.models.SppScenario;
 import com.servpp.lang.models.SppService;
 import java.util.ArrayDeque;
@@ -154,7 +154,7 @@ public final class ServiceScheduleBindings {
                 return new Resident(group.name(), type, -1, null);
             }
         }
-        return ScheduleOutput.isOutputOnly(target, participant.getName()) ? new Fresh() : null;
+        return ParticipantFactFlow.isOutputOnly(target, participant.getName()) ? new Fresh() : null;
     }
 
     private static SppService atomic(SppDomain domain, String name) {
