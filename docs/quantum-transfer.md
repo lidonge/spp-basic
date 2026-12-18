@@ -9,9 +9,7 @@ quantum update receiveCash(CashHandover, TellerDrawer, CashReceipt) {
 }
 ```
 
-The compiler evaluates the amount once, before either movement. (An amount that reads a quantum field, such as
-half of a balance, is not evaluated by the scenario: the store that holds the positions evaluates it in its locked
-step, in every deployment mode; see [server-side-amount.md](server-side-amount.md).) It subtracts
+The compiler evaluates the amount once, before either movement. It subtracts
 the amount from the source and adds the same amount to the destination. A
 negative or null amount is rejected. Zero has zero effect. Endpoint conversions
 use the existing exact numeric rules. Bounds and runtime conservation checks
@@ -40,12 +38,14 @@ A `quantum update` is one command. It holds only transfers, the control flow tha
 statement (a write to a request, report or entity fact, an appended line, a row no transfer reaches, a call) is
 `QUANTUM_UPDATE_STATEMENT` (decision A-534; a migration warning until the corpus is migrated, a compile error with
 `-Dspp.rule.QUANTUM_UPDATE_STATEMENT=error`): compute such facts in a calculate before the transaction or after the
-update. Every read in the body (amount, condition, block-local initialiser) sees the balance the position held when the
-command started, whatever the statement order; block-local variables read their own running value: an earlier transfer of the same update does not change what a later
-statement reads, because the legs of the command net as one group and the bounds are checked once on that net result
-(the snapshot rule of [server-side-amount.md](server-side-amount.md)). `a.cash -> b.cash : 10; b.cash -> a.hold : b.cash;`
-moves the old `b.cash` into `a.hold`, and `b.cash` ends at its old value plus 10 minus its old value. To use the result of a
-transfer, read it after the update. This is the intended semantics, not a limitation to work around.
+update. Amounts and guards that read a position the same update transfers trigger
+`QUANTUM_AMOUNT_READS_POSITION` (A-546), including reads through block-local variables. Calculate those amounts into
+plan fields before the transaction (A-536). The [tutorial sweep](tutorial/spp-tutorial.md#compute-a-transfer-plan-before-the-transaction)
+shows the calculation, the planned transfer and the call-site bounds.
+
+Permitted position reads in the body see the balance at the start of the command. Block-local variables keep
+their current values. The legs net as one group, and bounds apply to the net result. To use the settled balance,
+read it after the update.
 
 A command can reach the end without executing a transfer. For example, an empty
 input or a false guard can skip every leg. The net change is zero. The native
@@ -165,8 +165,8 @@ taken after the finds, once per entanglement, in one sorted order:
   `revision_token` read at hydration (`JdbcObjectRepository.prepareMappedUpdate`
   and `JdbcObjectSnapshotStore.updateRevision`). A fact changed by a
   concurrent transaction since the find is rejected with
-  `PERSISTENCE_VERSION_CONFLICT`. A native serial step can repeat the read,
-  calculation and transaction after rollback, subject to the
+  `PERSISTENCE_VERSION_CONFLICT`. Native and Spring MyBatis can repeat an eligible
+  serial read, calculation and transaction after rollback, subject to the
   [APP retry budget](app-query-and-persist.md).
 
 Remaining `FOR UPDATE` sites and why they stay:
