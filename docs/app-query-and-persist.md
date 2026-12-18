@@ -286,9 +286,17 @@ snapshot names the signature parameter and field, for example
 `number(entry.field, "P")` and `compareVersion(entry.version)`. The compiler reports a retired form
 as `SPP_LEGACY_SYNTAX` with the new spelling.
 
-### Optimistic conflicts in serial steps (A-556)
+### Optimistic conflicts in serial steps (A-556, A-563)
 
-The native and `spring-mybatis` generators retry a serial read, calculation and ordinary versioned write together after a confirmed rollback with `PERSISTENCE_VERSION_CONFLICT`. It restores the step's input and reloads the row. Earlier committed transactions stay committed. A direct serial sequence ends at its transaction. A separate nested commit, an unknown outcome, cleanup failures and other errors are outside this policy. Keep external side effects outside the retryable sequence.
+The native and `spring-mybatis` generators retry a serial read, calculation and ordinary versioned write together after a confirmed rollback with `PERSISTENCE_VERSION_CONFLICT`. It restores the step's input and reloads the row.
+
+A step that ends at a quantum transfer is retried the same way after the transfer's bound rejected the move, `QUANTUM_BOUND_REJECTED` (A-563). An amount computed before the transaction from a position that another request moved in between is stale; the retry reads the position again and computes a new amount. For example, with `atomic calculate all(Wallet, Ask) { ask.amount = wallet.cash; }`,
+
+```spp
+Scenario sweep(Wallet, Sink, Ask) { readWallet; readSink; all; transaction { draw bounds { wallet.cash: [0, null]; }; } }
+```
+
+replays the read, the calculation and the transfer when another sweep emptied the wallet first. A rejection that persists through the budget reaches the caller unchanged, with the attribute, value and bounds of the last attempt. Only the rejection raised by the transfer's own bound check is retried. A `require` or check that names the code `QUANTUM_BOUND_REJECTED` is an ordinary business rejection and makes one attempt. Earlier committed transactions stay committed. A direct serial sequence ends at its transaction. A separate nested commit, an unknown outcome, cleanup failures and other errors are outside this policy. Keep external side effects outside the retryable sequence.
 
 The default is three retries after the initial attempt. Set the domain APP budget to zero for one attempt. Exhaustion returns the technical code through the rejection path. For example, to allow one retry and expose HTTP 409, declare
 
@@ -299,7 +307,7 @@ The default is three retries after the initial attempt. Set the domain APP budge
 
 Spring MyBatis applies the same rule and budget. It restores the step's participants, their read baselines and their identification, then reads again. A step that runs inside a caller's Spring transaction is not replayed, because its rollback is not yet confirmed. A scenario whose whole body is one replayable transaction opens that transaction for each attempt instead of holding one for the whole call. A failed attempt rolls back all of its writes on both targets, including writes to other rows in the same transaction.
 
-TypeScript Nest rejects an explicit positive budget at build time with `TS_TARGET_UNSUPPORTED`. Without the annotation it makes one attempt.
+TypeScript Nest rejects an explicit positive budget at build time with `TS_TARGET_UNSUPPORTED`. Without the annotation it makes one attempt, also after a bound rejection.
 
 ### Played rows and explicit writes
 

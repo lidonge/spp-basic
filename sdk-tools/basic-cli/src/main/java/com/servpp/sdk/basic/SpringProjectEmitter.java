@@ -629,6 +629,7 @@ final class SpringProjectEmitter {
                     private String reason;
                     private final boolean includeParticipants;
                     private boolean checkRejection;
+                    private boolean boundRejection;
                     private Object participants;
                     private Object result = java.util.Collections.singletonMap("technicalStatus", null);
 
@@ -657,6 +658,17 @@ final class SpringProjectEmitter {
                         return checkRejection;
                     }
 
+                    /** A quantum transfer's bound check refused the move (never an explicit reject naming the code). */
+                    public static BusinessException boundRejected() {
+                        var rejection = new BusinessException("QUANTUM_BOUND_REJECTED");
+                        rejection.boundRejection = true;
+                        return rejection;
+                    }
+
+                    public boolean isBoundRejection() {
+                        return boundRejection;
+                    }
+
                     public static boolean checkPassed(Runnable check) {
                         try {
                             check.run();
@@ -673,7 +685,7 @@ final class SpringProjectEmitter {
 
                     public static BusinessException quantumBound(String attribute, java.math.BigDecimal value,
                             java.math.BigDecimal minimum, java.math.BigDecimal maximum) {
-                        var error = new BusinessException("QUANTUM_BOUND_REJECTED");
+                        var error = boundRejected();
                         error.attribute = attribute;
                         error.actualValue = number(value);
                         error.minimum = number(minimum);
