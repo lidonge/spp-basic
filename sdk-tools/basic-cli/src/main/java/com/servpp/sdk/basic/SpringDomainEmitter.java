@@ -5217,7 +5217,7 @@ final class SpringDomainEmitter {
                     "notify", "notifyAll", "toString", "wait").contains(property);
             String jsonName = renamed ? "@com.fasterxml.jackson.annotation.JsonProperty(" + quote(wireName) + ") " : "";
             members.add(schema(field, ParticipantFactFlow.requires(inputs, memberPath, field))
-                    + jsonName + type + " " + (renamed ? "$" + wireName : property));
+                    + jsonName + type + " " + (renamed ? "$request_" + wireName : property));
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", members) + ") {}");
         ancestors.remove(model);

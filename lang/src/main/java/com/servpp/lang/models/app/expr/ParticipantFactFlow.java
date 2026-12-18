@@ -136,9 +136,21 @@ public final class ParticipantFactFlow {
                     for (var key : rule.keyTargets()) check(boundPath(key, formals, resolve), initialized);
                 hydrate(resolve.apply(formalPath(formals, rule.responseMethodName())), initialized);
             }
-            for (var result : scope.getQueryBindings()) {
-                String formal = formals.get(result.argumentIndex()).getName();
-                hydrate(resolve.apply(memberPath(formal, result.member())), initialized);
+            if (!scope.getQueryBindings().isEmpty()) {
+                var owner = callee.getDeclaringDomain();
+                for (var result : scope.getQueryBindings()) {
+                    var sourceRoot = (owner == null ? domain : owner).getSourceRoot();
+                    for (String path : result.requestPaths(sourceRoot)) {
+                        var parts = path.split("\\.", 2);
+                        for (var formal : formals) {
+                            if (!formal.getParticipantWireName().equals(parts[0])) continue;
+                            var formalPath = memberPath(formal.getName(), parts.length == 1 ? "" : parts[1]);
+                            check(resolve.apply(formalPath), initialized);
+                        }
+                    }
+                    String formal = formals.get(result.argumentIndex()).getName();
+                    hydrate(resolve.apply(memberPath(formal, result.member())), initialized);
+                }
             }
         }
         if (callee.isImplicitParticipantCrud() && !formals.isEmpty()
