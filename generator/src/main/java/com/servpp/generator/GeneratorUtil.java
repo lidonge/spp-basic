@@ -600,6 +600,12 @@ public class GeneratorUtil {
         }finally {
             out.close();
         }
+        // The native generators consume the typed envelopes above. The HTTP contract uses
+        // operation-local projections without introducing new Java participant types.
+        openApiGenerator.applyHttpRequestSchemas(sppDomain, openAPI);
+        var http = yamlOutPath.toPath().resolve("http");
+        java.nio.file.Files.createDirectories(http);
+        java.nio.file.Files.writeString(http.resolve(outFile.getName()), Yaml.pretty().writeValueAsString(openAPI));
         openApiGenerator.createJavaSpringMustache(yamlOutPath);
         openApiGenerator.createServicesProperties(javaGenRoot);
         openApiGenerator.createCatalogClasses(sppDomain, javaGenRoot, basePackage);
