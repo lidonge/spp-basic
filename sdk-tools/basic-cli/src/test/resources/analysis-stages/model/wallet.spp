@@ -1,0 +1,36 @@
+domain walletdemo;
+/** @source Wallet requirements §3 */
+Entity Funding {
+    /** Settlement cash.
+     * @bounds [0, null]
+     * @counterparty Wallet.balance
+     * @position virtual
+     */
+    quantum long cash;
+}
+
+Entity Wallet {
+    /** Spendable wallet units.
+     * @bounds [0, null]
+     * @counterparty Funding.cash
+     * @position real
+     */
+    quantum long balance;
+}
+
+Role WalletView;
+take Wallet as WalletView;
+Entity Receipt { }
+Contract TopUp { }
+
+
+/**
+ * The wallet is credited and a top-up receipt is recorded.
+ * @source Wallet requirements §1 | Top-up result
+ */
+Scenario postTopUp() { }
+
+/** The wallet can be identified.
+ * @source Wallet requirements §2
+ */
+readonly Scenario inspectWallet() { }

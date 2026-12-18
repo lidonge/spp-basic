@@ -21,6 +21,10 @@ import java.io.*;
 public class SppCompiler extends AntlrCompiler {
     SppProject sppProject;
     private CommonTokenStream sourceTokens;
+
+    public java.util.List<String> documentationLines(org.antlr.v4.runtime.Token token) {
+        return SppGeneralHandler.documentationLines(sourceTokens, token);
+    }
     public SppCompiler(File sppFile,
                        SppProject sppProject) {
         super(sppFile);

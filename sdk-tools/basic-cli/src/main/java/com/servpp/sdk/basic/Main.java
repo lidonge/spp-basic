@@ -26,6 +26,8 @@ public final class Main {
                 System.exit(SppTraceCommand.run(arguments, protocol));
             var result = run(arguments);
             if (lines) {
+                if (result.containsKey("progress"))
+                    System.err.println("Analysis progress " + json.writeValueAsString(result.get("progress")));
                 var diagnostics = (com.fasterxml.jackson.databind.JsonNode) result.get("diagnostics");
                 var counts = new HashMap<String,Integer>();
                 for (var d : diagnostics) counts.merge(d.path("code").asText(), 1, Integer::sum);
@@ -71,7 +73,8 @@ public final class Main {
                     + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
                     + " | fix (--code CODE|--all-safe)"
                     + " | build --target spring-mybatis|ts|ts-nest --out DIR [--group-id NAME] [--tests DIR]"
-                    + " | spp check [--verbose] [--format json|text] [--source DIR]"
+                    + " | spp-basic check [--stage scenarios|model|flow|full] [--verbose] [--format json|text] [--source DIR]"
+                    + " | spp-basic req --source DIR --lang zh|en --out FILE.md"
                     + " | <status|check|generate> [--format json|text] [--strict] [--allow-quantum-intercept] [--source DIR] [--output DIR]"
                     + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");
             return info;
@@ -92,19 +95,24 @@ public final class Main {
         boolean fix = arguments[0].equals("fix");
         boolean running = arguments[0].equals("run");
         boolean checking = arguments[0].equals("check");
-        if(!Set.of("check","generate","fix","build","run").contains(arguments[0]))throw invalid("Unknown command; use --help.");
+        boolean requirements = arguments[0].equals("req");
+        if(!Set.of("check","generate","fix","build","run","req").contains(arguments[0]))throw invalid("Unknown command; use --help.");
         var options=new LinkedHashMap<String,String>();
         for(int i=1;i<arguments.length;i++) {
             String option=arguments[i];
+            if (requirements && !Set.of("--source", "--lang", "--out").contains(option))
+                throw invalid("Use req --source DIR --lang zh|en --out FILE.md.");
+            if ((!checking && option.equals("--stage")) || (!requirements && option.equals("--lang")))
+                throw invalid("Invalid option for this command.");
             if ((running || checking) && option.equals("--verbose") && options.putIfAbsent(option, "true") == null) continue;
             if ((option.equals("--strict") || option.equals("--allow-quantum-intercept") || (fix && option.equals("--all-safe"))) && options.put(option, "true") == null) continue;
             if ((option.equals("--format") && !arguments[0].equals("check")) || (option.equals("--code") && !fix))
                 throw invalid("Invalid option for this command.");
-            if (!build && Set.of("--target", "--out", "--group-id", "--tests").contains(option))
+            if (!build && !requirements && Set.of("--target", "--out", "--group-id", "--tests").contains(option))
                 throw invalid("Use --target, --out, --group-id and --tests with build.");
             if ((!running && option.equals("--verifier")) || (running && option.equals("--output")))
                 throw invalid("Invalid option for this command.");
-            if(!Set.of("--verifier","--target","--out","--group-id","--tests","--format","--code","--source","--output","--package","--profile","--environment","--timeout-seconds").contains(option)
+            if(!Set.of("--verifier","--target","--out","--group-id","--tests","--format","--code","--source","--output","--package","--profile","--environment","--timeout-seconds","--stage","--lang").contains(option)
                     || options.containsKey(option) || i+1==arguments.length || arguments[i+1].startsWith("--"))
                 throw invalid("Unknown, duplicate option or missing value.");
             options.put(option,arguments[++i]);
@@ -126,6 +134,13 @@ public final class Main {
                 BasicCompilerWorker.class, staging, build ? SpringJava.workerOptions() : java.util.List.of()));
         String format = options.getOrDefault("--format", "text");
         if (!Set.of("text","json").contains(format)) throw invalid("Choose text or json format.");
+        String stage = options.getOrDefault("--stage", "full");
+        if (!Set.of("scenarios", "model", "flow", "full").contains(stage))
+            throw invalid("Choose scenarios, model, flow, or full for --stage.");
+        String language = options.getOrDefault("--lang", "");
+        if (requirements && (!Set.of("zh", "en").contains(language)
+                || !options.containsKey("--source") || !options.containsKey("--out")))
+            throw invalid("Use req --source DIR --lang zh|en --out FILE.md.");
         if (fix && options.containsKey("--code") == options.containsKey("--all-safe"))
             throw invalid("Choose exactly one of --all-safe and --code CODE.");
         if (fix && options.containsKey("--code") && com.servpp.lang.lint.DiagnosticPages.explain(options.get("--code")).isEmpty())
@@ -133,19 +148,21 @@ public final class Main {
         Path source = Path.of(options.getOrDefault("--source","src/main/spp"));
         String profile = options.get("--profile");
         String environment = options.getOrDefault("--environment", System.getProperty("spp.environment", "develop"));
-        var workerOptions = Map.of("releaseVersion", RELEASE_VERSION,
+        var workerOptions = new LinkedHashMap<String, Object>(Map.of("releaseVersion", RELEASE_VERSION,
                 "strict", options.containsKey("--strict") || Boolean.getBoolean("spp.lint.strict"),
                 "allowQuantumIntercept", options.containsKey("--allow-quantum-intercept") || Boolean.getBoolean("spp.allowQuantumIntercept"),
                 "diagnostics", fix || format.equals("json"), "target", target,
                 "quietOptionalEnhancements", (running || checking) && !options.containsKey("--verbose"),
-                "groupId", groupId, "tests", options.getOrDefault("--tests", ""));
+                "groupId", groupId, "tests", options.getOrDefault("--tests", "")));
+        if (checking) workerOptions.put("stage", stage);
+        if (requirements) workerOptions.put("language", language);
         if (running) {
             SppRunCommand.run(options.get("--verifier"), output ->
                     compiler.execute("generate", source, output, basePackage, profile, environment, workerOptions));
             return Map.of("page", "PASS" + System.lineSeparator());
         }
         SafeFix.Check check = () -> compiler.execute(fix ? "check" : build ? "generate" : arguments[0], source,
-                Path.of(build ? options.get("--out") : options.getOrDefault("--output","target/spp-basic")),
+                Path.of(build || requirements ? options.get("--out") : options.getOrDefault("--output","target/spp-basic")),
                 basePackage, profile, environment, workerOptions);
         var report = new LinkedHashMap<>(fix ? SafeFix.apply(source.toRealPath(), options.get("--code"), check) : check.run());
         report.put("edition","basic");return report;

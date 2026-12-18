@@ -22,21 +22,28 @@ public class SppGeneralHandler extends CompilationUnitHandler {
 
     /** Only the adjacent documentation block belongs to a declaration. Ignore ordinary comments and tags. */
     @Override public String documentation(org.antlr.v4.runtime.Token token) {
+        String description = documentationLines(sourceTokens, token).stream()
+                .takeWhile(line -> !line.startsWith("@"))
+                .collect(java.util.stream.Collectors.joining("\n")).strip();
+        return description.isEmpty() ? null : description;
+    }
+
+    /** Retains documentation tags for analysis tools, with the same attachment rule as API descriptions. */
+    public static java.util.List<String> documentationLines(org.antlr.v4.runtime.CommonTokenStream sourceTokens,
+                                                            org.antlr.v4.runtime.Token token) {
         if (sourceTokens == null || token.getTokenIndex() <= 0 || token.getTokenSource() != sourceTokens.getTokenSource())
-            return null;
+            return java.util.List.of();
         for (int index = token.getTokenIndex() - 1; index >= 0; index--) {
             var previous = sourceTokens.get(index);
             if (previous.getChannel() == org.antlr.v4.runtime.Token.DEFAULT_CHANNEL) break;
             String text = previous.getText();
             if (text.isBlank()) continue;
             if (!text.startsWith("/**") || text.length() < 5) break;
-            String description = text.substring(3, text.length() - 2).lines()
+            return text.substring(3, text.length() - 2).lines()
                     .map(line -> line.strip().replaceFirst("^\\*\\s*", ""))
-                    .takeWhile(line -> !line.startsWith("@"))
-                    .collect(java.util.stream.Collectors.joining("\n")).strip();
-            return description.isEmpty() ? null : description;
+                    .toList();
         }
-        return null;
+        return java.util.List.of();
     }
 
     private boolean enumsDeclared;
