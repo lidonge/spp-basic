@@ -7,12 +7,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import com.servpp.service.runtime.ParticipantCopies;
+import com.servpp.service.runtime.RoleArgumentAliases;
 
 /** Physical query baselines, keyed by the stable participant instance. */
 public final class RepositoryParticipantSnapshots {
     private static final ThreadLocal<Map<Object, Object>> CURRENT = ThreadLocal.withInitial(
             () -> Collections.synchronizedMap(new IdentityHashMap<>()));
     private RepositoryParticipantSnapshots() { }
+
+    /** Whether the current invocation has any repository or storage identity evidence. */
+    public static boolean hasMetadata() { return !CURRENT.get().isEmpty(); }
 
     private static void put(Object participant, Object baseline) {
         CURRENT.get().put(participant, baseline);
@@ -145,6 +149,21 @@ public final class RepositoryParticipantSnapshots {
     public static void advanced(Object participant, ObjectRepository repository, String type, String id, String token) {
         put(participant, new Baseline(ParticipantCopies.copy(participant), Map.of(),
                 mergeRevisions(participant, new Revision(repository, type, id, token))));
+    }
+
+    /** A generated update advances the revision of the same row on its caller's role views. */
+    public static void carryRoleWriteRevision(Object written, Object argument, String type, String id) {
+        Object caller = RoleArgumentAliases.caller(argument);
+        if (caller == null || !(CURRENT.get().get(written) instanceof Baseline source)) return;
+        String key = type + ":" + id;
+        Revision revision = source.revisions().get(key);
+        if (revision == null || revision.token() == null) return;
+        for (; caller != null; caller = RoleArgumentAliases.caller(caller)) {
+            if (!(CURRENT.get().get(caller) instanceof Baseline target)) continue;
+            Revision previous = target.revisions().get(key);
+            if (previous == null || previous.repository() != revision.repository() || previous.equals(revision)) continue;
+            put(caller, new Baseline(target.facts(), target.platform(), mergeRevisions(caller, revision)));
+        }
     }
     private static Map<String,Revision> mergeRevisions(Object participant, Revision revision) {
         Map<String,Revision> result = new java.util.HashMap<>();

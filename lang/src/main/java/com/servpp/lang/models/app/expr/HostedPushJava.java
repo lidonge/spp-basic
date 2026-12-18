@@ -1,6 +1,7 @@
 package com.servpp.lang.models.app.expr;
 
 import com.servpp.calc.CalcTree;
+import com.servpp.lang.models.PushGroupProjection;
 import com.servpp.lang.models.PushSchedulePlan;
 import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppCompilationUnit;
@@ -3105,14 +3106,14 @@ public final class HostedPushJava {
     private int precision(SppLocalVar field) {
         var stored = stored(field);
         if (stored != null) return stored.precision();
-        var specification = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
+        var specification = PushGroupProjection.arithmeticDimensions(field);
         return specification == null || !decimal(field.getType()) ? 0 : specification[0];
     }
 
     private int scale(SppLocalVar field) {
         var stored = stored(field);
         if (stored != null) return stored.scale();
-        var specification = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
+        var specification = PushGroupProjection.arithmeticDimensions(field);
         return specification == null ? 0 : specification[1];
     }
 
@@ -3474,7 +3475,7 @@ public final class HostedPushJava {
         if (!numeric(field.getType())) return value;
         String source = "HostedPushNumbers.decimal(" + value + ")";
         if (decimal(field.getType())) {
-            if (NumericBinding.dimensions(field.getDeclaredNumericSpecification()) == null) return source;
+            if (PushGroupProjection.arithmeticDimensions(field) == null) return source;
             String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
             return "HostedPushNumbers.store(" + source + ", " + dimensions(field) + ", RoundingMode." + mode + ")";
         }
@@ -3488,7 +3489,7 @@ public final class HostedPushJava {
     }
 
     private String dimensions(SppLocalVar field) {
-        int[] dimensions = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
+        int[] dimensions = PushGroupProjection.arithmeticDimensions(field);
         if (dimensions == null) throw unsupported("decimal dimensions for " + field.getName());
         return dimensions[0] + ", " + dimensions[1];
     }

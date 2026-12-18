@@ -1,0 +1,18 @@
+domain purse;
+Enum Rej { QUANTUM_BOUND_REJECTED }
+Entity Wallet { String code; quantum long cash; }
+Entity Sink { String code; String label; quantum long cash; }
+Contract Ask { long want; long amount; }
+quantum update draw(Wallet, Sink, Ask) { wallet.cash -> sink.cash : ask.amount; }
+quantum update refill(Sink, Wallet, Ask) { sink.cash -> wallet.cash : ask.want; }
+atomic calculate all(Wallet, Ask) { ask.amount = wallet.cash; }
+atomic check capped(Ask) { require(ask.want <= 100, Rej.QUANTUM_BOUND_REJECTED); }
+atomic query readWallet(Wallet);
+atomic query readSink(Sink);
+Scenario spend(Wallet, Sink, Ask) { readWallet; readSink; transaction { draw bounds { wallet.cash: [0, null]; }; } }
+Scenario spendInside(Wallet, Sink, Ask) { transaction { readWallet; readSink; draw bounds { wallet.cash: [0, null]; }; } }
+Scenario sweep(Wallet, Sink, Ask) { readWallet; readSink; all; transaction { draw bounds { wallet.cash: [0, null]; }; } }
+Scenario fill(Wallet, Sink, Ask) { readWallet; readSink; transaction { refill bounds { sink.cash: [0, null]; }; } }
+Scenario spendCapped(Wallet, Sink, Ask) { readWallet; readSink; transaction { draw bounds { wallet.cash: [0, null]; }; capped; } }
+Scenario openWallet(Wallet, Ask) { transaction { insertWallet; } }
+Scenario openSink(Sink, Ask) { transaction { insertSink; } }

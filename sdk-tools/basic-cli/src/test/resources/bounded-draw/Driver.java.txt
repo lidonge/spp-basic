@@ -1,0 +1,126 @@
+package boundeddraw;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generated.purse.model.*;
+import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
+import com.servpp.service.test.GeneratedApp;
+import java.math.BigDecimal;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Draws from one bounded wallet from many threads through the generated services (src/test/resources/bounded-draw).
+ * Returns the outcome counts, the stored positions ($W wallet, $S sink, $R reserve), the sum of the journal deltas of
+ * each position ($journal.W ...) and the number of statements that read the wallet table ($reads, an H2 select trigger).
+ */
+public final class Driver {
+    private Driver() { }
+
+    /** Counts the statements that read the wallet table: one per executed wallet read. */
+    public static final class Reads implements org.h2.api.Trigger {
+        static final AtomicInteger COUNT = new AtomicInteger();
+        @Override public void fire(java.sql.Connection connection, Object[] before, Object[] after) { COUNT.incrementAndGet(); }
+    }
+
+    /**
+     * {@code mode}: "sweep" (each round refills the wallet from the reserve, then sweeps whatever it read into the sink),
+     * "spend" (draw one unit), "spendCapped" (draw one unit, then a check that rejects with the code
+     * QUANTUM_BOUND_REJECTED by itself).
+     */
+    public static Map<String, Object> run(String url, String mode, long cash, int threads, int rounds) throws Exception {
+        // Every run settles its own positions: the database outlives a run.
+        String prefix = mode + RUNS.incrementAndGet() + "-";
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        GeneratedApp.reset();
+        var app = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null), mapper);
+        app.install("purseApp");
+        var openWallet = new OpenWalletRequest();
+        var wallet = new Wallet(); wallet.setCode(prefix + "W"); wallet.setCash(cash);
+        openWallet.setWallet(wallet); openWallet.setAsk(new Ask());
+        execute(app, "purse.openWallet", openWallet);
+        for (String code : List.of("S", "R")) {
+            var openSink = new OpenSinkRequest();
+            var sink = new Sink(); sink.setCode(prefix + code); sink.setLabel(code); sink.setCash(code.equals("R") ? RESERVE : 0L);
+            openSink.setSink(sink); openSink.setAsk(new Ask());
+            execute(app, "purse.openSink", openSink);
+        }
+        Reads.COUNT.set(0);
+        try (var connection = java.sql.DriverManager.getConnection(url)) {
+            connection.createStatement().execute("CREATE TRIGGER IF NOT EXISTS WALLET_READS BEFORE SELECT ON WALLET CALL \"boundeddraw.Driver$Reads\"");
+        }
+        var outcomes = new ConcurrentHashMap<String, Integer>();
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(threads);
+        var futures = new ArrayList<Future<?>>();
+        for (int t = 0; t < threads; t++) {
+            futures.add(pool.submit(() -> {
+                start.await();
+                for (int r = 0; r < rounds; r++) {
+                    if (mode.equals("sweep")) outcomes.merge("fill " + attempt(app, "fill", prefix, "R", 10, 10), 1, Integer::sum);
+                    outcomes.merge(attempt(app, mode, prefix, "S", mode.equals("spendCapped") ? 101 : 1, 1), 1, Integer::sum);
+                }
+                return null;
+            }));
+        }
+        start.countDown();
+        for (var future : futures) future.get(120, TimeUnit.SECONDS);
+        pool.shutdown();
+        var result = new TreeMap<String, Object>(outcomes);
+        result.put("$reads", Reads.COUNT.get());
+        try (var connection = java.sql.DriverManager.getConnection(url)) {
+            connection.createStatement().execute("DROP TRIGGER IF EXISTS WALLET_READS");
+            try (var rows = connection.createStatement().executeQuery("select object_id, current_value from VALS where object_id like '" + prefix + "%'")) {
+                while (rows.next()) result.put("$" + rows.getString(1).substring(prefix.length()), rows.getBigDecimal(2).longValueExact());
+            }
+            try (var rows = connection.createStatement().executeQuery("select object_id, sum(delta_value) from JOURNAL where object_id like '" + prefix + "%' group by object_id")) {
+                while (rows.next()) result.put("$journal." + rows.getString(1).substring(prefix.length()), rows.getBigDecimal(2).longValueExact());
+            }
+        }
+        GeneratedApp.reset();
+        return result;
+    }
+
+    private static final AtomicInteger RUNS = new AtomicInteger();
+
+    /** The reserve that refills the wallet. */
+    public static final long RESERVE = 1000;
+
+    private static String attempt(GeneratedApp app, String scenario, String prefix, String sinkCode, long want, long amount) {
+        var wallet = new Wallet(); wallet.setCode(prefix + "W");
+        var sink = new Sink(); sink.setCode(prefix + sinkCode);
+        var ask = new Ask(); ask.setWant(want); ask.setAmount(amount);
+        Object request = switch (scenario) {
+            case "spend" -> { var r = new SpendRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "sweep" -> { var r = new SweepRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "fill" -> { var r = new FillRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "spendCapped" -> { var r = new SpendCappedRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            default -> throw new IllegalArgumentException(scenario);
+        };
+        try {
+            execute(app, "purse." + scenario, request);
+            return "accepted";
+        } catch (Rejected rejected) {
+            return "rejected " + rejected.getMessage();
+        } catch (RuntimeException | Error failure) {
+            var text = new StringBuilder();
+            for (Throwable t = failure; t != null; t = t.getCause()) {
+                if (text.length() > 0) text.append(" <- ");
+                text.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+                if (t.getCause() == t) break;
+            }
+            return text.toString();
+        }
+    }
+
+    private static void execute(GeneratedApp app, String service, Object request) {
+        com.servpp.service.runtime.BusinessChecks.restoreScenarioResult(null);
+        app.execute(service, request);
+        var checked = com.servpp.service.runtime.BusinessChecks.scenarioResult();
+        if (!checked.passed()) throw new Rejected(checked.code());
+    }
+
+    private static final class Rejected extends RuntimeException {
+        Rejected(String code) { super(code, null, false, false); }
+    }
+}

@@ -36,6 +36,12 @@ public class TsParityGapsTest {
         return Files.readString(output.resolve("src/service.ts"));
     }
 
+    @Test public void calculationsUseTheTargetPhysicalDecimal() throws Exception {
+        String rules = Files.readString(emit("physical-decimal").resolve("src/rules.ts"));
+        assertTrue(rules, rules.contains("assignDecimal(amounts.input, 8, 5, DecimalValue.ROUND_DOWN)"));
+        assertTrue(rules, rules.contains("divideRounded(decimal(amounts.input), decimal(\"2\"), 5, DecimalValue.ROUND_DOWN)"));
+    }
+
     /** A find of a role view of a stored player by a constant result column reads the row into the role in place. */
     @Test public void roleLookupByConstantResultColumn() throws Exception {
         String code = service(emit("ngr-gaps/result-key"));

@@ -766,7 +766,12 @@ attribute's own bounds), in every mode. Legs apply as deltas, so a later leg
 can repay a position an earlier leg took below its minimum; only a final value
 outside its interval fails, as `QUANTUM_BOUND_REJECTED` naming the quantum
 (`LOWER_BOUND`/`UPPER_BOUND` from QService), and then every leg of the slip is
-rolled back. An endpoint must be a participant
+rolled back. When the scenario read the positions and computed the amount before
+`transaction { }`, the native and Spring targets replay that read, calculation
+and transfer after the rejection, up to the APP `@optimisticRetry` budget (three
+by default): another request may have moved the position after the read. A
+rejection that persists is returned; a `require` that names the same code is
+not replayed. An endpoint must be a participant
 parameter or an element of a loop over a participant collection parameter. A
 local copy, an element of a local collection or of a collection that is a fact
 of another participant is refused with `SPP_QUANTUM_LOOP_ENDPOINT`. Run

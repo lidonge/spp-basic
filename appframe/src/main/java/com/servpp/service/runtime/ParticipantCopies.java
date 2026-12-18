@@ -42,11 +42,18 @@ public final class ParticipantCopies {
         }
         if (value.getClass().isArray()) return (T) com.servpp.service.ngr.ModelFacts.copyArray(value, item -> copy(item, metadata));
         T result = com.servpp.service.ngr.ModelFacts.copy(value);
-        if (metadata) {
+        if (metadata && hasExecutionMetadata()) {
             ParticipantIdentity.restore(result, ParticipantIdentity.snapshot(value));
             copyMetadata(value,result,new java.util.IdentityHashMap<>(64));
         }
         return result;
+    }
+
+    private static boolean hasExecutionMetadata() {
+        // At the start of a scenario step there may be no private metadata to walk at all.
+        return PropertyChanges.isAvailable() || ParticipantIdentity.hasConfirmations()
+                || com.servpp.service.repository.RepositoryParticipantSnapshots.hasMetadata()
+                || RoleIdentityContext.hasBindings();
     }
     private static final ClassValue<Boolean> JDK_OR_ENUM = new ClassValue<>() {
         @Override protected Boolean computeValue(Class<?> type) {

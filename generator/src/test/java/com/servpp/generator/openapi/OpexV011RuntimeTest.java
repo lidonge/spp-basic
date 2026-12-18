@@ -38,6 +38,37 @@ import static org.junit.Assert.*;
 public class OpexV011RuntimeTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void hostedPlanUsesThePhysicalDecimalOfItsInputsAndAssignmentTargets() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        Path phy = source.resolve("opexv11.phy");
+        Files.writeString(phy, Files.readString(phy) + """
+
+                phy { numeric {
+                    override OrderRequest.quantity with decimal(8,5);
+                    override Remainder.quantity with decimal(8,5);
+                } }
+                """);
+        var inspected = new AtomicReference<SppDomain>();
+        GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(),
+                "generated", null, project -> inspected.set(project.getDomain("opexv11")));
+        var domain = inspected.get();
+        var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(domain), "groups"), "OrderBook");
+        var schema = JSON.readTree(root.resolve("resources/META-INF/spp/domains/opexv11/push-groups.json").toFile());
+        var inputs = schema.path("groups").path("OrderBook").path("services").path("recordBuy").path("inputs");
+        var fields = new TreeMap<String, JsonNode>();
+        inputs.forEach(field -> fields.put(field.path("path").asText(), field));
+        var quantity = fields.get("request.quantity");
+        assertNotNull(quantity);
+        assertEquals(8, quantity.path("precision").asInt());
+        assertEquals(5, quantity.path("scale").asInt());
+        String java = HostedPushJava.generate(domain, "OrderBook", group).java();
+        int remainder = java.indexOf("class Row_Remainder ");
+        assertTrue(remainder >= 0);
+        assertTrue(java.substring(remainder).contains("private long field_quantity = HostedPushNumbers.ABSENT"));
+        assertTrue(java.contains("call.inputWord(") && java.contains(", 5, 100000000L, RoundingMode.DOWN)"));
+    }
+
     @Test public void generatedOrderArithmeticUsesFixedPointOnly() throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);

@@ -178,8 +178,10 @@ public final class TxEmit {
 
     /**
      * True when {@code step} (the statements since the previous step, ending at {@code tx}) is an A-556 optimistic step:
-     * a top-level REQUIRED transaction with an ordinary versioned write, a repository read in the step and no separate
-     * nested commit. Every emit target groups and replays steps with this one rule.
+     * a top-level REQUIRED transaction with an ordinary versioned write or a quantum transfer (A-563), a repository read
+     * in the step and no separate nested commit. Every emit target groups and replays steps with this one rule: after a
+     * confirmed rollback with one of {@link #RETRIED_CODES}. The quantum code counts only when the transfer's bound check
+     * raised it, never when an explicit reject or guard names it.
      */
     public static boolean retryable(SppService self, List<IServiceBodyStatement> step, TransactionBlock tx) {
         if (enclosingTransaction(self, tx) != null || !"REQUIRED".equals(tx.getPropagation())) return false;
@@ -193,8 +195,28 @@ public final class TxEmit {
                     || scope.getPersistenceRules().stream().anyMatch(r -> Set.of("update", "delete", "upsert").contains(r.operation()))))
                 versioned = true;
         }
-        return versioned && step.stream().anyMatch(TxEmit::readsForRetry)
+        return (versioned || transfers(self, tx.getTransactionCallList())) && step.stream().anyMatch(TxEmit::readsForRetry)
                 && tx.getTransactionCallList().stream().noneMatch(TxEmit::independentCommit);
+    }
+
+    /** The codes after which a target replays an optimistic step: A-556 version conflict, A-563 quantum bound rejection. */
+    public static final List<String> RETRIED_CODES = List.of("PERSISTENCE_VERSION_CONFLICT", "QUANTUM_BOUND_REJECTED");
+
+    /** A quantum transfer anywhere in the transaction (A-563): its bound may reject a value computed from a stale read. */
+    private static boolean transfers(SppService self, List<IServiceBodyStatement> statements) {
+        if (statements == null) return false;
+        for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) {
+                if (quantumUpdate(self, call) || transfers(self, call.getGuardStatements())) return true;
+            } else if (statement instanceof ConditionalBlock branch) {
+                if (transfers(self, branch.getThenStatements()) || transfers(self, branch.getElseStatements())) return true;
+            } else if (statement instanceof TryBlock attempt) {
+                if (transfers(self, attempt.getTryStatements()) || transfers(self, attempt.getCatchStatements())) return true;
+            } else if (statement instanceof TransactionBlock nested) {
+                if (transfers(self, nested.getTransactionCallList())) return true;
+            } else if (statement instanceof ExecuteBlock group && transfers(self, group.getExecuteCallList())) return true;
+        }
+        return false;
     }
 
     /** An unguarded atomic call joins the step that the next transaction ends; any other statement starts a new one. */
@@ -246,13 +268,18 @@ public final class TxEmit {
         indent(self, java, depth + 8).append("try {\n");
         appendScenarioStatements(self, java, step, depth + 8);
         indent(self, java, depth + 12).append("break;\n");
-        indent(self, java, depth + 8).append("} catch (IllegalStateException $conflict) {\n");
-        indent(self, java, depth + 12).append("if (!\"PERSISTENCE_VERSION_CONFLICT\".equals($conflict.getMessage())")
+        // A-563: QuantumBoundRejection is raised only by a transfer's bound check; an explicit reject is a plain
+        // BusinessTransactionRejection and is never replayed. Bound exhaustion returns the last rejection unchanged.
+        indent(self, java, depth + 8).append("} catch (RuntimeException $conflict) {\n");
+        indent(self, java, depth + 12).append("final boolean $bound = $conflict instanceof ").append(transaction)
+                .append("QuantumBoundRejection;\n");
+        indent(self, java, depth + 12).append("if (!$bound && !($conflict instanceof IllegalStateException")
+                .append(" && \"PERSISTENCE_VERSION_CONFLICT\".equals($conflict.getMessage()))")
                 .append(" || $conflict.getSuppressed().length != 0 || ").append(transaction)
                 .append("TransactionOutcomes.outcome($conflict) != ").append(transaction)
                 .append("TransactionOutcomes.Outcome.ROLLED_BACK) throw $conflict;\n");
         java.append(restore);
-        indent(self, java, depth + 12).append("if ($attempt >= ").append(retries).append(") throw new ")
+        indent(self, java, depth + 12).append("if ($attempt >= ").append(retries).append(") throw $bound ? $conflict : new ")
                 .append(transaction).append("BusinessTransactionRejection(\"PERSISTENCE_VERSION_CONFLICT\", $conflict);\n");
         indent(self, java, depth + 8).append("}\n");
         indent(self, java, depth + 4).append("}\n");

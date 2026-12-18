@@ -41,7 +41,7 @@ public final class LocalCompiler {
     }
     public Map<String,Object> execute(String operation,Path source,Path output,String basePackage,String profile,
                                       String environment,Map<String,?> workerOptions)throws Exception {
-        if(!Set.of("check","generate").contains(operation))throw new CompilationException("INVALID_ARGUMENT","Unknown compiler operation.");
+        if(!Set.of("check","generate","req").contains(operation))throw new CompilationException("INVALID_ARGUMENT","Unknown compiler operation.");
         validateEnvironment(environment);
         long deadline=System.nanoTime()+limit.toNanos();
         if(Thread.currentThread().isInterrupted())throw new CompilationException("CANCELLED","Conversion cancelled.");
@@ -73,24 +73,37 @@ public final class LocalCompiler {
             catch(java.util.concurrent.ExecutionException failed){throw new IOException("Cannot deliver the local compiler request.",failed);}
             if(!worker.waitFor(remaining(deadline),TimeUnit.NANOSECONDS))throw timeout();
             remaining(deadline);
-            Path result=staging.resolve(".worker-result.json");
-            if(!Files.isRegularFile(result,LinkOption.NOFOLLOW_LINKS) || Files.size(result)>16384)throw new IOException("Compiler worker returned no bounded result.");
-            var report=new ObjectMapper().readTree(Files.readString(result));Files.delete(result);
+            Path workerResult=staging.resolve(".worker-result.json");
+            if(!Files.isRegularFile(workerResult,LinkOption.NOFOLLOW_LINKS) || Files.size(workerResult)>16384)throw new IOException("Compiler worker returned no bounded result.");
+            var report=new ObjectMapper().readTree(Files.readString(workerResult));Files.delete(workerResult);
             if(worker.exitValue()!=0 || !report.path("ok").asBoolean()) {
                 if(report.path("code").asText().equals("COMPILATION_FAILED"))throw new org.apache.maven.plugin.MojoExecutionException("Check local compiler diagnostics and source files.");
                 String code=report.path("code").asText();if(!code.matches("[A-Z][A-Z_]{0,63}"))throw new IOException("Invalid compiler worker result.");
                 throw new CompilationException(code,report.path("message").asText());
             }
             if(!report.path("project").isObject())throw new IOException("Compiler worker did not report project inspection.");
-            if (operation.equals("check") && Boolean.TRUE.equals(workerOptions.get("diagnostics"))) {
-                Path diagnostics = staging.resolve(".diagnostics.json");
-                if (!Files.isRegularFile(diagnostics, LinkOption.NOFOLLOW_LINKS) || Files.size(diagnostics) > 64L * 1024 * 1024)
-                    throw new IOException("Missing or oversized compiler diagnostics.");
-                var structured = new ObjectMapper().readTree(diagnostics.toFile());
-                return Map.of("checked", !structured.path("failed").asBoolean(), "diagnostics", structured.path("diagnostics"),
-                        "hashes", structured.path("hashes"));
+            if (operation.equals("req")) {
+                publishRequirements(staging.resolve(".requirements.md"), destination);
+                return Map.of("output", destination.toString(), "language", workerOptions.get("language"));
             }
-            if(operation.equals("check"))return Map.of("checked",true,"source",report.path("source").asText(),"releaseVersion",release,"environment",environment,"project",report.path("project"));
+            if (operation.equals("check")) {
+                var result = new LinkedHashMap<String, Object>();
+                if (Boolean.TRUE.equals(workerOptions.get("diagnostics"))) {
+                    var structured = readReport(staging.resolve(".diagnostics.json"));
+                    result.put("checked", !structured.path("failed").asBoolean());
+                    result.put("diagnostics", structured.path("diagnostics"));
+                    result.put("hashes", structured.path("hashes"));
+                } else {
+                    result.put("checked", true);
+                    result.put("source", report.path("source").asText());
+                    result.put("releaseVersion", release);
+                    result.put("environment", environment);
+                    result.put("project", report.path("project"));
+                }
+                Path progress = staging.resolve(".analysis-progress.json");
+                if (Files.exists(progress, LinkOption.NOFOLLOW_LINKS)) result.put("progress", readReport(progress));
+                return result;
+            }
             // Serialize SDK publishers of the same destination. Only a completed tree is made visible.
             Path lock=destination.getParent().resolve(".spp-publish-"+fingerprint(destination.toString())+".lock");
             if(Files.isSymbolicLink(lock))throw new CompilationException("INVALID_ARGUMENT","Output lock must not be a symbolic link.");
@@ -122,6 +135,26 @@ public final class LocalCompiler {
             if(worker!=null)stop(worker);
             if(shutdown!=null)try{Runtime.getRuntime().removeShutdownHook(shutdown);}catch(IllegalStateException closing){/* JVM shutdown owns the hook. */}
             try{deleteTree(staging);}finally{if(interrupted)Thread.currentThread().interrupt();}
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode readReport(Path path) throws IOException {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > 64L * 1024 * 1024)
+            throw new IOException("Missing or oversized compiler report: " + path.getFileName());
+        return new ObjectMapper().readTree(path.toFile());
+    }
+
+    private static void publishRequirements(Path report, Path destination) throws IOException {
+        if (!Files.isRegularFile(report, LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("The requirements report was not generated.");
+        if (destination.getParent() == null) throw new IOException("Choose an output file below a parent directory.");
+        Files.createDirectories(destination.getParent());
+        Path temporary = Files.createTempFile(destination.getParent(), ".spp-req-", ".tmp");
+        try {
+            Files.copy(report, temporary, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
         }
     }
     public static void validateEnvironment(String environment)throws CompilationException {

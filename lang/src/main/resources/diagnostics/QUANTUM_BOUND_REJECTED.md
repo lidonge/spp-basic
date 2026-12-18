@@ -25,4 +25,6 @@ Scenario transfer(Slip, Giving[], Receiving[]) {
 }
 ```
 
+On the native and Spring targets, a scenario step that reads, computes and ends at the transaction holding the transfer is replayed after this rejection, up to the APP `@optimisticRetry` budget (three by default, zero for one attempt): the replay reads the positions again and recomputes the amount. A rejection that persists is returned with its attribute, value and bounds. A `require` or check that names this code is a business rejection and is not replayed.
+
 The bound names the scenario argument of the collection and applies to every member. A slip that would leave one giver below zero in total rejects the slip, and every leg is rolled back. A position that several legs touch is checked once, on its net value.
