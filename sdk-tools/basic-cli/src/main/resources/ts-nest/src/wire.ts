@@ -139,6 +139,7 @@ const storageIdentities = new WeakMap<object, string>();
 export interface StorageRevision {
   key: string;
   revision: string;
+  versions?: Readonly<Record<string, string | number | null>>;
 }
 
 const storageRevisions = new WeakMap<object, StorageRevision>();
@@ -165,6 +166,49 @@ export function rememberStorageIdentity(
 ) {
   if (identity === null) storageIdentities.delete(value);
   else storageIdentities.set(value, identity);
+}
+
+// Restore in place so aliases and role views keep pointing at the original facts.
+export function checkpointParticipants(participants: readonly unknown[]) {
+  const snapshots = new Map<object, {
+    facts: Record<string, unknown>;
+    length: number | null;
+    identified: boolean;
+    revision: StorageRevision | null;
+    identity: string | null;
+  }>();
+  function capture(value: unknown) {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      DecimalValue.isDecimal(value) ||
+      snapshots.has(value)
+    )
+      return;
+    const facts = { ...value };
+    snapshots.set(value, {
+      facts,
+      length: Array.isArray(value) ? value.length : null,
+      identified: isIdentified(value),
+      revision: storageRevision(value),
+      identity: storageIdentity(value),
+    });
+    for (const fact of Object.values(facts)) capture(fact);
+  }
+  participants.forEach(capture);
+  return () => {
+    for (const [value, snapshot] of snapshots) {
+      for (const key of Object.keys(value)) {
+        if (!Object.hasOwn(snapshot.facts, key))
+          delete (value as Record<string, unknown>)[key];
+      }
+      if (Array.isArray(value)) value.length = snapshot.length!;
+      Object.assign(value, snapshot.facts);
+      confirmIdentity(value, snapshot.identified);
+      rememberStorageRevision(value, snapshot.revision);
+      rememberStorageIdentity(value, snapshot.identity);
+    }
+  };
 }
 
 export function writeStoredJson(value: unknown): string {

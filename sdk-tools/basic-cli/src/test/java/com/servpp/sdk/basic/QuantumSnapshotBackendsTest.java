@@ -76,11 +76,10 @@ public class QuantumSnapshotBackendsTest {
         String revise = Files.readString(spring.resolve("src/main/java/com/servpp/generated/snap/ReviseService.java"));
         assertTrue(revise, revise.contains("attempt >= 1"));
         Path nest = temporary.getRoot().toPath().resolve("ts-nest");
-        var error = org.junit.Assert.assertThrows(com.servpp.sdk.CompilationException.class,
-                () -> Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
-                        "--environment", "testing", "--out", nest.toString()}));
-        assertEquals("TS_TARGET_UNSUPPORTED", error.code());
-        assertTrue(error.getMessage(), error.getMessage().contains("@optimisticRetry"));
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                "--environment", "testing", "--out", nest.toString()});
+        String ts = Files.readString(nest.resolve("src/service.ts"));
+        assertTrue(ts, ts.contains("await optimisticStep(this.db, 1,"));
         var results = runNativeSuite(source, suite, "testing");
         try (var files = Files.walk(temporary.getRoot().toPath().resolve("generated/src/main/java"))) {
             var scenario = files.filter(f -> f.endsWith("SimpleRevise.java")).findFirst().orElseThrow();
