@@ -241,7 +241,7 @@ public final class PushGroupProjection {
                 entry.put("keyOf", keyOf);
                 entry.put("keyOwner", keyOwner);
             }
-            var numeric = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
+            var numeric = arithmeticDimensions(field);
             if (numeric != null) {
                 entry.put("precision", numeric[0]);
                 entry.put("scale", numeric[1]);
@@ -253,5 +253,15 @@ public final class PushGroupProjection {
                         .filter(java.util.Objects::nonNull).toList());
             inputs.putIfAbsent(path, entry);
         }
+    }
+
+    /** The shape shared by the hosted input schema and generated plan arithmetic. */
+    public static int[] arithmeticDimensions(SppLocalVar field) {
+        String physical = field.getPhysicalNumericSpecification();
+        if (physical != null && field.getDeclaredRoundingMode() == null) {
+            int[] dimensions = NumericBinding.dimensions(physical);
+            if (dimensions != null) return dimensions;
+        }
+        return NumericBinding.dimensions(field.getDeclaredNumericSpecification());
     }
 }

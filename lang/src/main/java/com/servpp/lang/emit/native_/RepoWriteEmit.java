@@ -151,7 +151,8 @@ final class RepoWriteEmit {
      * the rule's operation. {@code expected}/{@code expectedId} name the captured baseline, or are null without version.
      */
     static void writeRow(StringBuilder j, String indent, SppService self, Write write, SppClass cls, String value, String repo,
-                         PersistenceVersion version, boolean internalBaseline, String expected, String expectedId) {
+                         PersistenceVersion version, boolean internalBaseline, String expected, String expectedId,
+                         String roleArgument) {
         String id = fresh("$sppId");
         objectId(j, indent, self, write, cls, value, id);
         canonicalize(j, indent, write, cls, value);
@@ -187,6 +188,7 @@ final class RepoWriteEmit {
             case "UPDATE" -> {
                 if (version == null) {
                     j.append(indent).append(repo).append(".updateFromRead(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
+                    carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
                     return;
                 }
                 String proposed = version.proposed().getObjectIdPath();
@@ -198,15 +200,23 @@ final class RepoWriteEmit {
                     j.append(indent).append(repo).append(".compareAndSetPlatform(").append(type).append(", ").append(id).append(", ").append(value).append(", ")
                             .append(str(proposed.substring("@platform:".length()))).append(", ").append(expected).append(");\n");
                     j.append(indent).append(SNAP).append(".remember(").append(value).append(", ").append(repo).append(", ").append(type).append(", ").append(id).append(");\n");
+                    carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
                     return;
                 }
                 if (version.advanceVersion()) advance(j, indent, self, cls, value, proposed, expected);
                 j.append(indent).append(repo).append(".compareAndSet(").append(type).append(", ").append(id).append(", ").append(value).append(", ")
                         .append(str(proposed)).append(", ").append(expected).append(");\n");
                 if (internalBaseline) j.append(indent).append(SNAP).append(".remember(").append(value).append(");\n");
+                carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
             }
             default -> throw new IllegalStateException("SPP_REPOSITORY_WRITE: operation " + write.operation() + " (" + self.getFuncName() + ")");
         }
+    }
+
+    private static void carryRoleWriteRevision(StringBuilder j, String indent, String roleArgument, String value, String type, String id) {
+        if (roleArgument != null)
+            j.append(indent).append(SNAP).append(".carryRoleWriteRevision(").append(value).append(", ")
+                    .append(roleArgument).append(", ").append(type).append(", ").append(id).append(");\n");
     }
 
     /** Sets the advanced explicit version (expected + 1) on the proposed path, in the declared numeric type. */
@@ -341,7 +351,7 @@ final class RepoWriteEmit {
             if (self.declaringDomain == null || !(self.declaringDomain.getSppClass(rule.write().type()) instanceof SppClass seedClass)
                     || seedClass.getSppFieldList().isEmpty()) continue;
             var body = new StringBuilder();
-            writeRow(body, "                ", self, rule.write(), seedClass, "v", "r", null, false, null, null);
+            writeRow(body, "                ", self, rule.write(), seedClass, "v", "r", null, false, null, null, null);
             seeds.add("            new " + RW + ".Seed(" + str(rule.write().type()) + ", " + modelType(seedClass) + ".class, java.util.List.of("
                     + rule.write().keys().stream().map(RepoWriteEmit::str).collect(Collectors.joining(", ")) + "), (r, value) -> {\n"
                     + "                var v = (" + modelType(seedClass) + ") value;\n" + body + "            })");
@@ -460,7 +470,7 @@ final class RepoWriteEmit {
         boolean internal = rule.version() != null && rule.version().expected().argumentIndex() == rule.rule().argumentIndex();
         var projection = rule.projection();
         if (projection == null) {
-            writeRow(j, indent, self, rule.write(), rule.cls(), value, "$sppRepo", rule.version(), internal, expected, expectedId);
+            writeRow(j, indent, self, rule.write(), rule.cls(), value, "$sppRepo", rule.version(), internal, expected, expectedId, value);
             return;
         }
         SppClass player = projection.player();
@@ -498,7 +508,7 @@ final class RepoWriteEmit {
         j.append(in).append("    }\n");
         j.append(in).append("    ").append(LDS).append(".mergeRole($sppPlayer, ").append(value).append(", ").append(fieldMap(reversed)).append(");\n");
         j.append(in).append("} else $sppPlayer = ").append(LDS).append(".projectRole(").append(value).append(", ").append(playerType).append(".class, ").append(fieldMap(fields)).append(");\n");
-        writeRow(j, in, self, rule.write(), player, "$sppPlayer", "$sppRepo", rule.version(), internal, expected, expectedId);
+        writeRow(j, in, self, rule.write(), player, "$sppPlayer", "$sppRepo", rule.version(), internal, expected, expectedId, value);
         j.append(in).append(LDS).append(".mergeRole(").append(value).append(", $sppPlayer, ").append(fieldMap(fields)).append(");\n");
         j.append(in).append(SNAP).append(".transfer($sppPlayer, ").append(value).append(");\n");
         // A successful write to the performer's row advances its own revision.
@@ -517,7 +527,7 @@ final class RepoWriteEmit {
             j.append("            var $sppOwned = (").append(type).append(") ").append(RW).append(".target(").append(RoleEmit.roleMapper(self, write.mapper()))
                     .append(".materialize($sppRole).get(").append(str(performer.getName())).append("));\n");
             writeRow(j, "            ", self, new Write(performer.getName(), write.operation(), write.keys(), Map.of()), performer, "$sppOwned",
-                    "$sppRepo", null, false, null, null);
+                    "$sppRepo", null, false, null, null, null);
             j.append("        }\n");
         }
         return j.toString();

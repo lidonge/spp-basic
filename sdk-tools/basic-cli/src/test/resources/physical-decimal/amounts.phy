@@ -1,0 +1,7 @@
+domain amounts;
+phy { environment testing {
+    numeric {
+        override Amounts.amount with decimal(8,5);
+        override Amounts.quotient with decimal(8,5);
+    }
+} }

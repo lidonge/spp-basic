@@ -6,11 +6,14 @@ import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.ScopeItem;
 import com.servpp.lang.models.app.SppExtendField;
 import com.servpp.lang.models.app.StringCollation;
+import com.servpp.lang.models.app.expr.ArrayExpression;
+import com.servpp.lang.models.app.expr.EnumConstruction;
 import com.servpp.lang.models.app.expr.IAssignOperation;
 import com.servpp.lang.models.app.expr.IExpression;
 import com.servpp.lang.models.app.expr.IJavaStatement;
 import com.servpp.lang.models.app.expr.IOperationExpression;
 import com.servpp.lang.models.app.expr.Literal;
+import com.servpp.lang.models.app.expr.ParticipantConstruction;
 import com.servpp.lang.models.app.expr.Reference;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -251,6 +254,16 @@ public final class RoleEmit {
             RoleEmit.collectSourceReferencePaths(self, conditional.getWhenTrue(), paths);
             RoleEmit.collectSourceReferencePaths(self, conditional.getWhenFalse(), paths);
         }
+        if (expression instanceof ArrayExpression array) {
+            RoleEmit.collectSourceReferencePaths(self, array.source, paths);
+            RoleEmit.collectSourceReferencePaths(self, array.condition, paths);
+        }
+        if (expression instanceof EnumConstruction enumeration) {
+            RoleEmit.collectSourceReferencePaths(self, enumeration.getCode(), paths);
+        }
+        if (expression instanceof ParticipantConstruction construction) {
+            construction.getElements().forEach(element -> RoleEmit.collectSourceReferencePaths(self, element, paths));
+        }
     }
 
     public static String metadataExpression(SppService self, IExpression expression) {
@@ -265,6 +278,20 @@ public final class RoleEmit {
         }
         if (expression instanceof com.servpp.lang.models.app.expr.CalculationFunction function) {
             return function.getName() + "(" + function.getArguments().stream().map(self::metadataExpression).collect(Collectors.joining(", ")) + ")";
+        }
+        if (expression instanceof ArrayExpression array) {
+            String source = RoleEmit.metadataExpression(self, array.source);
+            return array.member != null ? source + "." + array.member
+                    : source + "[" + RoleEmit.metadataExpression(self, array.condition) + "]";
+        }
+        if (expression instanceof EnumConstruction enumeration) {
+            return enumeration.getReturnType().getName() + "(" + RoleEmit.metadataExpression(self, enumeration.getCode()) + ")";
+        }
+        if (expression instanceof ParticipantConstruction construction) {
+            String type = construction.getReturnType().getName();
+            return "new " + type + (construction.isCollection()
+                    ? "[] {" + construction.getElements().stream().map(self::metadataExpression).collect(Collectors.joining(", ")) + "}"
+                    : "()");
         }
         if (expression instanceof com.servpp.lang.models.app.expr.ConditionalExpression conditional) {
             return "(" + RoleEmit.metadataExpression(self, conditional.getCondition()) + " ? " + RoleEmit.metadataExpression(self, conditional.getWhenTrue()) + " : " + RoleEmit.metadataExpression(self, conditional.getWhenFalse()) + ")";

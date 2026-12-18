@@ -1,0 +1,11 @@
+domain amounts;
+Contract Amounts {
+    decimal(9,6) input;
+    decimal amount;
+    decimal quotient;
+}
+atomic calculate calculateAmounts(Amounts) {
+    amounts.amount = amounts.input;
+    amounts.quotient = amounts.input / 2;
+}
+readonly Scenario measure = calculateAmounts;

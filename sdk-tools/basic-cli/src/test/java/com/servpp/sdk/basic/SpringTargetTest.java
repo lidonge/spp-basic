@@ -1211,6 +1211,18 @@ public class SpringTargetTest {
 
     static void verifyProject(Path project) throws Exception { new SpringTargetTest().verify(project); }
 
+    @Test public void calculationsUseTheTargetPhysicalDecimal() throws Exception {
+        var source = Path.of("src/test/resources/physical-decimal").toAbsolutePath();
+        var output = temporary.getRoot().toPath().resolve("physical-decimal");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--tests", source.toString(), "--out", output.toString(), "--environment", "testing"});
+        var rules = Files.readString(output.resolve("src/main/java/com/servpp/generated/amounts/BusinessRules.java"))
+                .replaceAll("\\s+", "");
+        assertTrue(rules, rules.contains("setAmount(SppMath.capacity(SppMath.decimal(amounts.getInput()).setScale(5,RoundingMode.DOWN),8))"));
+        assertTrue(rules, rules.contains(".divide(newBigDecimal(\"2\"),5,RoundingMode.DOWN)"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     static void verify(Path project) throws Exception {
         String repository = System.getProperty("maven.repo.local");
         var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify"));

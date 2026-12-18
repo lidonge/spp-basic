@@ -1,0 +1,9 @@
+domain amounts;
+application amountsApp;
+
+test "A physical decimal keeps five fractional digits" scenario measure {
+    request { amounts = { input = 0.049409 } }
+    expect accepted;
+    expect reply.amounts.amount == 0.04940;
+    expect reply.amounts.quotient == 0.02470;
+}

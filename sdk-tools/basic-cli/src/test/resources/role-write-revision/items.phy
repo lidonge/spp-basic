@@ -1,0 +1,17 @@
+domain items;
+phy { environment testing {
+    repository inventory {
+        adapter jdbcObjectRepository;
+        config default = true;
+        config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:role_write_revision";
+        config driverClassName = "org.h2.Driver";
+    }
+    backend localInventory {
+        adapter localJdbc;
+        at inventoryDb;
+        repository inventory;
+        config datasourceUrl = "jdbc:h2:mem:role_write_revision";
+        config driverClassName = "org.h2.Driver";
+    }
+} }
