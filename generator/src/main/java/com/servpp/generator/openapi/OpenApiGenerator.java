@@ -11,6 +11,7 @@ import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.AnnotationDefine;
 import com.servpp.lang.models.app.InterfaceDeclarations;
 import com.servpp.lang.models.app.ApiRejections;
+import com.servpp.lang.models.app.expr.ParticipantFactFlow;
 import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.AppIndex;
 import com.servpp.lang.models.app.AppColumn;
@@ -1362,14 +1363,76 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         String schemaName = sppService.getName() + sppService.getRequestSuffix();
         SppClass cls = getRequestResponseClass(sppService, schemaName, sppFieldList, true);
         schemaName = createRequestResponseSchema(sppService, openAPI, sppFieldList, schemaName, cls, true);
-        {
-            operation.requestBody(new RequestBody().$ref(schemaName));
-            if (openAPI.getComponents() == null)
-                openAPI.components(new Components());
-            openAPI.getComponents().addRequestBodies(schemaName, new RequestBody().content(
-                    new Content().addMediaType("application/json",
-                            new MediaType().schema(new Schema().$ref(schemaName)))).required(true));
+        operation.requestBody(new RequestBody().$ref(schemaName));
+        if (openAPI.getComponents() == null) openAPI.components(new Components());
+        openAPI.getComponents().addRequestBodies(schemaName, new RequestBody().content(
+                new Content().addMediaType("application/json", new MediaType().schema(new Schema<>().$ref(schemaName))))
+                .required(true));
+    }
+
+    /** Apply operation-specific input contracts after the native model generator's input has been written. */
+    public void applyHttpRequestSchemas(SppDomain domain, OpenAPI openAPI) {
+        if (openAPI.getPaths() == null) return;
+        for (var path : openAPI.getPaths().values()) {
+            for (var operation : path.readOperations()) {
+                if (operation.getRequestBody() == null) continue;
+                var service = domain.getMapsOfClass().values().stream()
+                        .filter(unit -> unit instanceof SppScenario scenario
+                                && scenario.getFuncName().equals(operation.getOperationId()))
+                        .map(SppScenario.class::cast).findFirst().orElse(null);
+                if (service == null) continue;
+                var participants = service.getServiceBody().getSppLocalVarList();
+                if (participants.isEmpty()) continue;
+                String schemaName = service.getName() + service.getRequestSuffix();
+                var cls = getRequestResponseClass(service, schemaName, participants, true);
+                var inputs = ParticipantFactFlow.requestInputs(service);
+                var request = new Schema<>().type("object");
+                for (var field : cls.getSppFieldList()) createSchemaField(field, request);
+                request.setRequired(null);
+                var wireNames = new java.util.LinkedHashMap<String, SppLocalVar>();
+                for (var participant : participants) wireNames.put(participant.getParticipantWireName(), participant);
+                for (var field : cls.getSppFieldList()) {
+                    String name = field.getName();
+                    var participant = wireNames.get(name);
+                    String pathToField = participant == null ? "" : participant.getName();
+                    if (field.getType() instanceof SppClass model && model.getType() != null) {
+                        var property = request.getProperties().get(name);
+                        var projection = requestParticipant(model, pathToField, participant == null ? Set.of() : inputs,
+                                new java.util.HashSet<>());
+                        if (property instanceof ArraySchema array) array.setItems(projection);
+                        else request.addProperty(name, projection);
+                        if (participant != null && (projection.getRequired() != null || inputs.contains(pathToField)))
+                            request.addRequiredItem(name);
+                    } else if (participant != null && ParticipantFactFlow.requires(inputs, pathToField)) {
+                        request.addRequiredItem(name);
+                    }
+                }
+                openAPI.getComponents().getRequestBodies().get(schemaName).getContent()
+                        .get("application/json").setSchema(request);
+            }
         }
+    }
+
+    private Schema<?> requestParticipant(SppClass model, String path, Set<String> inputs, Set<SppClass> ancestors) {
+        if (!ancestors.add(model)) return new Schema<>().$ref("#/components/schemas/" + model.getName());
+        var projection = new Schema<>().type("object").description(model.getDocumentation());
+        for (var field : model.getSppFieldList()) {
+            if (field.isSyntheticRolePerformer()) continue;
+            createSchemaField(field, projection);
+            if (field.getType() instanceof SppClass nested && nested.getType() != null) {
+                var child = requestParticipant(nested, path + "." + field.getName(), inputs, ancestors);
+                if (projection.getProperties().get(field.getName()) instanceof ArraySchema array) array.setItems(child);
+                else projection.addProperty(field.getName(), child.description(field.apiDescription()));
+            }
+        }
+        projection.setRequired(null);
+        for (var field : model.getSppFieldList()) {
+            if (!field.isSyntheticRolePerformer()
+                    && ParticipantFactFlow.requires(inputs, path + "." + field.getName(), field))
+                projection.addRequiredItem(field.getName());
+        }
+        ancestors.remove(model);
+        return projection;
     }
 
     private void addResponsesBody(OpenAPI openAPI, SppService sppService, Operation operation) {

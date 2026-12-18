@@ -46,12 +46,21 @@ Entity Account { String code; String owner; quantum long cash; quantum long hold
 Role Origin short origin;   Role Dest short dest;
 take Account as Origin;     take Account as Dest;
 Contract Transfer short transfer { long amount; }
-quantum update move(Origin, Dest, Transfer) {
-    origin.cash -> dest.cash : transfer.amount;
-    dest.hold -> origin.hold : transfer.amount;      // one debit, many credits = several transfers
+Role TransferPlan short plan { long sweepAmount; }
+atomic calculate planSweep(Dest, TransferPlan) {
+    plan.sweepAmount = dest.cash;
 }
-Scenario transferCash(Origin, Dest, Transfer) {
-    transaction { move bounds { origin.cash: [0, null]; dest.hold: [0, null]; }; }
+quantum update move(Origin, Dest, Transfer, TransferPlan) {
+    origin.cash -> dest.cash : transfer.amount;
+    dest.cash -> origin.hold : plan.sweepAmount;
+}
+Scenario transferCash(Origin, Dest, Transfer, TransferPlan) {
+    findDest;
+    identify(dest);
+    planSweep;
+    transaction {
+        move bounds { origin.cash: [0, null]; dest.cash: [0, null]; };
+    }
 }
 ```
 ```app
@@ -61,7 +70,7 @@ tables entities { table ACCOUNT(Account) { primarykey(Account.code); index byOwn
 // Indexes are exactly the declared ones (no per-column index is derived from a composite one); declare what a query needs.
 // Table keys also: concurrency: snapshot;  readCache: invocation|caffeine|valkey;  storage: fillfactor=70, autovacuum_vacuum_threshold=200;  (storage = PostgreSQL table parameters, whitelisted; PHY quantumStore: config valueTableStorage/journalTableStorage = "name=value,...")
 transactions { default at resource ledgerResource; }
-scope { local { repository account where (code == account.code) using records findAccount; } }
+scope { local { transferCash; } }
 play Origin by ledger.Account { code = code; cash = cash; hold = hold; }    // role played by an entity (here, or provider.Entity)
 play Dest by ledger.Account { code = code; cash = cash; hold = hold; }
 ```
@@ -174,8 +183,8 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - A native top-level `check(...)` in a quantum update can use a local threshold computed in the body. It sees the final balances before booking.
 - Multi-leg = several transfers, one per line (see the domain above). There is no multi-leg syntax.
 - **A quantum update holds only transfers, the control flow that selects them (for-each, if, switch, break, continue, picks), block-local variables and `new` rows that are transfer endpoints** (A-534). Writing a request/report/entity fact, appending a line, a `new` row no transfer reaches or a call there is `QUANTUM_UPDATE_STATEMENT`: compute those facts in a calculate before the transaction or after the update. (A migration warning until the corpus is migrated, with legacy running reads for such a body; `-Dspp.rule.QUANTUM_UPDATE_STATEMENT=error` makes it an error.)
-- **Compute the amount before the transaction (A-536).** An amount that reads a position the same update transfers (`a.hold -> a.cash : a.hold`) is compile error `QUANTUM_AMOUNT_READS_POSITION` (A-546; follows block-local variables and if/loop conditions too; no push-group exception; migration flag `-Dspp.rule.QUANTUM_AMOUNT_READS_POSITION=warning`): compute it from facts or in a calculate before `transaction { }`. Why: `a->b : a/2; a->c : a/2;` is ambiguous (snapshot gives c half of the original, sequential gives a quarter), so S++ rejects it; compute `toB`/`toC` before `transaction {`. Rule of thumb: inside a quantum update, amounts are parameters or precomputed results only. In an APP push group the calculate is a group member scheduled before the update (`schedule matchBooks(..) after recordBuy; schedule settleBooks(..) after matchBooks;`), so it computes inside QService.
-- **One update is one command; every read sees the positions as they were when it started.** This holds for conditions and block-local initialisers too; only block-local variables read their running value. A quantum amount that reads a quantum field (`dest.cash -> origin.hold : dest.cash`) reads the value the position held when the update began, whatever the statement order: an earlier transfer of the same update does not change what a later one reads (by design, so the whole update nets as one atomic group and bounds are checked once on the net result; the store evaluates it in its locked step). To act on the result of a transfer, read it after the update, in the scenario or a later update. A `check(expr)` constraint in a quantum update reads the value after its transfers (running), like block-local variables.
+- **Compute the amount before the transaction (A-536).** In the ledger example, `planSweep` reads the destination balance and writes `plan.sweepAmount` before settlement. Reading a position the same update transfers to derive an amount or select a leg triggers compile error `QUANTUM_AMOUNT_READS_POSITION` (A-546). The rule follows block-local variables and applies inside APP push groups. The migration flag is `-Dspp.rule.QUANTUM_AMOUNT_READS_POSITION=warning`.
+- **One update is one command.** Permitted position reads in amounts, guards and local initialisers see the opening value (A-534). Block-local variables keep their current values. The legs net as one group, and bounds apply to the net result. A top-level `check(expr)` evaluates the result after staging the legs. A subsequent scenario step can read the settled balance.
 - Every debited position needs a call-site bound: `bounds { origin.cash: [0, null]; }` (`[null, null]` = unlimited), else `SPP_QUANTUM_BOUND_REQUIRED`. This also covers a source reached through a pick (`Slot s = slots[code == k].one; s.pieces -> ...`, bound `slots.pieces`) or a longer graph path (`desk.slot.pieces`, `asks.receive.balance`): the bound names that path, is enforced on the position it reaches (overdraft = `QUANTUM_BOUND_REJECTED`, nothing moves).
 - Native played roles can alias a stored position. Their deltas net against one opening value. A skipped transfer does not require its missing scalar player. Targets (native, Spring, TypeScript) do the same for a skipped branch: only a transfer that executes needs its players identified (TypeScript identifies a leg only under the guards of the transfers that use it). `take Account as View { mapsame; }` copies the current value of a quantum fact to a plain Role fact of the same name and type (never the reverse: `held = account;` through a take that would map a quantum source fact onto a quantum Role fact is a compile error, because a quantum fact of a Role is a position of its own player, not a value; leave it out of the take or map it to a plain Role fact). Composite-key players work on every target, TypeScript included (lookup, lock, settlement legs).
 - One position reached by several paths in a call: every declared interval applies, the highest lower and lowest upper bound win, whatever the declaration order.
@@ -191,7 +200,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
   quantum update with the arrows flipped: `quantum update payBack(Origin, Dest, Transfer) { dest.cash -> origin.cash : transfer.amount; }`.
   The JDBC journal stores the limits of each settlement and an automatic reversal is checked against them; an older journal row without limits is refused with `ORIGINAL_BOUNDS_MISSING`. Upgrade a PostgreSQL journal first: `docs/quantum-journal-postgresql-upgrade.md`.
 - **OpenAPI tags (APP)** group operations by domain. Use `@parameter(tag="Payments") { payInvoice; }` to override the group in Spring, Nest and native OpenAPI. The optional `tag` key can accompany `method` and `path`.
-- **Spring (`spring-mybatis`) and TypeScript (`ts-nest`) targets** lower only `->`, `if`, `each`, `pick`, blocks and top-level `check(...)` inside a quantum update, with the same A-534 reads as the native target: every amount and condition reads the balance held when the update started (the rows are locked and hydrated once, transfers only stage), each update of a transaction is its own command (own snapshot, own bounds on its own net result), and `check` reads the balances after the update's transfers (`QUANTUM_CONSTRAINT_REJECTED`) before the bounds are checked. An amount that reads a balance inside a collection loop is a build error on Spring (TypeScript lowers it). Assigning facts, creating participants or appending to collections there (exchange-core style matcher) is a build error naming the statement; use the native target. Composite foreign keys, composite-key transfer legs and several repositories on one datasource work (`docs/design/emit-typescript-nest.md`).
+- **Spring (`spring-mybatis`) and TypeScript (`ts-nest`) targets** lower transfers, `if`, `each`, `pick`, blocks and top-level `check(...)` inside a quantum update. Both enforce A-546 and use A-534 opening values for supported balance reads. Each update has its own net bounds. A failed post-transfer `check` produces `QUANTUM_CONSTRAINT_REJECTED`. Spring also rejects a balance-dependent amount inside a collection loop. Move calculations and ordinary fact writes to scenario steps outside the update. Composite foreign keys, composite-key transfer legs and several repositories on one datasource work (`docs/design/emit-typescript-nest.md`).
 
 ## 5b. Native tests (`.spptest`)
 
@@ -255,9 +264,9 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 
 An explicit `persist entry insert keys (no) number(entry.no, "EV") createEntry;` assigns missing numbers before key validation. A played integral quantum balance can use a composite player key. Map each key column. See [Spring generation](design/emit-spring-mybatis.md).
 
-### Native optimistic writes
+### Optimistic retries (A-556)
 
-APP `@optimisticRetry(retries="3") { }` sets the retries after a rolled-back serial read/compute/write conflict (three by default, zero disables replay). Map exhaustion with `@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }`. Native and Spring replay; TS Nest refuses a positive budget. See [query and persist](app-query-and-persist.md) for scope and target support.
+Native and Spring MyBatis replay an eligible serial step after its transaction rolls back with `PERSISTENCE_VERSION_CONFLICT`. Each attempt rereads the rows, recomputes the plan and runs the transaction again. APP `@optimisticRetry(retries="3") { }` sets the retry budget after the initial attempt (three by default, zero disables replay). Map the technical error on exhaustion with `@rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }`. TypeScript Nest makes one attempt and rejects an explicit positive budget. See [query and persist](app-query-and-persist.md#optimistic-conflicts-in-serial-steps-a-556) for transaction scope and versioned writes.
 
 ### Named test replies (native)
 

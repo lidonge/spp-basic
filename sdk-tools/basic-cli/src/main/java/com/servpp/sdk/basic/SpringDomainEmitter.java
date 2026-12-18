@@ -630,7 +630,7 @@ final class SpringDomainEmitter {
                 };
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
-            line(java, 1, schema(field));
+            line(java, 1, schema(field, !field.isNullableNumeric() && !field.isSystemResult()));
             line(java, 1, "private " + entry.getValue() + " " + property + initial + ";");
         }
         var table = tables.get(model.getName());
@@ -5011,10 +5011,10 @@ final class SpringDomainEmitter {
         String prefix = upper(scenarioName);
         String requestType = prefix + "Request";
         String replyType = prefix + "Response";
-        if (!queryParameters && !input.isEmpty()) emitRequest(java, requestType, input);
+        if (!queryParameters && !input.isEmpty()) emitResourceRecord(java, requestType, input, endpoint.requiredInputs());
         if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
         else {
-            emitRecord(java, replyType, response);
+            emitResourceRecord(java, replyType, response, null);
             emitOperation(java, scenario, createsRoot && method.equals("POST") ? 201 : 200, false);
         }
         String mapping = switch (method) {
@@ -5058,7 +5058,15 @@ final class SpringDomainEmitter {
                 callArguments.add(local);
             } else {
                 var fact = input.stream().filter(field -> field.participant() == participant).findFirst().orElse(null);
-                callArguments.add(fact == null ? "null" : queryParameters ? "$" + fact.name() : "body." + participant.getParticipantWireName() + "()");
+                if (fact == null) callArguments.add("null");
+                else if (queryParameters) callArguments.add("$" + fact.name());
+                else {
+                    String value = "body." + participant.getParticipantWireName() + "()";
+                    if (participant.getType() instanceof SppClass model && model.getType() != null)
+                        value = "json.convertValue(" + value + ", new com.fasterxml.jackson.core.type.TypeReference<"
+                                + fact.type() + ">() {})";
+                    callArguments.add(value);
+                }
             }
         }
         String arguments = String.join(", ", callArguments);
@@ -5082,10 +5090,19 @@ final class SpringDomainEmitter {
                 line(java, 2, "}");
             }
         }
-        line(java, 2, "return new " + replyType + "(" + response.stream().map(fact -> {
-            String value = "result." + fact.participant().getParticipantWireName() + "()";
-            return fact.field() == null ? value : getter(value, fact.field().getName());
-        }).collect(Collectors.joining(", ")) + ");");
+        var replyArguments = new ArrayList<String>();
+        for (var group : ResourceRoutes.byParticipant(response).entrySet()) {
+            String role = group.getKey().getParticipantWireName();
+            String value = "result." + role + "()";
+            var facts = group.getValue();
+            if (facts.getFirst().field() != null) {
+                value = "new " + replyType + upper(role) + "(" + facts.stream()
+                        .map(fact -> getter("result." + role + "()", fact.field().getName()))
+                        .collect(Collectors.joining(", ")) + ")";
+            }
+            replyArguments.add(value);
+        }
+        line(java, 2, "return new " + replyType + "(" + String.join(", ", replyArguments) + ");");
         line(java, 1, "}");
     }
 
@@ -5149,44 +5166,63 @@ final class SpringDomainEmitter {
                 + (text == null ? "" : ", description = " + quote(text)) + ")");
     }
 
-    private static String schema(SppField field) {
+    private static String schema(SppField field, boolean required) {
         String annotation = "io.swagger.v3.oas.annotations.media.Schema";
         String text = field == null ? null : field.apiDescription();
-        boolean required = field == null || !field.isNullableNumeric() && !field.isSystemResult();
         return "@" + annotation + "(requiredMode = " + annotation + ".RequiredMode."
                 + (required ? "REQUIRED" : "NOT_REQUIRED") + (text == null ? "" : ", description = " + quote(text)) + ") ";
     }
 
-    // A role can expose a subset of its model. Bind only those fields, including when two
-    // participants use the same model with different path keys or server-assigned facts.
-    private static void emitRequest(StringBuilder java, String name, List<RestFact> input) throws CompilationException {
+    // Emit context-specific record shapes so the same model can have different required facts per route.
+    private static void emitResourceRecord(StringBuilder java, String name, List<RestFact> projection,
+                                           Set<String> requiredInputs) throws CompilationException {
+        boolean request = requiredInputs != null;
         var components = new ArrayList<String>();
-        for (var group : requestGroups(input).entrySet()) {
+        for (var group : ResourceRoutes.byParticipant(projection).entrySet()) {
             String role = identifier(group.getKey().getParticipantWireName());
             var facts = group.getValue();
             String type = facts.getFirst().type();
             if (facts.getFirst().field() != null) {
                 type = name + upper(role);
                 var members = new ArrayList<String>();
-                for (var fact : facts) members.add(schema(fact.field()) + fact.type() + " " + identifier(fact.field().getName()));
+                for (var fact : facts) {
+                    var field = fact.field();
+                    String memberType = request ? requestType(java, type + upper(field.getName()), field,
+                            fact.sourcePath(), requiredInputs, new HashSet<>()) : fact.type();
+                    members.add(schema(field, request ? fact.required() : !field.isNullableNumeric())
+                            + memberType + " " + identifier(field.getName()));
+                }
                 line(java, 1, "public record " + type + "(" + String.join(", ", members) + ") {}");
+            } else if (request) {
+                type = requestType(java, name + upper(role), group.getKey(),
+                        facts.getFirst().sourcePath(), requiredInputs, new HashSet<>());
             }
-            components.add(schema(null) + type + " " + role);
+            components.add(schema(null, !request || facts.stream().anyMatch(RestFact::required)) + type + " " + role);
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
     }
 
-    private static Map<SppParameter, List<RestFact>> requestGroups(List<RestFact> input) {
-        return input.stream().collect(Collectors.groupingBy(RestFact::participant, LinkedHashMap::new, Collectors.toList()));
+    private static String requestType(StringBuilder java, String name, SppParameter parameter, String path,
+                                      Set<String> inputs, Set<SppClass> ancestors) throws CompilationException {
+        if (!(parameter.getType() instanceof SppClass model) || model.getType() == null || !ancestors.add(model))
+            return qualifiedType(parameter);
+        var members = new ArrayList<String>();
+        for (var field : model.getSppFieldList()) {
+            if (field.isSyntheticRolePerformer()) continue;
+            String memberPath = path + "." + field.getName();
+            String type = requestType(java, name + upper(field.getName()), field, memberPath, inputs, ancestors);
+            String wireName = field.getName();
+            String property = javaName(wireName);
+            boolean renamed = !wireName.equals(property) || Set.of("clone", "finalize", "getClass", "hashCode",
+                    "notify", "notifyAll", "toString", "wait").contains(property);
+            String jsonName = renamed ? "@com.fasterxml.jackson.annotation.JsonProperty(" + quote(wireName) + ") " : "";
+            members.add(schema(field, ParticipantFactFlow.requires(inputs, memberPath, field))
+                    + jsonName + type + " " + (renamed ? "$request_" + wireName : property));
+        }
+        line(java, 1, "public record " + name + "(" + String.join(", ", members) + ") {}");
+        ancestors.remove(model);
+        return parameter.isParticipantCollection() ? "java.util.List<" + name + ">" : name + parameter.getArrayString();
     }
-
-    private static void emitRecord(StringBuilder java, String name, List<RestFact> facts) throws CompilationException {
-        var components = new ArrayList<String>();
-        for (var field : facts) components.add(schema(field.field()) + field.type() + " " + field.name());
-        line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
-    }
-
-
 
     private static String appendHeader(String parameters) {
         return parameters.isEmpty() ? "header" : parameters + ", header";

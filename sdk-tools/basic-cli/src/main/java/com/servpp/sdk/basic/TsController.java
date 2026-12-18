@@ -145,10 +145,22 @@ final class TsController {
             emitReply(ts, scenario, declaration.response(), formats);
         } else {
             ts.append("    return {\n");
-            for (var fact : endpoint.response()) {
-                String value = "result[" + quote(fact.participant().getParticipantWireName()) + "]";
-                if (fact.field() != null) value += "." + fact.field().getName();
-                ts.append("      ").append(fact.name()).append(": wireFact(").append(value).append("),\n");
+            for (var group : ResourceRoutes.byParticipant(endpoint.response()).entrySet()) {
+                String role = quote(group.getKey().getParticipantWireName());
+                String value = "result[" + role + "]";
+                var facts = group.getValue();
+                ts.append("      ").append(role).append(": ");
+                if (facts.getFirst().field() == null) {
+                    ts.append("wireFact(").append(value).append("),\n");
+                    continue;
+                }
+                ts.append("{\n");
+                for (var fact : facts) {
+                    String field = quote(fact.field().getName());
+                    ts.append("        ").append(field).append(": wireFact(")
+                            .append(value).append("[").append(field).append("]),\n");
+                }
+                ts.append("      },\n");
             }
             ts.append("    };\n");
         }

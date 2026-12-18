@@ -20,6 +20,8 @@ public class SppDomain {
     private java.nio.file.Path sourceRoot;
     private final Map<Object, SppSourcePosition> sourcePositions = new java.util.IdentityHashMap<>();
 
+    public java.nio.file.Path getSourceRoot() { return sourceRoot; }
+
     public void setSourceRoot(java.nio.file.Path root) {
         sourceRoot = root.toAbsolutePath().normalize();
     }
