@@ -20,14 +20,14 @@ public class ConcurrentSettleTsTargetTest {
         String service = Files.readString(output.resolve("src/service.ts"));
         assertTrue(service, service.contains("await optimisticStep(this.db, 3,"));
         assertTrue(service, service.contains("checkpointParticipants([counter, tick, event])"));
-        runPostgres(output, false);
+        runPostgres(output, "concurrent-settle.test.ts", false);
     }
 
     @Test public void zeroBudgetAttemptsTheStepOnce() throws Exception {
         Path output = build(true);
         String service = Files.readString(output.resolve("src/service.ts"));
         assertFalse(service, service.contains("optimisticStep"));
-        runPostgres(output, true);
+        runPostgres(output, "concurrent-settle.test.ts", true);
     }
 
     private Path build(boolean zeroBudget) throws Exception {
@@ -53,12 +53,12 @@ public class ConcurrentSettleTsTargetTest {
         return output;
     }
 
-    private static void runPostgres(Path output, boolean zeroBudget) throws Exception {
+    static void runPostgres(Path output, String suite, boolean zeroBudget) throws Exception {
         String database = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (database == null) return;
         Path log = output.resolve("run.log");
         for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"),
-                List.of("npm", "run", "build"), List.of("npm", "test", "--", "concurrent-settle.test.ts"))) {
+                List.of("npm", "run", "build"), List.of("npm", "test", "--", suite))) {
             var builder = new ProcessBuilder(command).directory(output.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             builder.environment().put("DATABASE_URL", database);

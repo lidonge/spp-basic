@@ -15,6 +15,13 @@ export class Rejection extends Error {
   }
 }
 
+/** Produced by Settlement when the net movement would cross a bound. */
+export class QuantumBoundRejection extends Rejection {
+  constructor(details: FailureDetails) {
+    super("QUANTUM_BOUND_REJECTED", details);
+  }
+}
+
 @Catch(Rejection)
 export class ProblemFilter implements ExceptionFilter {
   constructor(
