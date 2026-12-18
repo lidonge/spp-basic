@@ -1,0 +1,2 @@
+domain balances;
+Entity Purse { String label; String slot; quantum long available; quantum long reserved; }

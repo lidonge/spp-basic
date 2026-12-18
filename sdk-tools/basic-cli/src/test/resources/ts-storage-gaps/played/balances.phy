@@ -1,0 +1,27 @@
+domain balances;
+phy {
+    repository storage {
+        adapter jdbcObjectRepository;
+        config default = true;
+        config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:booking";
+        config driverClassName = "org.h2.Driver";
+        config table = "records";
+    }
+    backend database {
+        adapter localJdbc;
+        at records;
+        repository storage;
+        quantumStore totals;
+        config datasourceUrl = "jdbc:h2:mem:booking";
+        config driverClassName = "org.h2.Driver";
+    }
+    quantumStore totals {
+        adapter jdbcQuantum;
+        config datasourceUrl = "jdbc:h2:mem:booking";
+        config driverClassName = "org.h2.Driver";
+        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+        config journalTable = "journal";
+        config valueTable = "totals";
+    }
+}

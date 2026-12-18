@@ -1,0 +1,18 @@
+domain walletdemo;
+application walletDemo;
+test "false and true select distinct positions of the same wallet code" scenario postTopUp {
+    given Funding "F" { cash = 20 }
+    given Wallet "spp-composite:Vw.ZmFsc2U" { trial = false; balance = 3 }
+    given Wallet "spp-composite:Vw.dHJ1ZQ" { trial = true; balance = 6 }
+    request { funding = { code = "F" }; wallet = { code = "W"; trial = false };
+              topUp = { receiptCode = "R1"; amount = 4 } }
+    expect accepted;
+    expect Wallet "spp-composite:Vw.ZmFsc2U".balance == 7;
+    expect Wallet "spp-composite:Vw.dHJ1ZQ".balance == 6;
+    expect transfer Funding "F".cash -> Wallet "spp-composite:Vw.ZmFsc2U".balance : 4;
+    request { funding = { code = "F" }; wallet = { code = "W"; trial = true };
+              topUp = { receiptCode = "R2"; amount = 2 } }
+    expect accepted;
+    expect Wallet "spp-composite:Vw.ZmFsc2U".balance == 7;
+    expect Wallet "spp-composite:Vw.dHJ1ZQ".balance == 8;
+}

@@ -2,6 +2,8 @@ package com.servpp.lang.models;
 
 import com.servpp.lang.general.IConstance.ServiceType;
 import com.servpp.lang.general.NameUtil;
+import com.servpp.lang.lint.CompilerDiagnostics;
+import com.servpp.lang.lint.RepairDiagnostic;
 import com.servpp.lang.models.app.NumericBinding;
 import com.servpp.lang.models.app.expr.NumericJavaRenderer;
 import java.math.BigDecimal;
@@ -22,7 +24,7 @@ final class ReadKeyBindings {
 
     private ReadKeyBindings() { }
 
-    static void bind(SppDomain domain, SppService owner, SppServiceCall call, List<String> errors) {
+    static void bind(SppDomain domain, SppService owner, SppServiceCall call, List<String> errors, boolean deployment) {
         call.getBoundReadKeys().clear();
         call.getUniquePredicatePaths().clear();
         var service = call.getCallee();
@@ -45,6 +47,15 @@ final class ReadKeyBindings {
                 if (member == null) errors.add(label + ": else requires a scalar enum member");
                 else call.setUniqueCodeJava(com.servpp.lang.models.app.expr.EnumValue.javaLiteral(member.getWireValue()));
             }
+        }
+        if (!deployment) {
+            var source = domain.sourceOf(owner);
+            var location = source == null ? new RepairDiagnostic.Location("", 0, 0)
+                    : new RepairDiagnostic.Location(source.file(), source.line(), source.column());
+            String message = label + ": APP key validation is deferred to check --stage full or build.";
+            if (CompilerDiagnostics.observed()) CompilerDiagnostics.info("SPP_READ_KEYS_DEFERRED", location, message);
+            else new org.apache.maven.plugin.logging.SystemStreamLog().info("[SPP_READ_KEYS_DEFERRED] " + message);
+            return;
         }
         var formals = service.getServiceBody().getSppLocalVarList();
         if (formals.size() != call.getSppParameterList().size()) return;
