@@ -1,0 +1,119 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { Kysely, PostgresDialect, sql, type KyselyPlugin } from "kysely";
+import { Pool } from "pg";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { readCounter, readEvent, readPick, readSlot, readTick } from "./src/model";
+import type { Database } from "./src/repository";
+import { Service } from "./src/service";
+
+const schema = "retry_" + randomUUID().replaceAll("-", "");
+const database = process.env.DATABASE_URL;
+const disabled = process.env.SPP_RETRY_DISABLED === "true";
+const admin = new Pool({ connectionString: database });
+const db = new Kysely<Database>({
+  dialect: new PostgresDialect({
+    pool: new Pool({ connectionString: database, options: "-c search_path=" + schema }),
+  }),
+});
+const service = new Service(db);
+
+beforeAll(async () => {
+  await admin.query("CREATE SCHEMA " + schema);
+  await sql.raw(await readFile("schema.sql", "utf8")).execute(db);
+});
+
+afterAll(async () => {
+  await db.destroy();
+  await admin.query("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+  await admin.end();
+});
+
+function interfere(code: string, commits = 1, versionIncrement = 1) {
+  const pending = new Set<object>();
+  let reads = 0;
+  const plugin: KyselyPlugin = {
+    transformQuery({ node, queryId }) {
+      if (node.kind === "SelectQueryNode" &&
+          node.from?.froms.some((table) => table.kind === "TableNode" && table.table.identifier.name === "COUNTER"))
+        pending.add(queryId);
+      return node;
+    },
+    async transformResult({ queryId, result }) {
+      if (pending.delete(queryId) && ++reads <= commits) {
+        // Commit a competing write after the SELECT result, before the scenario sees it.
+        await sql`UPDATE "COUNTER" SET "HITS" = "HITS" + 100, "VERSION" = "VERSION" + ${versionIncrement},
+            spp_version = spp_version + 1 WHERE "CODE" = ${code}`.execute(db);
+      }
+      return result;
+    },
+  };
+  return { executor: db.withPlugin(plugin), reads: () => reads };
+}
+
+async function open(code: string) {
+  await service.open(readCounter({ code, open: true, hits: 0, version: 1 }), readTick({}));
+}
+
+async function counterState(code: string) {
+  return db.selectFrom("COUNTER").select(["HITS", "VERSION"]).where("CODE", "=", code).executeTakeFirstOrThrow();
+}
+
+test("replays the step after a competing commit, including the earlier event write", async () => {
+  const code = "event";
+  await open(code);
+  await service.raise(readEvent({ id: code, state: "NEW", version: 1 }), readTick({}));
+  const interference = interfere(code);
+  const counter = readCounter({ code });
+  const event = readEvent({ id: code });
+  const result = new Service(interference.executor).settleEvent(counter, readTick({ code, amount: 1 }), event);
+  if (disabled) await expect(result).rejects.toMatchObject({ code: "PERSISTENCE_VERSION_CONFLICT" });
+  else {
+    const reply = await result;
+    expect(reply.counter.hits.toString()).toBe("101");
+    expect(reply.event.version.toString()).toBe("2");
+  }
+  expect(interference.reads()).toBe(disabled ? 1 : 2);
+  expect(await counterState(code)).toEqual({ HITS: disabled ? "100" : "101", VERSION: disabled ? "2" : "3" });
+  expect(await db.selectFrom("EVENT").select(["STATE", "VERSION"]).where("ID", "=", code).executeTakeFirstOrThrow())
+    .toEqual(disabled ? { STATE: "NEW", VERSION: "1" } : { STATE: "HELD", VERSION: "2" });
+});
+
+test("the budget bounds how many competing commits a step can replay", async () => {
+  const code = "exhaustion";
+  await open(code);
+  const interference = interfere(code, 5, 0);
+  const result = new Service(interference.executor).settleKeyed(readCounter({ code }), readTick({ code, amount: 1 }));
+  await expect(result).rejects.toMatchObject({ code: "PERSISTENCE_VERSION_CONFLICT" });
+  const attempts = disabled ? 1 : 4;
+  expect(interference.reads()).toBe(attempts);
+  expect(await counterState(code)).toEqual({ HITS: String(100 * attempts), VERSION: "1" });
+});
+
+test.skipIf(disabled)("a caller's active transaction owns the rollback", async () => {
+  const code = "caller";
+  await open(code);
+  const interference = interfere(code);
+  await expect(interference.executor.transaction().execute((trx) =>
+    new Service(trx).settleKeyed(readCounter({ code }), readTick({ code, amount: 1 })),
+  )).rejects.toMatchObject({ code: "PERSISTENCE_VERSION_CONFLICT" });
+  expect(interference.reads()).toBe(1);
+  expect(await counterState(code)).toEqual({ HITS: "100", VERSION: "2" });
+});
+
+test("reads and versioned writes inside a transaction support composite keys and collections", async () => {
+  const codes = ["batch-a", "batch-b"];
+  for (const code of codes) await open(code);
+  const counters = codes.map((code) => readCounter({ code }));
+  await service.settleBatchInside(counters, readTick({ amount: 1 }));
+  for (const code of codes) expect(await counterState(code)).toEqual({ HITS: "1", VERSION: "2" });
+  await service.settleInside(readCounter({ code: codes[0] }), readTick({ amount: 1 }));
+  expect(await counterState(codes[0])).toEqual({ HITS: "2", VERSION: "3" });
+
+  const code = "composite";
+  await service.openSlot(readSlot({ code, open: true, hits: 0, version: 1 }), readPick({}));
+  await service.settleSlot(readSlot({}), readPick({ code, amount: 1 }));
+  await service.settleSlotKeyed(readSlot({ code, open: true }), readPick({ code, amount: 1 }));
+  expect(await db.selectFrom("SLOT").select(["HITS", "VERSION"]).where("CODE", "=", code).executeTakeFirstOrThrow())
+    .toEqual({ HITS: "2", VERSION: "3" });
+});

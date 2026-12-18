@@ -254,6 +254,7 @@ final class TsNestEmitter {
         if (TsRequests.needed(domain)) copy("src/requests.ts");
         if (TsTrace.enabled(domain)) copy("src/trace.ts");
         if (scenarios.all().stream().anyMatch(SppScenario::isUsesSystemResult)) copy("src/outcome.ts");
+        if (service.contains("await optimisticStep(")) copy("src/retry.ts");
         write("src/model.ts", models(domain));
         repository.emit(this);
         if (repository.hasQuantum() || service.contains("new Settlement(")) copy("src/settlement.ts");
@@ -267,9 +268,7 @@ final class TsNestEmitter {
 
     private static void validate(SppDomain domain, TargetEmitExtension extension) throws CompilationException {
         boolean distributed = extension != null;
-        if (com.servpp.lang.models.app.InterfaceDeclarations.hasOptimisticRetry(domain)
-                && com.servpp.lang.models.app.InterfaceDeclarations.optimisticRetries(domain) > 0)
-            throw unsupported("APP @optimisticRetry (serial step replay)");
+        InterfaceDeclarations.optimisticRetries(domain);
         var rules = domain.getRuleBlock();
         var deployment = rules.getDeploymentTransactionMode();
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()

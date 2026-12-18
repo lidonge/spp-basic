@@ -208,7 +208,7 @@ final class TsQueries {
                 import * as model from './model';
                 import { Rejection } from './problem';
                 import { canonicalBlank, decodeStoredText, encodeStoredText } from './text';
-                import { confirmIdentity, isIdentified, readStoredJson, writeStoredJson } from './wire';
+                import { confirmIdentity, isIdentified, readStoredJson, rememberStorageRevision, writeStoredJson } from './wire';
                 import * as repository from './repository';
                 import type { Database } from './repository';
 
@@ -296,21 +296,25 @@ final class TsQueries {
                 + " ? sql<boolean>`false` : sql<boolean>`(" + String.join(", ", tupleColumns)
                 + ") " + operator(tupleOp) + " (" + String.join(", ", tupleValues) + ")`)");
         table.keys().forEach(key -> order.putIfAbsent(key.name(), "asc"));
+        boolean storedModel = query.result() == table.model();
         ts.append("  const $select = $db.selectFrom(").append(table.name()).append(").selectAll()\n");
+        if (storedModel && !table.hasQuantum()) ts.append("    ").append(repository.selectRevision(table)).append("\n");
         for (var predicate : predicates) ts.append("    ").append(predicate).append("\n");
         order.forEach((column, direction) -> ts.append("    .orderBy(").append(column).append(", '").append(direction).append("')\n"));
         int limit = rule.limit();
         if (!query.collection()) limit = limit > 0 ? Math.min(2, limit) : 2;
         if (limit > 0) ts.append("    .limit(").append(limit).append(")\n");
         ts.append("  ;\n  const $rows = await ($lock ? $select.forUpdate() : $select).execute();\n");
-        boolean storedModel = query.result() == table.model();
         if (query.collection()) {
             ts.append("  const $results = $rows.map(($row) => {\n    const $result = model.read")
                     .append(query.result().getName()).append("({});\n");
         } else {
             ts.append("  if ($rows.length > 1) throw new Rejection('REPOSITORY_SCALAR_QUERY_AMBIGUOUS');\n")
                     .append("  const [$row] = $rows;\n  confirmIdentity(").append(target)
-                    .append(", $row !== undefined);\n  if (!$row) return false;\n");
+                    .append(", $row !== undefined);\n");
+            if (storedModel && !table.hasQuantum())
+                ts.append("  if (!$row) rememberStorageRevision(").append(target).append(", null);\n");
+            ts.append("  if (!$row) return false;\n");
         }
         String result = query.collection() ? "$result" : target;
         String hydrateIndent = query.collection() ? "    " : "  ";
@@ -379,14 +383,16 @@ final class TsQueries {
                     + ", '=', " + key + "))");
         }
         ts.append("    const $select = $db.selectFrom(").append(table.name()).append(").selectAll()\n");
+        if (!table.hasQuantum()) ts.append("      ").append(repository.selectRevision(table)).append("\n");
         for (var predicate : predicates) ts.append("      ").append(predicate).append("\n");
         ts.append("      .limit(2);\n")
                 .append("    const $rows = await ($lock ? $select.forUpdate() : $select).execute();\n")
                 .append("    if ($rows.length > 1) throw new Rejection('REPOSITORY_SCALAR_QUERY_AMBIGUOUS');\n")
                 .append("    const [$row] = $rows;\n")
                 .append("    confirmIdentity($item, $row !== undefined);\n")
-                .append("    if ($row) repository.hydrate").append(query.result().getName()).append("($item, $row);\n")
-                .append("  }\n")
+                .append("    if ($row) repository.hydrate").append(query.result().getName()).append("($item, $row);\n");
+        if (!table.hasQuantum()) ts.append("    else rememberStorageRevision($item, null);\n");
+        ts.append("  }\n")
                 .append("  return ").append(target).append(".length > 0 && ").append(target)
                 .append(".every(($item) => isIdentified($item));\n}\n\n");
     }

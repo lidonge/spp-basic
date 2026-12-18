@@ -17,9 +17,17 @@ import com.servpp.sdk.basic.SpringDomainEmitter.Table;
 final class TsRepository {
     private final SppDomain domain;
     private final Map<String, Table> tables = new LinkedHashMap<>();
+    private final Map<String, Set<String>> versionPaths = new HashMap<>();
 
     TsRepository(SppDomain domain) throws CompilationException {
         this.domain = domain;
+        for (var unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppService service) || service.getScopeItem() == null) continue;
+            for (var version : service.getScopeItem().getPersistenceVersions()) {
+                var field = version.proposed();
+                versionPaths.computeIfAbsent(field.getObjectType(), ignored -> new TreeSet<>()).add(field.getObjectIdPath());
+            }
+        }
         var storage = new SpringDomainEmitter(null, domain, "spp");
         var names = new HashSet<String>();
         for (var app : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
@@ -41,6 +49,10 @@ final class TsRepository {
 
     private boolean versioned(Table table) { return !table.hasQuantum() && !snapshotTables.contains(table.model().getName()); }
     private String revisionExpression(Table table) { return snapshotTables.contains(table.model().getName()) ? "xmin::text" : "spp_version::text"; }
+
+    String selectRevision(Table table) {
+        return table.hasQuantum() ? "" : ".select(sql<string>`" + revisionExpression(table) + "`.as('sppRevision'))";
+    }
 
     String domainName() {
         return domain.getName();
@@ -181,7 +193,7 @@ final class TsRepository {
             var body = new StringBuilder("""
                     import { sql, type Kysely, type Selectable } from 'kysely';
                     import { randomUUID } from 'node:crypto';
-                    import { decimal } from '../decimal';
+                    import { decimal, type Decimal } from '../decimal';
                     import { writeDateColumn } from '../dates';
                     import * as model from '../model';
                     import { Rejection } from '../problem';
@@ -221,6 +233,11 @@ final class TsRepository {
         boolean revision = !table.hasQuantum();
         String revisionKey = revision ? storageKey(table) : null;
         String model = table.model().getName();
+        var versions = table.ordinary().stream()
+                .filter(column -> versionPaths.getOrDefault(model, Set.of()).contains(column.property())).toList();
+        String versionColumns = versions.stream().map(Column::name).collect(Collectors.joining(", "));
+        String revisionFacts = versions.isEmpty() ? "" : ", versions: { " + versions.stream()
+                .map(column -> column.name() + ": row[" + column.name() + "]").collect(Collectors.joining(", ")) + " }";
         String argument = "(db: Kysely<Database>, value: model." + model;
         ts.append("export async function find").append(model).append(argument).append(", lock = false) {\n");
         ts.append("  confirmIdentity(value, false);\n");
@@ -230,20 +247,21 @@ final class TsRepository {
             missingKeys.add("(" + keyValue(table, key, fact("value", key.property())) + ") === null");
         ts.append("  if (").append(String.join(" || ", missingKeys)).append(") return false;\n");
         ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()\n");
-        if (revision) ts.append("    .select(sql<string>`").append(revisionExpression(table)).append("`.as('sppRevision'))\n");
+        if (revision) ts.append("    ").append(selectRevision(table)).append("\n");
         ts.append(where(table)).append(";\n")
                 .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n")
                 .append("  if (!row) return false;\n");
         ts.append("  hydrate").append(model).append("(value, row);\n");
-        if (revision) ts.append("  rememberStorageRevision(value, { key: ").append(revisionKey)
-                .append(", revision: row.sppRevision });\n");
         if (linked) ts.append("  await readPerformers(db, value, row[").append(table.key().name()).append("]);\n");
         ts.append("  confirmIdentity(value, true);\n")
                 .append("  return true;\n}\n\n")
                 .append("export function hydrate").append(model).append("(value: model.").append(model)
-                .append(", row: Selectable<Database[").append(table.name()).append("]>) {\n");
+                .append(", row: Selectable<Database[").append(table.name()).append("]>")
+                .append(revision ? " & { sppRevision?: string }" : "").append(") {\n");
         hydrateFacts(ts, "value", table.model(), "", table);
         if (linked) ts.append("  rememberStorageIdentity(value, row[").append(table.key().name()).append("]);\n");
+        if (revision) ts.append("  rememberStorageRevision(value, row.sppRevision === undefined ? null : { key: ")
+                .append(revisionKey).append(", revision: row.sppRevision").append(revisionFacts).append(" });\n");
         ts.append("}\n\n");
 
         ts.append("export async function insert").append(model).append(argument)
@@ -286,12 +304,22 @@ final class TsRepository {
         ts.append("  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
 
         if (!ordinary.isEmpty() || table.performer() != null) {
-            ts.append("export async function update").append(model).append(argument).append(") {\n")
+            boolean compare = revision && !versions.isEmpty();
+            ts.append("export async function update").append(model).append(argument);
+            if (compare) ts.append(", version?: { column: ")
+                    .append(versions.stream().map(Column::name).collect(Collectors.joining(" | ")))
+                    .append("; expected: string; next?: Decimal }");
+            ts.append(") {\n")
                     .append("  try {\n");
             writeKeys(ts, table);
             ts.append("    const query = db.updateTable(").append(table.name()).append(").set({\n");
-            for (var column : ordinary)
-                ts.append("      ").append(column.name()).append(": ").append(encode(table, column, column.required())).append(",\n");
+            for (var column : ordinary) {
+                ts.append("      ").append(column.name()).append(": ");
+                if (compare && versions.contains(column))
+                    ts.append("version?.column === ").append(column.name()).append(" && version.next !== undefined ? ")
+                            .append(encodeValue(table, column, "version.next", false)).append(" : ");
+                ts.append(encode(table, column, column.required())).append(",\n");
+            }
             if (table.performer() != null)
                 ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
                         .append(table.performer().property()).append("),\n");
@@ -299,11 +327,15 @@ final class TsRepository {
             ts.append("    })\n").append(where(table)).append(";\n");
             if (revision) {
                 emitRevisionCheck(ts, revisionKey, revisionExpression(table));
-                ts.append("""
-                        const result = await checked.returning(sql<string>`%s`.as('sppRevision')).executeTakeFirst();
-                        if (!result) throw new Rejection(previous === null ? 'PERSISTENCE_NOT_FOUND' : 'PERSISTENCE_VERSION_CONFLICT');
-                        rememberStorageRevision(value, { key, revision: result.sppRevision });
-                        """.formatted(revisionExpression(table)));
+                if (compare) ts.append("    const guarded = version === undefined ? checked : checked.where(sql<boolean>`${sql.ref(version.column)} = ${version.expected}`);\n");
+                ts.append("    const row = await ").append(compare ? "guarded" : "checked")
+                        .append(".returning(sql<string>`").append(revisionExpression(table)).append("`.as('sppRevision'))");
+                if (compare) ts.append(".returning([").append(versionColumns).append("])");
+                ts.append(".executeTakeFirst();\n    if (!row) throw new Rejection(previous === null")
+                        .append(compare ? " && version === undefined" : "")
+                        .append(" ? 'PERSISTENCE_NOT_FOUND' : 'PERSISTENCE_VERSION_CONFLICT');\n")
+                        .append("    rememberStorageRevision(value, { key, revision: row.sppRevision")
+                        .append(revisionFacts).append(" });\n");
             }
             else ts.append("    const result = await query.executeTakeFirst();\n")
                     .append("    if (result.numUpdatedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n");

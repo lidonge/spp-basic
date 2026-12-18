@@ -1,6 +1,9 @@
 package com.servpp.sdk.basic;
 
+import com.servpp.lang.emit.native_.TxEmit;
 import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.InterfaceDeclarations;
+import com.servpp.lang.models.app.PersistenceVersion;
 import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
 
@@ -16,7 +19,7 @@ final class TsScenarios {
     private static final String EXPRESSION_IMPORTS = """
             import { add, assignDecimal, clamp, decimal, decimalEquals, DecimalValue, type Decimal, divide, divideRounded, integer, logarithm, multiply, power, remainder, root, round, subtract } from './decimal';
             import { compareDates, dateBetween, dateDifference, dateFact, dateFrom, dateOf, dateQuantity, divideDates, isDate, shiftDate } from './dates';
-            import { confirmIdentity, copyFacts, isIdentified, mergeProviderCollection, sameFacts, sameIdentity } from './wire';
+            import { confirmIdentity, copyFacts, isIdentified, mergeProviderCollection, rememberStorageRevision, sameFacts, sameIdentity, storageRevision } from './wire';
             import { collect } from './collections';
             import { appendFact, hydrateFacts, compareText, concat, matchesBlank, sameScalar, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';
             """;
@@ -58,7 +61,7 @@ final class TsScenarios {
     String emit() throws CompilationException {
         var ts = new StringBuilder(EXPRESSION_IMPORTS).append("""
                 import { Injectable } from '@nestjs/common';
-                import type { Kysely } from 'kysely';
+                import { sql, type Kysely } from 'kysely';
                 import * as model from './model';
                 import * as repository from './repository';
                 import * as queries from './queries';
@@ -77,6 +80,8 @@ final class TsScenarios {
         if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult))
             ts.insert(0, "import { transactionOutcome, newResultInfo } from './outcome';\n");
         for (var scenario : scenarios) emitScenario(ts, scenario);
+        if (ts.indexOf("await optimisticStep(") >= 0)
+            ts.insert(0, "import { optimisticStep } from './retry';\nimport { checkpointParticipants } from './wire';\n");
         if (!repository.hasQuantum() && ts.indexOf("new Settlement(") >= 0)
             ts.insert(0, "import { Settlement, identified, type Leg } from './settlement';\n");
         if (roles.hasHydration()) ts.insert(0, "import * as roles from './roles';\n");
@@ -96,7 +101,9 @@ final class TsScenarios {
         if (steps.size() == 1 && steps.getFirst() instanceof ExecuteBlock block
                 && block.getScenarioType() == serial)
             steps = block.getSppServiceCallList();
-        boolean transactional = steps.size() == 1 && steps.getFirst() instanceof TransactionBlock;
+        int retries = scenario.isReadonly() || distributedModes ? 0 : InterfaceDeclarations.optimisticRetries(domain);
+        boolean transactional = steps.size() == 1 && steps.getFirst() instanceof TransactionBlock block
+                && (retries == 0 || !TxEmit.retryable(scenario, steps, block));
         if (transactional) {
             var transaction = (TransactionBlock) steps.getFirst();
             steps = transactionSteps(scenario, transaction);
@@ -146,8 +153,10 @@ final class TsScenarios {
         }
         for (var target : identities)
             ts.append(indent).append("let ").append(identityFlag(target)).append(" = false;\n");
-        emitSteps(ts, scenario, steps, indent, transactional, identities, scoped ? "$db" : "this.db",
-                scoped ? new Completion(reply, steps.getLast()) : null);
+        String db = scoped ? "$db" : "this.db";
+        var completion = scoped ? new Completion(reply, steps.getLast()) : null;
+        if (!transactional && retries > 0) emitOptimisticSteps(ts, scenario, steps, indent, identities, db, completion, retries);
+        else emitSteps(ts, scenario, steps, indent, transactional, identities, db, completion);
         if (scenario.isUsesSystemResult())
             ts.append(indent).append("if (resultInfo.status === 'PENDING') resultInfo.status = 'SUCCEEDED';\n");
         ts.append(indent).append("return ").append(reply).append(";\n");
@@ -155,6 +164,51 @@ final class TsScenarios {
         if (transactional) ts.append("    });\n");
         if (traced) ts.append("    });\n");
         ts.append("  }\n");
+    }
+
+    private void emitOptimisticSteps(StringBuilder ts, SppScenario scenario, List<IServiceBodyStatement> steps,
+                                     String indent, Set<String> identities, String db, Completion completion, int retries)
+            throws CompilationException {
+        int first = 0, emitted = 0;
+        for (int i = 0; i < steps.size(); i++) {
+            var statement = steps.get(i);
+            if (TxEmit.continuesStep(statement)) continue;
+            var step = steps.subList(first, i + 1);
+            if (statement instanceof TransactionBlock block && TxEmit.retryable(scenario, step, block)) {
+                emitSteps(ts, scenario, steps.subList(emitted, first), indent, false, identities, db, completion);
+                emitOptimisticStep(ts, scenario, step, block, indent, identities, db, completion, retries);
+                emitted = i + 1;
+            }
+            first = i + 1;
+        }
+        emitSteps(ts, scenario, steps.subList(emitted, steps.size()), indent, false, identities, db, completion);
+    }
+
+    private void emitOptimisticStep(StringBuilder ts, SppScenario scenario, List<IServiceBodyStatement> step,
+                                    TransactionBlock block, String indent, Set<String> identities, String db,
+                                    Completion completion, int retries) throws CompilationException {
+        var participants = new ArrayList<String>();
+        for (var participant : parameters(scenario)) participants.add(variable(participant.getName()));
+        if (scenario.isUsesSystemResult()) participants.add("resultInfo");
+        var flags = new ArrayList<String>();
+        for (String path : identities) flags.add(identityFlag(path));
+        ts.append(indent).append("await optimisticStep(").append(db).append(", ").append(retries).append(", () => {\n")
+                .append(indent).append("  const $restore = checkpointParticipants([")
+                .append(String.join(", ", participants)).append("]);\n");
+        if (flags.isEmpty()) ts.append(indent).append("  return $restore;\n");
+        else {
+            ts.append(indent).append("  const $flags = [").append(String.join(", ", flags)).append("];\n")
+                    .append(indent).append("  return () => {\n")
+                    .append(indent).append("    $restore();\n")
+                    .append(indent).append("    [").append(String.join(", ", flags)).append("] = $flags;\n")
+                    .append(indent).append("  };\n");
+        }
+        ts.append(indent).append("}, async ($transaction) => {\n");
+        emitSteps(ts, scenario, step.subList(0, step.size() - 1), indent + "  ", false, identities, db, null);
+        ts.append(indent).append("  await $transaction(async (trx) => {\n");
+        emitSteps(ts, scenario, transactionSteps(scenario, block), indent + "    ", true, identities, db, null);
+        emitCompletion(ts, indent + "    ", scenario, completion, block);
+        ts.append(indent).append("  });\n").append(indent).append("});\n");
     }
 
     private static void collectIdentities(List<IServiceBodyStatement> steps, TsExpressions expressions,
@@ -675,13 +729,16 @@ final class TsScenarios {
         var scope = callee.getScopeItem();
         String detail = "explicit APP persistence on " + callee.getFuncName();
         if (!transactional || callee.getServiceType() != update || !scope.isLocal() || scope.isAsync()
-                || callee.hasBusinessImplementation() || !scope.getPersistenceVersions().isEmpty()
+                || callee.hasBusinessImplementation()
                 || !callee.getOwnedRoleWrites().isEmpty()) throw unsupported(detail);
         for (var write : scope.getPersistenceRules()) {
             var table = repository.table(write.objectType());
             var target = call.getSppParameterList().get(write.argumentIndex());
+            var version = scope.getPersistenceVersions().stream()
+                    .filter(rule -> rule.proposed().argumentIndex() == write.argumentIndex()).findFirst().orElse(null);
+            boolean collection = target.isParticipantCollection() && version != null;
             String operation = write.operation();
-            if (table == null || target.getType() != table.model() || target.getArrayDimension() != 0
+            if (table == null || target.getType() != table.model() || target.getArrayDimension() != 0 && !collection
                     || !Set.of("insert", "insertIfAbsent", "upsert", "update", "delete").contains(operation)
                     || operation.equals("update") && table.ordinary().isEmpty()
                     || operation.equals("delete") && table.hasQuantum())
@@ -695,21 +752,62 @@ final class TsScenarios {
                 throw unsupported(detail + " without all primary keys");
             String argument = readPath(target.getName());
             ts.append(indent).append("if (").append(argument).append(" == null) throw new Rejection('PERSISTENCE_MISSING_TARGET');\n");
+            String line = indent;
+            if (collection) {
+                ts.append(line).append("for (const $member of ").append(argument).append(") {\n");
+                argument = "$member";
+                line += "  ";
+            }
             for (var column : table.keys()) {
                 String value = TsRepository.fact(argument, column.property());
                 String effective = repository.keyValue(table, column, value);
                 String missing = effective + " == null";
                 if ("String".equals(column.field().getType().getName()) && repository.blankKey(table, column) == null)
                     missing += " || " + value + ".trim() === ''";
-                ts.append(indent).append("if (").append(missing)
+                ts.append(line).append("if (").append(missing)
                         .append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
             }
+            if (version != null) {
+                emitVersionedWrite(ts, line, call, table, version, argument);
+                if (collection) ts.append(indent).append("}\n");
+                continue;
+            }
             boolean alternate = operation.equals("upsert") || operation.equals("insertIfAbsent");
-            ts.append(indent).append("await repository.").append(alternate ? "insert" : operation)
+            ts.append(line).append("await repository.").append(alternate ? "insert" : operation)
                     .append(table.model().getName()).append("(trx, ").append(argument);
             if (alternate) ts.append(", ").append(quote(operation));
             ts.append(");\n");
         }
+    }
+
+    private void emitVersionedWrite(StringBuilder ts, String indent, SppServiceCall call, SpringDomainEmitter.Table table,
+                                    PersistenceVersion version, String argument) throws CompilationException {
+        var column = table.column(version.proposed().getObjectIdPath());
+        if (column == null || table.hasQuantum() || !table.ordinary().contains(column))
+            throw unsupported("version outside ordinary columns on " + call.getCallee().getFuncName());
+        boolean internal = version.expected().argumentIndex() == version.proposed().argumentIndex();
+        String expected;
+        ts.append(indent).append("{\n");
+        String line = indent + "  ";
+        if (internal) {
+            ts.append(line).append("const $baseline = storageRevision(").append(argument).append(");\n")
+                    .append(line).append("if ($baseline === null) throw new Rejection('PERSISTENCE_READ_REVISION_REQUIRED');\n");
+            expected = "$baseline.versions?.[" + column.name() + "]";
+        } else {
+            String source = readPath(call.getSppParameterList().get(version.expected().argumentIndex()).getName());
+            expected = TsRepository.fact(source, version.expected().getObjectIdPath());
+        }
+        ts.append(line).append("const $expected = ").append(expected).append(";\n")
+                .append(line).append("if ($expected == null) throw new Rejection('PERSISTENCE_VERSION_REQUIRED');\n");
+        if (version.advanceVersion())
+            ts.append(line).append("const $next = integer(add(decimal($expected), decimal(1)), ")
+                    .append(column.type().equals("BIGINT") ? 64 : 32).append(");\n");
+        ts.append(line).append("await repository.update").append(table.model().getName()).append("(trx, ")
+                .append(argument).append(", { column: ").append(column.name()).append(", expected: $expected.toString()")
+                .append(version.advanceVersion() ? ", next: $next" : "").append(" });\n");
+        if (version.advanceVersion())
+            ts.append(line).append(argument).append(".").append(column.property().replace(".", "!.")).append(" = $next;\n");
+        ts.append(indent).append("}\n");
     }
 
     private void emitCrud(StringBuilder ts, String indent, SppServiceCall call, boolean transactional,
@@ -905,7 +1003,8 @@ final class TsScenarios {
         String target = args.getFirst().getName();
         String participant = readPath(target) + (target.contains(".") ? "!" : "");
         ts.append(indent).append("let $unique = ").append(transactional ? "trx" : db)
-                .append(".selectFrom(").append(table.name()).append(").selectAll().limit(2);\n");
+                .append(".selectFrom(").append(table.name()).append(").selectAll()")
+                .append(repository.selectRevision(table)).append(".limit(2);\n");
         var missing = new ArrayList<String>();
         for (var key : call.getBoundReadKeys()) {
             var column = key.target().startsWith(target + ".")
@@ -934,6 +1033,8 @@ final class TsScenarios {
         ts.append(indent).append("confirmIdentity(").append(participant).append(", $row !== undefined);\n");
         ts.append(indent).append("if ($row) repository.hydrate").append(model.getName())
                 .append("(").append(participant).append(", $row);\n");
+        if (!table.hasQuantum())
+            ts.append(indent).append("else rememberStorageRevision(").append(participant).append(", null);\n");
     }
 
     static String identityFlag(String target) throws CompilationException {
