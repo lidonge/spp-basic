@@ -16,6 +16,13 @@ public final class RoleIdentityContext {
     private RoleIdentityContext() {
     }
 
+    static boolean hasBindings() {
+        synchronized (ROLE_PERFORMERS) {
+            pruneStaleRoles();
+            return !ROLE_PERFORMERS.isEmpty();
+        }
+    }
+
     public static void attachPerformers(Object roleValue, String roleType, Object... performers) {
         if (roleValue == null || roleType == null || roleType.isBlank()) {
             return;
