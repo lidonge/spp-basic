@@ -97,6 +97,15 @@ included and on by default when APP requests `ordinaryUpdates: PARALLEL`. Public
 allow other implementations. Basic concurrency protection remains active without
 those optional implementations.
 
+## Technical services in the open source tree
+
+Technical behaviour is added in APP and PHY, never in the business S++, and the same S++ runs with or without it. Two ready-made services are included.
+
+| Feature | What it does | Manual |
+| --- | --- | --- |
+| Durable background insert (`DurableAsyncService`) | An APP `intercept ... before` hook accepts a single-row insert into a local persistent log and commits it later on a thread pool; unfinished calls are replayed after a restart. Native Java and Spring MyBatis. | [docs/durable-async-service.md](docs/durable-async-service.md) |
+| Table read cache (`readCache`) | An APP table key `readCache: invocation \| caffeine \| valkey` answers primary-key reads from a cache; a commit invalidates the tables it wrote. Off by default. | [docs/reference/app-performance-keys.md](docs/reference/app-performance-keys.md#row-caches-of-app-mapped-tables-readcache) |
+
 ## Deployment scope of open Basic
 
 Open Basic runs a generated application in **one process** (`LOCAL` deployment): one
