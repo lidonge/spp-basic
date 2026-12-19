@@ -408,7 +408,9 @@ final class SpringDomainEmitter {
             if (component && uses(body, variable)) dependencies.put(variable, type);
         });
         if (dependencies.containsKey("$transactions")) project.useSourceTransactions();
-        if (dependencies.containsKey("$jdbc") && !uses(body, "SppMembers")) project.useCollectionSettlement();
+        // Key claims also use JDBC, independently of collection settlements.
+        if (dependencies.containsKey("$jdbc") && !uses(body, "SppMembers") && !uses(body, "LocalOrderKeys"))
+            project.useCollectionSettlement();
 
         var original = testService ? production.serviceClasses.get(name) : null;
         if (original != null && body.equals(original.members())) return;
@@ -1614,7 +1616,9 @@ final class SpringDomainEmitter {
         var statements = serialStatements(scenarioBody(rawStatements));
         boolean nestedOutcome = containsStatement(statements, statement -> statement instanceof TransactionBlock block
                 && !propagation(block).equals("REQUIRED"));
-        boolean transaction = !traced && !nestedOutcome && statements.size() == 1 && statements.getFirst() instanceof TransactionBlock;
+        var order = com.servpp.lang.models.app.OrderKeyPolicy.of(scenario);
+        if (order != null) project.orderKeys = true;
+        boolean transaction = order == null && !traced && !nestedOutcome && statements.size() == 1 && statements.getFirst() instanceof TransactionBlock;
         if (transaction && containsStatement(((TransactionBlock) statements.getFirst()).getTransactionCallList(),
                 statement -> statement instanceof ExecuteBlock group && isSerialBlock(group)
                         && containsStatement(group.getExecuteCallList(), SpringDomainEmitter::isCheck)))
@@ -1656,6 +1660,16 @@ final class SpringDomainEmitter {
                 line(java, 2, "var " + argument + " = Objects.requireNonNullElseGet(" + input + ", " + fresh + "::new);");
             }
         }
+        if (order != null) {
+            String inputs = arguments(participants) + (header == null ? "" : ", null");
+            line(java, 2, "var $claim = " + order.begin("$jdbc.getDataSource()", false) + ";");
+            line(java, 2, "if ($claim.result() != null) {");
+            line(java, 3, "if ($claim.result().equals(\"success\")) return new " + request + "(" + inputs + ");");
+            line(java, 3, "throw BusinessException.checkRejection($claim.result());");
+            line(java, 2, "}");
+            if (order.previous() != null) line(java, 2, order.assignPrevious(false));
+            line(java, 2, "try {");
+        }
         var execution = new StringBuilder();
         var entry = java;
         java = execution;
@@ -1693,7 +1707,14 @@ final class SpringDomainEmitter {
         java = entry.append(body);
         String result = arguments(participants);
         if (header != null) result += result.isEmpty() ? "null" : ", null";
+        if (order != null) line(java, 2, "$claim.finish(" + order.appliedTest(false) + ");");
         line(java, 2, "return new " + request + "(" + result + ");");
+        if (order != null) {
+            line(java, 2, "} catch (BusinessException rejected) {");
+            line(java, 3, "if (rejected.isCheckRejection()) $claim.finish(false);");
+            line(java, 3, "throw rejected;");
+            line(java, 2, "}");
+        }
         line(java, 1, "}");
     }
 
@@ -5257,7 +5278,7 @@ final class SpringDomainEmitter {
 
     private static boolean coordinated(SppScenario scenario) {
         var scope = scenario.getScopeItem();
-        return scope != null && scenario.isIdempotencyExecutionRequired()
+        return scope != null && !scope.isOrderKey() && scenario.isIdempotencyExecutionRequired()
                 && !scope.getIdempotencyKeyPaths().isEmpty();
     }
 

@@ -1014,6 +1014,7 @@ public interface IScopeHandler extends IApplicationHandler {
         var keys = ctx.keyPaths.stream().map(org.antlr.v4.runtime.ParserRuleContext::getText).toList();
         var facts = ctx.factPaths.stream().map(org.antlr.v4.runtime.ParserRuleContext::getText).toList();
         item.setDeclaredIdempotency(keys, facts);
+        item.setOrderKey("idempotency".equals(ctx.getStart().getText()));
         if (ctx.requestDuration() != null) {
             try {
                 item.setDuplicateWindow(RequestDuration.value(ctx.requestDuration()));

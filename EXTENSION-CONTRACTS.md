@@ -54,8 +54,9 @@ repository lookup independently of Java lifecycle handlers.
 
 ## EXT-2: requests and transaction responsibility
 
-The basic SDK supplies no official request registration, replay or request-store
-implementation. [RequestCoordinationProvider](appframe/src/main/java/com/servpp/service/idempotency/RequestCoordinationProvider.java)
+An explicit [local scenario key](docs/local-order-keys.md) uses a separate
+order receipt and returns the declared duplicate result. The optional
+transport registration and full request replay provider remains separate. [RequestCoordinationProvider](appframe/src/main/java/com/servpp/service/idempotency/RequestCoordinationProvider.java)
 and [RequestClaimStore](appframe/src/main/java/com/servpp/service/idempotency/RequestClaimStore.java)
 expose the replacement contracts. A provider must distinguish trusted call
 context from business input:

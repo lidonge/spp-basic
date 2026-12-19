@@ -59,7 +59,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
         {{#requestSuffix}}{{name}}{{requestSuffix}} arg = ({{name}}{{requestSuffix}}) params[params.length -1];
 {{roleAttachStatement}}
         return com.servpp.service.runtime.BusinessChecks.executeScenario(() -> {
-        java.util.function.Supplier<Object> action = () -> {
+{{orderKeyEntry}}        java.util.function.Supplier<Object> action = () -> {
             {{#responseSuffix}}{{name}}{{responseSuffix}} ret;{{/responseSuffix}}
             try {
                 {{#responseSuffix}}ret = {{/responseSuffix}}SagaExecutionContext.execute(getName(), () -> {
@@ -85,7 +85,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
             return BusinessIdempotencyManager.executeScenario(getName(), arg, this, {{businessManagedIdempotency}}, action);
         }
 {{/idempotencyExecution}}
-        return com.servpp.service.runtime.ServiceInvocationScope.execute(arg, action);
+        {{orderKeyDispatch}}
         }, () -> new {{name}}{{responseSuffix}}());{{/requestSuffix}}
         {{^requestSuffix}}return com.servpp.service.runtime.BusinessChecks.executeScenario(() -> {
             SagaExecutionContext.execute(getName(), () -> { {{technicalExecuteCall}}{{directArgumentCallJava}}); return null; });

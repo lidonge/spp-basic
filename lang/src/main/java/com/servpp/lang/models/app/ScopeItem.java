@@ -55,6 +55,9 @@ public class ScopeItem {
     private String idempotencyFactsPath;
     private java.util.List<String> idempotencyFactsPaths = java.util.List.of();
     public java.util.List<String> getIdempotencyFactsPaths() { return idempotencyFactsPaths; }
+    private boolean orderKey;
+    public boolean isOrderKey() { return orderKey; }
+    public void setOrderKey(boolean value) { orderKey = value; }
     private String duplicateWindow;
     public String getDuplicateWindow() { return duplicateWindow; }
     public void setDuplicateWindow(String value) { duplicateWindow = value; }
@@ -363,6 +366,7 @@ public class ScopeItem {
         copy.implicitDefaultBinding = implicitDefaultBinding;
         copy.quantumResourceInferred = quantumResourceInferred;
         copy.duplicateWindow = duplicateWindow;
+        copy.orderKey = orderKey;
         copy.resourceDeclaredBeforeTransactionMode = resourceDeclaredBeforeTransactionMode;
         copy.asyncModifierNames.addAll(asyncModifierNames);
         copy.transactionModifierNames.addAll(transactionModifierNames);

@@ -852,8 +852,22 @@ public class SppService extends SppClass{
                     && scopeItem != null && !scopeItem.getIdempotencyKeyPaths().isEmpty();
     }
 
+    public String getOrderKeyDispatch() {
+        var policy = com.servpp.lang.models.app.OrderKeyPolicy.of(this);
+        if (policy == null) return "return com.servpp.service.runtime.ServiceInvocationScope.execute(arg, action);";
+        return policy.nativeDispatch();
+    }
+
+    public String getOrderKeyEntry() {
+        var policy = com.servpp.lang.models.app.OrderKeyPolicy.of(this);
+        return policy == null ? "" : policy.nativeEntry(this);
+    }
+
     // The service template engine treats every non-null section value as present, including false.
-    public SppService getIdempotencyExecution() { return isIdempotencyExecutionRequired() ? this : null; }
+    public SppService getIdempotencyExecution() {
+        if (scopeItem != null && scopeItem.isOrderKey()) return null;
+        return isIdempotencyExecutionRequired() ? this : null;
+    }
     public SppService getEntryExecution() { return serviceType == IConstance.ServiceType.update ? this : null; }
 
     public String getIdempotencyInvocationCondition() {

@@ -69,6 +69,11 @@ public final class BusinessIdempotencyManager {
         clearFrameworkBypassServices();
     }
 
+    public static javax.sql.DataSource localOrderSource() {
+        if (store instanceof JdbcBusinessIdempotencyStore jdbc) return jdbc.getDataSource();
+        throw new IllegalStateException("ORDER_KEY_DATASOURCE_REQUIRED");
+    }
+
     public static BusinessIdempotencyStore getStore() {
         return store;
     }

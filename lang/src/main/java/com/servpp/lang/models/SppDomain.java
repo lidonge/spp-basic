@@ -9344,6 +9344,8 @@ public class SppDomain {
                 if (!scope.isLocal() || !(service instanceof SppScenario) || scope.isAsync() || scope.getBusinessIdempotencyModifiers() != 1)
                     errors.add("Business-managed idempotency for " + service.getFuncName() + " requires a synchronous local scenario and exactly one idempotency business modifier.");
             }
+            try { com.servpp.lang.models.app.OrderKeyPolicy.of(service); }
+            catch (IllegalArgumentException error) { errors.add(service.getFuncName() + ": " + error.getMessage()); }
             if (scope.getIdempotencyKeyPaths().isEmpty()) continue;
             if (!scope.isLocal() || !(service instanceof SppScenario) || scope.isAsync() || service.isBusinessManagedIdempotency())
                 errors.add("Declared idempotency requires a synchronous local scenario and cannot combine with idempotency business: " + service.getFuncName());

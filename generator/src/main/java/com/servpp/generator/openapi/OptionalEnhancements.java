@@ -37,7 +37,10 @@ final class OptionalEnhancements {
     List<String> warnings(SppDomain domain) {
         var warnings = new ArrayList<String>();
         var rules = domain.getRuleBlock();
-        if (!BusinessIdempotencyManager.isAvailable()) {
+        boolean orderKeys = domain.getMapsOfClass().values().stream().anyMatch(unit ->
+                unit instanceof com.servpp.lang.models.SppScenario scenario
+                        && scenario.getScopeItem() != null && scenario.getScopeItem().isOrderKey());
+        if (!BusinessIdempotencyManager.isAvailable() && !orderKeys) {
             if (rules.isSystemServiceEnabled("idempotency")) {
                 warnings.add(warning(domain, "idempotency", "request replay is unavailable; each invocation executes normally"));
             }

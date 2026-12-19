@@ -46,6 +46,7 @@ final class SpringProjectEmitter {
     private boolean invocationTrace;
     private boolean readCache;
     boolean proceeding;
+    boolean orderKeys;
     private boolean providerFakes;
     private final boolean skipUnsupportedTests = Boolean.getBoolean("spp.spring.skipUnsupportedTests") || "true".equals(System.getenv("SPP_SPRING_SKIP_UNSUPPORTED_TESTS"));
     private final List<String> skippedTests = new java.util.ArrayList<>();
@@ -382,9 +383,11 @@ final class SpringProjectEmitter {
                 + "            <version>" + Main.RELEASE_VERSION + "</version>\n        </dependency>\n    </dependencies>");
         if (readCache) pom = pom.replace("    </dependencies>", "        <dependency>\n            <groupId>com.github.ben-manes.caffeine</groupId>\n"
                 + "            <artifactId>caffeine</artifactId>\n        </dependency>\n    </dependencies>");
-        if (proceeding) {
-            pom = pom.replace("<java.version>21", "<java.version>25")
-                    .replace("    </dependencies>", """
+        if (proceeding || orderKeys) {
+            // Extensions consume the baseline POM before applying their own Java version.
+            if (!orderKeys || extension == null || diagnostics != null)
+                pom = pom.replace("<java.version>21", "<java.version>25");
+            pom = pom.replace("    </dependencies>", """
                             <dependency>
                                 <groupId>com.servpp</groupId>
                                 <artifactId>appframe</artifactId>
@@ -473,6 +476,12 @@ final class SpringProjectEmitter {
                 throw failure;
             } catch (Exception failure) {
                 throw new CompilationException("TARGET_EXTENSION_FAILED", extension.name() + ": " + failure);
+            }
+            if (orderKeys) {
+                var file = output.resolve("pom.xml");
+                String extended = Files.readString(file);
+                if (extended.contains("<java.version>21</java.version>"))
+                    Files.writeString(file, extended.replace("<java.version>21", "<java.version>25"));
             }
             report.put("extension", extension.name());
         }

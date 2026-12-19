@@ -1,0 +1,11 @@
+domain orders;
+Entity Item short item { String code; long units; }
+Contract Delivery short delivery { String reference; long units; }
+Enum Problem { ALREADY_RECEIVED }
+atomic calculate addUnits(Item, Delivery) { item.units += delivery.units; }
+Scenario open(Item, Delivery) { transaction { insertItem; } }
+Scenario receive(Item, Delivery) {
+    findItem;
+    addUnits;
+    transaction { updateItem; }
+}

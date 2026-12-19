@@ -1,0 +1,14 @@
+domain orders;
+application warehouse;
+test "A delivery changes stock once even if the submitted quantity changes" scenario receive {
+    request open { item = { code = "a"; units = 0 } }
+    expect accepted;
+    request receive { item = { code = "a" }; delivery = { reference = "d"; units = 2 } }
+    expect accepted;
+    request receive { item = { code = "a" }; delivery = { reference = "d"; units = 4 } }
+    expect rejected ALREADY_RECEIVED;
+    expect Item "a".units == 2;
+    request receive { item = { code = "a" }; delivery = { reference = "e"; units = 5 } }
+    expect accepted;
+    expect Item "a".units == 7;
+}

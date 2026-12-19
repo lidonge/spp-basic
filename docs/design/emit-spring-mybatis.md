@@ -238,7 +238,7 @@ static inventory, so passing a lowering check does not establish runtime parity.
 | `APP duplicate window` | 1 | 2 | Unsupported → Unsupported |
 | `APP foreign key` | 7 | 8 | Unsupported → Partial |
 | `APP header` | 8 | 2 | Supported → Supported |
-| `APP idempotency key` | 17 | 2 | Unsupported → Unsupported |
+| `APP idempotency key` | 17 | 2 | Unsupported → [Local scenario entry](../local-order-keys.md) |
 | `APP independent identity` | 1 | 0 | Unsupported → Unsupported |
 | `APP index` | 3 | 0 | Supported → Supported |
 | `APP inline performer` | 1 | 0 | Partial → Partial |
