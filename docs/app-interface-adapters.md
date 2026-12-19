@@ -66,7 +66,8 @@ See the [Spring support table](design/emit-spring-mybatis.md#app-technical-inter
 * A participant is addressed by its short name, or by its type name when it has none (`DepositInstruction.amount`);
   the runtime resolves both to the same request property.
 * A response entry is `wire.name=participant.field`. A dotted wire name produces a nested object. Absent or null
-  values are omitted.
+  values are omitted. The generated HTTP operation reads the declared result fields and any facts used to format
+  their values.
 * Without `@payload` the JSON body is bound directly to the request participants and the whole request object is
   returned (the generated model names).
 * Names are checked at compile time: unknown participants and fields, a path placeholder that no entry maps, a body
@@ -146,16 +147,12 @@ date and number patterns, and fixture syntax, see the
 
 ### Runtime
 
-`com.servpp.service.interfaces` in `appframe`:
-
-* `InterfaceCatalog.merge` combines the domains of one
-  application.
-* `InterfaceDispatcher(catalog, ScenarioExecutor.of(runtime), objectMapper).handle(method, path, query, body)` returns
-  status and JSON. Routing is by method and path template; literal paths win over templates. 404 no such path, 405 known
-  path with another method, 400 request that does not fit the declared fields, a business rejection maps through
-  `@rejectionStatus`, any exception is 500. No business rule lives here.
-* `JdkInterfaceHost` is a reference host on the JDK HTTP server. A production host (Spring controller, servlet)
-  calls `handle` and translates; the dispatcher has no web framework dependency.
+The native web server starts through the generated application class. Its
+`HttpRouteServer` serves APP payload operations at `/<domain>/<path>` with
+the declared verb. The generated adapters bind the selected request facts and
+write the declared reply fields. Application callers can continue posting
+whole participants to `/api/<deployment-service-name>`. The typed
+`InterfaceCatalog` records route declarations and rejection statuses.
 
 ## Calling another REST service: PHY `openApiClient`
 

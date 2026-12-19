@@ -1,6 +1,7 @@
 package com.servpp.service.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.service.interfaces.DecimalJson;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.servpp.service.Service;
@@ -34,6 +35,7 @@ public final class HttpRouteServer implements AutoCloseable {
     private final HttpServer server;
     private final ObjectMapper mapper;
     private final List<HttpPayloadRoute.Template> payloads = new ArrayList<>();
+    private ObjectMapper payloadMapper;
     private final Map<String, Route> routes;
     private final java.util.concurrent.ExecutorService executor = Executors.newFixedThreadPool(8);
     private volatile boolean ready;
@@ -60,6 +62,7 @@ public final class HttpRouteServer implements AutoCloseable {
     public void register(com.servpp.service.extension.WebServerExtension extension) { extension.register(server, mapper); }
     /** Adds generated APP operations before the server starts. */
     public void registerPayload(HttpPayloadRoute route) {
+        if (payloadMapper == null) payloadMapper = DecimalJson.configure(mapper);
         payloads.add(new HttpPayloadRoute.Template(route));
         payloads.sort(Comparator.comparingInt(template -> template.names().size()));
     }
@@ -134,11 +137,13 @@ public final class HttpRouteServer implements AutoCloseable {
             if (data.length > 1024 * 1024) { json(exchange, 413, Map.of("error", "REQUEST_TOO_LARGE")); return true; }
             Object request;
             try {
-                request = operation.request() == null ? mapper.readValue(data, operation.service().requestType())
-                        : operation.request().bind(mapper, path, query(exchange),
-                                data.length == 0 ? null : mapper.reader()
-                                        .with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-                                        .readTree(data));
+                if (operation.request() == null) {
+                    request = data.length == 0 ? payloadMapper.readValue("{}", operation.service().requestType())
+                            : payloadMapper.readValue(data, operation.service().requestType());
+                } else {
+                    request = operation.request().bind(payloadMapper, path, query(exchange),
+                            data.length == 0 ? null : payloadMapper.readTree(data));
+                }
             } catch (IOException | IllegalArgumentException invalid) {
                 problem(exchange, 400, "MALFORMED_REQUEST");
                 return true;
@@ -157,7 +162,7 @@ public final class HttpRouteServer implements AutoCloseable {
                 problem(exchange, 500, "INTERNAL_ERROR");
                 return true;
             }
-            json(exchange, 200, reply);
+            writeJson(exchange, 200, "application/json; charset=utf-8", payloadMapper.writeValueAsBytes(reply));
             return true;
         }
         if (knownPath) problem(exchange, 405, "METHOD_NOT_ALLOWED");
@@ -184,7 +189,7 @@ public final class HttpRouteServer implements AutoCloseable {
         body.put("detail", code);
         body.put("instance", exchange.getRequestURI().getPath());
         body.put("code", code);
-        writeJson(exchange, status, "application/problem+json", body);
+        writeJson(exchange, status, "application/problem+json", mapper.writeValueAsBytes(body));
     }
 
     private String browserCaller(HttpExchange exchange) {
@@ -212,11 +217,10 @@ public final class HttpRouteServer implements AutoCloseable {
         }
     }
     private void json(HttpExchange exchange, int status, Object value) throws IOException {
-        writeJson(exchange, status, "application/json; charset=utf-8", value);
+        writeJson(exchange, status, "application/json; charset=utf-8", mapper.writeValueAsBytes(value));
     }
 
-    private void writeJson(HttpExchange exchange, int status, String contentType, Object value) throws IOException {
-        byte[] data = mapper.writeValueAsBytes(value);
+    private void writeJson(HttpExchange exchange, int status, String contentType, byte[] data) throws IOException {
         exchange.getResponseHeaders().set("Content-Type", contentType);
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.sendResponseHeaders(status, data.length); exchange.getResponseBody().write(data); exchange.close();
