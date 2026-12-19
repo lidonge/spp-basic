@@ -1,6 +1,7 @@
 package com.servpp.service.technical;
 
 import com.servpp.service.runtime.GeneratedServiceKind;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -10,6 +11,12 @@ import java.util.function.Consumer;
  */
 public interface ProceedingService extends TechnicalService, AutoCloseable {
     <T> void bind(String service, Class<T> type, Consumer<T> proceed);
+
+    /** One ordered list per independent transaction. Older hooks still receive single calls. */
+    default <T> void bindBatch(String service, Class<T> type, Consumer<List<T>> proceed) {
+        bind(service, type, value -> proceed.accept(List.of(value)));
+    }
+
     void awaitIdle();
     @Override void close();
 

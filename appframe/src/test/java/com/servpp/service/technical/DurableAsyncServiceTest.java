@@ -12,6 +12,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -151,6 +154,75 @@ public class DurableAsyncServiceTest {
 
     @Test public void crashBeforeInsert() throws Exception { crash(false); }
     @Test public void crashAfterCommitBeforeDone() throws Exception { crash(true); }
+
+    @Test public void invalidFsyncFailsBeforeAcceptance() {
+        try (var service = new DurableAsyncService()) {
+            service.configure(Map.of("fsync", "sometimes"));
+            assertThrows(IllegalArgumentException.class, () -> service.bindBatch(SERVICE, Entry.class, rows -> fail()));
+            assertFalse(Files.exists(file));
+        }
+    }
+
+    @Test public void replayBatchesInOrderAndSplitsRolledBackDuplicates() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        try (var log = new CallLog(file, true)) {
+            for (var entry : List.of(new Entry("1", "first"), new Entry("1", "duplicate"), new Entry("2", "last")))
+                log.append(json.writeValueAsBytes(entry));
+        }
+        var batches = new ArrayList<List<String>>();
+        try (var service = new DurableAsyncService()) {
+            service.bindBatch(SERVICE, Entry.class, rows -> {
+                batches.add(rows.stream().map(Entry::text).toList());
+                try (var connection = DriverManager.getConnection(db);
+                     var statement = connection.prepareStatement("insert into entries values (?, ?)")) {
+                    connection.setAutoCommit(false);
+                    for (var row : rows) {
+                        statement.setString(1, row.key());
+                        statement.setString(2, row.text());
+                        statement.addBatch();
+                    }
+                    statement.executeBatch();
+                    connection.commit();
+                } catch (SQLException error) {
+                    throw new IllegalStateException("23505".equals(error.getSQLState())
+                            ? "PERSISTENCE_ALREADY_EXISTS" : "PERSISTENCE_INSERT_FAILED", error);
+                }
+            });
+            service.awaitIdle();
+        }
+        assertEquals(List.of("first", "duplicate", "last"), batches.getFirst());
+        assertEquals(2, count());
+        try (var connection = DriverManager.getConnection(db);
+             var rows = connection.createStatement().executeQuery("select note from entries where id='1'")) {
+            assertTrue(rows.next());
+            assertEquals("first", rows.getString(1));
+        }
+        assertEquals(0, Files.size(file));
+    }
+
+    @Test public void failedHeadCannotBeOvertakenByAnotherCall() {
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var attempts = new AtomicInteger();
+        var committed = new ArrayList<String>();
+        try (var service = new DurableAsyncService()) {
+            service.bindBatch(SERVICE, Entry.class, rows -> {
+                if (attempts.getAndIncrement() == 0) {
+                    started.countDown();
+                    await(release);
+                    throw new IllegalStateException("temporary failure");
+                }
+                rows.forEach(row -> committed.add(row.text()));
+            });
+            try {
+                service.intercept(SERVICE, new Entry("same", "first"));
+                await(started);
+                service.intercept(SERVICE, new Entry("same", "second"));
+            } finally { release.countDown(); }
+            service.awaitIdle();
+        }
+        assertEquals(List.of("first", "second"), committed);
+    }
 
     @Test public void completedOffsetsAndTornTail() throws Exception {
         long second;

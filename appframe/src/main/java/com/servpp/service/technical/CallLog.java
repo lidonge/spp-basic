@@ -107,19 +107,23 @@ final class CallLog implements AutoCloseable {
 
     long append(byte[] data) throws IOException {
         if (data.length == 0 || data.length > MAX) throw new IOException("Invalid call size " + data.length);
-        return append(data.length, data);
+        return append(data.length, data, sync);
     }
 
     void done(long offset, boolean idle) throws IOException {
-        append(DONE, ByteBuffer.allocate(Long.BYTES).putLong(offset).array());
-        if (idle) {
-            file.truncate(0);
-            if (sync) file.force(true);
-        }
+        done(java.util.List.of(offset), idle);
+    }
+
+    void done(java.util.List<Long> offsets, boolean idle) throws IOException {
+        // Losing a completion can only repeat an idempotent insert. Force once per batch.
+        for (long offset : offsets)
+            append(DONE, ByteBuffer.allocate(Long.BYTES).putLong(offset).array(), false);
+        if (idle) file.truncate(0);
+        if (sync) file.force(true);
     }
 
     // Serialized by the owner. Never append past a possibly torn frame.
-    private long append(int size, byte[] data) throws IOException {
+    private long append(int size, byte[] data, boolean force) throws IOException {
         if (failed) throw new IOException("Call log requires recovery");
         var frame = ByteBuffer.allocate(HEADER + data.length);
         frame.putInt(MAGIC).putInt(size).putInt(~size).putInt(checksum(data)).put(data).flip();
@@ -127,7 +131,7 @@ final class CallLog implements AutoCloseable {
         try {
             file.position(offset);
             while (frame.hasRemaining()) file.write(frame);
-            if (sync) file.force(true);
+            if (force) file.force(true);
             return offset;
         } catch (IOException failure) {
             failed = true;
