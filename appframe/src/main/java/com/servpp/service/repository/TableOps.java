@@ -254,6 +254,17 @@ public abstract class TableOps {
                 parameters.add(columnValue(paths.get(i), RowValues.query(values.get(i))));
             }
         }
+        if (paths.size() == keys().length && parameters.size() == keys().length
+                && keys().length > 0 && ReadIdentityCache.hasInsertImages()) {
+            var byColumn = new LinkedHashMap<String, Object>();
+            for (int i = 0; i < paths.size(); i++)
+                byColumn.put(columnForPath(paths.get(i)).orElseThrow(), parameters.get(i));
+            var key = java.util.Arrays.stream(keys()).map(byColumn::get).toList();
+            if (key.stream().noneMatch(java.util.Objects::isNull)) {
+                Row inserted = insertedRow(connection, key);
+                if (inserted != null) return List.of(inserted);
+            }
+        }
         String sql = (selectHead() + conditions + orderBy() + (locked ? " for update" : "")).replace(SNAPSHOT_TABLE, snapshotTable);
         return select(connection, sql, parameters, 0, uniqueRejection);
     }
@@ -267,6 +278,16 @@ public abstract class TableOps {
 
     public final List<Row> rowsByKey(Connection connection, List<?> keyValues, boolean locked) {
         return select(connection, selects[locked ? BY_KEY_LOCKED : BY_KEY], keyParameters(keyValues), 0, null);
+    }
+
+    final Row insertedRow(Connection connection, List<?> keyValues) {
+        if (!ReadIdentityCache.hasInsertImages()) return null;
+        return ReadIdentityCache.inserted(connection, name(), insertKey(keyParameters(keyValues)));
+    }
+
+    private static List<?> insertKey(List<?> key) {
+        return key.stream().map(value -> value instanceof BigDecimal decimal ? decimal.stripTrailingZeros()
+                : RowValues.jdbc(value)).toList();
     }
 
     private List<Object> keyParameters(List<?> keyValues) {
@@ -342,23 +363,27 @@ public abstract class TableOps {
             RowValues.bind(statement, parameters, 1);
             var result = new ArrayList<Row>();
             try (var rows = statement.executeQuery()) {
-                int columnCount = columns().length;
                 int performers = linked ? role.slots().size() : 0;
                 while (rows.next()) {
                     if (uniqueRejection != null && !result.isEmpty()) throw new NonUniqueReadRejection(uniqueRejection);
-                    var identity = new ArrayList<Object>(keys().length);
-                    for (String key : keys()) identity.add(rows.getObject(index(key) + 1));
-                    var columnValues = new LinkedHashMap<String, Object>();
-                    for (int i = 0; i < columnCount; i++)
-                        columnValues.put(columns()[i], "CLOB".equalsIgnoreCase(types()[i]) ? rows.getString(i + 1) : rows.getObject(i + 1));
-                    for (int i = 0; i < performers; i++)
-                        columnValues.put(JdbcRoleRelationshipStore.column(role.slots().get(i)), rows.getString(columnCount + 1 + i));
-                    String revision = rows.getString(columnCount + performers + 1);
-                    result.add(new Row(keys().length == 0 ? null : RowValues.objectId(identity), revision == null ? "0" : revision, columnValues));
+                    result.add(readRow(rows, performers));
                 }
             }
             return result;
         }
+    }
+
+    private Row readRow(ResultSet rows, int performers) throws SQLException {
+        int columnCount = columns().length;
+        var identity = new ArrayList<Object>(keys().length);
+        for (String key : keys()) identity.add(rows.getObject(index(key) + 1));
+        var columnValues = new LinkedHashMap<String, Object>();
+        for (int i = 0; i < columnCount; i++)
+            columnValues.put(columns()[i], "CLOB".equalsIgnoreCase(types()[i]) ? rows.getString(i + 1) : rows.getObject(i + 1));
+        for (int i = 0; i < performers; i++)
+            columnValues.put(JdbcRoleRelationshipStore.column(role().slots().get(i)), rows.getString(columnCount + 1 + i));
+        String revision = rows.getString(columnCount + performers + 1);
+        return new Row(keys().length == 0 ? null : RowValues.objectId(identity), revision == null ? "0" : revision, columnValues);
     }
 
     /** A new instance of another domain's view of this business type, or null when {@code type} is not one. */
@@ -686,10 +711,14 @@ public abstract class TableOps {
     }
 
     public final boolean insert(Connection connection, String objectId, Object value, boolean ifAbsent) {
+        return insert(connection, objectId, value, ifAbsent, false);
+    }
+
+    final boolean insert(Connection connection, String objectId, Object value, boolean ifAbsent, boolean capture) {
         try {
             var point = ifAbsent ? connection.setSavepoint() : null;
             try {
-                save(connection, objectId, value, false, null);
+                save(connection, objectId, value, false, null, capture);
                 return true;
             } catch (IllegalStateException failure) {
                 if (!(failure.getCause() instanceof SQLException sql) || !"23505".equals(sql.getSQLState())) throw failure;
@@ -704,18 +733,22 @@ public abstract class TableOps {
 
     /** Rewrites a row the caller has just read under its row lock; the locked columns stand in for the existing-values select. */
     public final void saveLocked(Connection connection, String objectId, Object value, Map<String, Object> lockedColumns) {
-        save(connection, objectId, value, true, lockedColumns);
+        save(connection, objectId, value, true, lockedColumns, false);
     }
 
-    public final void save(Connection connection, String objectId, Object value) { save(connection, objectId, value, true, null); }
+    public final void save(Connection connection, String objectId, Object value) {
+        save(connection, objectId, value, true, null, false);
+    }
 
     private boolean hasClob() {
         for (String type : types()) if ("CLOB".equalsIgnoreCase(type)) return true;
         return false;
     }
 
-    private void save(Connection connection, String objectId, Object value, boolean replace, Map<String, Object> lockedColumns) {
-        ReadIdentityCache.invalidate(name());
+    private void save(Connection connection, String objectId, Object value, boolean replace, Map<String, Object> lockedColumns,
+                      boolean capture) {
+        if (replace) ReadIdentityCache.invalidate(name());
+        else ReadIdentityCache.invalidateReads(name());
         SharedReadCaches.written(connection, this);
         try {
             List<Object> primaryKeyValues = primaryKeyValues(objectId, value);
@@ -757,12 +790,41 @@ public abstract class TableOps {
                 }
             }
             if (!replace && JdbcInsertBatch.collect(connection, this, columnValues)) return;
-            try (PreparedStatement insert = connection.prepareStatement(insertSql())) {
-                RowValues.bind(insert, columnValues, 1);
-                insert.executeUpdate();
-            }
+            insertRow(connection, columnValues, capture && versioned() && role() == null
+                    && keys().length > 0 && ReadIdentityCache.tracksInserts());
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot save APP DDL table " + name(), e);
+        }
+    }
+
+    private void insertRow(Connection connection, List<Object> values, boolean capture) throws SQLException {
+        String sql = insertSql(versioned());
+        boolean returning = false;
+        if (capture) {
+            var metadata = connection.getMetaData();
+            returning = "PostgreSQL".equals(metadata.getDatabaseProductName());
+            capture = returning || metadata.supportsGetGeneratedKeys();
+        }
+        if (!capture) {
+            try (PreparedStatement insert = connection.prepareStatement(sql)) {
+                RowValues.bind(insert, values, 1);
+                insert.executeUpdate();
+            }
+            return;
+        }
+        var labels = new ArrayList<>(List.of(columns()));
+        labels.add(VERSION_COLUMN);
+        try (PreparedStatement insert = returning
+                ? connection.prepareStatement(sql + " returning " + columnList() + ", " + VERSION_COLUMN)
+                : connection.prepareStatement(sql, labels.toArray(String[]::new))) {
+            RowValues.bind(insert, values, 1);
+            if (!returning && insert.executeUpdate() != 1) return;
+            try (ResultSet rows = returning ? insert.executeQuery() : insert.getGeneratedKeys()) {
+                if (!rows.next() || rows.getMetaData().getColumnCount() != labels.size()) return;
+                Row image = readRow(rows, 0);
+                var key = java.util.Arrays.stream(keys()).map(image.columns()::get).toList();
+                ReadIdentityCache.inserted(connection, name(), insertKey(key), image);
+            }
         }
     }
 
@@ -813,14 +875,16 @@ public abstract class TableOps {
         return "update " + identifier(name()) + " set " + String.join(", ", assignments) + " where " + wherePrimaryKeys();
     }
 
-    private String insertSql() { return insertSql(1); }
+    final String insertSql(int count) { return insertSql(count, versioned()); }
 
-    final String insertSql(int count) {
+    private String insertSql(boolean version) { return insertSql(1, version); }
+
+    private String insertSql(int count, boolean version) {
         List<String> placeholders = new ArrayList<>();
         for (int i = 0; i < columns().length; i++) placeholders.add("?");
-        String tuple = "(" + String.join(", ", placeholders) + ")";
-        return "insert into " + identifier(name()) + " (" + columnList() + ") values "
-                + (count == 1 ? tuple : String.join(", ", Collections.nCopies(count, tuple)));
+        String tuple = "(" + String.join(", ", placeholders) + (version ? ", 0" : "") + ")";
+        return "insert into " + identifier(name()) + " (" + columnList() + (version ? ", " + VERSION_COLUMN : "")
+                + ") values " + (count == 1 ? tuple : String.join(", ", Collections.nCopies(count, tuple)));
     }
 
     // ----- platform columns

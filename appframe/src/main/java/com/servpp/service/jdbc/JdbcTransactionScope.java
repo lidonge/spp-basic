@@ -158,11 +158,13 @@ public final class JdbcTransactionScope {
      * here, after the commit. Harmless when called twice or when nothing was written.
      */
     public static void afterCallerCommit(Connection connection) {
+        com.servpp.service.repository.ReadIdentityCache.forgetInserted(connection);
         com.servpp.service.repository.SharedReadCaches.callerCommitted(connection);
     }
 
     /** The caller rolled back its own transaction: forgets what the S++ work wrote in it. */
     public static void afterCallerRollback(Connection connection) {
+        com.servpp.service.repository.ReadIdentityCache.forgetInserted(connection);
         com.servpp.service.repository.SharedReadCaches.callerRolledBack(connection);
     }
 
@@ -180,6 +182,7 @@ public final class JdbcTransactionScope {
         scope.put(dataSource, connection);
         try { return work.execute(connection); }
         finally {
+            com.servpp.service.repository.ReadIdentityCache.forgetInserted(connection);
             scope.remove(dataSource);
             if (scope.isEmpty()) CURRENT.remove();
             // The external owner will decide commit. Record the write set for the caller's outcome hook.
@@ -242,6 +245,7 @@ public final class JdbcTransactionScope {
 
     /** Withdraws it again; returns the follow-ups registered on it (run by the owner only after a commit). */
     public static java.util.List<Runnable> unbind(DataSource dataSource, Connection connection) {
+        com.servpp.service.repository.ReadIdentityCache.forgetInserted(connection);
         Map<DataSource, Connection> scope = CURRENT.get();
         if (scope != null) { scope.remove(dataSource); if (scope.isEmpty()) CURRENT.remove(); }
         Map<DataSource, LocalTx> owners = OWNERS.get();

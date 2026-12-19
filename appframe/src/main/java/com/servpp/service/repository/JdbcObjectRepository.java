@@ -247,7 +247,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         String savedRevision = null;
         if (mapped(objectType)) {
             var table = ops(objectType);
-            inserted = table.insert(enlisted(), objectId, facts, ifAbsent);
+            inserted = table.insert(enlisted(), objectId, facts, ifAbsent, !hasQuantumFacts(objectType));
             if (inserted && !table.versioned()) savedRevision = onOpen(connection -> store.saveInserted(connection, objectType, objectId, facts), "Cannot save object snapshot " + objectType + ":" + objectId);
         } else if (ifAbsent) inserted = store.insertIfAbsent(enlisted(), objectType, objectId, facts);
         else {
@@ -546,7 +546,11 @@ public class JdbcObjectRepository implements ObjectRepository {
     @Override public <T> T withQueryConnection(ConnectionWork<T> work) {
         try {
             var open = transactionConnection();
-            if (open.isPresent()) return work.apply(open.get());
+            if (open.isPresent()) {
+                var connection = open.get();
+                try { return work.apply(connection); }
+                finally { ReadIdentityCache.forgetInserted(connection); }
+            }
             try (var connection = store.getDataSource().getConnection()) { return work.apply(connection); }
         } catch (java.sql.SQLException e) {
             throw new IllegalStateException("QUERY_EXECUTION_FAILED", e);
@@ -756,6 +760,11 @@ public class JdbcObjectRepository implements ObjectRepository {
         List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
                 : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
+        var open = transactionConnection();
+        if (open.isPresent()) {
+            var inserted = table.insertedRow(open.get(), keys);
+            if (inserted != null) return Optional.of(inserted);
+        }
         if (route == ReadRoute.PRIMARY)
             return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
         if (table.sharedReadCache() != null) return sharedRow(table, keys, locked);

@@ -296,6 +296,7 @@ public final class LocalTx implements AutoCloseable {
         ExampleJdbcFaults.beforeCommit(connection);
         commitAttempted = true;
         ExampleJdbcFaults.commit(connection);
+        com.servpp.service.repository.ReadIdentityCache.forgetInserted(connection);
         outcome = Outcome.COMMITTED;
         committed = true;
         // Repository reads and technical request bookkeeping also use JDBC boundaries.

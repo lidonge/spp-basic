@@ -1,6 +1,8 @@
 package com.servpp.service.repository;
 
+import java.sql.Connection;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -25,6 +27,7 @@ public final class ReadIdentityCache {
     private static final class Scope {
         final Thread owner = Thread.currentThread();
         Map<String, Map<List<?>, TableOps.Row>> tables;
+        Map<Connection, Map<String, Map<List<?>, TableOps.Row>>> inserted;
         Map<List<?>, Object> members;
     }
 
@@ -77,18 +80,74 @@ public final class ReadIdentityCache {
         }
     }
 
+    /** Insert images live on the connection that wrote them, even when the APP read cache is off. */
+    static boolean tracksInserts() {
+        var scope = CURRENT.get();
+        return scope != null && scope.owner == Thread.currentThread();
+    }
+
+    static boolean hasInsertImages() {
+        var scope = CURRENT.get();
+        return scope != null && scope.owner == Thread.currentThread() && scope.inserted != null;
+    }
+
+    static TableOps.Row inserted(Connection connection, String table, List<?> key) {
+        var scope = CURRENT.get();
+        if (scope == null || scope.owner != Thread.currentThread()) return null;
+        synchronized (scope) {
+            if (scope.inserted == null) return null;
+            var tables = scope.inserted.get(connection);
+            var rows = tables == null ? null : tables.get(table);
+            return rows == null ? null : rows.get(key);
+        }
+    }
+
+    static void inserted(Connection connection, String table, List<?> key, TableOps.Row row) {
+        var scope = CURRENT.get();
+        if (scope == null || scope.owner != Thread.currentThread()) return;
+        synchronized (scope) {
+            if (scope.inserted == null) scope.inserted = new IdentityHashMap<>();
+            scope.inserted.computeIfAbsent(connection, unused -> new HashMap<>())
+                    .computeIfAbsent(table, unused -> new HashMap<>()).put(key, row);
+        }
+    }
+
+    /** Release rows when the transaction unbinds or hands its connection back to its caller. */
+    public static void forgetInserted(Connection connection) {
+        var scope = CURRENT.get();
+        if (scope == null) return;
+        synchronized (scope) {
+            if (scope.inserted != null) scope.inserted.remove(connection);
+        }
+    }
+
     /** A write to {@code table}: its cached rows are stale. */
     public static void invalidate(String table) {
         var scope = CURRENT.get();
-        if (scope == null || scope.tables == null) return;
-        synchronized (scope) { scope.tables.remove(table); }
+        if (scope == null || scope.tables == null && scope.inserted == null) return;
+        synchronized (scope) {
+            if (scope.tables != null) scope.tables.remove(table);
+            if (scope.inserted != null) scope.inserted.values().forEach(tables -> tables.remove(table));
+        }
+    }
+
+    /** An insert can change the invocation read cache while leaving earlier successful inserts intact. */
+    static void invalidateReads(String table) {
+        var scope = CURRENT.get();
+        if (scope == null) return;
+        synchronized (scope) {
+            if (scope.tables != null) scope.tables.remove(table);
+        }
     }
 
     /** Anything may have changed (rollback, rollback to a savepoint, restore). */
     public static void invalidateAll() {
         var scope = CURRENT.get();
-        if (scope == null || scope.tables == null) return;
-        synchronized (scope) { scope.tables.clear(); }
+        if (scope == null) return;
+        synchronized (scope) {
+            if (scope.tables != null) scope.tables.clear();
+            if (scope.inserted != null) scope.inserted.clear();
+        }
     }
 
     /** Rows held by the open scope of this thread (tests). */
