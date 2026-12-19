@@ -179,7 +179,7 @@ public class NgrCompletenessGapsTest {
         var error = assertThrows(CompilationException.class, () -> Main.run(new String[]{"build", "--target", "ts-nest",
                 "--source", source.toString(), "--out", temporary.getRoot().toPath().resolve("ts").toString(), "--environment", "testing"}));
         assertEquals("TS_TARGET_UNSUPPORTED", error.code());
-        assertTrue(error.getMessage(), error.getMessage().contains("Account.holds"));
+        assertTrue(error.getMessage(), error.getMessage().contains("CalculationControl"));
     }
 
     @Test public void explicitMemberTableAndCollectionBindingOverrideTheDefaults() throws Throwable {
