@@ -25,7 +25,9 @@ final class TsMappedQueries {
     static Path source;
 
     private static final Pattern PARAMETER = Pattern.compile("#\\{\\s*([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*}");
-    private static final Pattern TOKEN = Pattern.compile("'(?:[^']|'')*'|\\$[0-9]+(?:::[a-z]+)?|[A-Za-z_][A-Za-z0-9_]*|[0-9][0-9.]*|\\s+|.", Pattern.DOTALL);
+    private static final Pattern TOKEN = Pattern.compile(
+            "'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|\\$[0-9]+(?:::[a-z]+)?|[A-Za-z_][A-Za-z0-9_]*|[0-9][0-9.]*|\\s+|.",
+            Pattern.DOTALL);
     private static final Set<String> WORDS = Set.of("select", "from", "where", "group", "by", "order", "as", "and", "or",
             "union", "all", "not", "null", "is", "in", "case", "when", "then", "else", "end", "asc", "desc", "distinct",
             "having", "join", "left", "right", "inner", "outer", "on", "between", "like", "limit", "exists", "true", "false");

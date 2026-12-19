@@ -34,6 +34,7 @@ final class TsScenarios {
     private final Set<String> providerImports = new TreeSet<>();
     private final Set<String> ruleProviderImports = new TreeSet<>();
     private Map<String, TsScenarios> peers;
+    private boolean orderKeysInProject;
 
     TsScenarios(SppDomain domain, TsRepository repository, TsRoles roles) {
         this.domain = domain;
@@ -56,6 +57,7 @@ final class TsScenarios {
     void configure(Map<String, TsScenarios> peers, boolean providerFakes) {
         this.peers = peers;
         roles.enableProviderFakes(providerFakes);
+        orderKeysInProject = peers.values().stream().flatMap(peer -> peer.all().stream()).anyMatch(TsOrderKeys::bound);
     }
 
     String emit() throws CompilationException {
@@ -77,6 +79,8 @@ final class TsScenarios {
         if (repository.hasQuantum()) ts.insert(0, "import { Settlement, identified, type Leg } from './settlement';\n");
         if (scenarios.stream().anyMatch(TsRequests::coordinated))
             ts.insert(0, "import { coordinate, coordinateLocal, type RequestContext } from './requests';\nimport { inputAt, readStoredFact } from './wire';\n");
+        if (scenarios.stream().anyMatch(TsOrderKeys::bound))
+            ts.insert(0, "import { withOrderKey } from './order-keys';\n");
         if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult))
             ts.insert(0, "import { transactionOutcome, newResultInfo } from './outcome';\n");
         for (var scenario : scenarios) emitScenario(ts, scenario);
@@ -85,6 +89,10 @@ final class TsScenarios {
         if (!repository.hasQuantum() && ts.indexOf("new Settlement(") >= 0)
             ts.insert(0, "import { Settlement, identified, type Leg } from './settlement';\n");
         if (roles.hasHydration()) ts.insert(0, "import * as roles from './roles';\n");
+        if (repository.members().present()) ts.insert(0, """
+                import * as $members from './member-views';
+                import { finishMemberChanges } from './member-transactions';
+                """);
         ts.insert(0, providerImports(providerImports));
         if (roles.providerFakes())
             ts.insert(0, "import { applyProviderFake, fakeTransfers } from '../../provider-fakes';\n");
@@ -102,7 +110,8 @@ final class TsScenarios {
                 && block.getScenarioType() == serial)
             steps = block.getSppServiceCallList();
         int retries = scenario.isReadonly() || distributedModes ? 0 : InterfaceDeclarations.optimisticRetries(domain);
-        boolean transactional = steps.size() == 1 && steps.getFirst() instanceof TransactionBlock block
+        var order = TsOrderKeys.policy(scenario);
+        boolean transactional = order == null && steps.size() == 1 && steps.getFirst() instanceof TransactionBlock block
                 && (retries == 0 || !TxEmit.retryable(scenario, steps, block));
         if (transactional) {
             var transaction = (TransactionBlock) steps.getFirst();
@@ -133,6 +142,16 @@ final class TsScenarios {
         }
         String reply = "{ " + String.join(", ", output) + " }";
         String indent = transactional ? "      " : "    ";
+        if (order != null) {
+            var keys = new ArrayList<String>();
+            for (String path : order.keys()) keys.add(TsOrderKeys.read(path));
+            ts.append(indent).append("return withOrderKey(this.db, ").append(TsOrderKeys.descriptor(scenario, order))
+                    .append(", [").append(String.join(", ", keys)).append("],\n")
+                    .append(indent).append("  () => (").append(reply).append("), async ($previous) => {\n");
+            indent += "    ";
+            if (order.previous() != null)
+                ts.append(indent).append(readPath(order.previous())).append(" = $previous;\n");
+        }
         if (coordinated) {
             ts.append(indent).append(scoped ? "return coordinateLocal(this.db, $request, "
                     : "return coordinate(trx, $request, ").append(TsRequests.policy(scenario))
@@ -157,10 +176,13 @@ final class TsScenarios {
         var completion = scoped ? new Completion(reply, steps.getLast()) : null;
         if (!transactional && retries > 0) emitOptimisticSteps(ts, scenario, steps, indent, identities, db, completion, retries);
         else emitSteps(ts, scenario, steps, indent, transactional, identities, db, completion);
+        if (transactional) finishMemberChanges(ts, indent);
         if (scenario.isUsesSystemResult())
             ts.append(indent).append("if (resultInfo.status === 'PENDING') resultInfo.status = 'SUCCEEDED';\n");
         ts.append(indent).append("return ").append(reply).append(";\n");
         if (coordinated) ts.append("        },\n      );\n");
+        if (order != null) ts.append("      }, () => ").append(order.applied() == null
+                ? "true" : TsOrderKeys.read(order.applied()) + " === true").append(");\n");
         if (transactional) ts.append("    });\n");
         if (traced) ts.append("    });\n");
         ts.append("  }\n");
@@ -207,6 +229,7 @@ final class TsScenarios {
         emitSteps(ts, scenario, step.subList(0, step.size() - 1), indent + "  ", false, identities, db, null);
         ts.append(indent).append("  await $transaction(async (trx) => {\n");
         emitSteps(ts, scenario, transactionSteps(scenario, block), indent + "    ", true, identities, db, null);
+        finishMemberChanges(ts, indent + "    ");
         emitCompletion(ts, indent + "    ", scenario, completion, block);
         ts.append(indent).append("  });\n").append(indent).append("});\n");
     }
@@ -277,6 +300,7 @@ final class TsScenarios {
                 } else {
                     ts.append(indent).append("await ").append(db).append(".transaction().execute(async (trx) => {\n");
                     emitSteps(ts, scenario, nested, indent + "  ", true, identities, db, null);
+                    finishMemberChanges(ts, indent + "  ");
                     emitCompletion(ts, indent + "  ", scenario, completion, transaction);
                     ts.append(indent).append("});\n");
                 }
@@ -391,6 +415,15 @@ final class TsScenarios {
                 emitCrud(ts, callIndent, call, transactional, identities, db);
             } else if (callee.getScopeItem() != null && !callee.getScopeItem().getPersistenceRules().isEmpty()) {
                 emitPersistence(ts, callIndent, call, transactional);
+            } else if (callee.getServiceType() == calculate && TsMembers.mutates(callee)) {
+                if (!transactional || !call.getSharedPlayerBindings().isEmpty())
+                    throw unsupported("shared member changes outside a direct LOCAL transaction on " + callee.getFuncName());
+                var aliases = new HashMap<String, String>();
+                var formals = parameters(callee);
+                for (int i = 0; i < formals.size(); i++)
+                    aliases.put(formals.get(i).getName(), args.get(i).getName());
+                TsSettlement.emitMemberChanges(ts, callIndent, callee, new TsExpressions(callee, aliases),
+                        aliases, callee.getDeclaredJavaStatements());
             } else {
                 if (callee.getServiceType() != check && callee.getServiceType() != calculate)
                     throw unsupported("custom " + callee.getServiceType() + " " + callee.getFuncName());
@@ -405,6 +438,11 @@ final class TsScenarios {
             }
             if (traced) ts.append(indent).append("});\n");
         }
+    }
+
+    private void finishMemberChanges(StringBuilder ts, String indent) {
+        if (repository.members().present())
+            ts.append(indent).append("await finishMemberChanges(trx);\n");
     }
 
     /**
@@ -702,6 +740,7 @@ final class TsScenarios {
                 .append(indent).append("  await transactionOutcome(").append(db).append(", [")
                 .append(String.join(", ", participants)).append("], resultInfo, async (trx) => {\n");
         emitSteps(ts, scenario, transactionSteps(scenario, failure.getTransaction()), indent + "    ", true, identities, db, null);
+        finishMemberChanges(ts, indent + "    ");
         emitCompletion(ts, indent + "    ", scenario, completion, failure);
         ts.append(indent).append("  }, async ($rolledBack) => {\n");
         for (int index = 0; index < flags.size(); index++)
@@ -714,6 +753,7 @@ final class TsScenarios {
         } else {
             ts.append(indent).append("    await ").append(db).append(".transaction().execute(async (trx) => {\n");
             emitSteps(ts, scenario, disposition, indent + "      ", true, identities, db, null);
+            finishMemberChanges(ts, indent + "      ");
             ts.append(indent).append("      if ($rolledBack) {\n")
                     .append(indent).append("        resultInfo.handled = true;\n")
                     .append(indent).append("        await $confirm(trx, ")
@@ -922,7 +962,9 @@ final class TsScenarios {
         ts.append(indent).append("  if ($found) {\n");
         inverse.forEach((playerFact, roleFact) -> ts.append(indent).append("    ").append(parameter).append(".")
                 .append(roleFact).append(" = $player.").append(playerFact).append(";\n"));
-        ts.append(indent).append("  }\n").append(indent).append("}\n");
+        ts.append(indent).append("  }\n");
+        TsMembers.emitLoads(ts, indent + "  ", "$members", TsMembers.of(role), executor, parameter);
+        ts.append(indent).append("}\n");
         return true;
     }
 
@@ -1041,6 +1083,7 @@ final class TsScenarios {
                 .append("(").append(participant).append(", $row);\n");
         if (!table.hasQuantum())
             ts.append(indent).append("else rememberStorageRevision(").append(participant).append(", null);\n");
+        TsMembers.emitLoads(ts, indent, "$members", TsMembers.of(model), transactional ? "trx" : db, participant);
     }
 
     static String identityFlag(String target) throws CompilationException {
@@ -1178,7 +1221,8 @@ final class TsScenarios {
                 String value = code instanceof EnumValue member ? quote(member.getValue())
                         : "(" + expressions.value(code) + " ?? 'REJECTION_CODE_REQUIRED')";
                 ts.append(indent).append("if (").append(expressions.rejectedWhen(requirement.getCondition()))
-                        .append(") throw new Rejection(").append(value).append(");\n");
+                        .append(orderKeysInProject ? ") throw new CheckRejection(" : ") throw new Rejection(")
+                        .append(value).append(");\n");
             } else if (statement instanceof AssignExpression assignment && (rule.getServiceType() == calculate
                     || assignment.getLeft() instanceof CalculationReference reference && reference.local)) {
                 ts.append(indent).append(expressions.assignment(assignment)).append("\n");
@@ -1276,9 +1320,7 @@ final class TsScenarios {
                                      CalculationControl control) throws CompilationException {
         switch (control.kind) {
             case LOCAL -> {
-                ts.append(indent).append("let $local_").append(SpringDomainEmitter.localName(control.local.getName()))
-                        .append(": ").append(type(control.local, "model.")).append(" = ")
-                        .append(expressions.initialValue(control.local, control.condition)).append(";\n");
+                emitLocal(ts, indent, expressions, control);
                 lowerStatements(ts, indent, rule, expressions, control.body);
             }
             case BLOCK -> {
@@ -1322,6 +1364,13 @@ final class TsScenarios {
             case EMPTY -> { }
             default -> throw unsupported("calculation " + control.kind + " in " + rule.getFuncName());
         }
+    }
+
+    static void emitLocal(StringBuilder ts, String indent, TsExpressions expressions, CalculationControl control)
+            throws CompilationException {
+        ts.append(indent).append("let $local_").append(SpringDomainEmitter.localName(control.local.getName()))
+                .append(": ").append(type(control.local, "model.")).append(" = ")
+                .append(expressions.initialValue(control.local, control.condition)).append(";\n");
     }
 
     private void lowerSwitch(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
@@ -1393,6 +1442,7 @@ final class TsScenarios {
     String rules() {
         String fakes = roles.providerFakes() ? "import { applyProviderFake } from '../../provider-fakes';\n" : "";
         String body = String.join("", rules.values());
+        if (body.contains("new CheckRejection(")) fakes += "import { CheckRejection } from './problem';\n";
         if (body.contains("compositeKey(")) fakes += "import { compositeKey } from './settlement';\n";
         return fakes + providerImports(ruleProviderImports) + EXPRESSION_IMPORTS + """
                 import * as model from './model';

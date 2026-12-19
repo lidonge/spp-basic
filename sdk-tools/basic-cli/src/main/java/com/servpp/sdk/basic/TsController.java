@@ -65,7 +65,7 @@ final class TsController {
                 import { Body, Controller as NestController, HttpCode, Inject, Post, UseFilters } from '@nestjs/common';
                 import * as model from './model';
                 import { Service } from './service';
-                import { EnvelopeFilter } from './problem';
+                import { EnvelopeFilter, withEnvelopeParticipants } from './problem';
                 import { inputAt, inputObject, wireFact } from './wire';
                 import { randomUUID } from 'node:crypto';
 
@@ -295,20 +295,18 @@ final class TsController {
         ts.append("\n  @Post(").append(quote(qualified ? domain.getName() + "." + name : name))
                 .append(")\n  @HttpCode(200)\n  async ").append(name).append("(@Body() input: unknown");
         if (TsRequests.context(scenario)) ts.append(", ").append(INGRESS_ARGS);
-        ts.append(") {\n    const participants = inputObject(input);\n");
+        ts.append(") {\n    const fields = inputObject(input);\n");
         if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
-        ts.append("    const result = await this.service.").append(name).append("(\n");
+        ts.append("    const participants = {\n");
         for (var param : parameters(scenario)) {
-            ts.append("      ").append(decodeParticipant(param, "participants["
-                    + quote(param.getParticipantWireName()) + "]")).append(",\n");
+            String key = quote(param.getParticipantWireName());
+            ts.append("      ").append(key).append(": ").append(decodeParticipant(param, "fields[" + key + "]")).append(",\n");
         }
-        if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
-        ts.append("    );\n    return { result: { technicalStatus: null }, replayed: ")
-                .append(TsRequests.coordinated(scenario) ? "context.replayed" : "false").append(", participants: {\n");
+        ts.append("    };\n");
         var header = TsRequests.header(scenario);
         if (header != null) {
             if (!header.getExtendsHeaders().isEmpty()) throw unsupported("inherited request header " + header.getName());
-            ts.append("      AppHeader: {\n");
+            ts.append("    const appHeader = {\n");
             for (var field : header.getSppExtendFields()) {
                 if (field.getArrayDimension() != 0 || !header.isStringField(field) || field.getDefaultValue() != null)
                     throw unsupported("request header field " + field.getName());
@@ -323,10 +321,21 @@ final class TsController {
                                 ? "(" + supplied + "?.trim() || " + quote(name + ":") + " + randomUUID())" : supplied;
                     }
                 };
-                ts.append("        ").append(quote(field.getName())).append(": ").append(source).append(",\n");
+                ts.append("      ").append(quote(field.getName())).append(": ").append(source).append(",\n");
             }
-            ts.append("      },\n");
+            ts.append("    };\n");
         }
+        ts.append("    const result = await withEnvelopeParticipants(\n")
+                .append("      () => this.service.").append(name).append("(\n");
+        for (var param : parameters(scenario))
+            ts.append("        participants[").append(quote(param.getParticipantWireName())).append("],\n");
+        if (TsRequests.coordinated(scenario)) ts.append("        context,\n");
+        ts.append("      ),\n      () => wireFact(")
+                .append(header == null ? "participants" : "{ ...participants, AppHeader: appHeader }")
+                .append("),\n    );\n")
+                .append("    return { result: { technicalStatus: null }, replayed: ")
+                .append(TsRequests.coordinated(scenario) ? "context.replayed" : "false").append(", participants: {\n");
+        if (header != null) ts.append("      AppHeader: appHeader,\n");
         for (var param : parameters(scenario)) {
             String key = quote(param.getParticipantWireName());
             ts.append("      ").append(key).append(": wireFact(result[").append(key).append("]),\n");

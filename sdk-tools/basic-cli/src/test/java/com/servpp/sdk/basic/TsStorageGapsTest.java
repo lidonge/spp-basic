@@ -46,6 +46,23 @@ public class TsStorageGapsTest {
         }
     }
 
+    @Test public void mappedQueriesKeepQuotedIdentifiers() throws Exception {
+        Path source = persistenceSource();
+        Files.writeString(source.resolve("mappers/receipts.xml"), """
+                <mapper namespace="receipts">
+                  <select id="count" resultType="result">
+                    select count(*) as "QUANTITY" from "RECEIPT" r where (#{filter.code} is null or r."CODE" = #{filter.code})
+                  </select>
+                </mapper>
+                """);
+        Path output = build(source);
+        String queries = Files.readString(output.resolve("src/queries.ts"));
+        assertTrue(queries, queries.contains("from \\\"RECEIPT\\\" \\\"R\\\" where"));
+        assertTrue(queries, queries.contains("\\\"R\\\".\\\"CODE\\\" = $2::text"));
+        Files.copy(FIXTURES.resolve("persistence/persistence.test.ts"), output.resolve("persistence.test.ts"));
+        ConcurrentSettleTsTargetTest.runPostgres(output, "persistence.test.ts", false);
+    }
+
     @Test public void versionedWritesReuseInsertRevisionsAndReturnAssignedNumbers() throws Exception {
         Path output = build(FIXTURES.resolve("revisions"));
         ConcurrentSettleTsTargetTest.runPostgres(output, "suite-entries-1-entries-spptest.test.ts", false);

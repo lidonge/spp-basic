@@ -1,0 +1,193 @@
+package com.servpp.sdk.basic;
+
+import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.expr.AssignExpression;
+import com.servpp.lang.models.app.expr.IAssignOperation;
+import com.servpp.lang.models.app.expr.Reference;
+import com.servpp.sdk.CompilationException;
+
+import java.io.IOException;
+import java.util.*;
+import java.util.stream.Collectors;
+
+import static com.servpp.sdk.basic.TsNestEmitter.quote;
+import static com.servpp.sdk.basic.TsNestEmitter.unsupported;
+
+final class TsMembers {
+    private final TsRepository repository;
+    private final List<MemberStorage> layouts;
+
+    TsMembers(SppDomain domain, TsRepository repository) throws CompilationException {
+        this.repository = repository;
+        var definitions = new LinkedHashSet<>(MemberStorage.played(domain));
+        for (var table : domain.getRuleBlock().getAllTables().values())
+            for (var field : table.getEntity().getSppFieldList())
+                if (field.memberStorage() != null) definitions.add(field.memberStorage());
+        layouts = definitions.stream().sorted(Comparator.comparing(MemberStorage::links)).toList();
+        for (var layout : layouts) {
+            if (domain.boundCollection(layout.array()) != null)
+                throw unsupported("APP collection implementation on " + layout.array().getParent().getName()
+                        + "." + layout.array().getName());
+            var member = repository.table(layout.element().getName());
+            var order = layout.element().getField(layout.order());
+            if (member == null || member.keys().size() != 1
+                    || !Set.of("String", "int", "long").contains(member.key().field().getType().getName())
+                    || member.relationships() != null
+                    || member.model().getSppFieldList().stream().anyMatch(field -> field.memberStorage() != null))
+                throw unsupported("shared member storage for " + layout.array().getParent().getName()
+                        + "." + layout.array().getName() + " without a scalar member key and a flat member row");
+            if (order == null || order.getArrayDimension() != 0 || !layout.numeric()
+                    && !Set.of("String", "char", "Date").contains(order.getType().getName()))
+                throw unsupported("shared member ordering by " + layout.element().getName() + "." + layout.order());
+        }
+    }
+
+    boolean present() {
+        return !layouts.isEmpty();
+    }
+
+    List<String> relations() {
+        return layouts.stream().flatMap(layout -> java.util.stream.Stream.of(
+                layout.links(), layout.links() + "_ord", layout.links() + "_ref")).toList();
+    }
+
+    String ddl() {
+        return layouts.stream().flatMap(layout -> layout.ddl().stream())
+                .collect(Collectors.joining(";\n", "", layouts.isEmpty() ? "" : ";\n"));
+    }
+
+    static List<MemberStorage> of(SppClass owner) {
+        return owner.getSppFieldList().stream().map(SppField::memberStorage).filter(Objects::nonNull).toList();
+    }
+
+    static boolean mutates(SppService service) {
+        return MemberStorage.mutations(service, false).stream().anyMatch(field -> field.memberStorage() != null);
+    }
+
+    private static String load(MemberStorage layout) {
+        return "load" + layout.array().getParent().getName() + "_" + layout.array().getName();
+    }
+
+    static void emitLoads(StringBuilder ts, String indent, String module, List<MemberStorage> layouts,
+                          String db, String owner) {
+        for (var layout : layouts)
+            ts.append(indent).append("await ").append(module).append(".").append(load(layout)).append("(")
+                    .append(db).append(", ").append(owner).append(");\n");
+    }
+
+    static String change(MemberStorage layout) {
+        return "change" + layout.array().getParent().getName() + "_" + layout.array().getName();
+    }
+
+    void emit(TsNestEmitter project) throws IOException, CompilationException {
+        if (!present()) return;
+        var ts = new StringBuilder("""
+                import { sql, type Kysely, type Selectable, type Transaction } from 'kysely';
+                import { decimal } from './decimal';
+                import * as model from './model';
+                import { Rejection } from './problem';
+                import * as repository from './repository';
+                import { orderMembers, deferMemberCleanup, memberKey } from './member-transactions';
+                import { canonicalBlank } from './text';
+
+                """);
+        for (var layout : layouts) {
+            var member = repository.table(layout.element().getName());
+            String type = member.model().getName();
+            String table = member.name();
+            String key = member.key().name();
+            String keyClause = "m." + key;
+            String encodedKey = repository.keyValue(member, member.key(), TsRepository.fact("value", layout.key()));
+            String field = layout.array().getName();
+            String owner = layout.array().getParent().getName();
+            String links = layout.links().toLowerCase(Locale.ROOT);
+            String rows = "Selectable<repository.Database[" + table + "]>";
+            if (!member.hasQuantum()) rows += " & { sppRevision: string }";
+            ts.append("export async function ").append(load(layout))
+                    .append("(db: Kysely<repository.Database>, owner: model.").append(owner).append(") {\n")
+                    .append("  const id = owner.").append(layout.ownerKey()).append(";\n")
+                    .append("  if (id == null) { owner.").append(field).append(" = []; return; }\n")
+                    .append("  const { rows } = await sql<").append(rows).append(">`\n")
+                    .append("    SELECT m.*").append(repository.sharedMemberRevision(member))
+                    .append(" FROM ").append(links).append(" l JOIN ").append(table).append(" m\n")
+                    .append("      ON CAST(").append(keyClause).append(" AS text) = l.member_key\n")
+                    .append("    WHERE l.owner_key = ${String(id)} ORDER BY l.sort_key, l.ordinal`.execute(db);\n")
+                    .append("  owner.").append(field).append(" = rows.map((row) => {\n")
+                    .append("    const value = model.read").append(type).append("({});\n")
+                    .append("    repository.hydrate").append(type).append("(value, row);\n")
+                    .append("    return value;\n  });\n}\n\n");
+
+            ts.append("export async function ").append(change(layout)).append("(trx: Transaction<repository.Database>, ")
+                    .append("owner: model.").append(owner).append(", value: model.").append(type)
+                    .append(" | null, add: boolean) {\n")
+                    .append("  if (value == null) throw new Rejection('MEMBER_KEY_REQUIRED');\n")
+                    .append("  const id = memberKey(owner.").append(layout.ownerKey()).append(");\n")
+                    .append("  const key = memberKey(").append(encodedKey).append(");\n")
+                    .append("  if (add) await repository.insert").append(type).append("(trx, value, 'insertIfAbsent');\n")
+                    .append("  const row = await sql<").append(rows).append(">`SELECT m.*")
+                    .append(repository.sharedMemberRevision(member)).append(" FROM ").append(table)
+                    .append(" m WHERE ").append(keyClause).append(" = ${key} FOR UPDATE`.execute(trx);\n")
+                    .append("  if (row.rows.length === 0) {\n")
+                    .append("    if (!add) return;\n")
+                    .append("    throw new Rejection('PERSISTENCE_NOT_FOUND');\n  }\n")
+                    .append("  if (add) {\n")
+                    .append("    await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key)\n")
+                    .append("      VALUES (${id}, ${key}, ${value.").append(layout.order()).append("?.toString() ?? null})`.execute(trx);\n")
+                    .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)
+                    .append(", value, (item) => item.").append(layout.order()).append(", ").append(layout.numeric()).append(");\n")
+                    .append("    return;\n  }\n")
+                    .append("  const removed = await sql`DELETE FROM ").append(links)
+                    .append(" WHERE owner_key = ${id} AND member_key = ${key}`.execute(trx);\n")
+                    .append("  if (removed.numAffectedRows === 0n) return;\n");
+            for (var column : member.columns()) {
+                if (!column.field().isQuantum()) continue;
+                ts.append("  if (!decimal(row.rows[0][").append(column.name()).append("]).isZero())\n")
+                        .append("    throw new Rejection('QUANTUM_REMOVE_NONZERO');\n");
+            }
+            ts.append("  owner.").append(field).append(" = (owner.").append(field)
+                    .append(" ?? []).filter((item) => String(item.").append(layout.key()).append(") !== String(value.")
+                    .append(layout.key()).append("));\n")
+                    .append("  deferMemberCleanup(trx, async () => {\n")
+                    .append("    await sql`DELETE FROM ").append(table).append(" WHERE ").append(key).append(" = ${key}\n");
+            for (var other : layouts) if (other.element() == layout.element())
+                ts.append("      AND NOT EXISTS (SELECT 1 FROM ").append(other.links().toLowerCase(Locale.ROOT))
+                        .append(" WHERE member_key = ${key})\n");
+            ts.append("    `.execute(trx);\n  });\n}\n\n");
+        }
+        project.write("src/member-views.ts", ts.toString());
+    }
+
+    static MemberStorage assignment(SppService service, AssignExpression assignment) {
+        if (!(assignment.getLeft() instanceof Reference reference)
+                || !(assignment.getOperation() instanceof IAssignOperation operation)
+                || !Set.of("+", "-").contains(Objects.toString(operation.getAssocOperation(), ""))) return null;
+        var parts = reference.getValue().split("\\.");
+        var participant = service.getLocalVar(parts[0]);
+        if (parts.length != 2 || participant == null || !(participant.getType() instanceof SppClass owner)) return null;
+        var field = owner.getField(parts[1]);
+        return field == null ? null : field.memberStorage();
+    }
+
+    static boolean addition(AssignExpression assignment) {
+        return "+".equals(((IAssignOperation) assignment.getOperation()).getAssocOperation());
+    }
+
+    static void emitChange(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
+                           Map<String, String> aliases, MemberStorage layout, AssignExpression assignment)
+            throws CompilationException {
+        String owner = ((Reference) assignment.getLeft()).getValue().split("\\.")[0];
+        String value = expressions.value(assignment.getRight());
+        boolean add = addition(assignment);
+        String prefix = service.memberNumbers.get(layout.element().getName() + "." + layout.key());
+        ts.append(indent).append("{\n").append(indent).append("  const $value = ").append(value).append(";\n");
+        if (prefix != null && add) {
+            String path = "$value." + layout.key();
+            ts.append(indent).append("  if ($value !== null && (").append(path).append(" == null || ")
+                    .append(path).append(".trim() === '')) ").append(path).append(" = ")
+                    .append(quote(prefix + "-")).append(" + (await sql<{ id: string }>`SELECT gen_random_uuid() AS id`.execute(trx)).rows[0].id;\n");
+        }
+        ts.append(indent).append("  await $members.").append(change(layout)).append("(trx, ")
+                .append(TsScenarios.readPath(aliases.getOrDefault(owner, owner))).append(", $value, ").append(add).append(");\n")
+                .append(indent).append("}\n");
+    }
+}

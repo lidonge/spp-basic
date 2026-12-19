@@ -28,6 +28,10 @@ domain tags (`@parameter(tag="Payments")` overrides the default), and problem
 responses. It omits legacy GET aliases and the test envelope. The generated
 server does not require a Swagger runtime dependency.
 
+The opt-in participant envelope returns the scenario's participant facts on a
+business rejection, including facts set before the rejection. Public resource
+routes return the standard problem response.
+
 The targets share the typed compiler front end, APP route derivation and the
 parsed test model. Java and TypeScript lower the resolved rules independently.
 The parity method follows
@@ -95,16 +99,22 @@ a tunable: each follows from what the APP and PHY already declare, so there is n
 | Composite key in a quantum transfer | The leg names every key column and passes the key parts in key order. The row is locked and updated by all parts. The transfer journal names the row as `spp-composite:` plus the base64url of each part joined with `.`, the encoding of the native transfer journal. Key parts are `int`, `long`, `String`, `boolean` or enum facts. A role played by an entity in another domain of the same LOCAL application uses the mapped key parts in the provider table’s key order. |
 | Explicit collection persistence | `persist rows upsert`, `insertIfAbsent` and `delete` apply to each row inside the same transaction. Each row supplies the full primary key. These operations work without `compareVersion`. |
 | Explicit insert numbering | `persist row insert ... number(row.code, "RC") createRow;` fills a missing or blank direct business String field before key validation. |
-| MyBatis mapped query | Use a static `<select>` with bound `#{...}` parameters. Write optional filters as SQL predicates, and expand `<include>` fragments into the statement. |
+| Shared members in LOCAL transactions | A keyed member has one stored row and one link per owning collection. A member selected from an owner can be a transfer endpoint. A leading member append may create the row and assign its configured business number before the transfer uses it. Removing or moving links and settling the member's positions commit in the same source transaction. The member is removed when its final link is removed and its positions are zero. |
+| Local scenario idempotency | Explicit APP `idempotency key` scopes use the [local scenario policy](../local-order-keys.md) at service entry with PostgreSQL storage. String, integer and boolean key facts are supported. |
+| MyBatis mapped query | Use a static `<select>` with bound `#{...}` parameters. Quoted identifiers retain their spelling. Express optional filters as SQL predicates and inline any fragments from `<include>`. |
 | Several PHY repositories and backends | Accepted when every repository, backend and quantum store resolves to the one JDBC datasource and schema. Tables from all of them share one `schema.sql`. A second datasource or schema is already refused by the LOCAL deployment check (`COMPILATION_FAILED`) and stays an Enterprise setting. |
 | Stored scalar array (`long[]`, `String[]`, ...) | One `TEXT` column holding the JSON array, read back through the same scalar decoder as a request. |
 | Quantum update argument that is a member of a participant | `move(batch.plan, balances)`: the alias is a path. Such a member can feed the update but cannot itself be a transfer endpoint. |
 | Pick inside an `each` loop of a quantum update | Lowered in the lock loop and again in the stage loop, so each member is locked once and staged against the same holder. |
 | Snapshot reads, `check` and update boundaries (A-534) | The rows of an update are locked and hydrated once; `stage` only records movements, so every amount and condition reads the balance the position held when the update started. Each `quantum update` call is its own command: its own lock, stage and apply, and its own bounds on its own net result (two consecutive updates are no longer merged into one settlement). A top-level `check(expr)` runs inside `apply`, on facts hydrated with the balances after the update, before the bounds of the net result, and rejects with `QUANTUM_CONSTRAINT_REJECTED`. The cross-backend test is `scripts/quantum-snapshot-parity.sh` with `QuantumSnapshotBackendsTest`. |
 
-Limit: the Community `ts-nest` and `spring-mybatis` targets lower only pure `transfer`, `if`, `each`,
-`pick` and `block` statements inside a `quantum update`. A `quantum update` that also assigns facts,
-creates participants, appends to collections, or uses local variables (as the exchange-core matcher does)
-is rejected at build time with an explicit "does not support" error that names the statement, the quantum
-update and, on `ts-nest`, the scenario. Such programs need the native target. Full lowering of general
-statements is a separate, later task.
+The Nest emitter accepts `transfer`, `if`, `each`, `pick` and blocks in a quantum
+update, plus the keyed shared-member forms above. Shared-member storage requires
+a scalar String or integer identity and a flat member row. A transaction can
+also contain a direct calculation that changes those collections. The emitter
+diagnoses general mixed statements in quantum updates outside these forms.
+
+JVM technical interception implementations such as `DurableAsyncService` and
+JVM collection implementations bound to shared members require a target that
+can load them. The Nest emitter reports these explicit bindings as unsupported.
+Its built-in invocation tracing has its own lowering.

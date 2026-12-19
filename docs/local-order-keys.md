@@ -7,7 +7,7 @@ provider. Spring required a technical HTTP header and direct service
 calls bypassed the HTTP policy.
 
 Use the APP `idempotency key` modifier for an operation with a stable
-business identifier. The native and Spring MyBatis targets both check
+business identifier. The native, Spring MyBatis and Nest targets check
 the key once on entry, before the first read and outside source transactions.
 The generated calls use typed accessors. No technical HTTP header is required.
 
@@ -41,13 +41,15 @@ The optional APP annotation accepts the following settings.
 
 ## Local storage and recovery
 
-The local runtime uses an independent auto-commit JDBC connection to create
-and maintain `SPP_ORDER_KEYS`. Spring projects using this feature depend on
+The Java targets use an independent auto-commit JDBC connection to create
+and maintain `SPP_ORDER_KEYS`. Nest generates the table in `schema.sql`
+and uses PostgreSQL statements outside the scenario transactions.
+Spring projects using this feature depend on
 the matching appframe and JDK 25. Use a persistent database for restart
 recovery. The table stores a digest of the length-delimited key, an operation,
-a deadline and an ordinal. A bounded in-process ring holds 1,024 completed
+a deadline and an ordinal. The Java runtime caches up to 1,024 completed
 receipts per data source. Eviction is safe because completion reaches JDBC
-before publication. A cold lookup uses the same table after restart.
+before publication. Nest reads completed receipts from PostgreSQL.
 
 The window starts at first admission on the server clock. It defaults to
 the APP request retention or three days. Use a window at least as long as
@@ -66,7 +68,7 @@ boundaries, including any gap between a commit and receipt completion.
 ## Reproduction
 
 Use [the warehouse fixture](../sdk-tools/basic-cli/src/test/resources/order-key)
-with the native generator and Spring MyBatis build. Run its single
+with the native generator, Spring MyBatis build and Nest build. Run its single
 `.spptest` suite on each target. It checks the duplicate result and the
 stored quantities after the duplicate and a subsequent distinct delivery.
 `OrderKeyTargetTest` checks both generators and `LocalOrderKeysTest` checks

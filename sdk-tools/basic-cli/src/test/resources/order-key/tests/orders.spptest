@@ -7,6 +7,7 @@ test "A delivery changes stock once even if the submitted quantity changes" scen
     expect accepted;
     request receive { item = { code = "a" }; delivery = { reference = "d"; units = 4 } }
     expect rejected ALREADY_RECEIVED;
+    expect reply.delivery.reference == "d";
     expect Item "a".units == 2;
     request receive { item = { code = "a" }; delivery = { reference = "e"; units = 5 } }
     expect accepted;

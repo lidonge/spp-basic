@@ -15,10 +15,33 @@ export class Rejection extends Error {
   }
 }
 
+/** A declared check rejection has a known business outcome. */
+export class CheckRejection extends Rejection {}
+
 /** Produced by Settlement when the net movement would cross a bound. */
 export class QuantumBoundRejection extends Rejection {
   constructor(details: FailureDetails) {
     super("QUANTUM_BOUND_REJECTED", details);
+  }
+}
+
+class EnvelopeRejection extends Rejection {
+  constructor(rejection: Rejection, readonly participants: unknown) {
+    super(rejection.code, rejection.details);
+    this.cause = rejection;
+  }
+}
+
+export async function withEnvelopeParticipants<T>(
+  dispatch: () => Promise<T>,
+  participants: () => unknown,
+): Promise<T> {
+  try {
+    return await dispatch();
+  } catch (error) {
+    if (error instanceof Rejection)
+      throw new EnvelopeRejection(error, participants());
+    throw error;
   }
 }
 
@@ -71,10 +94,18 @@ export class ProblemFilter implements ExceptionFilter {
 @Catch(Rejection)
 export class EnvelopeFilter implements ExceptionFilter {
   catch(error: Rejection, host: ArgumentsHost) {
+    const body = error instanceof EnvelopeRejection
+      ? {
+          error: error.code,
+          participants: error.participants,
+          result: { technicalStatus: null },
+          replayed: false,
+        }
+      : { error: error.code };
     host
       .switchToHttp()
       .getResponse<Response>()
       .status(400)
-      .json({ error: error.code });
+      .json(body);
   }
 }

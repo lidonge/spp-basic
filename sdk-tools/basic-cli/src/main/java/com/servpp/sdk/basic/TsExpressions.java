@@ -469,6 +469,8 @@ final class TsExpressions {
                 || !(assignment.getOperation() instanceof IAssignOperation operation) || field(target).isQuantum())
             throw unsupported("assignment in " + service.getFuncName());
         var field = field(target);
+        if (field instanceof SppField member && member.memberStorage() != null)
+            throw unsupported("shared member assignment outside a generated LOCAL member change on " + service.getFuncName());
         String operator = operation.getAssocOperation();
         boolean compound = operator != null && !operator.isEmpty();
         var right = assignment.getRight();

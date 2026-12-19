@@ -17,6 +17,7 @@ final class TsRequests {
     static boolean coordinated(SppScenario scenario) {
         var scope = scenario.getScopeItem();
         return scope != null && scenario.isIdempotencyExecutionRequired()
+                && !scope.isOrderKey()
                 && !scope.getIdempotencyKeyPaths().isEmpty();
     }
 
@@ -53,7 +54,7 @@ final class TsRequests {
         return TsNestEmitter.json(policy);
     }
 
-    private static long duration(String value, SppScenario scenario) throws CompilationException {
+    static long duration(String value, SppScenario scenario) throws CompilationException {
         long millis = Duration.parse(value).toMillis();
         if (millis <= 0 || millis > 9_007_199_254_740_991L)
             throw unsupported("request coordination duration on " + scenario.getFuncName());

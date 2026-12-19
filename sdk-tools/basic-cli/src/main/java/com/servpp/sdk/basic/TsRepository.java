@@ -18,6 +18,7 @@ final class TsRepository {
     private final SppDomain domain;
     private final Map<String, Table> tables = new LinkedHashMap<>();
     private final Map<String, Set<String>> versionPaths = new HashMap<>();
+    private final TsMembers members;
 
     TsRepository(SppDomain domain) throws CompilationException {
         this.domain = domain;
@@ -42,7 +43,10 @@ final class TsRepository {
             throw unsupported("reserved transfer journal table");
         if (TsRequests.needed(domain) && names.contains("\"SPP_REQUEST_OUTCOMES\""))
             throw unsupported("reserved request outcomes table");
+        members = new TsMembers(domain, this);
     }
+
+    TsMembers members() { return members; }
 
     /** Tables declared {@code concurrency: snapshot}: they keep PostgreSQL's own row revision (xmin), which any writer advances. */
     private final Set<String> snapshotTables = new HashSet<>();
@@ -52,6 +56,10 @@ final class TsRepository {
 
     String selectRevision(Table table) {
         return table.hasQuantum() ? "" : ".select(sql<string>`" + revisionExpression(table) + "`.as('sppRevision'))";
+    }
+
+    String sharedMemberRevision(Table table) {
+        return table.hasQuantum() ? "" : ", m." + revisionExpression(table) + " AS \"sppRevision\"";
     }
 
     String domainName() {
@@ -89,6 +97,7 @@ final class TsRepository {
     String schema(boolean includeJournal) {
         var ddl = new StringBuilder();
         for (Table table : tables.values()) ddl.append(tableDdl(table));
+        ddl.append(members.ddl());
         if (includeJournal) {
             ddl.append(JOURNAL);
         }
@@ -158,6 +167,7 @@ final class TsRepository {
             if (table.relationships() != null) names.add(table.relationships().table());
             table.indexes().forEach(index -> names.add(index.name()));
         }
+        names.addAll(members.relations());
         return names;
     }
 
@@ -183,6 +193,7 @@ final class TsRepository {
     }
 
     void emit(TsNestEmitter project) throws IOException, CompilationException {
+        members.emit(project);
         var barrel = new StringBuilder("export type { Database } from './storage/database';\n");
         project.write("src/storage/database.ts", project.namespaced()
                 ? "export type { Database } from '../../../repository';\n"
@@ -228,6 +239,8 @@ final class TsRepository {
     }
 
     private void emitTable(StringBuilder ts, Table table) throws CompilationException {
+        var sharedMembers = TsMembers.of(table.model());
+        if (!sharedMembers.isEmpty()) ts.insert(0, "import * as members from '../member-views';\n");
         boolean linked = table.relationships() != null;
         // A quantum write advances the PostgreSQL row revision inside the current transaction.
         boolean revision = !table.hasQuantum();
@@ -251,10 +264,15 @@ final class TsRepository {
         ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()\n");
         if (revision) ts.append("    ").append(selectRevision(table)).append("\n");
         ts.append(where(table)).append(";\n")
-                .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n")
-                .append("  if (!row) return false;\n");
+                .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n");
+        if (!sharedMembers.isEmpty()) {
+            ts.append("  if (!row) {\n");
+            TsMembers.emitLoads(ts, "    ", "members", sharedMembers, "db", "value");
+            ts.append("    return false;\n  }\n");
+        } else ts.append("  if (!row) return false;\n");
         ts.append("  hydrate").append(model).append("(value, row);\n");
         if (linked) ts.append("  await readPerformers(db, value, row[").append(table.key().name()).append("]);\n");
+        TsMembers.emitLoads(ts, "  ", "members", sharedMembers, "db", "value");
         ts.append("  confirmIdentity(value, true);\n")
                 .append("  return true;\n}\n\n")
                 .append("export function hydrate").append(model).append("(value: model.").append(model)

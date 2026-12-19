@@ -94,10 +94,18 @@ final class TsNestEmitter {
         var peers = new LinkedHashMap<String, TsScenarios>();
         for (var part : parts) peers.put(part.domain().getName(), part.scenarios());
         for (var peer : peers.values()) peer.configure(peers, providerFakes);
+        boolean orderKeys = peers.values().stream().flatMap(peer -> peer.all().stream()).anyMatch(TsOrderKeys::bound);
         var services = new LinkedHashMap<String, String>();
         for (var part : parts) services.put(part.domain().getName(), part.scenarios().emit());
         if (requests) schema.append(TsRequests.schema());
+        if (orderKeys) {
+            if (relationNames.contains("\"SPP_ORDER_KEYS\"")) throw unsupported("reserved order key table");
+            schema.append(TsOrderKeys.schema());
+            copy("src/order-keys.ts");
+        }
         write("schema.sql", schema.toString());
+        if (repositories.values().stream().anyMatch(repository -> repository.members().present()))
+            copy("src/member-transactions.ts");
         write("src/ibm037.ts", ibm037());
         if (multiple) write("src/repository.ts", database.append("}\n").toString());
         var api = writeApplication(parts);
@@ -253,6 +261,10 @@ final class TsNestEmitter {
                 write("src/" + name + ".ts", "export * from '../../" + name + "';\n");
         if (TsRequests.needed(domain)) copy("src/requests.ts");
         if (TsTrace.enabled(domain)) copy("src/trace.ts");
+        if (namespaced() && repository.members().present())
+            write("src/member-transactions.ts", "export * from '../../member-transactions';\n");
+        if (namespaced() && scenarios.all().stream().anyMatch(TsOrderKeys::bound))
+            write("src/order-keys.ts", "export * from '../../order-keys';\n");
         if (scenarios.all().stream().anyMatch(SppScenario::isUsesSystemResult)) copy("src/outcome.ts");
         if (service.contains("await optimisticStep(")) copy("src/retry.ts");
         write("src/model.ts", models(domain));

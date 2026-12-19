@@ -218,6 +218,9 @@ final class TsQueries {
         if (!mapped.isEmpty()) ts.insert(0, "import { CompiledQuery } from 'kysely';\nimport { readDateColumn } from './dates';\n");
         if (queries.values().stream().flatMap(plans -> plans.values().stream()).anyMatch(Query::hydrate))
             ts.insert(0, "import * as roles from './roles';\n");
+        if (queries.values().stream().flatMap(plans -> plans.values().stream())
+                .anyMatch(query -> !TsMembers.of(query.result()).isEmpty()))
+            ts.insert(0, "import * as members from './member-views';\n");
         return ts.toString();
     }
 
@@ -329,6 +332,7 @@ final class TsQueries {
         }
         if (query.collection()) {
             ts.append("    return $result;\n  });\n  for (const $result of $results) {\n    confirmIdentity($result, true);\n");
+            TsMembers.emitLoads(ts, "    ", "members", TsMembers.of(query.result()), "$db", "$result");
             if (query.hydrate())
                 ts.append("    ").append(roles.hydrate(query.service(), parameters(query.service()).indexOf(formal),
                         "$result", "$db", "$lock")).append(";\n");
@@ -338,6 +342,7 @@ final class TsQueries {
                         .append("  for (const $row of $results) ").append(target).append(".push($row);\n");
             else ts.append("  ").append(target).append(" = $results;\n");
         } else {
+            TsMembers.emitLoads(ts, "  ", "members", TsMembers.of(query.result()), "$db", result);
             if (query.hydrate()) {
                 if (!query.member().isEmpty()) throw unsupported("APP role hydration into a nested query result");
                 ts.append("  return ").append(roles.hydrate(query.service(), parameters(query.service()).indexOf(formal),
@@ -395,6 +400,7 @@ final class TsQueries {
                 .append("    confirmIdentity($item, $row !== undefined);\n")
                 .append("    if ($row) repository.hydrate").append(query.result().getName()).append("($item, $row);\n");
         if (!table.hasQuantum()) ts.append("    else rememberStorageRevision($item, null);\n");
+        TsMembers.emitLoads(ts, "    ", "members", TsMembers.of(query.result()), "$db", "$item");
         ts.append("  }\n")
                 .append("  return ").append(target).append(".length > 0 && ").append(target)
                 .append(".every(($item) => isIdentified($item));\n}\n\n");
