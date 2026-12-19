@@ -333,6 +333,10 @@ public final class DomainDeploymentValidator {
                 if (!(unit instanceof SppRoleMapper mapper) || mapper.getRole().getReferenceSource() != null
                         || mapper.getRole().getType() != IConstance.CompilationUnitType.role) continue;
                 mapper.getRole().setStorageOwnershipResolved(true);
+                // Taking a value into a stored member does not give its source ownership of
+                // the member's declared facts. Retain explicit APP storage modes and play bindings.
+                var memberTable = !mapper.isAppPlay() && MemberStorage.isStoredMember(domain, mapper.getRole())
+                        ? domain.resolveAppTable(mapper.getRole().getName()) : null;
                 for (var field : mapper.getRole().getSppFieldList())
                     if (field.isInheritedThroughTakeAll()) field.setBorrowedStorageFact(true);
                 for (var performer : mapper.getEntities()) {
@@ -344,7 +348,8 @@ public final class DomainDeploymentValidator {
                         var original = performer.getField(field.getName());
                         if (original == null || field.getArrayDimension() > 0
                                 || !original.getType().equals(field.getType()) || original.isQuantum() != field.isQuantum()) continue;
-                        field.setBorrowedStorageFact(true);
+                        if (memberTable == null || memberTable.getMappedStorageModes().containsKey(field.getName()))
+                            field.setBorrowedStorageFact(true);
                         if (keys.contains(field.getName())) field.setPerformerStorageIdentity(true);
                     }
                     for (var field : mapper.getRole().getSppFieldList())
@@ -356,7 +361,8 @@ public final class DomainDeploymentValidator {
                         if (field != null && field.getType().equals(performer) && mapping.getEntityName().equals(performer.getName()))
                             field.setPerformerRelation(true);
                         if (field != null && performer.getField(source) != null && field.getArrayDimension() == 0) {
-                            field.setBorrowedStorageFact(true);
+                            if (memberTable == null || memberTable.getMappedStorageModes().containsKey(field.getName()))
+                                field.setBorrowedStorageFact(true);
                             if (keys.contains(source)) field.setPerformerStorageIdentity(true);
                         }
                     }
