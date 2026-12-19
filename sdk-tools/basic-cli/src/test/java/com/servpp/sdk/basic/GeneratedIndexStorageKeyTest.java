@@ -45,16 +45,16 @@ public class GeneratedIndexStorageKeyTest {
                 if (file.toString().endsWith("ProductTable.java")) files.put(file.getFileName().toString(), Files.readString(file));
         }
         assertEquals(files.toString(), 1, files.size());
-        return files.values().iterator().next();
+        return files.values().iterator().next().replace("\\\"", "\"");
     }
 
     @Test public void onlyDeclaredIndexesAreCreatedAnonymousOnesAsOneCompositeIndex() throws Exception {
         String table = generated("");
-        assertTrue(table, table.contains("PRODUCT_byKindRank on PRODUCT (kind, rank)"));
-        assertTrue(table, table.contains("PRODUCT_idx_label on PRODUCT (label)"));
-        assertTrue(table, table.contains("PRODUCT_idx_kind_label on PRODUCT (kind, label)"));
-        assertFalse("no derived single-column index", table.contains("PRODUCT_idx_kind on") || table.contains("PRODUCT_idx_rank on"));
-        assertFalse(table, table.contains("alter table PRODUCT set"));
+        assertTrue(table, table.contains("\"PRODUCT_BYKINDRANK\" on \"PRODUCT\" (\"KIND\", \"RANK\")"));
+        assertTrue(table, table.contains("\"PRODUCT_IDX_LABEL\" on \"PRODUCT\" (\"LABEL\")"));
+        assertTrue(table, table.contains("\"PRODUCT_IDX_KIND_LABEL\" on \"PRODUCT\" (\"KIND\", \"LABEL\")"));
+        assertFalse("no derived single-column index", table.contains("\"PRODUCT_IDX_KIND\" on") || table.contains("\"PRODUCT_IDX_RANK\" on"));
+        assertFalse(table, table.contains("alter table \"PRODUCT\" set"));
     }
 
     @Test public void storageKeyAddsAnAlterTableToTheStatementsOfPostgresOnly() throws Exception {
@@ -67,7 +67,7 @@ public class GeneratedIndexStorageKeyTest {
         }
         assertNotNull(table, postgres);
         assertFalse(portable, portable.contains("fillfactor"));
-        assertTrue(postgres, postgres.contains("alter table PRODUCT set (fillfactor=70, autovacuum_vacuum_scale_factor=0, autovacuum_vacuum_threshold=200)"));
+        assertTrue(postgres, postgres.contains("alter table \"PRODUCT\" set (fillfactor=70, autovacuum_vacuum_scale_factor=0, autovacuum_vacuum_threshold=200)"));
     }
 
     @Test public void unknownDuplicateAndOutOfRangeParametersAreRejected() {
