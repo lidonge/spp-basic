@@ -45,6 +45,9 @@ public interface TargetEmitExtension {
     /** The settlement helper accepts an independent group and provisions member positions at insertion. */
     default boolean supportsIndependentGroups() { return false; }
 
+    /** Entry point accepting the explicit APP group name and a generated Runnable settlement. */
+    default String hostedSettlementEntry() { return null; }
+
     /** Reuse the local request claim and final SQL callback while the extension handles external effects. */
     default boolean supportsLocalRequestClaims() { return false; }
 

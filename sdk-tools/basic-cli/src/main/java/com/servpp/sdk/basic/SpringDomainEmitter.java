@@ -494,7 +494,7 @@ final class SpringDomainEmitter {
         reportIf(!project.distributedClaimed() && !rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
         reportIf(rules.getSchedules().stream().anyMatch(s -> s.triggers().isEmpty()
                         || s.triggers().stream().anyMatch(t -> !(domain.getSppClass(upper(t)) instanceof SppService trigger)
-                        || !trigger.isDeclaredQuantumService())) || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty(),
+                        || !trigger.isDeclaredQuantumService())) || !rules.getPushdowns().isEmpty() || (!rules.getPushGroups().isEmpty() && project.hostedSettlementEntry(domain) == null),
                 "APP schedules, push groups, or pushdown");
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
                 .map(environments -> environments.get(rules.getDeploymentEnvironment()))
@@ -4391,6 +4391,16 @@ final class SpringDomainEmitter {
         }
     }
 
+    private void hostSettlement(StringBuilder transfer, SppService service) {
+        var group = domain.getRuleBlock().getPushGroups().stream()
+                .filter(g -> g.services().contains(service.getFuncName())).findFirst();
+        if (group.isPresent() && project.hostedSettlementEntry(domain) != null) {
+            transfer.insert(0, "        " + project.basePackage() + "." + project.hostedSettlementEntry(domain)
+                    + "(" + quote(group.get().name()) + ", () -> {\n");
+            line(transfer, 2, "});");
+        }
+    }
+
     private void emitScenarioTransfer(StringBuilder java, SppScenario scenario, SppServiceCall call)
             throws CompilationException {
         var transfer = new StringBuilder();
@@ -4398,6 +4408,7 @@ final class SpringDomainEmitter {
         var participants = new ArrayList<SppParameter>();
         for (var participant : scenario.getServiceBody().getSppLocalVarList())
             if (uses(transfer.toString(), variable(participant.getName()))) participants.add(participant);
+        hostSettlement(transfer, call.getCallee());
         String owner = upper(scenario.getFuncName()) + "Settlement";
         String method = identifier(call.getCallee().getFuncName());
         var methods = settlements.computeIfAbsent(owner, unused -> new StringBuilder());
@@ -4993,7 +5004,9 @@ final class SpringDomainEmitter {
         line(java, 1, "/** " + sourceDoc(atomic, atomic.getFuncName()) + " */");
         line(java, 1, "public void " + identifier(atomic.getFuncName())
                 + "(" + String.join(", ", parameters) + ") {");
-        emitTrace(java, atomic, new StringBuilder(emitted));
+        var body = new StringBuilder(emitted);
+        hostSettlement(body, atomic);
+        emitTrace(java, atomic, body);
         line(java, 1, "}");
     }
 
