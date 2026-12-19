@@ -79,7 +79,11 @@ public class InterfaceAliasTargetsTest {
         assertTrue(preview, preview.contains(compact("path = \"/listing/entries/{id}\")")));
         assertTrue(preview, preview.contains(compact("path = \"/listing/Groups/{groupId}/Entries/{entryId}/Preview\")")));
         assertTrue(preview, preview.contains("publicResponseEntity<?>preview_2("));
-        assertTrue(preview, preview.contains(compact("withObject(\"/Group\").set(\"Reference\"")));
+        assertTrue(preview, preview.contains(compact("withObject(\"/Group\").put(\"Reference\"")));
+        assertTrue(preview, preview.contains(".getGroupCode()"));
+        assertTrue(preview, preview.contains(".setGroupCode("));
+        assertFalse(preview, preview.contains("valueToTree(result)"));
+        assertFalse(preview, preview.contains("treeToValue("));
         assertEquals("one malformed-request handler per controller", 1, count(preview, "ProblemDetailmalformedRequest()"));
         String range = compact(Files.readString(pkg.resolve("ReadRangeController.java")));
         assertTrue(range, range.contains(compact("path = \"/listing/ranges/{group}\")")));
@@ -182,9 +186,28 @@ public class InterfaceAliasTargetsTest {
                 }
                 executed++;
             }
+            assertNativeProjection(loader);
             return executed;
         } finally {
             thread.setContextClassLoader(previous);
         }
     }
+    private static void assertNativeProjection(ClassLoader loader) throws Exception {
+        var application = loader.loadClass("com.servpp.generated.ListingAppApplication");
+        try (var app = (AutoCloseable) application.getConstructor().newInstance();
+             var server = (AutoCloseable) application.getMethod("serve", java.net.InetSocketAddress.class)
+                     .invoke(app, new java.net.InetSocketAddress("127.0.0.1", 0));
+             var client = java.net.http.HttpClient.newHttpClient()) {
+            int port = (int) server.getClass().getMethod("port").invoke(server);
+            var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                            "http://127.0.0.1:" + port + "/listing/entries/g1?code=c1"))
+                    .header("Content-Type", "application/json")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{\"entry\":{\"details\":null,\"order\":2}}"))
+                    .build();
+            var reply = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(reply.body(), 200, reply.statusCode());
+            assertEquals("{\"record\":{\"code\":\"c1\"},\"reference\":\"g1\",\"sequence\":3}", reply.body());
+        }
+    }
+
 }

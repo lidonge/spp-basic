@@ -47,6 +47,19 @@ class ListingRoutesSpringTest {
         assertEquals(200, range.getStatus(), range.getContentAsString());
         assertTrue(json.readTree(range.getContentAsString()).path("results").isArray(), range.getContentAsString());
 
+        var omitted = http.perform(post("/listing/entries/g1").param("code", "c1")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"entry\":{\"details\":null,\"order\":2}}"))
+                .andReturn().getResponse();
+        assertEquals(200, omitted.getStatus());
+        assertEquals("{\"record\":{\"code\":\"c1\"},\"reference\":\"g1\",\"sequence\":3}", omitted.getContentAsString());
+
+        var malformed = http.perform(post("/listing/entries/g1")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"entry\":{\"order\":{}}}"))
+                .andReturn().getResponse();
+        assertEquals(400, malformed.getStatus());
+        assertEquals("application/problem+json", malformed.getContentType());
+        assertEquals("MALFORMED_REQUEST", json.readTree(malformed.getContentAsString()).path("code").asText());
+
         var api = json.readTree(http.perform(get("/v3/api-docs")).andReturn().getResponse().getContentAsString());
         assertFalse(api.at("/paths/~1listing~1entries~1{id}/post").isMissingNode());
         assertFalse(api.at("/paths/~1listing~1Groups~1{groupId}~1Entries~1{entryId}~1Preview/put").isMissingNode());

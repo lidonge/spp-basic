@@ -29,6 +29,14 @@ test("each interface block of a scenario is its own route", async () => {
       expect(Number(second.NextOrder)).toBe(5);
       expect(second.reference).toBeUndefined();
 
+      const omitted = await fetch(t.address + "/listing/entries/g1?code=c1", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ entry: { details: null, order: 2 } }),
+      });
+      expect(omitted.status).toBe(200);
+      expect(await omitted.text()).toBe('{"record":{"code":"c1"},"reference":"g1","sequence":3}');
+
       const range = await fetch(t.address + "/listing/ranges/x?from=B&at=1");
       expect(range.status).toBe(200);
       expect(Array.isArray((await range.json()).results)).toBe(true);
