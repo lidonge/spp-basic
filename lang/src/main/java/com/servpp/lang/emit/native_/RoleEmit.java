@@ -687,6 +687,14 @@ public final class RoleEmit {
         return new RoleBind(service).statement();
     }
 
+    /** A stored row becomes a role participant when its facts and positions have been hydrated. */
+    static String bindLoadedMember(com.servpp.lang.models.SppService service, com.servpp.lang.models.SppClass member) {
+        var walk = new RoleBind(service);
+        return walk.reaching.containsKey(member.getName())
+                ? RoleBind.method(member) + "($m, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>())); "
+                : "";
+    }
+
     private static final class RoleBind {
         private final com.servpp.lang.models.SppService service;
         private final String model;
@@ -762,6 +770,8 @@ public final class RoleEmit {
                     var nested = (com.servpp.lang.models.SppClass) field.getType();
                     if (!reaching.containsKey(nested.getName())) continue;
                     String read = "v.get" + capitalize(field.getName()) + "()";
+                    if (field.memberStorage() != null)
+                        read = "com.servpp.service.repository.JdbcMembers.accessed(" + read + ")";
                     if (field.getArrayDimension() != 0)
                         code.append("        { var items = ").append(read).append("; if (items != null && seen.add(items)) for (var item : items) ")
                             .append(method(nested)).append("(item, seen); }\n");
@@ -860,9 +870,15 @@ public final class RoleEmit {
         code.append("    @Override public void bind(").append(role).append(" role) {\n")
             .append("        if (!active(role, false)) return;\n")
             .append("        if (!com.servpp.service.runtime.ParticipantIdentity.isIdentified(role)) {\n")
-            .append("            boolean[] blank = {true};\n")
-            .append("            role.sppEach((name, value) -> { if (value != null && !(value instanceof Iterable<?> items && !items.iterator().hasNext())) blank[0] = false; });\n")
-            .append("            if (blank[0]) return;\n        }\n");
+            .append("            boolean[] blank = {true};\n");
+        if (mapper.getRole().getSppFieldList().stream().anyMatch(f -> f.memberStorage() != null)) {
+            // Only inspect a stored array for emptiness if no other fact answers the question.
+            code.append("            role.sppEach((name, value) -> { if (blank[0] && value != null && !(value instanceof com.servpp.service.repository.JdbcMembers<?>) && !(value instanceof Iterable<?> items && !items.iterator().hasNext())) blank[0] = false; });\n")
+                .append("            if (blank[0]) role.sppEach((name, value) -> { if (blank[0] && value instanceof com.servpp.service.repository.JdbcMembers<?> items && !items.isEmpty()) blank[0] = false; });\n");
+        } else {
+            code.append("            role.sppEach((name, value) -> { if (value != null && !(value instanceof Iterable<?> items && !items.iterator().hasNext())) blank[0] = false; });\n");
+        }
+        code.append("            if (blank[0]) return;\n        }\n");
         code.append("        materialize(role);\n    }\n");
         return code.toString();
     }

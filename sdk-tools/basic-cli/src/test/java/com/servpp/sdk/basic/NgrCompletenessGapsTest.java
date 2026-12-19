@@ -45,6 +45,10 @@ public class NgrCompletenessGapsTest {
     @Test public void storedMembersOnPlayedAndProjectedRoles() throws Throwable {
         var input = fixture("projected-members");
         assertEquals(1, runNativeSuite(input, input.resolve("book.spptest")));
+        var source = temporary.getRoot().toPath().resolve("generated-projected-members/src/main/java/com/servpp/generated/book/service");
+        var find = Files.readString(source.resolve("SimpleFindSource.java"));
+        assertTrue(find, find.contains("JdbcMembers.accessed(v.getItems())"));
+        assertTrue(find, find.contains("$sppBindItem($m,"));
         assertEquals("ok", build("projected-members", "spring-mybatis"));
         String code = springSources("projected-members");
         assertTrue(code.contains(".setLabels(sppTakeSource.getLabels())"));

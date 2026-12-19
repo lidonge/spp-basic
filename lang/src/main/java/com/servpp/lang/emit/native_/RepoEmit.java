@@ -314,6 +314,7 @@ public final class RepoEmit {
                     code.append(NameUtil.getNameCall("$m." + attribute.getName(), true)).append('(')
                             .append(QuantumEmit.fromDecimal(QuantumEmit.decimalType(attribute.getJavaType()), value)).append("); ");
                 }
+                code.append(RoleEmit.bindLoadedMember(self, member));
                 var binding = self.declaringDomain.boundCollection(field);
                 code.append("}, ").append(qualifier).append(QuantumEmit.javaStringList(links)).append(", ")
                         .append(binding == null ? "null" : "\"" + RoleEmit.escapeJava(self, binding.descriptor()) + "\"")
