@@ -1,0 +1,23 @@
+domain book;
+Entity Account { String id; quantum long free; Item[] items ordered by code unique; }
+Entity Queue { String id; Item[] items ordered by due; }
+Role Item { String code; long due; quantum long held; }
+Contract Input { String code; long due; long size; }
+quantum update place(Account, Queue, Input) {
+    Item item = new Item();
+    item.code = input.code;
+    item.due = input.due;
+    account.items += item;
+    queue.items += item;
+    account.free -> item.held : input.size;
+}
+Scenario submit(Account, Queue, Input) { transaction { place bounds { account.free: [0, null]; }; } }
+quantum update release(Account, Queue, Input) {
+    Item item = account.items[code == input.code].first;
+    if (item != null) { item.held -> account.free : input.size; }
+}
+atomic calculate closeItem(Account, Queue, Input) {
+    Item item = account.items[code == input.code].first;
+    if (item != null) { account.items -= item; queue.items -= item; }
+}
+Scenario cancel(Account, Queue, Input) { transaction { release bounds { account.items.held: [0, null]; }; } }

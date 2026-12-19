@@ -188,6 +188,13 @@ public final class PushGroupProjection {
             return source == null ? null : new Origin(parts.length == 2 ? parts[1] : "", view, source);
         }
 
+        // An array of members with positions belongs to the resident owner, even if
+        // the owner has no scalar positions. Both += and -= need that same identity.
+        private static boolean ownsPositions(SppField field) {
+            return field.isQuantum() || field.isParticipantCollection() && field.getType() instanceof SppClass element
+                    && element.getSppFieldList().stream().anyMatch(SppField::isQuantum);
+        }
+
         /** Stop at the first keyed quantum participant, even inside an external wrapper. */
         private boolean project(String path, boolean keyOnly) {
             String[] parts = path.split("\\.");
@@ -199,7 +206,7 @@ public final class PushGroupProjection {
                 var type = field.getType();
                 var primary = keys.get(type.getName());
                 if (field.getArrayDimension() == 0 && primary != null && type instanceof SppClass participant
-                        && participant.getSppFieldList().stream().anyMatch(SppField::isQuantum)) {
+                        && participant.getSppFieldList().stream().anyMatch(Projection::ownsPositions)) {
                     for (String key : primary) {
                         String keyPath = prefix + "." + key;
                         add(keyPath, parameterAt(keyPath), type.getName(), prefix);

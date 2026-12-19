@@ -67,6 +67,27 @@ public class HostedBoundCollectionTest {
         return HostedPushJava.generate(inspected.get(), "OrderBook", group).java();
     }
 
+    @Test public void keyedOwnerOfQuantumMembersStaysResidentWithoutScalarPositions() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = Files.createDirectory(root.resolve("source"));
+        for (String file : List.of("book.spp", "book.app", "book.phy"))
+            try (var input = getClass().getResourceAsStream("/hosted-members/" + file)) {
+                Files.copy(input, source.resolve(file));
+            }
+        var inspected = new AtomicReference<SppDomain>();
+        GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated", null,
+                project -> inspected.set(project.getDomain("book")));
+        var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(inspected.get()), "groups"), "Orders");
+        for (String name : List.of("place", "release")) {
+            var inputs = CalcTree.map(CalcTree.map(group, "services"), name).get("inputs").toString();
+            assertTrue(inputs, inputs.contains("path=Queue.id"));
+            assertFalse(inputs, inputs.contains("path=Queue.items"));
+        }
+        String unit = HostedPushJava.generate(inspected.get(), "Orders", group).java();
+        assertTrue(unit.contains("HostedPushNumbers.zero(HostedPushNumbers.decimal("));
+        assertTrue(unit.contains(".longValueExact()"));
+    }
+
     private static String chain(Throwable failure) {
         var text = new StringBuilder();
         for (Throwable t = failure; t != null; t = t.getCause()) text.append(t).append('\n');

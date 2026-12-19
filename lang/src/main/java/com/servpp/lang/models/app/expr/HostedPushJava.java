@@ -1744,6 +1744,7 @@ public final class HostedPushJava {
                     + presented(field) + ")";
             return field.isQuantum() ? "HostedPushNumbers.zero(" + value + ", " + declaredScale(field) + ")" : value;
         }
+        if (field.isQuantum() && integer(field)) return "HostedPushNumbers.zero(HostedPushNumbers.decimal(" + member + "), 0)";
         if (field.isQuantum()) return "HostedPushNumbers.zero(" + member + ", " + scale(field) + ")";
         if ("boolean".equals(field.getType().getName())) return "HostedPushNumbers.flag(" + member + ")";
         if (numeric(field.getType())) return "HostedPushNumbers.decimal(" + member + ")";
@@ -1972,6 +1973,8 @@ public final class HostedPushJava {
         if (wide(field))
             return "HostedPushNumbers.moveWide(" + boxedWide(owner, field) + ", " + amount + ", "
                     + dimensions(field) + ", " + debit + ")";
+        if (integer(field))
+            return convert(field, readField(owner, field) + (debit ? ".subtract(" : ".add(") + amount + ")");
         return "HostedPushNumbers.store(" + readField(owner, field) + (debit ? ".subtract(" : ".add(")
                 + amount + "), " + dimensions(field) + ", RoundingMode.UNNECESSARY)";
     }
