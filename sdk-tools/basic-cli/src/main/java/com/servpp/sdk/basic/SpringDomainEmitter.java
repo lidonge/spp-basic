@@ -1,6 +1,7 @@
 package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.*;
+import com.servpp.lang.emit.native_.InterceptEmit;
 import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.ApiRejections;
 import com.servpp.lang.models.app.AppTable;
@@ -526,9 +527,15 @@ final class SpringDomainEmitter {
                 && !INVOCATION_TRACE_TYPE.equals(service.getTechnicalBindings().getFirst().implementation().className());
     }
 
+    private static boolean scenarioHooks(SppService service) {
+        return service instanceof SppScenario && service.getTechnicalBindings().stream()
+                .anyMatch(binding -> !INVOCATION_TRACE_TYPE.equals(binding.implementation().className()));
+    }
+
     private void validateBinding(SppService service) throws CompilationException {
         var scope = service.getScopeItem();
         for (var binding : service.getTechnicalBindings()) {
+            if (service instanceof SppScenario && !INVOCATION_TRACE_TYPE.equals(binding.implementation().className())) continue;
             if (proceeding(service) && binding.implementation().configuration().isEmpty()) continue;
             if (!INVOCATION_TRACE_TYPE.equals(binding.implementation().className())
                     || !Set.of("before", "after", "failure").contains(binding.phase())
@@ -1722,6 +1729,7 @@ final class SpringDomainEmitter {
         String signature = signature(participants);
         String request = upper(name) + "Request";
         boolean traced = !scenario.getTechnicalBindings().isEmpty();
+        boolean intercepted = scenarioHooks(scenario);
         var header = inputHeader(scenario);
         if (header != null) inputHeaders.add(header);
         String wire = wireSignature(participants);
@@ -1750,10 +1758,39 @@ final class SpringDomainEmitter {
         if (statements.isEmpty()) throw unsupported("empty scenario " + name);
         java.append('\n');
         scenarioRequests.put(scenarioClass(name), "\n    public record " + request + "(" + wire + ") { }\n");
+        if (intercepted) {
+            project.useScenarioTechnicalHooks();
+            java.append(InterceptEmit.frameMembers(scenario, quote(domain.getName() + "." + scenario.getFuncName()),
+                    "com.servpp.service.runtime.GeneratedServiceKind.", binding -> {
+                        if (!INVOCATION_TRACE_TYPE.equals(binding.implementation().className()))
+                            return InterceptEmit.configuredHook(binding);
+                        project.useFrameTrace();
+                        return project.basePackage() + ".InvocationTrace.technicalHook("
+                                + quote(binding.implementation().configuration().getOrDefault("logger", "spp.invocations")) + ")";
+                    }));
+        }
         line(java, 1, "/** " + sourceDoc(scenario, name) + " */");
         if (traced) {
             line(java, 1, "public " + request + " " + name + "(" + signature + ") {");
-            line(java, 2, "return " + traceStart(scenario) + ".supply(() -> execute" + upper(name) + "(" + arguments(participants) + "));");
+            String invocationArgs = arguments(participants);
+            String invoke = "() -> execute" + upper(name) + "(" + invocationArgs + ")";
+            if (intercepted) {
+                String input = "new " + request + "(" + invocationArgs + ")";
+                if (header != null) {
+                    line(java, 2, "return $sppEntry(new " + request + "("
+                            + (invocationArgs.isEmpty() ? "null" : invocationArgs + ", null") + "));");
+                    line(java, 1, "}");
+                    java.append('\n');
+                    line(java, 1, request + " $sppEntry(" + request + " $input) {");
+                    var accessors = participants.stream().map(p -> "$input." + p.getParticipantWireName() + "()")
+                            .collect(Collectors.joining(", "));
+                    invoke = "() -> execute" + upper(name) + "(" + accessors + ")";
+                    input = "$input";
+                }
+                if (scenario.isReadonly()) invoke = "() -> $transactions.readOnly(" + invoke + ")";
+                line(java, 2, "return " + project.basePackage() + ".ScenarioTechnicalHooks.invoke("
+                        + request + ".class, " + input + ", this::$sppIntercept, " + invoke + ");");
+            } else line(java, 2, "return " + traceStart(scenario) + ".supply(" + invoke + ");");
             line(java, 1, "}");
             java.append('\n');
         }
@@ -1895,7 +1932,8 @@ final class SpringDomainEmitter {
         project.useInvocationTrace();
         String kind = service instanceof SppScenario ? "SCENARIO"
                 : "ATOMIC_" + service.getServiceType().name().toUpperCase(Locale.ROOT);
-        String hooks = service.getTechnicalBindings().stream().map(binding ->
+        String hooks = service.getTechnicalBindings().stream()
+                .filter(binding -> INVOCATION_TRACE_TYPE.equals(binding.implementation().className())).map(binding ->
                 "new " + project.basePackage() + ".InvocationTrace.Hook(" + quote(binding.phase()) + ", "
                         + quote(binding.implementation().configuration().getOrDefault("logger", "spp.invocations")) + ")")
                 .collect(Collectors.joining(", "));
@@ -2070,6 +2108,8 @@ final class SpringDomainEmitter {
             };
             var body = new StringBuilder();
             line(body, 2, "$transactions." + method + "(() -> {");
+            if (scenarioHooks(scenario) && !method.equals("nested"))
+                line(body, 3, project.basePackage() + ".ScenarioTechnicalHooks.observeCommit();");
             var transactionBody = new StringBuilder();
             var steps = serialStatements(scenario.transactionStatementsInSourceOrder(block));
             emitScenarioStatements(transactionBody, scenario, steps, true);
@@ -2394,6 +2434,7 @@ final class SpringDomainEmitter {
         line(java, 3, "var $outcome = new java.util.concurrent.atomic.AtomicReference<>(\"UNKNOWN\");");
         line(java, 3, "try {");
         line(java, 4, "$transactions.withOutcome($outcome::set, () -> {");
+        if (scenarioHooks(scenario)) line(java, 5, project.basePackage() + ".ScenarioTechnicalHooks.observeCommit();");
         var body = new StringBuilder();
         var steps = serialStatements(scenario.transactionStatementsInSourceOrder(block));
         emitScenarioStatements(body, scenario, steps, true);
@@ -5575,7 +5616,8 @@ final class SpringDomainEmitter {
         var header = inputHeader(scenario);
         boolean localized = !bindings.isEmpty();
         boolean coordinates = coordinated(scenario);
-        boolean tracesReplay = coordinates && !scenario.getTechnicalBindings().isEmpty();
+        boolean tracesReplay = coordinates && scenario.getTechnicalBindings().stream()
+                .anyMatch(binding -> INVOCATION_TRACE_TYPE.equals(binding.implementation().className()));
         if (localized) project.useReplyMessages(domain);
         var java = new StringBuilder("import " + project.basePackage() + ".BusinessException;\n\n").append("""
                 import org.springframework.web.bind.annotation.PostMapping;
@@ -5668,7 +5710,7 @@ final class SpringDomainEmitter {
                             + requestPointers(scenario, scope.getIdempotencyFactsPaths()) + ",");
                     line(java, 3, retention + ", " + window + ", () -> dispatch" + upper(name)
                             + "(input" + (bindings.isEmpty() ? "" : ", language") + "),");
-                    line(java, 3, scenario.getTechnicalBindings().isEmpty() ? "() -> {});"
+                    line(java, 3, !tracesReplay ? "() -> {});"
                             : "() -> " + traceStart(scenario) + ".completed());");
                     line(java, 1, "}");
                     java.append('\n');
@@ -5683,7 +5725,11 @@ final class SpringDomainEmitter {
             if (header != null && !coordinate) original = "input";
             line(java, 2, "return " + project.basePackage() + ".ScenarioResponse.dispatch(" + original + ", "
                     + hasOutputHeader(scenario) + ", () -> {");
-            line(java, 3, "var participants = service." + name + "(" + parameters + ");");
+            String call = header != null && scenarioHooks(scenario)
+                    ? "$sppEntry(" + original + ")" : name + "(" + parameters + ")";
+            line(java, 3, "var participants = service." + call + ";");
+            if (scenarioHooks(scenario) && (header != null || !bindings.isEmpty()))
+                line(java, 3, "if (participants == null) return null;");
             if (header != null) {
                 String fields = accessors.stream().map(p -> "participants." + p).collect(Collectors.joining(", "));
                 line(java, 3, "participants = new " + request + "(" + appendHeader(fields) + ");");
@@ -5849,6 +5895,7 @@ final class SpringDomainEmitter {
                     + serviceRequest + ".class);");
             else line(java, 2, "var result = outcome.participants();");
         } else line(java, 2, "var result = service." + scenarioName + "(" + arguments + ");");
+        if (scenarioHooks(scenario)) line(java, 2, "if (result == null) return null;");
         if (scenario.isUsesSystemResult()) {
             for (var participant : participants) {
                 if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass model)) continue;
@@ -6135,6 +6182,7 @@ final class SpringDomainEmitter {
         var arguments = new ArrayList<String>();
         for (var parameter : parameters) arguments.add("$" + variable(parameter.getName()));
         line(java, 3, "var result = service." + name + "(" + String.join(", ", arguments) + ");");
+        if (scenarioHooks(scenario)) line(java, 3, "if (result == null) return ResponseEntity.ok().build();");
         String reply = bindings.isEmpty() ? "json.valueToTree(result)" : localizedReply(scenario, "result", bindings);
         if (operation.response().isEmpty()) {
             line(java, 3, "return ResponseEntity.ok(" + (bindings.isEmpty() ? "result" : reply) + ");");

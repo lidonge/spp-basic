@@ -45,6 +45,8 @@ final class SpringProjectEmitter {
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
+    private boolean scenarioTechnicalHooks;
+    private boolean frameTrace;
     private boolean readCache;
     private boolean invocationReadCache;
     boolean proceeding;
@@ -291,6 +293,7 @@ final class SpringProjectEmitter {
         }
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
         if (invocationTrace) helper(basePackage, "InvocationTrace");
+        if (scenarioTechnicalHooks) helper(basePackage, "ScenarioTechnicalHooks");
         if (readCache) helper(basePackage, "SppReadCache");
         if (invocationReadCache) helper(basePackage, "SppInvocationReadCache");
         if (!messageBundles.isEmpty()) helper(basePackage, "LocalizedReplies");
@@ -393,14 +396,14 @@ final class SpringProjectEmitter {
                     </build>
                 </project>
                 """.formatted(groupId, artifactId);
-        if (boundMembers) pom = pom.replace("    </dependencies>", "        <dependency>\n"
+        if (boundMembers || scenarioTechnicalHooks) pom = pom.replace("    </dependencies>", "        <dependency>\n"
                 + "            <groupId>com.servpp</groupId>\n            <artifactId>calc-engine</artifactId>\n"
                 + "            <version>" + Main.RELEASE_VERSION + "</version>\n        </dependency>\n    </dependencies>");
         if (readCache) pom = pom.replace("    </dependencies>", "        <dependency>\n            <groupId>com.github.ben-manes.caffeine</groupId>\n"
                 + "            <artifactId>caffeine</artifactId>\n        </dependency>\n    </dependencies>");
-        if (proceeding || orderKeys) {
+        if (proceeding || orderKeys || scenarioTechnicalHooks) {
             // Extensions consume the baseline POM before applying their own Java version.
-            if (!orderKeys || extension == null || diagnostics != null)
+            if ((!orderKeys && !scenarioTechnicalHooks) || extension == null || diagnostics != null)
                 pom = pom.replace("<java.version>21", "<java.version>25");
             pom = pom.replace("    </dependencies>", """
                             <dependency>
@@ -492,7 +495,7 @@ final class SpringProjectEmitter {
             } catch (Exception failure) {
                 throw new CompilationException("TARGET_EXTENSION_FAILED", extension.name() + ": " + failure);
             }
-            if (orderKeys) {
+            if (orderKeys || scenarioTechnicalHooks) {
                 var file = output.resolve("pom.xml");
                 String extended = Files.readString(file);
                 if (extended.contains("<java.version>21</java.version>"))
@@ -700,6 +703,16 @@ final class SpringProjectEmitter {
     void useInvocationTrace() {
         invocationTrace = true;
         useWebCallContext();
+    }
+
+    void useScenarioTechnicalHooks() {
+        scenarioTechnicalHooks = true;
+        useWebCallContext();
+    }
+
+    void useFrameTrace() {
+        frameTrace = true;
+        useInvocationTrace();
     }
 
     String mapperDirectory(String domain) {
@@ -955,6 +968,34 @@ final class SpringProjectEmitter {
                         updateMerge ? "        if (entry == null) throw BusinessException.executionFailure(\"PERSISTENCE_NOT_FOUND\");\n" : null);
                 body = updateMergeSection(body, "            ", "SPP_UPDATE_MERGE_COMMIT",
                         updateMerge ? "            flushUpdates();\n" : null);
+            }
+            if (scenarioTechnicalHooks && "SourceTransactions".equals(name)) {
+                body = body.replace("    @Transactional\n    public void required", """
+                        @Transactional(readOnly = true)
+                        public <T> T readOnly(java.util.function.Supplier<T> block) {
+                            return block.get();
+                        }
+
+                        @Transactional
+                        public void required""".indent(4).stripTrailing());
+            }
+            if (frameTrace && "InvocationTrace".equals(name)) {
+                body = body.replace("    public Observation begin", """
+                        public static com.servpp.service.technical.TechnicalService technicalHook(String logger) {
+                            return event -> {
+                                String phase = event.phase().name().toLowerCase(java.util.Locale.ROOT);
+                                var header = event.header();
+                                var web = header.mode() == com.servpp.service.runtime.InvocationContext.Mode.LOCAL ? null
+                                        : new WebCallContext(header.callerId(), header.requestSerialNumber(), header.origin().name());
+                                var observation = new Observation(event.serviceName(), event.kind().name(), List.of(new Hook(phase, logger)),
+                                        web, System.nanoTime() - event.elapsedNanos());
+                                String result = event.phase() == com.servpp.service.technical.TechnicalInvocation.Phase.AFTER
+                                        ? (event.businessResult().passed() ? "OK" : event.businessResult().code()) : "";
+                                observation.log(phase, result, event.failure());
+                            };
+                        }
+
+                        public Observation begin""".indent(4).stripTrailing());
             }
             return body;
         }

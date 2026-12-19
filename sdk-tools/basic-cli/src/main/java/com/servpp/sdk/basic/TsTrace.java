@@ -2,6 +2,7 @@ package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppService;
+import com.servpp.lang.models.SppScenario;
 import com.servpp.sdk.CompilationException;
 
 import java.util.List;
@@ -26,7 +27,9 @@ final class TsTrace {
             if (!"com.servpp.service.technical.InvocationTraceService".equals(binding.implementation().className())
                     || !Set.of("before", "after", "failure").contains(binding.phase())
                     || binding.implementation().configuration().keySet().stream().anyMatch(key -> !key.equals("logger")))
-                throw unsupported("technical service " + binding.name() + " on " + service.getFuncName());
+                throw unsupported("technical service " + binding.name() + " (" + binding.phase() + ") on "
+                        + service.getFuncName() + (service instanceof SppScenario
+                        ? " (custom scenario interception is pending)" : ""));
         }
     }
 

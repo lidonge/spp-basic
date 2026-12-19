@@ -80,6 +80,7 @@ public final class TechnicalServices {
     /** A detached insert has one independently serializable argument and one idempotency key.
      * The implementation chooses whether to take ownership in before. */
     public static boolean canProceed(SppService service) {
+        if (service instanceof SppScenario) return false;
         var hooks = service.getTechnicalBindings();
         if (hooks.size() != 1 || !"before".equals(hooks.getFirst().phase())
                 || !service.hasPersistenceRules() || quantumBoundary(service)

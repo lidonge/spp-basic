@@ -176,6 +176,11 @@ public final class InterceptEmit {
     }
 
     public static String frameMembers(SppService service) {
+        return frameMembers(service, "getName()", "GeneratedServiceKind.", InterceptEmit::configuredHook);
+    }
+
+    public static String frameMembers(SppService service, String serviceName, String kindPrefix,
+                                      java.util.function.Function<TechnicalServices.Binding, String> hookFactory) {
         var bindings = service.getTechnicalBindings();
         if (bindings.isEmpty()) return "";
         var names = new ArrayList<String>();
@@ -186,12 +191,8 @@ public final class InterceptEmit {
         for (var binding : bindings) {
             if (names.contains(binding.name())) continue;
             names.add(binding.name());
-            String config = binding.implementation().configuration().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
-                    .map(entry -> "java.util.Map.entry(" + TechnicalServices.quote(entry.getKey()) + ", " + AppWiringEmit.physicalValue(entry.getValue()) + ")")
-                    .collect(Collectors.joining(", "));
             fields.append(modifier).append("com.servpp.service.technical.TechnicalService $sppTechnical_").append(names.size() - 1)
-                    .append(" = com.servpp.service.technical.TechnicalFrame.configured(new ")
-                    .append(binding.implementation().className()).append("(), java.util.Map.ofEntries(").append(config).append("));\n");
+                    .append(" = ").append(hookFactory.apply(binding)).append(";\n");
         }
         if (proceed) {
             fields.append("""
@@ -243,7 +244,7 @@ public final class InterceptEmit {
         return fields + """
                     private Object $sppIntercept(Object[] arguments, java.util.function.Function<com.servpp.service.technical.ReadSource, Object> body) {
                         try (var evidence = com.servpp.service.transaction.ScenarioCommitEvidence.begin();
-                             var frame = new com.servpp.service.technical.TechnicalFrame(getName(), GeneratedServiceKind.%s, arguments, evidence, %s)) {
+                             var frame = new com.servpp.service.technical.TechnicalFrame(%s, %s, arguments, evidence, %s)) {
                             return com.servpp.service.technical.UpdateFieldPlans.invoke(() -> {
                                 try {
                 %s                    Object result = %s;
@@ -254,7 +255,7 @@ public final class InterceptEmit {
                             });
                         }
                     }
-                """.formatted(service.getGeneratedServiceKindLiteral(), quantum, before,
+                """.formatted(serviceName, kindPrefix + service.getGeneratedServiceKindLiteral(), quantum, before,
                 (quantum ? "" : "frame.replayed() ? frame.replay() : ") + "body.apply(frame.enterBody())",
                 after.isEmpty() ? "" : "ATOMIC_QUERY".equals(service.getGeneratedServiceKindLiteral())
                         ? "                    if (frame.reportAfter()) {\n"
@@ -262,6 +263,14 @@ public final class InterceptEmit {
                                 + after.toString().indent(4) + "                    }\n"
                         : "                    var after = frame.after(result);\n" + after,
                 failure.isEmpty() ? "" : "                    var failed = frame.failure(original);\n" + failure);
+    }
+
+    public static String configuredHook(TechnicalServices.Binding binding) {
+        String config = binding.implementation().configuration().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+                .map(entry -> "java.util.Map.entry(" + TechnicalServices.quote(entry.getKey()) + ", " + AppWiringEmit.physicalValue(entry.getValue()) + ")")
+                .collect(Collectors.joining(", "));
+        return "com.servpp.service.technical.TechnicalFrame.configured(new " + binding.implementation().className()
+                + "(), java.util.Map.ofEntries(" + config + "))";
     }
 
     /** execute enters once and calls the private implementation, just like the typed entry. */

@@ -1,0 +1,11 @@
+domain receipts;
+Entity Item short item { String code; }
+Contract Delivery short delivery { String reference; long units; }
+Enum Problem { INVALID_UNITS, RECEIPT_REFUSED }
+atomic check checkDelivery(Delivery) {
+    require(delivery.units > 0, Problem.INVALID_UNITS);
+}
+Scenario receive(Item, Delivery) {
+    checkDelivery;
+    transaction { insertItem; }
+}

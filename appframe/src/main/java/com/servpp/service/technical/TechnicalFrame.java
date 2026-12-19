@@ -23,6 +23,7 @@ public final class TechnicalFrame implements AutoCloseable {
                           ScenarioCommitEvidence.Scope evidence, boolean quantum) {
         this.name = name;
         this.kind = kind;
+        if (kind == GeneratedServiceKind.SCENARIO) BusinessChecks.restoreScenarioResult(null);
         call = new TechnicalCall(arguments, evidence, quantum);
     }
 
