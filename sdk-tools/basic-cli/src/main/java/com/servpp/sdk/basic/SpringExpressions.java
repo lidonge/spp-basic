@@ -279,7 +279,9 @@ final class SpringExpressions {
                     && member.condition == null && date(member.source) ->
                     "SppDates." + member.member + "(" + value(member.source) + ")";
             case ArrayExpression member when member.member != null && TEXT_MEMBERS.contains(member.member)
-                    && member.condition == null && !(member.source instanceof ArrayExpression)
+                    // The validator distinguishes a scalar selection such as items[i].name
+                    // from a projection such as items[active].name (a collection of strings).
+                    && CollectionChain.of(member) == null
                     && member.source.getReturnType() != null && "String".equals(member.source.getReturnType().getName()) ->
                     "SppText." + member.member + "(" + value(member.source) + ")";
             case Reference reference -> {

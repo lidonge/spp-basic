@@ -1,0 +1,20 @@
+domain labels;
+
+Contract Label short label { String caption; int width; int visible; }
+Role Glyph short glyph, glyphs { String symbol; }
+
+atomic calculate measure(Label) {
+    String text = label.caption;
+    label.width = text.length;
+    label.visible = 0;
+    for (int i = 0; i < text.length; i += 1) {
+        if (text<i> > " ") { label.visible += 1; }
+    }
+}
+atomic calculate collectGlyphs(Label, Glyph[]) {
+    if (label.width > 0) { glyphs += {symbol: label.caption}; }
+    if (glyphs.length > 0) { label.visible = glyphs[0].symbol.length; }
+}
+
+readonly Scenario preview(Label) { measure; }
+readonly Scenario inspectLabel(Label, Glyph[]) { collectGlyphs; }

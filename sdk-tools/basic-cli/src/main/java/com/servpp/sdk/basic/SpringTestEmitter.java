@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.servpp.lang.antlr.SppTestParser.*;
 import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppService;
 import com.servpp.lang.models.app.expr.EnumValue;
 import com.servpp.sdk.CompilationException;
@@ -32,6 +33,7 @@ final class SpringTestEmitter {
     private final ObjectMapper json = new ObjectMapper();
     private final Map<String, FixtureContext> fixtures = new LinkedHashMap<>();
     private String file;
+    private boolean unitComparisons;
     private Map<String, JsonNode> caseValues = Map.of();
     private record Entry(SpringDomainEmitter target, String domain, String name) { }
     private final Set<Entry> privateScenarios = new LinkedHashSet<>();
@@ -233,6 +235,24 @@ final class SpringTestEmitter {
                         return value;
                     }
                 """);
+        if (unitComparisons) fixtureCode.append("""
+
+                    protected JsonNode unitValue(Object argument, String path) {
+                        JsonNode value = json.valueToTree(argument);
+                        for (var pointer = com.fasterxml.jackson.core.JsonPointer.compile(path);
+                             !pointer.matches() && !value.isNull() && !value.isMissingNode(); pointer = pointer.tail()) {
+                            String member = pointer.getMatchingProperty();
+                            if (value.isArray() && "size".equals(member))
+                                value = json.getNodeFactory().numberNode(value.size());
+                            else if (value.isArray()) value = value.path(pointer.getMatchingIndex());
+                            else value = value.properties().stream()
+                                    .filter(field -> field.getKey().equalsIgnoreCase(member))
+                                    .map(java.util.Map.Entry::getValue).findFirst()
+                                    .orElse(json.getNodeFactory().missingNode());
+                        }
+                        return value;
+                    }
+                """);
         if (dynamicRequests) fixtureCode.append("""
 
                     protected void replaceValue(JsonNode payload, String path, JsonNode value) {
@@ -320,8 +340,8 @@ final class SpringTestEmitter {
             throw limitation(test, "unit dispatch for " + name);
         var formals = service.getServiceBody().getSppLocalVarList();
         for (var formal : formals) {
-            if (formal.getArrayDimension() != 0 || !(formal.getType() instanceof SppClass model) || model.getType() == null)
-                throw limitation(test, "non-scalar unit participant " + formal.getName());
+            if (formal.getArrayDimension() > 1 || !(formal.getType() instanceof SppClass model) || model.getType() == null)
+                throw limitation(test, "unsupported unit participant type for " + formal.getName());
         }
         var steps = new ArrayList<StatementContext>();
         flatten(test.statement(), steps, new HashSet<>());
@@ -348,6 +368,20 @@ final class SpringTestEmitter {
         return count;
     }
 
+    private int unitParticipant(List<SppLocalVar> parameters, String name, ParserRuleContext location)
+            throws CompilationException {
+        int match = -1;
+        for (int i = 0; i < parameters.size(); i++) {
+            var parameter = parameters.get(i);
+            if (parameter.getName().equalsIgnoreCase(name) || parameter.getParticipantWireName().equalsIgnoreCase(name)) {
+                if (match >= 0) throw limitation(location, "ambiguous unit participant " + name);
+                match = i;
+            }
+        }
+        if (match < 0) throw limitation(location, "unknown unit participant " + name);
+        return match;
+    }
+
     private void emitUnitCase(StringBuilder java, TestContext test, SppService service, List<StatementContext> steps,
                               int row, String suffix) throws IOException, CompilationException {
         var parameters = service.getServiceBody().getSppLocalVarList();
@@ -355,10 +389,10 @@ final class SpringTestEmitter {
         for (var step : steps) {
             if (!(step instanceof GivenContext given)) continue;
             String supplied = given.identifier().getText();
-            var matches = parameters.stream().filter(parameter -> parameter.getName().equalsIgnoreCase(supplied)
-                    || parameter.getParticipantWireName().equalsIgnoreCase(supplied)).toList();
-            if (given.key() != null || matches.size() != 1
-                    || bodies.putIfAbsent(matches.getFirst().getName(), object(given.object())) != null)
+            var parameter = parameters.get(unitParticipant(parameters, supplied, given));
+            if (parameter.isParticipantCollection())
+                throw limitation(given, "object supplied for collection participant " + supplied);
+            if (given.key() != null || bodies.putIfAbsent(parameter.getName(), object(given.object())) != null)
                 throw limitation(given, "unresolved or repeated unit participant " + supplied);
         }
         var javaCase = new StringBuilder();
@@ -369,6 +403,11 @@ final class SpringTestEmitter {
         var args = new ArrayList<String>();
         for (var parameter : parameters) {
             String variable = "argument" + args.size();
+            args.add(variable);
+            if (parameter.isParticipantCollection()) {
+                line(javaCase, 2, "var " + variable + " = new java.util.ArrayList<" + parameter.getType().getName() + ">();");
+                continue;
+            }
             var input = json.createObjectNode();
             var participant = (SppClass) parameter.getType();
             for (var field : participant.getSppFieldList()) {
@@ -385,7 +424,6 @@ final class SpringTestEmitter {
             String payload = input.toString();
             line(javaCase, 2, "var " + variable + " = json.readValue(" + quote(payload) + ", " + parameter.getType().getName()
                     + ".class);");
-            args.add(variable);
         }
         boolean needsWork = emitter.unitNeedsWork(service);
         if (needsWork) line(javaCase, 2, "var work = new " + project.basePackage() + ".UnitOfWork();");
@@ -433,6 +471,14 @@ final class SpringTestEmitter {
                             + ").compareTo(move.amount()));");
                 }
                 case CompareContext comparison when comparison.reference().key() != null -> compare(javaCase, comparison, false);
+                case CompareContext comparison -> {
+                    var reference = comparison.reference();
+                    int index = unitParticipant(parameters, reference.identifier().getText(), reference);
+                    unitComparisons = true;
+                    String actual = "unitValue(" + args.get(index) + ", "
+                            + quote("/" + pointer(reference.path().getText())) + ")";
+                    emitComparison(javaCase, comparison, actual);
+                }
                 default -> throw limitation(step, "unit test statement " + step.getStart().getText());
             }
         }
@@ -469,7 +515,8 @@ final class SpringTestEmitter {
             throws IOException, CompilationException {
         var emitter = entry.target();
         String name = entry.name();
-        var operation = emitter.webOperation(name);
+        // The test-only endpoint binds the scenario's participants directly.
+        var operation = emitter.isWebScenario(name) ? emitter.webOperation(name) : null;
         var participants = object(request.object(), replyValues);
         String previousRoot = previousProjected ? "" : "/participants";
         String method = "POST";
@@ -568,8 +615,8 @@ final class SpringTestEmitter {
             throw limitation(reference, "scenario outside the test application " + reference.getText());
         var entry = new Entry(target, owner, name);
         if (!target.isWebScenario(name)) {
-            if (target.namedScenario(name) == null || target.webOperation(name) != null)
-                throw limitation(reference, "unknown or projected non-web test scenario " + name);
+            if (target.namedScenario(name) == null)
+                throw limitation(reference, "unknown test scenario " + name);
             privateScenarios.add(entry);
         }
         return entry;
@@ -647,8 +694,7 @@ final class SpringTestEmitter {
         String path = reference.path().getText();
         String actual;
         if ("reply".equals(subject) && reference.key() == null) {
-            String pointer = path.replace(".", "/").replace("[", "/").replace("]", "");
-            actual = "replyValue(response, " + quote((projected ? "/" : "/participants/") + pointer) + ")";
+            actual = "replyValue(response, " + quote((projected ? "/" : "/participants/") + pointer(path)) + ")";
         } else if (reference.key() != null) {
             var table = table(subject, compare);
             var column = table.column(path);
@@ -667,6 +713,14 @@ final class SpringTestEmitter {
         } else {
             throw limitation(compare, "test comparison scope " + subject);
         }
+        emitComparison(java, compare, actual);
+    }
+
+    private static String pointer(String path) {
+        return path.replace(".", "/").replace("[", "/").replace("]", "");
+    }
+
+    private void emitComparison(StringBuilder java, CompareContext compare, String actual) throws IOException, CompilationException {
         line(java, 2, "compare(" + actual + ", " + quote(compare.OP().getText()) + ", expected("
                 + quote(value(compare.value()).toString()) + "));");
     }

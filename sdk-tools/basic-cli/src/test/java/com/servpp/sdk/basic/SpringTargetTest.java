@@ -460,6 +460,22 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void privateScenariosAndUnitCasesUseTheSameParticipants() throws Exception {
+        Path source = Path.of("src/test/resources/spring-mybatis/labels").toAbsolutePath();
+        Path output = temporary.getRoot().toPath().resolve("labels");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--tests", source.toString(), "--out", output.toString()});
+        Path main = output.resolve("src/main/java/com/servpp/generated/labels");
+        assertFalse(Files.exists(main.resolve("PreviewController.java")));
+        assertFalse(Files.exists(main.resolve("InspectLabelController.java")));
+        String rules = Files.readString(main.resolve("BusinessRules.java"));
+        assertTrue(rules.contains("SppText.length(localText)"));
+        assertTrue(rules.replaceAll("\\s+", "").contains("SppText.length(SppCollections.atOf("));
+        String fixture = Files.readString(output.resolve("src/test/java/com/servpp/generated/labels/LabelsTestFixture.java"));
+        assertTrue(fixture.contains("TestScenarioEndpoint"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void preservesEnumFallbackWireValues() throws Exception {
         Path source = temporary.newFolder("enum-fallback").toPath();
         for (String name : List.of("wires.spp", "wires.app", "wires.spptest")) {

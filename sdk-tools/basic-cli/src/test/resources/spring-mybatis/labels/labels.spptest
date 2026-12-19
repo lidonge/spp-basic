@@ -1,0 +1,30 @@
+domain labels;
+application labelApp;
+
+test "Private calls use participants" scenario preview {
+    request { label = { caption = null } }
+    expect reply.label.width == 0;
+    request { label = { caption = "  " } }
+    expect accepted;
+    expect reply.label.width == 2;
+    expect reply.label.visible == 0;
+    request { label = { caption = " 𐀀 " } }
+    expect reply.label.width == 3;
+    expect reply.label.visible == 1;
+    request inspectLabel { label = { width = reply.label.width; caption = "A" } }
+    expect reply.glyphs.size == 1;
+    expect reply.label.visible == 1;
+}
+
+unit test "Measure a label" for measure {
+    cases (caption, width) { ("", 0); (" ", 1); ("A𐀀", 2) }
+    given label { caption = caption }
+    expect accepted;
+    expect label.Width == width;
+}
+unit test "Collect into a list" for collectGlyphs {
+    cases (width, total) { (0, 0); (1, 1) }
+    given label { caption = "A"; width = width }
+    expect accepted;
+    expect glyphs.size == total;
+}
