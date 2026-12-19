@@ -756,6 +756,7 @@ public abstract class TableOps {
                     }
                 }
             }
+            if (!replace && JdbcInsertBatch.collect(connection, this, columnValues)) return;
             try (PreparedStatement insert = connection.prepareStatement(insertSql())) {
                 RowValues.bind(insert, columnValues, 1);
                 insert.executeUpdate();
@@ -812,10 +813,14 @@ public abstract class TableOps {
         return "update " + identifier(name()) + " set " + String.join(", ", assignments) + " where " + wherePrimaryKeys();
     }
 
-    private String insertSql() {
+    private String insertSql() { return insertSql(1); }
+
+    final String insertSql(int count) {
         List<String> placeholders = new ArrayList<>();
         for (int i = 0; i < columns().length; i++) placeholders.add("?");
-        return "insert into " + identifier(name()) + " (" + columnList() + ") values (" + String.join(", ", placeholders) + ")";
+        String tuple = "(" + String.join(", ", placeholders) + ")";
+        return "insert into " + identifier(name()) + " (" + columnList() + ") values "
+                + (count == 1 ? tuple : String.join(", ", Collections.nCopies(count, tuple)));
     }
 
     // ----- platform columns

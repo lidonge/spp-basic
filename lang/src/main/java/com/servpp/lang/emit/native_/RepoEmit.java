@@ -83,8 +83,9 @@ public final class RepoEmit {
         if (com.servpp.lang.models.app.TechnicalServices.canProceed(self)) {
             var type = self.getServiceBody().getSppLocalVarList().getFirst().getServiceJavaType();
             j.append("        if ($sppTechnical_0 instanceof com.servpp.service.technical.ProceedingService hook)\n")
-                    .append("            hook.bind(getName(), ").append(type).append(".class, value -> ")
-                    .append("com.servpp.service.runtime.GeneratedServiceEntry.proceed(this, value, tx -> $sppWrite(tx, value)));\n");
+                    .append("            hook.bindBatch(getName(), ").append(type).append(".class, values -> ")
+                    .append("com.servpp.service.runtime.GeneratedServiceEntry.proceed(this, values, tx -> ")
+                    .append("com.servpp.service.repository.JdbcInsertBatch.run(() -> values.forEach(value -> $sppWrite(tx, value)))));\n");
         }
         if (self.hasRepositoryHydrationRules()) j.append("        configureRepositoryReads(wiring.reads());\n");
         if (self.scopeItem != null && self.scopeItem.hasQueryBindings()) j.append("        configureQueryRepository(wiring.repository());\n");
