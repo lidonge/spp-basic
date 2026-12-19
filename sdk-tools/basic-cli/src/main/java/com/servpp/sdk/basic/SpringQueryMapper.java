@@ -99,8 +99,8 @@ final class SpringQueryMapper {
         var plain = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         var ambiguous = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         for (var identifier : identifiers) (aliases.contains(identifier) ? ambiguous : plain).add(identifier);
-        var plainName = names(plain);
-        var ambiguousName = names(ambiguous);
+        var plainName = names(plain, true);
+        var ambiguousName = names(ambiguous, false);
         var keep = java.util.regex.Pattern.compile("#\\{[^}]*}|'[^']*'");
         var stack = new java.util.ArrayDeque<org.w3c.dom.Node>();
         stack.push(node);
@@ -122,11 +122,13 @@ final class SpringQueryMapper {
         }
     }
 
-    private static java.util.regex.Pattern names(java.util.Set<String> identifiers) {
+    private static java.util.regex.Pattern names(java.util.Set<String> identifiers, boolean qualified) {
         if (identifiers.isEmpty()) return null;
         var alternatives = identifiers.stream().sorted((a, b) -> b.length() - a.length())
                 .map(java.util.regex.Pattern::quote).collect(java.util.stream.Collectors.joining("|"));
-        return java.util.regex.Pattern.compile("(?i)(?<![\\w\".{#$:])(?<!as )(" + alternatives + ")(?![\\w\"])");
+        // Quote the column in alias.column, never the qualifier. A derived table may expose an unquoted AS alias.
+        String prefix = qualified ? "" : "(?<!\\.)";
+        return java.util.regex.Pattern.compile("(?i)" + prefix + "(?<![\\w\"{#$:])(?<!as )(" + alternatives + ")(?![\\w\".])");
     }
 
     private static String quoteSegment(String text, java.util.regex.Pattern plain, java.util.regex.Pattern ambiguous) {

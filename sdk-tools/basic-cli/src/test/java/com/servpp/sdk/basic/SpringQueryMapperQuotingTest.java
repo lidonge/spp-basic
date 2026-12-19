@@ -31,4 +31,14 @@ public class SpringQueryMapperQuotingTest {
                 quote("select #{d} as businessDay, glCode from (select debitCode as glCode from GL_JOURNAL"
                         + " where businessDay = #{d}) group by glCode", Set.of("GL_JOURNAL", "BUSINESSDAY", "DEBITCODE", "GLCODE")));
     }
+
+    @Test public void quotesQualifiedColumnsButNotTheQualifierOrDerivedAliases() throws Exception {
+        var names = Set.of("POSTING", "BUSINESSDAY", "AMOUNT", "KIND");
+        assertEquals("select entry.\"AMOUNT\", d.kind from \"POSTING\" entry join "
+                        + "(select distinct \"BUSINESSDAY\", 'amount' as kind from \"POSTING\") d "
+                        + "on entry.\"BUSINESSDAY\" = d.\"BUSINESSDAY\" where entry.\"AMOUNT\" = #{entry.amount}",
+                quote("select entry.amount, d.kind from posting entry join "
+                        + "(select distinct businessDay, 'amount' as kind from posting) d "
+                        + "on entry.businessDay = d.businessDay where entry.amount = #{entry.amount}", names));
+    }
 }
