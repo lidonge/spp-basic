@@ -4302,8 +4302,16 @@ final class SpringDomainEmitter {
                 + ", " + endpoint.rowIdentity() + ", " + quote(endpoint.attribute()) + ", " + position.scale()
                 + ", new " + type + ".Bounds(" + minimum + ", " + maximum + "),");
         line(java, depth + 1, "() -> {");
-        lockBalance(java, depth + 2, endpoint, "$row", true);
-        line(java, depth + 2, "return $row == null ? null : " + lockedBalance(endpoint, "$row") + ";");
+        if (project.externalQuantumStore(domain)) {
+            // An external quantum store holds the balance and orders the movements: the row only has to exist, so it
+            // is read without a lock and not registered in SppTxRows.
+            String value = getter("$row", endpoint.column());
+            line(java, depth + 2, "var $row = " + endpoint.mapper() + ".findById(" + endpoint.key() + ");");
+            line(java, depth + 2, "return $row == null ? null : " + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ";");
+        } else {
+            lockBalance(java, depth + 2, endpoint, "$row", true);
+            line(java, depth + 2, "return $row == null ? null : " + lockedBalance(endpoint, "$row") + ";");
+        }
         line(java, depth + 1, "},");
         for (boolean debit : List.of(true, false))
             line(java, depth + 1, "($amount, $bounds) -> " + endpoint.mapper() + ".sppMoved(" + endpoint.mapper() + "."
