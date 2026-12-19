@@ -79,7 +79,8 @@ public class TakeQuantumSkipTest {
                 "--out", output.toString(), "--environment", "develop"});
         Path rules = Files.walk(output.resolve("src/main/java")).filter(f -> f.toString().endsWith("ModelRules.java"))
                 .findFirst().orElseThrow();
-        assertTrue(Files.readString(rules), Files.readString(rules).contains("\"cash\""));
+        String code = Files.readString(rules);
+        assertTrue(code, code.contains("sppTakeTarget.setCash(sppTakeSource.getCash())"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verifyProject(output);
     }
 }

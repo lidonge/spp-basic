@@ -79,7 +79,9 @@ public class SdkGapsNativeTest {
         // The locked read goes through the per-transaction row registry (each row locked at most once).
         assertTrue(store, store.contains("holderMapper.sppCurrent("));
         assertTrue(store, store.contains("PERSISTENCE_VERSION_CONFLICT"));
-        assertTrue(store, store.contains("Map.entry(\"balance\", \"balance\")"));
+        assertTrue(store, store.contains("participant.setBalance(row.getBalance())"));
+        assertTrue(store, store.contains(".setBalance(participant.getBalance())"));
+        assertFalse(store, store.contains(".setTier("));
         assertFalse(store, store.contains("Map.entry(\"tier\""));
         assertTrue(store, store.contains("holderMapper.update("));
     }
