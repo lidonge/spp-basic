@@ -12,6 +12,11 @@ import java.util.function.Predicate;
 /** Bridges source-language collection parameters and generated model properties. */
 public final class ParticipantCollections {
     private ParticipantCollections() { }
+    public static <T> T findByKey(List<T> values, Object key, Function<T, ?> keyOf) {
+        if (values instanceof com.servpp.service.repository.JdbcMembers<T> stored) return stored.findByKey(key);
+        if (values instanceof spp.lib.SppCollection<T> index) return index.findByKey(key, keyOf);
+        return first(values, value -> compare(keyOf.apply(value), key) == 0);
+    }
     public static int length(Object values) {
         if (values == null) return 0;
         if (values instanceof java.util.Collection<?> collection) return collection.size();

@@ -67,6 +67,9 @@ public final class ParticipantFacts {
         }
     }
     private static Object mergeValue(Object existing, Object incoming, IdentityHashMap<Object, Object> visited, boolean assignment) {
+        // A transaction restores its own links. Replacing a participant must not clear the JDBC view.
+        if (existing instanceof com.servpp.service.repository.JdbcMembers<?> || incoming instanceof com.servpp.service.repository.JdbcMembers<?>)
+            return incoming;
         Object value = incoming;
         if (existing != null && incoming != null && existing.getClass() == incoming.getClass() && bean(existing)) {
             merge(existing, incoming, visited, assignment); value = existing;

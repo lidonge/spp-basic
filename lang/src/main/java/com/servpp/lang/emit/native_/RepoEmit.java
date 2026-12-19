@@ -281,7 +281,43 @@ public final class RepoEmit {
         String arguments = self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "));
         return "        if ($sppReads == null) throw new IllegalStateException(\"PERSISTENCE_REPOSITORY_REQUIRED\");\n"
                 + "        $sppReads.hydrate(" + (self.getTechnicalBindings().isEmpty() || self.getServiceType() != IConstance.ServiceType.query
-                        ? "" : "$sppSource, ") + "$SPP_READS, new Object[]{" + arguments + "});";
+                        ? "" : "$sppSource, ") + "$SPP_READS, new Object[]{" + arguments + "});" + memberReads(self);
+    }
+
+    private static String memberReads(SppService self) {
+        var code = new StringBuilder();
+        for (var arg : self.serviceBody.getSppLocalVarList()) {
+            if (arg.getArrayDimension() != 0 || !(arg.getType() instanceof SppClass owner)) continue;
+            for (var field : owner.getSppFieldList()) {
+                var layout = field.memberStorage();
+                if (layout == null) continue;
+                var member = layout.element();
+                var attributes = member.getSppFieldList().stream().filter(SppField::isQuantum).toList();
+                var links = self.declaringDomain.getRuleBlock().getAllTables().values().stream()
+                        .flatMap(table -> table.getEntity().getSppFieldList().stream()).map(SppField::memberStorage)
+                        .filter(other -> other != null && other.element() == member).map(MemberStorage::links).toList();
+                String table = self.getBasePackage() + "." + self.getDomainName() + ".repo." + tableClassName(member.getName());
+                String key = NameUtil.getNameCall(arg.getName() + "." + layout.ownerKey());
+                code.append("\n        if (").append(key).append(" != null) ")
+                        .append(NameUtil.getNameCall(arg.getName() + "." + field.getName(), true))
+                        .append("(new com.servpp.service.repository.JdbcMembers<").append(member.getPackageName()).append('.')
+                        .append(member.getName()).append(">(new ").append(table).append("(), \"").append(layout.links())
+                        .append("\", ").append(key).append(", $m -> ").append(NameUtil.getNameCall("$m." + layout.key()))
+                        .append(", $m -> ").append(NameUtil.getNameCall("$m." + layout.order())).append(", ")
+                        .append(QuantumEmit.javaStringList(attributes.stream().map(a -> member.getName() + "." + a.getName()).toList()))
+                        .append(", ($m, $q) -> { ");
+                for (var attribute : attributes) {
+                    String value = "$q.getOrDefault(\"" + member.getName() + "." + attribute.getName() + "\", java.math.BigDecimal.ZERO)";
+                    code.append(NameUtil.getNameCall("$m." + attribute.getName(), true)).append('(')
+                            .append(QuantumEmit.fromDecimal(QuantumEmit.decimalType(attribute.getJavaType()), value)).append("); ");
+                }
+                var binding = self.declaringDomain.boundCollection(field);
+                code.append("}, ").append(QuantumEmit.javaStringList(links)).append(", ")
+                        .append(binding == null ? "null" : "\"" + RoleEmit.escapeJava(self, binding.descriptor()) + "\"")
+                        .append(", ").append(field.isArrayUnique()).append("));");
+            }
+        }
+        return code.toString();
     }
 
     static String repositoryReadPlans(SppService self) {

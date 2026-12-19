@@ -35,7 +35,7 @@ public final class ArgumentRestore {
     }
 
     private static Object copy(Object value, Map<Object, Object> visited) {
-        if (value == null || immutable(value)) return value;
+        if (value instanceof com.servpp.service.repository.JdbcMembers<?> || value == null || immutable(value)) return value;
         Object existing = visited.get(value);
         if (existing != null) return existing;
         if (value instanceof Object[] array) {
@@ -67,7 +67,7 @@ public final class ArgumentRestore {
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void restore(Object target, Object snapshot, Map<Object, Object> visited) {
-        if (target == null || snapshot == null || immutable(target)) return;
+        if (target == snapshot || target == null || snapshot == null || immutable(target)) return;
         if (visited.put(target, snapshot) != null) return;
         if (target instanceof Object[] array && snapshot instanceof Object[] previous) {
             for (int i = 0; i < array.length; i++) {

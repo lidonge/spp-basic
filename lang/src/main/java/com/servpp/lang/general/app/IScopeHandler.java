@@ -530,6 +530,19 @@ public interface IScopeHandler extends IApplicationHandler {
         item.getPersistenceVersions().replaceAll(version -> new PersistenceVersion(
                 resolveNamedKey(ctx, service, version.expected()), resolveNamedKey(ctx, service, version.proposed()),
                 version.advanceVersion()));
+        item.getBusinessNumbers().removeIf(number -> {
+            var key = number.target();
+            if (!key.isUnresolved() || namedParameter(service, key.getObjectType()) != null) return false;
+            for (var array : com.servpp.lang.models.MemberStorage.mutations(service, true)) {
+                if (!(array.getType() instanceof SppClass member) || !member.getName().equals(key.getObjectType())) continue;
+                var field = member.getField(key.getObjectIdPath());
+                if (field == null || !"String".equals(field.getType().getName()) || field.getBusinessMeaning() == null
+                        || !number.prefix().matches("[A-Za-z0-9_-]+") || service.memberNumbers.putIfAbsent(key.objectPath(), number.prefix()) != null)
+                    queryError(ctx, "APP_MEMBER_NUMBER", "Expected a business string of the inserted member and an alphanumeric prefix.");
+                return true;
+            }
+            return false;
+        });
         item.getBusinessNumbers().replaceAll(number ->
                 new ScopeItem.BusinessNumber(resolveNamedKey(ctx, service, number.target()), number.prefix()));
         item.getObjectSnapshotRules().replaceAll(rule -> {

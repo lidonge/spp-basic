@@ -364,7 +364,9 @@ public final class RepositoryTableGenerator {
             j.append("    @Override protected String orderBy() { return ORDER_BY; }\n");
             j.append("    private static final String[] SELECTS = ").append(array(selects)).append(";\n");
             j.append("    @Override protected String[] selects() { return SELECTS; }\n");
-            var ddl = RepositoryDdl.statements(table, catalog);
+            var ddl = new ArrayList<>(RepositoryDdl.statements(table, catalog));
+            if (entity != null) for (var field : entity.getSppFieldList())
+                if (field.memberStorage() != null) ddl.addAll(field.memberStorage().ddl());
             j.append("    private static final String[] DDL = ").append(array(ddl)).append(";\n");
             j.append("    private static final String[] DDL_POSTGRES = ").append(array(withStorage(RepositoryDdl.postgres(ddl), RepositoryDdl.storageSql(table)))).append(";\n");
             j.append("    @Override public String[] ddl(boolean postgres) { return postgres ? DDL_POSTGRES : DDL; }\n");

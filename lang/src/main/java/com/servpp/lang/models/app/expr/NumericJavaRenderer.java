@@ -550,6 +550,10 @@ public final class NumericJavaRenderer {
         if (chain.base instanceof ArrayExpression selected && selected.indexedField
                 && selected.field.isParticipantCollection() && selected.getReturnType() instanceof SppClass element)
             base = "(java.util.List<" + elementJavaType(element) + ">) " + base;
+        if (chain.uniqueLookup() != null) {
+            var field = (SppField) ((CalculationReference) chain.base).field;
+            return COLLECTIONS + ".findByKey(" + base + ", " + expression(chain.uniqueLookup()) + ", " + orderKeyLambda(field) + ")";
+        }
         String rendered = chain.java(base, chain.index != null ? decimal(chain.index)
                 : chain.filter == null ? null : condition(chain.filter.condition));
         return chain.filter == null ? rendered : CollectionChain.captureLocals(CollectionChain.RUNTIME, "$sppLocal_", rendered, chain.terminal == null);
@@ -674,6 +678,13 @@ public final class NumericJavaRenderer {
                 String compound = assignment.getAssocOperation();
                 if ("+".equals(compound) || "-".equals(compound)) {
                     var policy = resolve(target) instanceof SppField field ? field : null;
+                    if (policy != null && policy.memberStorage() != null) {
+                        var layout = policy.memberStorage();
+                        String prefix = service.memberNumbers.get(layout.element().getName() + "." + layout.key());
+                        return "com.servpp.service.repository.JdbcMembers.change(" + expression(left) + ", " + expression(right)
+                                + ", " + "+".equals(compound) + ", \"" + layout.key() + "\", "
+                                + (prefix == null ? "null" : "\"" + prefix + "\"") + ", " + removable(left.getReturnType()) + ")";
+                    }
                     if (service.getDeclaringDomain() != null && service.getDeclaringDomain().usesRingArray(policy)) {
                         String key = policy.getArrayOrderKey() == null ? "null"
                                 : "$sppKey -> " + NameUtil.getNameCall("$sppKey." + policy.getArrayOrderKey());

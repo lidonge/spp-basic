@@ -76,6 +76,18 @@ final class SpringExpressions {
         if (field.isQuantum())
             throw unsupported("ordinary assignment to quantum fact " + target.getValue());
         String operator = operation.getAssocOperation();
+        if (field instanceof SppField array && array.memberStorage() != null && ("+".equals(operator) || "-".equals(operator))) {
+            var layout = array.memberStorage();
+            String item = value(assignment.getRight());
+            String prefix = service.memberNumbers.get(layout.element().getName() + "." + layout.key());
+            String number = prefix == null || "-".equals(operator) ? "" : item + ".set" + upper(layout.key())
+                    + "(SppMembers.number(" + path(target, false) + ", " + item + ".get" + upper(layout.key()) + "(), " + "\"" + prefix + "\"" + ")); ";
+            String empty = layout.element().getSppFieldList().stream().filter(SppField::isQuantum)
+                    .map(f -> "($m.get" + upper(f.getName()) + "() == null || new BigDecimal($m.get" + upper(f.getName())
+                            + "().toString()).signum() == 0)").collect(Collectors.joining(" && "));
+            return number + "SppMembers.change(" + path(target, false) + ", " + item + ", " + "+".equals(operator)
+                    + ", $m -> " + (empty.isEmpty() ? "true" : empty) + ");";
+        }
         if ("+".equals(operator) && field.isParticipantCollection()) {
             String existing = path(target, false);
             String item = value(assignment.getRight());
@@ -284,6 +296,11 @@ final class SpringExpressions {
             case ParticipantConstruction constructor -> construct(constructor);
             case ArrayExpression array when CollectionChain.of(array) != null -> {
                 var chain = CollectionChain.of(array);
+                if (chain.uniqueLookup() != null) {
+                    var field = (SppField) ((CalculationReference) chain.base).field;
+                    yield "SppMembers.findByKey(" + value(chain.base) + ", " + value(chain.uniqueLookup())
+                            + ", $m -> $m.get" + upper(field.getArrayOrderKey()) + "())";
+                }
                 String rendered = chain.java("SppCollections", value(chain.base), chain.index != null ? decimal(chain.index)
                         : chain.filter == null ? null : condition(chain.filter.condition));
                 yield chain.filter == null ? rendered : CollectionChain.captureLocals("SppCollections", "$local_", rendered, chain.terminal == null);

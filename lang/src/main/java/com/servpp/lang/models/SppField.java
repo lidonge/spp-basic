@@ -5,6 +5,9 @@ package com.servpp.lang.models;
  */
 public class SppField extends SppLocalVar {
     private SppClass parent;
+    private MemberStorage memberStorage;
+    public MemberStorage memberStorage() { return memberStorage; }
+    void setMemberStorage(MemberStorage storage) { memberStorage = storage; }
     private boolean nullableNumeric;
 
     public boolean isNullableNumeric() { return nullableNumeric; }
@@ -54,7 +57,7 @@ public class SppField extends SppLocalVar {
     private boolean systemResult;
     public boolean isSystemResult() { return systemResult; }
     public void setSystemResult(boolean value) { systemResult = value; }
-    public boolean isStoredHere() { return !systemResult && (snapshotStorageFact || !borrowedStorageFact || performerStorageIdentity); }
+    public boolean isStoredHere() { return memberStorage == null && !systemResult && (snapshotStorageFact || !borrowedStorageFact || performerStorageIdentity); }
     private boolean syntheticRolePerformer;
     private String businessMeaning;
     private String documentation;
@@ -90,6 +93,7 @@ public class SppField extends SppLocalVar {
     protected Object clone() throws CloneNotSupportedException {
         SppField field = new SppField(type,name,getArrayDimension(),index,isQuantum);
         field.nullableNumeric = nullableNumeric;
+        field.memberStorage = memberStorage;
         field.setArrayModifiers(arrayOrderKey, arrayUnique);
         field.inheritedThroughTakeAll = inheritedThroughTakeAll;
         field.borrowedStorageFact = borrowedStorageFact;

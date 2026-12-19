@@ -23,6 +23,12 @@ public class SppLibCollectionsTest {
 
     static final Function<Item, Object> KEY = item -> item.key;
 
+    @Test public void keyedLookupUsesTheOrderingOfTheUniqueIndex() {
+        var item = new Item(new BigDecimal("7.00"), 1);
+        assertSame(item, ParticipantCollections.findByKey(List.of(item), new BigDecimal("7.0"), KEY));
+        assertNull(ParticipantCollections.findByKey(List.of(item), 8L, KEY));
+    }
+
     private static void assertSameMembers(List<Item> expected, List<Item> actual, String context) {
         assertEquals(context + " size", expected.size(), actual.size());
         var left = expected.iterator();
@@ -105,6 +111,12 @@ public class SppLibCollectionsTest {
         };
     }
 
+    @Test public void linkedQueueHandlesEqualKeysAndOutOfOrderArrivals() {
+        for (boolean unique : new boolean[]{false, true})
+            run("linked", 500, new Random(43), new RingList<>(), create("spp.lib.LinkedOrderedQueue"), unique,
+                    SppLibCollectionsTest::anyKey, false);
+    }
+
     @Test public void steppedMapMatchesTheDefaultRingForAnyKeys() {
         for (long seed = 1; seed <= 30; seed++)
             run("stepped seed " + seed, 500, new Random(seed), new RingList<>(),
@@ -119,7 +131,7 @@ public class SppLibCollectionsTest {
     }
 
     @Test public void checkpointRollbackRestoresTheExactOrder() {
-        for (String type : new String[]{"spp.lib.MonotonicFifoRing", "spp.lib.SteppedOrderedMap"}) {
+        for (String type : new String[]{"spp.lib.MonotonicFifoRing", "spp.lib.SteppedOrderedMap", "spp.lib.LinkedOrderedQueue"}) {
             boolean fifo = type.endsWith("Ring");
             for (long seed = 1; seed <= 20; seed++) {
                 var random = new Random(seed);
@@ -155,7 +167,7 @@ public class SppLibCollectionsTest {
     }
 
     @Test public void copyIsIndependent() {
-        for (String type : new String[]{"spp.lib.MonotonicFifoRing", "spp.lib.SteppedOrderedMap"}) {
+        for (String type : new String[]{"spp.lib.MonotonicFifoRing", "spp.lib.SteppedOrderedMap", "spp.lib.LinkedOrderedQueue"}) {
             SppCollection<Item> original = create(type);
             for (int i = 1; i <= 5; i++) original.insertOrdered(new Item(BigDecimal.valueOf(i), i), KEY, true);
             var copy = original.copy();

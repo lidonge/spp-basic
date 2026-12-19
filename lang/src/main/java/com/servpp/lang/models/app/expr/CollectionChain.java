@@ -29,6 +29,17 @@ public final class CollectionChain {
     }
 
     /** The expression an emitter renders next to the base: the position for a[i], the predicate for a filter, else null. */
+    public IExpression uniqueLookup() {
+        if (!"first".equals(terminal) || projection != null || filter == null
+                || !(base instanceof CalculationReference source) || !(source.field instanceof com.servpp.lang.models.SppField field)
+                || !field.isArrayUnique() || field.getArrayOrderKey() == null
+                || !(filter.condition instanceof IOperationExpression comparison) || !"==".equals(comparison.getOperation().getOperator())
+                || !(comparison.getLeft() instanceof CalculationReference left) || !field.getArrayOrderKey().equals(left.getValue())
+                || field.memberStorage() != null && !field.getArrayOrderKey().equals(field.memberStorage().key())) return null;
+        var right = comparison.getRight();
+        return right instanceof Literal || right instanceof CalculationReference ref && ref.filterReceiver == null ? right : null;
+    }
+
     public IExpression selector() { return index != null ? index : filter == null ? null : filter.condition; }
 
     /** The chain an array-selection expression denotes, or null when it is a String or Date property. */

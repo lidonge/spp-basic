@@ -1,0 +1,168 @@
+package com.servpp.service.repository;
+
+import com.servpp.service.jdbc.JdbcTransactionScope;
+import com.servpp.service.ngr.QuantumStores;
+import com.servpp.service.ngr.ModelFacts;
+import com.servpp.service.runtime.ParticipantCollections;
+import com.servpp.service.transaction.JdbcQuantumJournalStore;
+
+import java.math.BigDecimal;
+import java.sql.*;
+import java.util.*;
+import java.util.function.*;
+
+/** One owner's view of an independently stored member table. Reads are keyed until the program iterates. */
+public final class JdbcMembers<T> extends AbstractList<T> {
+    private final JdbcQuantumJournalStore store;
+    private final TableOps table;
+    private final String links, owner, binding;
+    private final boolean unique;
+    private final Function<T, Object> key, order;
+    private final BiConsumer<T, Map<String, BigDecimal>> hydrate;
+    private final List<String> attributes, references;
+    private final Map<String,T> loaded = new LinkedHashMap<>();
+    private final Map<List<?>, Object> identities = ReadIdentityCache.memberIdentities();
+    private List<T> rows;
+
+    public JdbcMembers(TableOps table, String links, Object owner, Function<T, Object> key, Function<T, Object> order,
+                       List<String> attributes, BiConsumer<T, Map<String, BigDecimal>> hydrate, List<String> references,
+                       String binding, boolean unique) {
+        this.binding = binding;
+        this.unique = unique;
+        this.store = (JdbcQuantumJournalStore) QuantumStores.current().getQuantumJournalStore();
+        this.table = table.attach(null, table.name());
+        this.links = links;
+        this.owner = Objects.requireNonNull(owner).toString();
+        this.key = key;
+        this.order = order;
+        this.hydrate = hydrate;
+        this.attributes = attributes;
+        this.references = references;
+    }
+
+    @FunctionalInterface
+    private interface Read<R> { R run(Connection connection) throws SQLException; }
+
+    private <R> R read(Read<R> action) {
+        var source = store.getDataSource();
+        var enlisted = JdbcTransactionScope.currentConnection(source);
+        try (var owned = enlisted.isEmpty() ? source.getConnection() : null) {
+            return action.run(enlisted.orElse(owned));
+        } catch (SQLException failure) { throw new IllegalStateException("MEMBER_READ_FAILED", failure); }
+    }
+
+    @SuppressWarnings("unchecked")
+    private T load(Connection connection, String id) {
+        return loaded.computeIfAbsent(id, k -> (T) identities.computeIfAbsent(List.of(store, table.name(), k), ignored -> {
+            var value = (T) table.create();
+            table.populate(table.rowsByKey(connection, List.of(k), false).getFirst(), value);
+            hydrate.accept(value, store.findCurrentValues(attributes, k));
+            return value;
+        }));
+    }
+
+    public T findByKey(Object key) {
+        if (key == null) return null;
+        String id = key.toString();
+        if (loaded.containsKey(id)) return loaded.get(id);
+        return read(connection -> {
+            try (var statement = connection.prepareStatement("SELECT member_key FROM " + links + " WHERE owner_key=? AND member_key=?")) {
+                statement.setString(1, owner);
+                statement.setString(2, id);
+                try (var result = statement.executeQuery()) { return result.next() ? load(connection, id) : null; }
+            }
+        });
+    }
+
+    private List<T> rows() {
+        if (rows == null) rows = read(connection -> {
+            var members = new ArrayList<T>();
+            try (var statement = connection.prepareStatement("SELECT member_key FROM " + links + " WHERE owner_key=? ORDER BY sort_key, ordinal")) {
+                statement.setString(1, owner);
+                try (var result = statement.executeQuery()) {
+                    while (result.next()) members.add(load(connection, result.getString(1)));
+                }
+            }
+            return binding == null ? members : ParticipantCollections.bound(members, order, unique, binding);
+        });
+        return rows;
+    }
+
+    @Override public T get(int index) { return rows().get(index); }
+    @Override public int size() { return rows().size(); }
+
+    public static <T> Collection<T> accessed(List<T> list) {
+        return list instanceof JdbcMembers<T> members ? members.loaded.values() : list;
+    }
+
+    public static <T> void change(List<T> list, T value, boolean add, String number, String prefix, Predicate<T> removable) {
+        if (!(list instanceof JdbcMembers<T> members)) throw new IllegalStateException("STORED_COLLECTION_OWNER_REQUIRED");
+        if (add && prefix != null) {
+            var current = ObjectPropertyAccess.read(value, number);
+            if (current == null || current.toString().isBlank()) {
+                var tx = JdbcTransactionScope.currentOwner(members.store.getDataSource());
+                if (tx == null) throw new IllegalStateException("MEMBER_TRANSACTION_REQUIRED");
+                ModelFacts.set(value, number, members.read(c -> allocate(c, prefix)));
+                tx.onRollback(() -> ModelFacts.set(value, number, current));
+            }
+        }
+        members.change(value, add, removable);
+    }
+
+    private static String allocate(java.sql.Connection connection, String prefix) throws java.sql.SQLException {
+        String function = switch (connection.getMetaData().getDatabaseProductName()) {
+            case "PostgreSQL" -> "gen_random_uuid()";
+            case "MySQL", "MariaDB" -> "uuid()";
+            default -> "random_uuid()";
+        };
+        try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT " + function)) {
+            if (!row.next()) throw new java.sql.SQLException("MEMBER_NUMBER_MISSING");
+            return prefix + "-" + row.getString(1);
+        }
+    }
+
+    private void change(T value, boolean add, Predicate<T> removable) {
+        var tx = JdbcTransactionScope.currentOwner(store.getDataSource());
+        if (tx == null) throw new IllegalStateException("MEMBER_TRANSACTION_REQUIRED");
+        var connection = tx.connection();
+        String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
+        try {
+            if (add && table.rowsByKey(connection, List.of(id), false).isEmpty()) {
+                table.insert(connection, id, value, false);
+                com.servpp.service.ngr.QuantumCall.provision(value);
+                for (String attribute : attributes) store.insertInitialValue(attribute, id, BigDecimal.ZERO);
+            }
+            String sql = add ? "INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)"
+                    : "DELETE FROM " + links + " WHERE owner_key=? AND member_key=?";
+            try (var write = connection.prepareStatement(sql)) {
+                write.setString(1, owner);
+                write.setString(2, id);
+                if (add) write.setObject(3, order.apply(value));
+                if (write.executeUpdate() == 0) return;
+            }
+            if (!add) {
+                ParticipantCollections.requireRemovable(value, removable);
+                tx.beforeCommitLast(() -> deleteUnreferenced(connection, id, value));
+            }
+            if (add) {
+                identities.put(List.of(store, table.name(), id), value);
+                loaded.put(id, value);
+            } else loaded.remove(id);
+            if (rows instanceof spp.lib.SppCollection<T> bound) {
+                if (add) bound.insertOrdered(value, order, unique);
+                else bound.removeIdentity(value);
+            } else rows = null;
+            tx.onRollback(() -> { identities.clear(); loaded.clear(); rows = null; });
+        } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
+    }
+
+    private void deleteUnreferenced(Connection connection, String id, T value) {
+        for (String ref : references) {
+            try (var statement = connection.prepareStatement("SELECT 1 FROM " + ref + " WHERE member_key=?")) {
+                statement.setString(1, id);
+                try (var rows = statement.executeQuery()) { if (rows.next()) return; }
+            } catch (SQLException failure) { throw new IllegalStateException("MEMBER_READ_FAILED", failure); }
+        }
+        if (!table.rowsByKey(connection, List.of(id), false).isEmpty()) table.delete(connection, id, value);
+    }
+}

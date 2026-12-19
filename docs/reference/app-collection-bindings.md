@@ -15,12 +15,33 @@ bind MarketAccount.fresh : ring;        // the default ring, spelled as before
 - For every bound collection the compiler generates `<package>.<domain>.collection.<Owner><Field>Collection`, an interface
   that extends `SppCollection<Element>` (ordered iteration, `findByKey`, `insertOrdered`, `removeIdentity`, `best`/`worst`,
   `checkpoint`, `copy`) and carries the binding. A hand-written class may implement it.
-- Unbound collections generate nothing new: output is byte-identical to before.
+## Stored participant collections
+
+A local JDBC project can add one role to two arrays in a transaction. For example, a customer can have
+`Hold[] holds ordered by eventNo unique` and a schedule can have `Hold[] queue ordered by expiresAt`.
+The compiler stores one member row, plus one link per owning array. The links carry the order key and a
+tie breaker. An equality lookup on the unique member key followed by `.first` reads just the requested link
+and member. Removing the final link retires the row at commit. A rollback restores all the links and balances.
+
+An APP table overrides the member table name and key. Without one the default is `SPP_<ROLE>`, keyed by
+the declared primary key or a unique ordering field. For a built-in CRUD owner of members with quantum
+positions, a declared primary key or a single unambiguous scalar `id`, `code`, `…Id` or `…Code` also allows the
+owner table to default to the upper-case entity name. The local layout currently needs single-column keys.
+Use `number(Hold.eventNo, "EV") place;` in local scope to allocate a missing string key at insertion.
+The same member in the response carries the assigned number. Existing numbers are preserved.
+
+An optional binding selects a collection implementation when reading the ordered members. The JDBC link
+index continues to serve keyed reads. For example, equal expiry times retain insertion order with this binding.
+
+```app
+bind Schedule.queue implementation "spp.lib.LinkedOrderedQueue" { };
+```
 
 ## System library (`spp.lib`, module calc-engine)
 
 | Class | Use | Parameters |
 | --- | --- | --- |
+| `LinkedOrderedQueue` | doubly linked queue with stable ordering, tail insertion and unlink by identity | none |
 | `MonotonicFifoRing` | order key only grows; every insert is an append; a lower key fails with `SPP_COLLECTION_NOT_MONOTONIC` | `capacity` (hint) |
 | `SteppedOrderedMap` | unique decimal key; keys on the grid `low + n*step` are addressed directly, any other key goes to a sorted fallback; correct for any keys | `step`, `low`, `slots` (hints) |
 | `LongColumnStore` | fixed-capacity 64-bit fields with reusable row positions (a `LongRowStore`) | `columns`, `capacity` for hosted rows (below) |

@@ -1,0 +1,54 @@
+domain book;
+Entity Account { String code; quantum long free; Hold[] holds ordered by eventNo unique; Hold[] released ordered by eventNo unique; }
+Entity Schedule short expiry { String code; Hold[] queue ordered by expiresAt; Hold[] retained ordered by expiresAt; }
+Role Hold { business("Reservation number") String eventNo; long expiresAt; quantum long reserved; }
+Contract Request { String code; String eventNo; long amount; long until; }
+Role Receipt { String eventNo; long amount; }
+take Request as Account { String code = code; }
+quantum update place(Account, Schedule, Request) {
+    Hold h = new Hold();
+    h.eventNo = request.eventNo;
+    h.expiresAt = request.until;
+    account.holds += h;
+    expiry.queue += h;
+    account.free -> h.reserved : request.amount;
+}
+atomic calculate quoteHold(Account, Request, Receipt) {
+    Hold h = account.holds[eventNo == request.eventNo].first;
+    if (h != null) { receipt.amount = h.reserved; }
+}
+quantum update release(Account, Request, Receipt) {
+    Hold h = account.holds[eventNo == request.eventNo].first;
+    if (h != null) { h.reserved -> account.free : receipt.amount + request.amount; }
+}
+atomic calculate closeHold(Account, Schedule, Request) {
+    Hold h = account.holds[eventNo == request.eventNo].first;
+    if (h != null) { account.holds -= h; expiry.queue -= h; }
+}
+atomic calculate park(Account, Schedule, Request) {
+    Hold h = account.holds[eventNo == request.eventNo].first;
+    if (h != null) {
+        account.holds -= h; expiry.queue -= h;
+        account.released += h; expiry.retained += h;
+    }
+}
+Scenario openHold(Account, Schedule, Request) {
+    findAccount by request; findSchedule by expiry.code = "Q";
+    transaction { place bounds { account.free: [0, null]; }; }
+}
+Scenario cancelHold(Account, Schedule, Request, Receipt) {
+    findAccount by request; findSchedule by expiry.code = "Q"; quoteHold;
+    transaction { release bounds { account.holds.reserved: [0, null]; }; closeHold; }
+}
+Scenario expire(Account, Schedule, Request, Receipt) {
+    findAccount by request; findSchedule by expiry.code = "Q"; quoteHold;
+    transaction { release bounds { account.holds.reserved: [0, null]; }; park; }
+}
+readonly Scenario inspectBook(Account, Schedule, Request) {
+    findAccount by request; findSchedule by expiry.code = "Q";
+}
+Scenario directRelease(Account, Schedule, Request, Receipt) {
+    findAccount by request; findSchedule by expiry.code = "Q";
+    transaction { release bounds { account.holds.reserved: [0, null]; }; }
+}
+Scenario seed(Account, Schedule, Request) { transaction { insertAccount; insertSchedule; } }

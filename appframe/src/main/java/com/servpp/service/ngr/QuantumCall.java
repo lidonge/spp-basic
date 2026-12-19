@@ -338,6 +338,20 @@ public final class QuantumCall {
         if (!applied) throw rejection("QUANTUM_TRANSFER_NOT_APPLIED");
     }
 
+    public static void provision(Object owner) {
+        var context = QuantumStores.lastContext();
+        if (context == null) return;
+        java.util.Set<Object> members = context.getOrCreateAttribute(PROVISIONED,
+                () -> java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+        members.add(owner);
+    }
+
+    private boolean provisioned(Object owner) {
+        java.util.Set<Object> members = context.getAttribute(PROVISIONED);
+        return members != null && members.contains(owner);
+    }
+
+    private static final String PROVISIONED = QuantumCall.class.getName() + ".provisioned";
     private static final String CREATED = QuantumCall.class.getName() + ".created";
 
     /** A row the body creates: collection merges keep the instance so its inserted key reaches the staged position. */
@@ -456,7 +470,7 @@ public final class QuantumCall {
             for (Position seen : positions)
                 if (seen.attributeId.equals(attributeId) && seen.objectId.equals(objectId))
                     throw new IllegalStateException("STRUCTURED_QUANTUM_DUPLICATE_POSITION: " + attributeId);
-            if (created && (pendingValue(context, attributeId, objectId).isPresent()
+            if (created && !provisioned(owner) && (pendingValue(context, attributeId, objectId).isPresent()
                     || ((JdbcQuantumJournalStore) context.getQuantumJournalStore()).findCurrentValueForUpdate(attributeId, objectId).isPresent()))
                 throw new IllegalStateException("STRUCTURED_QUANTUM_POSITION_ALREADY_EXISTS: " + attributeId);
         }
@@ -496,9 +510,11 @@ public final class QuantumCall {
                     delta = delta.add(decimal(alias.reader.get()).subtract(start));
             }
             BigDecimal before = start, after = start.add(delta), minimum = null, maximum = null;
+            boolean memberBound = false;
             for (Position alias : aliases) {
                 var bound = QuantumInvocationBounds.find(alias.owner, alias.property);
                 if (bound != null) {
+                    memberBound |= bound.participant() instanceof com.servpp.service.repository.JdbcMembers<?>;
                     BigDecimal lower = decimalOrNull(bound.minimum()), upper = decimalOrNull(bound.maximum());
                     if (lower != null) minimum = minimum == null ? lower : minimum.max(lower);
                     if (upper != null) maximum = maximum == null ? upper : maximum.min(upper);
@@ -507,6 +523,10 @@ public final class QuantumCall {
                 if (!alias.created)
                     QuantumParticipantResults.register(context, alias.owner, alias.property, alias.attributeId, alias.objectId, alias.writer);
             }
+            // A later removal must not mask a rejection on the locked member.
+            if (memberBound && (minimum != null && after.compareTo(minimum) < 0 || maximum != null && after.compareTo(maximum) > 0))
+                throw new com.servpp.service.transaction.QuantumBoundRejection(new QuantumConservationRecord(first.group,
+                        first.attributeId, first.objectId, before, delta, after, minimum, maximum));
             if (after.compareTo(before) == 0 && !amountsRead) {
                 if (minimum != null && after.compareTo(minimum) < 0 || maximum != null && after.compareTo(maximum) > 0)
                     throw new com.servpp.service.transaction.QuantumBoundRejection(new QuantumConservationRecord(first.group,

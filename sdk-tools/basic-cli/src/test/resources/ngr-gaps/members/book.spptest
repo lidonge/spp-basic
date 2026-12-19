@@ -1,0 +1,75 @@
+domain book;
+application bookApp;
+
+test "Shared member persists and deletion uses identity across both paths" scenario cancelHold {
+    given Account "A" { code = "A"; free = 10 }
+    given Schedule "Q" { code = "Q" }
+    request openHold { request = { code = "A"; eventNo = "A1"; amount = 2; until = 30 } }
+    expect accepted;
+    request openHold { request = { code = "A"; eventNo = "A2"; amount = 3; until = 10 } }
+    expect accepted;
+    request inspectBook { request = { code = "A" } }
+    expect reply.account.holds[0].eventNo == "A1";
+    expect reply.expiry.queue[0].eventNo == "A2";
+    expect reply.expiry.queue[1].reserved == 2;
+    request cancelHold { request = { code = "A"; eventNo = "A1" } }
+    expect accepted;
+    expect Account "A".free == 7;
+    request inspectBook { request = { code = "A" } }
+    expect reply.account.holds.size == 1;
+    expect reply.expiry.queue.size == 1;
+    expect reply.expiry.queue[0].eventNo == "A2";
+}
+test "Bounds on a selected member reject an excessive debit" scenario cancelHold {
+    given Account "B" { code = "B"; free = 10 }
+    given Schedule "Q" { code = "Q" }
+    request openHold { request = { code = "B"; eventNo = "B1"; amount = 4; until = 15 } }
+    expect accepted;
+    request cancelHold { request = { code = "B"; eventNo = "B1"; amount = 1 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect Account "B".free == 6;
+    request inspectBook { request = { code = "B" } }
+    expect reply.account.holds[0].reserved == 4;
+}
+test "Numbering is visible on the member in the response" scenario openHold {
+    given Account "C" { code = "C"; free = 10 }
+    given Schedule "Q" { code = "Q" }
+    request { request = { code = "C"; amount = 2; until = 4 } }
+    expect accepted;
+    expect reply.account.holds[0].eventNo != null;
+}
+test "Rejecting placement rolls back the member and both links" scenario openHold {
+    given Account "D" { code = "D"; free = 1 }
+    given Schedule "Q" { code = "Q" }
+    request { request = { code = "D"; eventNo = "D1"; amount = 2; until = 8 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    request inspectBook { request = { code = "D" } }
+    expect reply.account.holds.size == 0;
+    expect reply.expiry.queue.size == 0;
+}
+test "Moving to a second pair of arrays retains the same member at zero" scenario expire {
+    given Account "E" { code = "E"; free = 10 }
+    given Schedule "Q" { code = "Q" }
+    request openHold { request = { code = "E"; eventNo = "E1"; amount = 4; until = 20 } }
+    expect accepted;
+    request expire { request = { code = "E"; eventNo = "E1" } }
+    expect accepted;
+    expect Account "E".free == 10;
+    request inspectBook { request = { code = "E" } }
+    expect reply.account.holds.size == 0;
+    expect reply.expiry.queue.size == 0;
+    expect reply.account.released[0].reserved == 0;
+    expect reply.expiry.retained[0].eventNo == "E1";
+}
+
+test "First lookup in the update locks just the selected position" scenario directRelease {
+    given Account "F" { code = "F"; free = 10 }
+    given Schedule "Q" { code = "Q" }
+    request openHold { request = { code = "F"; eventNo = "F1"; amount = 4; until = 10 } }
+    expect accepted;
+    request directRelease { request = { code = "F"; eventNo = "F1"; amount = 1 } }
+    expect accepted;
+    request inspectBook { request = { code = "F" } }
+    expect reply.account.holds[0].reserved == 3;
+    expect Account "F".free == 7;
+}

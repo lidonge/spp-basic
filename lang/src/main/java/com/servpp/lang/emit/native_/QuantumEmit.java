@@ -6,6 +6,11 @@ import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.ScopeItem;
 import com.servpp.lang.models.app.SppExtendField;
 import com.servpp.lang.models.app.StringCollation;
+import com.servpp.lang.models.app.expr.ArrayExpression;
+import com.servpp.lang.models.app.expr.CalculationControl;
+import com.servpp.lang.models.app.expr.CalculationReference;
+import com.servpp.lang.models.app.expr.CollectionChain;
+import com.servpp.lang.models.app.expr.NumericJavaRenderer;
 import com.servpp.lang.models.app.expr.IAssignOperation;
 import com.servpp.lang.models.app.expr.IExpression;
 import com.servpp.lang.models.app.expr.IJavaStatement;
@@ -191,7 +196,7 @@ public final class QuantumEmit {
      */
     public static String perMember(com.servpp.lang.models.app.expr.NumericJavaRenderer renderer, QuantumCallBound bound, com.servpp.lang.models.app.expr.IExpression endpoint, boolean perMember) {
         var element = (SppClass) bound.participant.getType();
-        String value = renderer.boundEndpoint(endpoint, element.getField(bound.property));
+        String value = renderer.boundEndpoint(endpoint, bound.position());
         if (!perMember)
             return value;
         return "com.servpp.service.transaction.QuantumInvocationBounds.perMember((" + renderer.elementJavaType(element) + " " + com.servpp.lang.models.app.expr.BusinessCalculationValidator.BOUND_MEMBER + ") -> (Object) (" + value + "))";
@@ -217,7 +222,7 @@ public final class QuantumEmit {
 
     public static String quantumBoundsExpression(SppService self, SppServiceCall call) {
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(self);
-        String intervals = call.getQuantumBounds().stream().map(bound -> "new com.servpp.service.transaction.QuantumInvocationBounds.Bound(" + NameUtil.getNameCall(bound.participantPath) + ", \"" + bound.property.substring(bound.property.lastIndexOf('.') + 1) + "\", " + QuantumEmit.perMember(renderer, bound, bound.minimum, bound.perMemberMinimum) + ", " + QuantumEmit.perMember(renderer, bound, bound.maximum, bound.perMemberMaximum) + ", " + renderer.boundAdapter(((SppClass) bound.participant.getType()).getField(bound.property)) + pathAccessor(renderer, bound) + ")").collect(Collectors.joining(", "));
+        String intervals = call.getQuantumBounds().stream().map(bound -> "new com.servpp.service.transaction.QuantumInvocationBounds.Bound(" + NameUtil.getNameCall(bound.participantPath) + ", \"" + bound.property.substring(bound.property.lastIndexOf('.') + 1) + "\", " + QuantumEmit.perMember(renderer, bound, bound.minimum, bound.perMemberMinimum) + ", " + QuantumEmit.perMember(renderer, bound, bound.maximum, bound.perMemberMaximum) + ", " + renderer.boundAdapter(bound.position()) + pathAccessor(renderer, bound) + ")").collect(Collectors.joining(", "));
         return "java.util.List.of(" + intervals + ")";
     }
 
@@ -382,7 +387,7 @@ public final class QuantumEmit {
         return null;
     }
 
-    private static String decimalType(String javaType) {
+    static String decimalType(String javaType) {
         return switch (javaType) {
             case "java.math.BigDecimal", "BigDecimal", "decimal" -> "BigDecimal";
             case "long", "Long", "java.lang.Long" -> "Long";
@@ -438,7 +443,7 @@ public final class QuantumEmit {
         return java.append("            }\n        }\n").toString();
     }
 
-    private static String fromDecimal(String type, String value) {
+    static String fromDecimal(String type, String value) {
         return switch (type) {
             case "Long" -> value + ".longValueExact()";
             case "Integer" -> value + ".intValueExact()";
@@ -776,7 +781,18 @@ public final class QuantumEmit {
 
     /** The walk of the arguments: every argument row (or collection member) whose type is in the graph. */
     private static String graphPrologue(SppService s) {
-        StringBuilder java = new StringBuilder("        $q.graph(getTransactionResourceId(), $g -> {\n");
+        var java = new StringBuilder();
+        // A keyed first read in the update itself must join the initial position lock set.
+        if (s.hasMemberEndpoints()) for (var statement : s.getDeclaredJavaStatements()) {
+            if (!(statement instanceof CalculationControl local) || local.local == null
+                    || !(local.condition instanceof ArrayExpression array)) continue;
+            var chain = CollectionChain.of(array);
+            if (chain == null || chain.uniqueLookup() == null || chain.uniqueLookup() instanceof CalculationReference ref && ref.local
+                    || !(chain.base instanceof CalculationReference base) || base.local
+                    || !(base.field instanceof SppField field) || field.memberStorage() == null) continue;
+            java.append("        ").append(new NumericJavaRenderer(s).expression(array)).append(";\n");
+        }
+        java.append("        $q.graph(getTransactionResourceId(), $g -> {\n");
         for (var participant : s.getServiceBody().getSppLocalVarList()) {
             if (participant.getArrayDimension() > 1 || !(participant.getType() instanceof SppClass type) || !inGraph(s, type)) continue;
             String visitor = "$gv_" + type.getName();
@@ -818,6 +834,8 @@ public final class QuantumEmit {
                 if (field.getArrayDimension() > 1 || !(field.getType() instanceof SppClass child) || !inGraph(s, child)) continue;
                 String getter = "$v.get" + cap(field.getName()) + "()";
                 String visitor = "$gv_" + child.getName();
+                if (field.memberStorage() != null)
+                    getter = "com.servpp.service.repository.JdbcMembers.accessed(" + getter + ")";
                 if (field.getArrayDimension() == 1)
                     java.append("        { var $c = ").append(getter).append("; if ($c != null) for (var $i : $c) { $g.parent($i, $v); ")
                             .append(visitor).append("($g, $i, true); } }\n");

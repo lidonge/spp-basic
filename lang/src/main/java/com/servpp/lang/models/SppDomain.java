@@ -403,6 +403,7 @@ public class SppDomain {
             errors.addAll(validateDeclaredTransactionGroups(false));
             return errors;
         }
+        MemberStorage.prepare(this, errors);
         errors.addAll(validatePhysicalRuntimeDeclarations());
         errors.addAll(com.servpp.lang.models.app.InterfaceDeclarations.validate(this));
         errors.addAll(ruleBlock.getReplyFormats().validate(this));
@@ -1118,6 +1119,15 @@ public class SppDomain {
                         if (participant == null || participant.getArrayDimension() > 1 || !(participant.getType() instanceof SppClass type)) continue;
                         String property = bound.path.substring(prefix.length());
                         var field = type.getField(property);
+                        int memberDot = property.indexOf('.');
+                        if (field == null && memberDot > 0 && target != null && target.isMemberPosition(
+                                target.getServiceBody().getSppLocalVarList().get(call.getSppParameterList().indexOf(argument)).getName(), property)) {
+                            var collection = type.getField(property.substring(0, memberDot));
+                            if (collection != null && collection.getType() instanceof SppClass element) {
+                                field = element.getField(property.substring(memberDot + 1));
+                                bound.member = collection;
+                            }
+                        }
                         if (field == null || field.getArrayDimension() != 0) continue;
                         int argumentIndex = call.getSppParameterList().indexOf(argument);
                         // The field may be a plain fact of the caller role when the callee is bound to a provider quantum update.
@@ -1126,7 +1136,7 @@ public class SppDomain {
                         // a graph path such as desk.slot.pieces is a conserved attribute of the call when the call debits it
                         boolean graphDebit = property.contains(".") && field.isQuantum() && target != null
                                 && target.debitedQuantumPositions().getOrDefault(argumentIndex, Set.of()).contains(property);
-                        if (!graphDebit && (target == null || target.getQuantumServiceAttributes().stream().noneMatch(attribute ->
+                        if (bound.member == null && !graphDebit && (target == null || target.getQuantumServiceAttributes().stream().noneMatch(attribute ->
                                 attribute.getArgumentIndex() == argumentIndex && attribute.getPropertyName().equals(property)))) {
                             errors.add(label + "interval must target a conserved attribute of this quantum call: " + bound.path);
                             continue;
@@ -5597,6 +5607,7 @@ public class SppDomain {
     public List<String> prepareDefaultParticipantBindings() {
         prepareImplicitParticipantServices();
         List<String> errors = bindDefaultLocalServices();
+        MemberStorage.prepareOwners(this, errors);
         pendingRoleQueries.forEach(Runnable::run);
         pendingRoleQueries.clear();
         // Explicit persist services also participate in the APP transaction policy.
@@ -8580,7 +8591,7 @@ public class SppDomain {
     }
 
     private String validateQuantumAttributeServiceParameter(SppService service, String attributeId) {
-        if (service.usesBoundTransferEndpoints() && service.getAssignedQuantumAttributeIds().contains(attributeId)) return null;
+        if ((service.usesBoundTransferEndpoints() || service.hasMemberEndpoints()) && service.getAssignedQuantumAttributeIds().contains(attributeId)) return null;
         String attributeOwnerType = objectType(attributeId);
         for (SppLocalVar parameter : service.getServiceBody().getSppLocalVarList()) {
             if (!(parameter.getType() instanceof SppClass type) || parameter.getArrayDimension() > 1) continue;

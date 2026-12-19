@@ -25,6 +25,17 @@ public final class ReadIdentityCache {
     private static final class Scope {
         final Thread owner = Thread.currentThread();
         Map<String, Map<List<?>, TableOps.Row>> tables;
+        Map<List<?>, Object> members;
+    }
+
+    /** All paths to a member in the same participant graph must refer to one instance. */
+    static Map<List<?>, Object> memberIdentities() {
+        var scope = CURRENT.get();
+        if (scope == null) return new HashMap<>();
+        synchronized (scope) {
+            if (scope.members == null) scope.members = new java.util.concurrent.ConcurrentHashMap<>();
+            return scope.members;
+        }
     }
 
     private ReadIdentityCache() { }

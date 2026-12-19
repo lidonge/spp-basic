@@ -1,0 +1,114 @@
+import java.util.*;
+import java.util.function.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/** A lazy view of one participant's links. The transaction owns both links and member rows. */
+public final class SppMembers<T> extends AbstractList<T> {
+    private final JdbcTemplate jdbc;
+    private final String links, owner;
+    private final List<String> references;
+    private final Function<T, Object> key, order;
+    private final Function<String,T> read;
+    private final Consumer<T> insert, delete;
+    private final Map<String,T> loaded = new LinkedHashMap<>();
+    private final UnaryOperator<List<T>> materialize;
+    private List<T> rows;
+
+    public SppMembers(JdbcTemplate jdbc, String links, Object owner, List<String> references, Function<T,Object> key,
+                      Function<T,Object> order, Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
+                      UnaryOperator<List<T>> materialize) {
+        this.materialize = materialize;
+        this.jdbc = jdbc;
+        this.links = links;
+        this.owner = Objects.requireNonNull(owner).toString();
+        this.references = references;
+        this.key = key;
+        this.order = order;
+        this.read = read;
+        this.insert = insert;
+        this.delete = delete;
+    }
+
+    private T load(String id) { return loaded.computeIfAbsent(id, read); }
+
+    public static <T> T findByKey(List<T> list, Object key, Function<T, Object> keyOf) {
+        if (list instanceof SppMembers<T> members) return members.lookup(key);
+        return list == null ? null : list.stream().filter(t -> equalKey(keyOf.apply(t), key)).findFirst().orElse(null);
+    }
+
+    private static boolean equalKey(Object a, Object b) {
+        if (a instanceof Number x && b instanceof Number y)
+            return new java.math.BigDecimal(x.toString()).compareTo(new java.math.BigDecimal(y.toString())) == 0;
+        return Objects.equals(a, b);
+    }
+
+    private T lookup(Object key) {
+        if (key == null) return null;
+        String id = key.toString();
+        if (loaded.containsKey(id)) return loaded.get(id);
+        return jdbc.queryForList("SELECT member_key FROM " + links + " WHERE owner_key=? AND member_key=?",
+                String.class, owner, id).isEmpty() ? null : load(id);
+    }
+
+    private List<T> rows() {
+        if (rows == null) rows = materialize.apply(jdbc.queryForList("SELECT member_key FROM " + links
+                + " WHERE owner_key=? ORDER BY sort_key, ordinal", String.class, owner).stream().map(this::load).toList());
+        return rows;
+    }
+
+    @Override public T get(int index) { return rows().get(index); }
+    @Override public int size() { return rows().size(); }
+
+    public static <T> void change(List<T> list, T value, boolean add, Predicate<T> removable) {
+        if (!(list instanceof SppMembers<T> members) || !TransactionSynchronizationManager.isActualTransactionActive())
+            throw new BusinessException("MEMBER_TRANSACTION_REQUIRED");
+        members.change(value, add, removable);
+    }
+
+    private static String allocate(java.sql.Connection connection, String prefix) throws java.sql.SQLException {
+        String function = switch (connection.getMetaData().getDatabaseProductName()) {
+            case "PostgreSQL" -> "gen_random_uuid()";
+            case "MySQL", "MariaDB" -> "uuid()";
+            default -> "random_uuid()";
+        };
+        try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT " + function)) {
+            if (!row.next()) throw new java.sql.SQLException("MEMBER_NUMBER_MISSING");
+            return prefix + "-" + row.getString(1);
+        }
+    }
+
+    public static String number(List<?> list, String current, String prefix) {
+        if (current != null && !current.isBlank()) return current;
+        if (!(list instanceof SppMembers<?> members) || !TransactionSynchronizationManager.isActualTransactionActive())
+            throw new BusinessException("MEMBER_TRANSACTION_REQUIRED");
+        return members.jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<String>) c -> allocate(c, prefix));
+    }
+
+    private void change(T value, boolean add, Predicate<T> removable) {
+        String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
+        if (add) {
+            if (read.apply(id) == null) insert.accept(value);
+            jdbc.update("INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)", owner, id, order.apply(value));
+            loaded.put(id, value);
+        } else {
+            if (jdbc.update("DELETE FROM " + links + " WHERE owner_key=? AND member_key=?", owner, id) == 0) return;
+            if (!removable.test(value)) throw new BusinessException("QUANTUM_REMOVE_NONZERO");
+            loaded.remove(id);
+        }
+        rows = null;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void beforeCommit(boolean readOnly) {
+                if (add) return;
+                for (String ref : references)
+                    if (!jdbc.queryForList("SELECT 1 FROM " + ref + " WHERE member_key=?", Integer.class, id).isEmpty()) return;
+                // Two paths to the same row may both have scheduled cleanup.
+                if (read.apply(id) != null) delete.accept(value);
+            }
+            @Override public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) { loaded.clear(); rows = null; }
+            }
+        });
+    }
+}

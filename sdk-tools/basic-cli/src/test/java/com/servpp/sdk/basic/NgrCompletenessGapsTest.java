@@ -32,6 +32,35 @@ public class NgrCompletenessGapsTest {
 
     private static Path fixture(String name) { return Path.of("src", "test", "resources", "ngr-gaps", name).toAbsolutePath(); }
 
+    @Test public void storedMembersAndBoundsNative() throws Throwable {
+        assertEquals(6, runNativeSuite(fixture("members"), fixture("members").resolve("book.spptest")));
+    }
+
+    @Test public void storedMembersAndBoundsSpring() throws Exception {
+        assertEquals("ok", build("members", "spring-mybatis"));
+        var output = temporary.getRoot().toPath().resolve("members-spring-mybatis");
+        var ddl = Files.readString(output.resolve("src/main/resources/schema.sql"));
+        assertTrue(ddl.contains("SPP_ACCOUNT_HOLDS_ord"));
+        assertTrue(ddl.contains("SPP_SCHEDULE_QUEUE_ord"));
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            var sources = new StringBuilder();
+            for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) sources.append(Files.readString(file));
+            assertTrue(sources.toString().contains("SppMembers.findByKey("));
+        }
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
+    @Test public void explicitMemberTableAndCollectionBindingOverrideTheDefaults() throws Throwable {
+        var input = temporary.newFolder("bound").toPath();
+        for (var file : List.of("book.app", "book.phy", "book.spp", "book.spptest"))
+            Files.copy(fixture("members").resolve(file), input.resolve(file));
+        Files.writeString(input.resolve("book.app"), """
+                tables roles { table RESERVATIONS(Hold) { primarykey(Hold.eventNo); } }
+                bind Schedule.queue implementation "spp.lib.LinkedOrderedQueue" { };
+                """, java.nio.file.StandardOpenOption.APPEND);
+        assertEquals(6, runNativeSuite(input, input.resolve("book.spptest")));
+    }
+
     @Test public void checkedLocalBlockRollsBackWritesWhenABoundCheckFails() throws Throwable {
         assertEquals(4, runNativeSuite(fixture("checked-local"), fixture("checked-local").resolve("desk.spptest")));
     }

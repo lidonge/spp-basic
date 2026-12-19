@@ -54,7 +54,10 @@ public final class QuantumInvocationBounds {
     public static Bound find(Object participant, String property) {
         Bound result = null;
         for (Bound bound : current()) {
-            if (!RoleArgumentAliases.matches(participant, property, bound.participant(), bound.property())) continue;
+            if (bound.participant() instanceof List<?> list) {
+                if (!property.equals(bound.property()) || com.servpp.service.repository.JdbcMembers.accessed(list).stream()
+                        .noneMatch(member -> member == participant)) continue;
+            } else if (!RoleArgumentAliases.matches(participant, property, bound.participant(), bound.property())) continue;
             if (result == null) {
                 result = bound;
                 continue;

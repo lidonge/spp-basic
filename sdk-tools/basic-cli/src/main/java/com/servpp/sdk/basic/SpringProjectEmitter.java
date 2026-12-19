@@ -31,6 +31,9 @@ final class SpringProjectEmitter {
     private boolean multiDomain;
     private boolean qualifiesRoutes;
     private boolean collectionSettlement;
+    private boolean boundMembers;
+
+    void useBoundMembers() { boundMembers = true; }
     private boolean scalarSettlement;
     private boolean hasTransfers;
     private boolean webCallContext;
@@ -96,6 +99,10 @@ final class SpringProjectEmitter {
         return claimed != null && domain.getRuleBlock().getAppQuantumStoreAdapters().stream()
                 .anyMatch(store -> !Set.of("jdbcQuantum", "jdbc-quantum").contains(store.getAdapterName())
                         && claimed.supportsQuantumStore(store.getAdapterName()));
+    }
+
+    boolean independentGroups(com.servpp.lang.models.SppDomain domain) {
+        return externalQuantumStore(domain) && claimed.supportsIndependentGroups();
     }
 
     SpringProjectEmitter withSource(Path source) {
@@ -370,6 +377,9 @@ final class SpringProjectEmitter {
                     </build>
                 </project>
                 """.formatted(groupId, artifactId);
+        if (boundMembers) pom = pom.replace("    </dependencies>", "        <dependency>\n"
+                + "            <groupId>com.servpp</groupId>\n            <artifactId>calc-engine</artifactId>\n"
+                + "            <version>" + Main.RELEASE_VERSION + "</version>\n        </dependency>\n    </dependencies>");
         if (readCache) pom = pom.replace("    </dependencies>", "        <dependency>\n            <groupId>com.github.ben-manes.caffeine</groupId>\n"
                 + "            <artifactId>caffeine</artifactId>\n        </dependency>\n    </dependencies>");
         if (proceeding) {

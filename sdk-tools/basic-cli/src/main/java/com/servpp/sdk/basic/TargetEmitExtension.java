@@ -42,6 +42,9 @@ public interface TargetEmitExtension {
     /** Opt into replacing the default ts-nest settlement for this PHY adapter. */
     default boolean supportsQuantumStore(String adapter) { return false; }
 
+    /** The settlement helper accepts an independent group and provisions member positions at insertion. */
+    default boolean supportsIndependentGroups() { return false; }
+
     /** Reuse the local request claim and final SQL callback while the extension handles external effects. */
     default boolean supportsLocalRequestClaims() { return false; }
 

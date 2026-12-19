@@ -166,9 +166,11 @@ public class SppService extends SppClass{
         transferPaths.clear();
         transferParameters.clear();
         constructedTransferLocals.clear();
+        memberEndpoints.clear();
         allTransferEndpointsBound = true;
         collectBusinessAssignments(statements, new LinkedHashMap<>(), new LinkedHashMap<>());
     }
+    public final Map<String, String> memberNumbers = new LinkedHashMap<>();
     public final Set<String> transferPaths = new LinkedHashSet<>();
     Set<String> getTransferPaths() { return transferPaths; }
 
@@ -186,6 +188,35 @@ public class SppService extends SppClass{
     private boolean allTransferEndpointsBound;
     private final Map<Reference, SppLocalVar> transferParameters = new java.util.IdentityHashMap<>();
     private final Map<Reference, SppLocalVar> constructedTransferLocals = new java.util.IdentityHashMap<>();
+
+    // A local selected from (or inserted into) a participant array names a position of
+    // the member, not a position of the owner. Keep the path for bounds and the member
+    // type for store and conservation resolution.
+    private final Map<Reference, String> memberEndpoints = new java.util.IdentityHashMap<>();
+
+    public boolean hasMemberEndpoints() { return !memberEndpoints.isEmpty(); }
+    public String memberPath(String local) {
+        for (var entry : memberEndpoints.entrySet())
+            if (entry.getKey().getValue().startsWith(local + ".")) return entry.getValue();
+        return null;
+    }
+
+    public String memberPath(Reference endpoint) { return memberEndpoints.get(endpoint); }
+
+    public boolean isMemberPosition(String owner, String property) {
+        return memberEndpoints.entrySet().stream().anyMatch(entry ->
+                (entry.getValue() + entry.getKey().getValue().substring(entry.getKey().getValue().indexOf('.')))
+                        .equals(owner + "." + property));
+    }
+
+    private SppField memberField(String path) {
+        int dot = path.indexOf('.');
+        if (dot < 0) return null;
+        var owner = getLocalVar(path.substring(0, dot));
+        if (owner == null || !(owner.getType() instanceof SppClass type)) return null;
+        var field = type.getField(path.substring(dot + 1));
+        return field != null && field.getArrayDimension() == 1 ? field : null;
+    }
 
     public SppLocalVar createdTransferLocal(Reference endpoint) {
         return usesBoundTransferEndpoints() ? constructedTransferLocals.get(endpoint) : null;
@@ -213,6 +244,9 @@ public class SppService extends SppClass{
     /** The attribute a transfer endpoint such as {@code source.pieces} names: its root is a parameter or a for-each element. */
     String transferAttributeId(String path) {
         String[] parts = path.split("\\.");
+        for (var entry : memberEndpoints.entrySet()) {
+            if (entry.getKey().getValue().equals(path)) return quantumAttributeId(memberField(entry.getValue()).getType(), parts);
+        }
         var parameter = getLocalVar(parts[0]);
         if (parameter == null) parameter = constructedTransferLocals.entrySet().stream()
                 .filter(entry -> entry.getKey().getValue().equals(path)).map(Map.Entry::getValue).findFirst().orElse(null);
@@ -328,8 +362,19 @@ public class SppService extends SppClass{
 
     private void collectBusinessAssignments(List<IJavaStatement> statements, Map<String, SppLocalVar> loopParameters,
                                             Map<String, SppLocalVar> freshLocals) {
+        collectBusinessAssignments(statements, loopParameters, freshLocals, new LinkedHashMap<>());
+    }
+
+    private void collectBusinessAssignments(List<IJavaStatement> statements, Map<String, SppLocalVar> loopParameters,
+                                            Map<String, SppLocalVar> freshLocals, Map<String, String> members) {
         for (IJavaStatement statement : statements) {
-            if (statement instanceof IOperationExpression expression) { expressions.add(expression); }
+            if (statement instanceof IOperationExpression expression) {
+                expressions.add(expression);
+                if (expression.getOperation() instanceof IAssignOperation op && "+".equals(op.getAssocOperation())
+                        && expression.getLeft() instanceof Reference array && expression.getRight() instanceof Reference value
+                        && memberField(array.getValue()) != null && getLocalVar(value.getValue()) == null)
+                    members.putIfAbsent(value.getValue(), array.getValue());
+            }
             if (statement instanceof com.servpp.lang.models.app.expr.QuantumTransferStatement transfer) {
                 transferPaths.add(transfer.source().getValue());
                 transferPaths.add(transfer.destination().getValue());
@@ -339,11 +384,20 @@ public class SppService extends SppClass{
                     if (parameter == null) parameter = loopParameters.get(root);
                     if (parameter != null) transferParameters.put(endpoint, parameter);
                     else if (freshLocals.containsKey(root)) constructedTransferLocals.put(endpoint, freshLocals.get(root));
-                    else allTransferEndpointsBound = false;
+                    else {
+                        if (members.containsKey(root)) memberEndpoints.put(endpoint, members.get(root));
+                        allTransferEndpointsBound = false;
+                    }
                 }
                 expressions.addAll(transfer.movements(transfer.amount()));
             }
             if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control) {
+                if (control.local != null && control.condition instanceof com.servpp.lang.models.app.expr.ArrayExpression array) {
+                    IExpression source = array.source;
+                    while (source instanceof com.servpp.lang.models.app.expr.ArrayExpression filter) source = filter.source;
+                    if (source instanceof Reference ref && memberField(ref.getValue()) != null)
+                        members.put(control.local.getName(), ref.getValue());
+                }
                 var nested = loopParameters;
                 if ((control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.EACH
                         || control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.PICK)
@@ -359,11 +413,11 @@ public class SppService extends SppClass{
                         && !construction.isCollection() && control.local.getType().getType() == IConstance.CompilationUnitType.entity) {
                     freshLocals.put(control.local.getName(), control.local);
                 }
-                collectBusinessAssignments(control.children(), nested, new LinkedHashMap<>(freshLocals));
+                collectBusinessAssignments(control.children(), nested, new LinkedHashMap<>(freshLocals), new LinkedHashMap<>(members));
             }
             if (statement instanceof com.servpp.lang.models.app.expr.CalculationRule rule) {
-                collectBusinessAssignments(rule.getWhenTrue(), loopParameters, new LinkedHashMap<>(freshLocals));
-                collectBusinessAssignments(rule.getWhenFalse(), loopParameters, new LinkedHashMap<>(freshLocals));
+                collectBusinessAssignments(rule.getWhenTrue(), loopParameters, new LinkedHashMap<>(freshLocals), new LinkedHashMap<>(members));
+                collectBusinessAssignments(rule.getWhenFalse(), loopParameters, new LinkedHashMap<>(freshLocals), new LinkedHashMap<>(members));
             }
         }
     }
@@ -1207,6 +1261,14 @@ public class SppService extends SppClass{
     }
 
     private QuantumServiceAttribute toQuantumServiceAttribute(Reference reference) {
+        String member = memberPath(reference);
+        if (member != null) {
+            String[] path = reference.getValue().split("\\.");
+            String id = quantumAttributeId(memberField(member).getType(), path);
+            int dot = member.indexOf('.');
+            if (id != null) return new QuantumServiceAttribute(serviceBody.getSppLocalVarList().indexOf(
+                    getLocalVar(member.substring(0, dot))), getFuncName(), id, member.substring(dot + 1) + "." + path[1]);
+        }
         var transferParameter = transferParameters.get(reference);
         if (transferParameter == null) transferParameter = createdTransferLocal(reference);
         if (transferParameter != null) {
