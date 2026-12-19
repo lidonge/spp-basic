@@ -1,6 +1,7 @@
 package com.servpp.generated.purse;
 
 import com.servpp.generated.SppInvocationReadCache;
+import com.servpp.generated.SourceTransactions;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
 @Import(QuantumReadCacheSpringTest.MybatisProbe.class)
@@ -57,6 +59,7 @@ class QuantumReadCacheSpringTest {
     @Autowired SpendService spend;
     @Autowired JdbcTemplate db;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired SourceTransactions sourceTransactions;
     @Autowired Selects selects;
 
     private static Wallet wallet(String code) { var w = new Wallet(); w.setCode(code); return w; }
@@ -119,16 +122,14 @@ class QuantumReadCacheSpringTest {
             assertEquals(reads, selects.count(WalletMapper.class, "findById"));
             assertEquals(43L, wallets.selectReadWalletCached("invocation").getFirst().getCash());
 
-            var tx = new TransactionTemplate(transactions);
-            tx.executeWithoutResult(status -> {
-                assertEquals(43L, wallets.sppRead("invocation").getCash());
-                status.setRollbackOnly();
-            });
+            assertThrows(IllegalStateException.class, () -> sourceTransactions.required(() -> {
+                throw new IllegalStateException("rollback without a mapper call");
+            }));
             assertEquals(reads, selects.count(WalletMapper.class, "findById"));
             assertEquals(43L, wallets.sppRead("invocation").getCash());
             assertEquals(reads + 1, selects.count(WalletMapper.class, "findById"));
 
-            tx.executeWithoutResult(status -> {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
                 assertEquals(43L, wallets.findForUpdate("invocation").getCash());
                 wallets.delete("invocation");
                 wallets.sppDeleted("invocation");

@@ -939,6 +939,9 @@ final class SpringProjectEmitter {
             if ("SppReadCache".equals(name) && domainUtilities.contains("SppQuantumReadCache"))
                 body = body.replace("A table that holds quantum facts is never cached.",
                         "Quantum-owning rows store only ordinary columns here.");
+            if ("SourceTransactions".equals(name) && invocationReadCache)
+                body = body.replaceAll("(?m)^( +)block\\.run\\(\\);$",
+                        "$1SppInvocationReadCache.trackTransaction();\n$1block.run();");
             if ("JsonColumnHandler".equals(name)) {
                 String registrations = storageIdentities.stream()
                         .map(model -> "        json.addMixIn(" + model + ".class, StorageIdentity.class);")

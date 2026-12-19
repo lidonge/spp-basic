@@ -40,6 +40,11 @@ public final class SppInvocationReadCache {
         return scope;
     }
 
+    static void trackTransaction() {
+        var scope = CURRENT.get();
+        if (scope != null) track(scope);
+    }
+
     private static void track(Scope scope) {
         if (TransactionSynchronizationManager.isSynchronizationActive()
                 && !TransactionSynchronizationManager.getSynchronizations().contains(scope))
