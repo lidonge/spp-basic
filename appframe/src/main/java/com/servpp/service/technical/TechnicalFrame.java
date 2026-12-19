@@ -1,6 +1,7 @@
 package com.servpp.service.technical;
 
 import com.servpp.service.runtime.*;
+import com.servpp.service.repository.InsertRaceRetry;
 import com.servpp.service.technical.TechnicalInvocation.Phase;
 import com.servpp.service.technical.TechnicalService.Capability;
 import com.servpp.service.transaction.ScenarioCommitEvidence;
@@ -16,6 +17,7 @@ public final class TechnicalFrame implements AutoCloseable {
     private final InvocationContext.Header header = InvocationContext.current();
     private final long start = System.nanoTime();
     private final TechnicalCall call;
+    private InsertRaceRetry.Read retryRead;
 
     public TechnicalFrame(String name, GeneratedServiceKind kind, Object[] arguments,
                           ScenarioCommitEvidence.Scope evidence, boolean quantum) {
@@ -54,7 +56,22 @@ public final class TechnicalFrame implements AutoCloseable {
     }
     public ReadSource enterBody() {
         call.phase(null);
+        if (kind == GeneratedServiceKind.ATOMIC_QUERY) retryRead = InsertRaceRetry.beginRead();
         return call.source();
+    }
+    public boolean reportAfter() {
+        if (kind != GeneratedServiceKind.ATOMIC_QUERY || !InsertRaceRetry.active()) return true;
+        if (retryRead == null) return false;
+        boolean matched = retryRead.matched();
+        closeRetryRead();
+        return matched;
+    }
+
+    private void closeRetryRead() {
+        if (retryRead != null) {
+            retryRead.close();
+            retryRead = null;
+        }
     }
     public TechnicalInvocation after(Object result) {
         call.returned(result);
@@ -63,6 +80,7 @@ public final class TechnicalFrame implements AutoCloseable {
                 kind == GeneratedServiceKind.ATOMIC_CHECK ? BusinessChecks.currentCheckResult() : BusinessChecks.scenarioResult(), null, call);
     }
     public TechnicalInvocation failure(Throwable original) {
+        closeRetryRead();
         call.phase(Phase.FAILURE);
         return new TechnicalInvocation(name, Phase.FAILURE, kind, header, System.nanoTime() - start,
                 BusinessChecks.scenarioResult(), original, call);
@@ -76,5 +94,8 @@ public final class TechnicalFrame implements AutoCloseable {
         try { DIAGNOSTICS.log(Level.WARNING, "Technical after hook failed for " + name, failure); }
         catch (RuntimeException | Error ignored) { /* Diagnostics must not replace the business outcome. */ }
     }
-    @Override public void close() { call.phase(null); }
+    @Override public void close() {
+        closeRetryRead();
+        call.phase(null);
+    }
 }

@@ -199,9 +199,8 @@ public final class TxEmit {
                 && tx.getTransactionCallList().stream().noneMatch(TxEmit::independentCommit);
     }
 
-    /** The codes after which a target replays an optimistic step: A-556 version conflict, A-563 quantum bound rejection, duplicate key of an insert. */
-    public static final List<String> RETRIED_CODES = List.of("PERSISTENCE_VERSION_CONFLICT", "QUANTUM_BOUND_REJECTED",
-            "PERSISTENCE_ALREADY_EXISTS");
+    /** The codes after which a target replays an optimistic step: A-556 version conflict and A-563 quantum bound rejection. */
+    public static final List<String> RETRIED_CODES = List.of("PERSISTENCE_VERSION_CONFLICT", "QUANTUM_BOUND_REJECTED");
 
     /** A quantum transfer anywhere in the transaction (A-563): its bound may reject a value computed from a stale read. */
     private static boolean transfers(SppService self, List<IServiceBodyStatement> statements) {
@@ -265,8 +264,10 @@ public final class TxEmit {
                         .append(name).append(", ").append(image).append(");\n");
             }
         }
+        indent(self, java, depth + 4).append("RuntimeException $previousConflict = null;\n");
         indent(self, java, depth + 4).append("for (int $attempt = 0; ; $attempt++) {\n");
-        indent(self, java, depth + 8).append("try {\n");
+        indent(self, java, depth + 8).append("try (var $insertRace = com.servpp.service.repository.")
+                .append("InsertRaceRetry.replay($previousConflict)) {\n");
         appendScenarioStatements(self, java, step, depth + 8);
         indent(self, java, depth + 12).append("break;\n");
         // A-563: QuantumBoundRejection is raised only by a transfer's bound check; an explicit reject is a plain
@@ -274,7 +275,6 @@ public final class TxEmit {
         indent(self, java, depth + 8).append("} catch (RuntimeException $conflict) {\n");
         indent(self, java, depth + 12).append("final boolean $bound = $conflict instanceof ").append(transaction)
                 .append("QuantumBoundRejection;\n");
-        // A duplicate key (PERSISTENCE_ALREADY_EXISTS) is replayed on fresh reads; exhaustion returns it unchanged.
         indent(self, java, depth + 12).append("final boolean $duplicate = $conflict instanceof IllegalStateException")
                 .append(" && \"PERSISTENCE_ALREADY_EXISTS\".equals($conflict.getMessage());\n");
         indent(self, java, depth + 12).append("if (!$bound && !$duplicate && !($conflict instanceof IllegalStateException")
@@ -283,8 +283,11 @@ public final class TxEmit {
                 .append("TransactionOutcomes.outcome($conflict) != ").append(transaction)
                 .append("TransactionOutcomes.Outcome.ROLLED_BACK) throw $conflict;\n");
         java.append(restore);
-        indent(self, java, depth + 12).append("if ($attempt >= ").append(retries).append(") throw $bound || $duplicate ? $conflict : new ")
+        // A rolled-back strict insert restores the caller's inputs without replaying any part of the step.
+        indent(self, java, depth + 12).append("if ($duplicate) throw $conflict;\n");
+        indent(self, java, depth + 12).append("if ($attempt >= ").append(retries).append(") throw $bound ? $conflict : new ")
                 .append(transaction).append("BusinessTransactionRejection(\"PERSISTENCE_VERSION_CONFLICT\", $conflict);\n");
+        indent(self, java, depth + 12).append("$previousConflict = $conflict;\n");
         indent(self, java, depth + 8).append("}\n");
         indent(self, java, depth + 4).append("}\n");
         indent(self, java, depth).append("}\n");

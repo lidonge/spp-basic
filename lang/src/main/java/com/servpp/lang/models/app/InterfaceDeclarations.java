@@ -162,6 +162,31 @@ public final class InterfaceDeclarations {
         return Integer.parseInt(count);
     }
 
+    /** Explicit physical tables whose consecutive updates may be combined by the local Spring target. */
+    public static Set<String> updateMergeTables(SppDomain domain) {
+        var declarations = domainAnnotations(domain, "updateMerge");
+        if (declarations.isEmpty()) return Set.of();
+        if (declarations.size() != 1) throw new IllegalArgumentException("Duplicate @updateMerge.");
+        var declaration = declarations.getFirst();
+        var block = declaration.getBlock();
+        if (block == null || block.getParent() instanceof AppAnnotation || !block.getChildren().isEmpty()
+                || !block.getUnits().isEmpty())
+            throw new IllegalArgumentException("@updateMerge requires an empty domain-level annotation block.");
+        var parameters = declaration.getParameters();
+        String tables = parameters.get("tableNames");
+        if (parameters.size() != 1 || tables == null || tables.isBlank())
+            throw new IllegalArgumentException("@updateMerge requires tableNames as a comma-separated list of APP table names.");
+        var available = domain.getRuleBlock().getAllTables();
+        var selected = new java.util.LinkedHashSet<String>();
+        for (String item : tables.split(",", -1)) {
+            String table = item.trim();
+            if (!available.containsKey(table))
+                throw new IllegalArgumentException("@updateMerge refers to an undeclared APP table: " + table);
+            if (!selected.add(table)) throw new IllegalArgumentException("Duplicate @updateMerge table: " + table);
+        }
+        return Set.copyOf(selected);
+    }
+
     public static Integer fallbackStatus(SppDomain domain) {
         for (AnnotationDefine define : domainAnnotations(domain, REJECTION_STATUS)) {
             String value = define.getParameters().get(FALLBACK);
@@ -232,6 +257,8 @@ public final class InterfaceDeclarations {
         List<String> errors = new ArrayList<>();
         if (domainAnnotations(domain, "optimisticRetry").size() > 1) errors.add("Duplicate @optimisticRetry.");
         try { optimisticRetries(domain); }
+        catch (IllegalArgumentException invalid) { errors.add(invalid.getMessage()); }
+        try { updateMergeTables(domain); }
         catch (IllegalArgumentException invalid) { errors.add(invalid.getMessage()); }
         Set<String> codes = new java.util.HashSet<>();
         codes.add("PERSISTENCE_VERSION_CONFLICT");

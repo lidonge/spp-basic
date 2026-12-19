@@ -41,7 +41,7 @@ final class SpringProjectEmitter {
     final ResourceRoutes.Paths resourcePaths = new ResourceRoutes.Paths();
     private boolean sourceTransactions;
     private boolean customQueries;
-    private boolean transactionalSqlQueries;
+    private boolean updateMerge;
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
@@ -124,8 +124,8 @@ final class SpringProjectEmitter {
         customQueries = true;
     }
 
-    void useTransactionalSqlQueries() {
-        transactionalSqlQueries = true;
+    void useUpdateMerge() {
+        updateMerge = true;
     }
 
     String sourceDoc(SppSourcePosition position, String fallback) throws IOException {
@@ -311,6 +311,7 @@ final class SpringProjectEmitter {
         // The row helper depends on the query calls emitted across all domains and test services.
         if (domainUtilities.contains("SppTxRows")) helper(basePackage, "SppTxRows");
         if (testDomainUtilities.contains("SppTxRows")) testHelper(basePackage, "SppTxRows");
+        if (updateMerge) helper(basePackage, "SppUpdateBoundary");
         if (!skippedTests.isEmpty()) report.put("skippedTests", skippedTests);
         if (!requestPolicies.isEmpty()) {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -932,15 +933,24 @@ final class SpringProjectEmitter {
                 body = body.replace("        // SPP_STORAGE_MIXINS", registrations);
             }
             if ("SppTxRows".equals(name)) {
-                String start = "    // SPP_SQL_QUERY_FLUSH_BEGIN\n";
-                String end = "    // SPP_SQL_QUERY_FLUSH_END\n";
-                int from = body.indexOf(start);
-                int to = body.indexOf(end, from);
-                String flush = transactionalSqlQueries ? body.substring(from + start.length(), to) : "";
-                body = body.substring(0, from) + flush + body.substring(to + end.length());
+                body = updateMergeSection(body, "    ", "SPP_UPDATE_MERGE", updateMerge ? null : "");
+                // A mapper statement can flush the locked image between loading the two transfer endpoints.
+                body = updateMergeSection(body, "        ", "SPP_UPDATE_MERGE_MOVE",
+                        updateMerge ? "        if (entry == null) throw BusinessException.executionFailure(\"PERSISTENCE_NOT_FOUND\");\n" : null);
+                body = updateMergeSection(body, "            ", "SPP_UPDATE_MERGE_COMMIT",
+                        updateMerge ? "            flushUpdates();\n" : null);
             }
             return body;
         }
+    }
+
+    private static String updateMergeSection(String body, String indent, String section, String replacement) {
+        String start = indent + "// " + section + "_BEGIN\n";
+        String end = indent + "// " + section + "_END\n";
+        int from = body.indexOf(start);
+        int to = body.indexOf(end, from);
+        String content = replacement == null ? body.substring(from + start.length(), to) : replacement;
+        return body.substring(0, from) + content + body.substring(to + end.length());
     }
 
     void javaFile(String pkg, String name, String body) throws IOException {

@@ -256,7 +256,11 @@ public final class InterceptEmit {
                     }
                 """.formatted(service.getGeneratedServiceKindLiteral(), quantum, before,
                 (quantum ? "" : "frame.replayed() ? frame.replay() : ") + "body.apply(frame.enterBody())",
-                after.isEmpty() ? "" : "                    var after = frame.after(result);\n" + after,
+                after.isEmpty() ? "" : "ATOMIC_QUERY".equals(service.getGeneratedServiceKindLiteral())
+                        ? "                    if (frame.reportAfter()) {\n"
+                                + "                        var after = frame.after(result);\n"
+                                + after.toString().indent(4) + "                    }\n"
+                        : "                    var after = frame.after(result);\n" + after,
                 failure.isEmpty() ? "" : "                    var failed = frame.failure(original);\n" + failure);
     }
 

@@ -20,14 +20,18 @@ public class SpringTargetTest {
         Files.copy(Path.of("src/test/resources/spring-mybatis/transfer/transfercase.phy"), source.resolve("transfercase.phy"));
         Files.writeString(source.resolve("transfercase.spp"), """
                 domain transfercase;
-                Entity Stock { String code; quantum long free; quantum long held; }
-                Contract Snapshot { String code; long held; }
+                Entity Stock { String code; long marker; quantum long free; quantum long held; }
+                Contract Snapshot { String code; long held; long marker; }
                 Contract Order { long quantity; }
                 quantum update reserve(Stock, Order) { stock.free -> stock.held : order.quantity; }
+                atomic calculate mark(Stock) { stock.marker = stock.marker + 1; }
                 atomic query readStockSql(Snapshot);
                 Scenario reserveTwice(Stock, Order, Snapshot) {
                     transaction {
+                        findStock;
                         reserve bounds { stock.free: [0, null]; };
+                        mark;
+                        updateStock;
                         readStockSql;
                         reserve bounds { stock.free: [0, null]; };
                     }
@@ -35,6 +39,7 @@ public class SpringTargetTest {
                 """);
         Files.writeString(source.resolve("transfercase.app"), """
                 domain transfercase;
+                @updateMerge(tableNames="STOCK") { }
                 application transferApp {
                     environment develop { deploy transfercase; transactions { mode: LOCAL; resource: localDatabase; } }
                 }
@@ -47,15 +52,15 @@ public class SpringTargetTest {
                 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
                 <mapper namespace="fixture.Stock">
                     <select id="balance" resultType="result">
-                        SELECT CODE, HELD FROM STOCK WHERE CODE = #{snapshot.code}
+                        SELECT CODE, HELD, MARKER FROM STOCK WHERE CODE = #{snapshot.code}
                     </select>
                 </mapper>
                 """);
         Path output = temporary.getRoot().toPath().resolve("ordered-query-project");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString(), "--package", "example.client"});
-        Path code = output.resolve("src/main/java/example/client/transfercase/ReserveTwiceService.java");
-        assertTrue(Files.readString(code).contains("SppTxRows.flushBalancesBeforeQuery();"));
+        Path code = output.resolve("src/main/java/example/client/SppUpdateBoundary.java");
+        assertTrue(Files.readString(code).contains("SppTxRows.flushBeforeSql();"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = output.resolve("src/test/java/example/client/BalanceOrderTest.java");
             Files.createDirectories(test.getParent());
@@ -78,7 +83,8 @@ public class SpringTargetTest {
                         @Autowired JdbcTemplate db;
 
                         @Test void queryReadsTheFirstTransferAndLaterRejectionRollsBackTheFlush() {
-                            db.update("INSERT INTO STOCK (CODE, FREE, HELD) VALUES ('A', 20, 0)");
+                            db.update("INSERT INTO STOCK (CODE, FREE, HELD, MARKER, SPP_REVISION) VALUES ('A', 20, 0, 0, 'initial')");
+                            db.execute("SET QUERY_STATISTICS TRUE");
                             var stock = new Stock();
                             stock.setCode("A");
                             var order = new Order();
@@ -87,13 +93,17 @@ public class SpringTargetTest {
                             snapshot.setCode("A");
                             reservations.reserveTwice(stock, order, snapshot);
                             assertEquals(5L, snapshot.getHeld());
+                            assertEquals(1L, snapshot.getMarker());
                             assertEquals(10L, held());
+                            assertEquals(2L, db.queryForObject("SELECT SUM(EXECUTION_COUNT) FROM INFORMATION_SCHEMA.QUERY_STATISTICS"
+                                    + " WHERE SQL_STATEMENT LIKE 'UPDATE \\"STOCK\\"%'", Long.class));
 
                             order.setQuantity(6L);
                             var rejected = assertThrows(BusinessException.class,
                                     () -> reservations.reserveTwice(stock, order, snapshot));
                             assertTrue(rejected.isBoundRejection());
                             assertEquals(10L, held());
+                            assertEquals(1L, db.queryForObject("SELECT MARKER FROM STOCK", Long.class));
                         }
 
                         private long held() {
@@ -102,6 +112,99 @@ public class SpringTargetTest {
                     }
                     """);
             verify(output);
+        }
+    }
+
+    @Test public void ordinarySameRowUpdatesRequireExplicitOptIn() throws Exception {
+        var source = temporary.newFolder("ordinary-update").toPath();
+        Files.writeString(source.resolve("window.phy"), """
+                domain transfercase;
+                phy {
+                    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:window"; config driverClassName = "org.h2.Driver"; }
+                    backend windowDb { adapter localJdbc; at localDatabase; repository records;
+                        config datasourceUrl = "jdbc:h2:mem:window"; config driverClassName = "org.h2.Driver"; }
+                }
+                """);
+        Files.writeString(source.resolve("window.spp"), """
+                domain transfercase;
+                Entity Window { String code; long lowerBound; long upperBound; }
+                Contract BoundsChange { long low; long high; }
+                atomic query readWindow(Window);
+                atomic update saveWindow(Window);
+                atomic calculate raiseLower(Window, BoundsChange) { window.lowerBound = boundsChange.low; }
+                atomic calculate raiseUpper(Window, BoundsChange) { window.upperBound = boundsChange.high; }
+                Scenario adjust(Window, BoundsChange) {
+                    transaction { readWindow; raiseLower; saveWindow; raiseUpper; saveWindow; }
+                }
+                """);
+        String app = """
+                domain transfercase;
+                %s
+                application transferApp {
+                    environment develop { deploy transfercase; transactions { mode: LOCAL; resource: localDatabase; } }
+                }
+                tables entities { table WINDOWS(Window) { primarykey(Window.code); } }
+                transactions { default at resource localDatabase; }
+                scope { local {
+                    repository window where (code == window.code) using records readWindow;
+                    persist window update keys (code) saveWindow;
+                } }
+                web { expose adjust; }
+                """;
+        for (boolean merge : List.of(false, true)) {
+            Files.writeString(source.resolve("window.app"), app.formatted(merge ? "@updateMerge(tableNames=\"WINDOWS\") { }" : ""));
+            Path output = temporary.getRoot().toPath().resolve("window-" + merge);
+            Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                    "--out", output.toString(), "--package", "example.client"});
+            String mapper = Files.readString(output.resolve("src/main/resources/mappers/WindowMapper.xml"));
+            assertEquals(merge, mapper.contains("id=\"sppMergeUpdate\""));
+            if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+                Path test = output.resolve("src/test/java/example/client/WindowUpdateTest.java");
+                Files.createDirectories(test.getParent());
+                Files.writeString(test, """
+                        package example.client;
+
+                        import example.client.transfercase.AdjustService;
+                        import example.client.transfercase.BoundsChange;
+                        import example.client.transfercase.Window;
+                        import org.junit.jupiter.api.Test;
+                        import org.springframework.beans.factory.annotation.Autowired;
+                        import org.springframework.boot.test.context.SpringBootTest;
+                        import org.springframework.dao.DataIntegrityViolationException;
+                        import org.springframework.jdbc.core.JdbcTemplate;
+                        import static org.junit.jupiter.api.Assertions.*;
+
+                        @SpringBootTest
+                        class WindowUpdateTest {
+                            @Autowired AdjustService service;
+                            @Autowired JdbcTemplate db;
+
+                            @Test void preservesFactsAndRevisionChecks() {
+                                db.update("INSERT INTO WINDOWS (CODE, LOWERBOUND, UPPERBOUND, SPP_REVISION) VALUES ('A', 0, 1, 'initial')");
+                                db.execute("SET QUERY_STATISTICS TRUE");
+                                var window = new Window();
+                                window.setCode("A");
+                                var change = new BoundsChange();
+                                change.setLow(2L);
+                                change.setHigh(3L);
+                                service.adjust(window, change);
+                                assertEquals(2L, db.queryForObject("SELECT LOWERBOUND FROM WINDOWS", Long.class));
+                                assertEquals(3L, db.queryForObject("SELECT UPPERBOUND FROM WINDOWS", Long.class));
+                                assertEquals(%dL, db.queryForObject("SELECT SUM(EXECUTION_COUNT) FROM INFORMATION_SCHEMA.QUERY_STATISTICS"
+                                        + " WHERE SQL_STATEMENT LIKE 'UPDATE \\"WINDOWS\\"%%'", Long.class));
+                                if (%b) {
+                                    db.update("UPDATE WINDOWS SET LOWERBOUND = 0, UPPERBOUND = 1");
+                                    db.execute("ALTER TABLE WINDOWS ADD CHECK (LOWERBOUND <= UPPERBOUND)");
+                                    assertThrows(DataIntegrityViolationException.class, () -> service.adjust(window, change));
+                                    assertEquals(0L, db.queryForObject("SELECT LOWERBOUND FROM WINDOWS", Long.class));
+                                    assertEquals(1L, db.queryForObject("SELECT UPPERBOUND FROM WINDOWS", Long.class));
+                                }
+                            }
+                        }
+                        """.formatted(merge ? 1 : 2, !merge));
+                verify(output);
+            }
         }
     }
 
@@ -281,13 +384,11 @@ public class SpringTargetTest {
         String service = Files.readString(output.resolve("src/main/java/example/client/transfercase/SubmitPaymentService.java"));
         assertTrue(service.replaceAll("\\s+", " ").contains("@Transactional public SubmitPaymentRequest submitPayment"));
         String settlement = Files.readString(output.resolve("src/main/java/example/client/transfercase/SubmitPaymentSettlement.java"));
-        assertTrue(settlement.contains("SppTxRows.within(newSourceBalance"));
-        assertTrue(settlement.contains("SppTxRows.within(newDestinationBalance"));
-        assertTrue(settlement.contains("debitAccountMapper.sppMove("));
-        assertTrue(settlement.indexOf("debitAccountMapper.sppMove(") < settlement.indexOf("creditAccountMapper.sppMove("));
+        assertTrue(settlement.contains("debitAccountMapper.sppMoved("));
+        assertTrue(settlement.indexOf("debitAccountMapper.sppMoved(") < settlement.indexOf("creditAccountMapper.sppMoved("));
         String xml = Files.readString(output.resolve("src/main/resources/mappers/DebitAccountMapper.xml"));
         assertTrue(xml.contains("WHERE \"ACCOUNTID\" = #{id}"));
-        assertTrue(xml.contains("\"BALANCE\" = \"BALANCE\" + #{changes.q_balance}"));
+        assertTrue(xml.contains("\"BALANCE\" = \"BALANCE\" - #{amount}"));
         String tests = Files.readString(output.resolve("src/test/java/example/client/transfercase/TransferDestinationCeilingRollsTheDebitBackTest.java"));
         assertTrue(tests.contains("Destination ceiling rolls the debit back"));
         assertTrue(tests.contains("SELECT \\\"BALANCE\\\" FROM \\\"SOURCE_ACCOUNTS\\\""));
@@ -839,6 +940,7 @@ public class SpringTargetTest {
                 """);
         Files.writeString(source.resolve("warehouse.app"), """
                 domain warehouse;
+                @updateMerge(tableNames="STOCK") { }
                 application warehouseApp {
                     environment develop {
                         deploy warehouse;
@@ -974,8 +1076,8 @@ public class SpringTargetTest {
                                 checkout.ship(List.of(a), order);
                                 assertEquals(3, mapper.sppFresh("A").getAvailable());
                                 SppTxRows.reset(mark);
-                                assertEquals(5, mapper.sppRead("A").getAvailable());
-                                var held = mapper.sppHeld(true, List.of(mapper.findForUpdate("A")));
+                                assertEquals(5, mapper.sppFresh("A").getAvailable());
+                                var held = mapper.sppHeld(true, List.of(mapper.sppLock("A")));
                                 assertEquals(7, held.getFirst().getReserved());
                                 checkout.ship(List.of(a), order);
                                 assertEquals(3, a.getAvailable());

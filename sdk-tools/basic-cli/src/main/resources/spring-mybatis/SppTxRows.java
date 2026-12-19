@@ -159,27 +159,51 @@ public final class SppTxRows {
         return entry == null || entry.update == null ? null : entry.deltas;
     }
 
-    // SPP_SQL_QUERY_FLUSH_BEGIN
-    /** APP MyBatis SQL reads the database directly and cannot overlay pending quantum movements. */
-    public static void flushBalancesBeforeQuery() {
+    // SPP_UPDATE_MERGE_BEGIN
+    private boolean flushing;
+
+    /** Run pending SQL before any mapper statement that needs the physical database image. */
+    public static void flushBeforeSql() {
         var registry = (SppTxRows) TransactionSynchronizationManager.getResource(SppTxRows.class);
-        if (registry != null) registry.flushBalances();
+        if (registry != null) registry.flushUpdates();
     }
 
-    private void flushBalances() {
-        for (var entry : rows.values()) {
-            if (entry.update == null) continue;
-            if (entry.update.applyAsInt(entry.deltas) != 1)
-                throw BusinessException.executionFailure("QUANTUM_GUARD_MISMATCH");
-            // The database now includes the deltas. Discard the old image but keep the row's lock.
-            entry.image = null;
-            entry.ordinaryValid = false;
-            entry.deltas = null;
-            entry.update = null;
+    private void flushUpdates() {
+        if (flushing) return;
+        flushing = true;
+        try {
+            for (var entry : rows.values()) {
+                if (entry.update == null) continue;
+                if (entry.update.applyAsInt(entry.deltas) != 1)
+                    throw BusinessException.executionFailure("PERSISTENCE_NOT_FOUND");
+                // A fresh database image includes all of these writes. The transaction still holds the lock.
+                entry.image = null;
+                entry.ordinaryValid = false;
+                entry.deltas = null;
+                entry.update = null;
+            }
+        } finally {
+            flushing = false;
         }
     }
 
-    // SPP_SQL_QUERY_FLUSH_END
+    /** Keep the checked ordinary image and its revision available for the next write of the locked row. */
+    public static <T> int stageUpdate(String table, List<Object> key, java.util.function.UnaryOperator<T> writeImage,
+                                      ToIntFunction<Map<String, BigDecimal>> update) {
+        var registry = current();
+        if (registry == null) return update.applyAsInt(Map.of());
+        var entry = registry.rows.get(new Row(table, key));
+        if (entry == null || entry.image == null) return update.applyAsInt(Map.of());
+        @SuppressWarnings("unchecked")
+        T image = (T) entry.image;
+        entry.image = writeImage.apply(image);
+        entry.ordinaryValid = true;
+        if (entry.deltas == null) entry.deltas = new HashMap<>();
+        entry.update = update;
+        return 1;
+    }
+
+    // SPP_UPDATE_MERGE_END
     /** Check the proposed balance at the transfer, including earlier movements of this transaction. */
     public static boolean within(BigDecimal value, BigDecimal minimum, BigDecimal maximum) {
         return (minimum == null || value.compareTo(minimum) >= 0)
@@ -192,7 +216,9 @@ public final class SppTxRows {
         var registry = current();
         if (registry == null) return update.applyAsInt(Map.of(column, delta));
         var entry = registry.rows.get(new Row(table, key));
+        // SPP_UPDATE_MERGE_MOVE_BEGIN
         if (entry == null || entry.image == null) throw BusinessException.executionFailure("PERSISTENCE_NOT_FOUND");
+        // SPP_UPDATE_MERGE_MOVE_END
         if (entry.update == null) {
             entry.update = update;
             entry.deltas = new HashMap<>();
@@ -353,10 +379,12 @@ public final class SppTxRows {
 
         @Override
         public void beforeCommit(boolean readOnly) {
+            // SPP_UPDATE_MERGE_COMMIT_BEGIN
             for (var entry : rows.values()) {
                 if (entry.update != null && entry.update.applyAsInt(entry.deltas) != 1)
                     throw BusinessException.executionFailure("QUANTUM_GUARD_MISMATCH");
             }
+            // SPP_UPDATE_MERGE_COMMIT_END
             SppTxRows.this.writeJournal();
         }
 

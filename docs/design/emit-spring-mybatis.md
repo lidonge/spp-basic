@@ -33,20 +33,19 @@ A missing row fails at lookup. A bound violation still raises
 diagnostics and eligibility for bounded retry. Each retry starts with fresh
 transaction state. Successful calls expose the updated balances immediately.
 
-`SppTxRows` groups signed deltas by physical table, primary key and column.
-Generated row reads overlay those changes on a copy of the database image.
-Refreshing ordinary facts preserves pending movements. An explicit APP MyBatis
-query inside the transaction flushes pending balances before running its SQL,
-so it observes earlier transfers at the query's position in the source. The
-transaction retains the row locks. Spring's `beforeCommit` flushes any
-remaining movements. Each flush issues one parameterized `UPDATE` per affected
-row, combining the changed quantum columns in one `SET` clause. Each update
-must affect exactly one row. The transfer journal then flushes in the same
-transaction, preserving individual transfers and their order. Rollback
-discards both. Ordinary revision checks and writes remain independent.
+By default Spring executes guarded movements and ordinary updates at their
+source positions, so the database validates each statement. The transfer
+journal records every transfer in order and flushes in the same transaction.
 
-This is the default local JDBC lowering and requires no APP key. A deployment
-claimed through the target extension SPI retains its own settlement path.
+For tables explicitly named in APP `@updateMerge`, `SppTxRows` tracks signed
+quantum deltas and the latest checked ordinary image by physical table and
+primary key. Generated point reads and revision checks use the locked image
+and pending changes. A mapper statement or transaction commit flushes each
+pending row with one parameterized `UPDATE`. This includes explicit APP
+MyBatis queries, which observe earlier source writes. Row locks stay held,
+and rollback discards queued changes and reverts writes already sent to JDBC.
+See [same-row updates](../reference/app-performance-keys.md#same-row-updates)
+for the deployment requirements of this opt-in.
 
 The target uses one process and one JDBC transaction manager. Distributed AT/XA/TCC/Saga modes, QService and the central quantum store are outside its contract. The emitted README states these limits. It also explains that separate databases and processes cannot share this transaction.
 

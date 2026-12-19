@@ -45,7 +45,11 @@ export async function optimisticStep<Database>(
       // Kysely returns the callback's error only after rollback and connection cleanup.
       if (rollback === undefined || error !== rollback) throw error;
       restore();
-      if (attempt >= retries) throw rollback.cause;
+      if (
+        rollback.cause.code === "PERSISTENCE_ALREADY_EXISTS" ||
+        attempt >= retries
+      )
+        throw rollback.cause;
     }
   }
 }

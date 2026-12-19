@@ -132,6 +132,32 @@ the word is the same.
 | `hosted.rollback` | `journal` (default) or `reverse` | `reverse`: on the typed matching path, a move of a matcher-private slot word (OPEX `QueueItem.qty`, `claim`, `improvement`) is written in place and the host keeps the move itself (`call.moved`: slot, signed amount), not the old word. A rollback applies the reverse transfer, newest first, in the same journal as the structural entries, so ring positions are the ones at logging. A move on the order slot that the same command appended keeps nothing: undoing the append removes the slot. Shared rows are unchanged: a debit is one CAS logged for re-credit, a credit is deferred. With `hosted.reports = tuples`, a report row local (created by the same command, type without retirement, tuple-checked) is written directly, with no host write call: a rollback drops the row, so there was nothing to record (for OPEX this also drops a header load of each fill's order id). | Needs `hosted.atomic.typedTransfers = true`; otherwise a generation error. Moves only (quantum fields change only by transfers); plain field writes keep their old value. | Owner rule 12-09: rollback = reverse transfers, one pass, debits first, no pending credits. A first move into a null word keeps the null (the reverse transfer alone would leave 0). A second slot append into a ring in the same command switches the fresh-slot rule off for the rest of that command. Same committed state, replies and rollback state as `journal`. `journal`: byte-identical generator output. | APP (main) |
 | `hosted.lanes.fused` | `false` (default) or `true` | The round part of each typed lane service casts only the lane participants it reads: a participant read only in the unpublished-book branch (the ordinary path) is cast inside that branch. For OPEX this drops a cache miss per order on the trader's `Position` header. The unit reports `laneFused()`, and the host runs its fused lane-record path: per-service data resolved once, `laneResults` skipped for tuple services (a no-op there), the completion kept untyped until the report thread completes it (no header load on the matching thread), and command generations taken from one block reserved per round instead of one atomic increment per order. The round also reads one word of each cache line of the same lane's next record before it runs the current one, so the lane lines (written by the caller long before) load in parallel with the current record's work. | Typed lane rounds (`hosted.calls.typed`, lanes on). A unit without lane rounds is unchanged. | Same round order, results, replies and snapshots. Generations stay unique (the block comes from the shared counter). `false`: byte-identical generator output. | APP (main) |
 
+## Same-row updates
+
+Spring MyBatis local JDBC applies each storage update at its source position
+by default. An APP can select physical tables for update merging with the
+domain-level annotation below. Omit the annotation to disable it.
+
+```app
+@updateMerge(tableNames="STOCK, BALANCES") { }
+```
+
+The named tables must be declared in the same APP domain. The Spring target
+combines checked scalar ordinary updates and quantum deltas for a locked
+physical row until the next mapper statement or transaction commit. Each
+logical ordinary write still checks its own revision. Each quantum command
+still checks its bounds. Explicit APP MyBatis queries flush pending writes
+before reading. The key applies only to local Spring JDBC.
+
+Enable it only after verifying the deployed schema and its consumers.
+Every intermediate value must satisfy the database's type and precision
+rules and its constraints. A cross-column `CHECK`, foreign key, uniqueness
+rule, trigger, generated value, or statement-level observer can make
+intermediate updates observable. An immediate `CHECK (low <= high)`, for
+example, can reject increasing `low` first even when applying both changes
+would pass. Keep such tables on the default path. Code accessing the same
+transaction through raw JDBC can only observe writes already flushed.
+
 ## Concurrency control of APP-mapped tables (`concurrency`)
 
 Default (owner decision A-370): every APP-mapped table carries a version column `spp_version` (`bigint not null default 0`,

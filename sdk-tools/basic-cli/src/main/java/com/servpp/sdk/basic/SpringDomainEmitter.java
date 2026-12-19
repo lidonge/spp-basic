@@ -42,6 +42,7 @@ final class SpringDomainEmitter {
     private final Map<SppService, List<RepositoryQuery>> repositoryQueries = new LinkedHashMap<>();
     private final Map<UniqueLookup, String> uniqueLookups = new LinkedHashMap<>();
     private final Set<Table> transferSources = new HashSet<>();
+    private final Set<String> updateMergeTables;
     private final Set<Column> encodedText = new HashSet<>();
     private final LinkedHashSet<SppService> atomics = new LinkedHashSet<>();
     private final Set<AppHeader> inputHeaders = new LinkedHashSet<>();
@@ -67,6 +68,7 @@ final class SpringDomainEmitter {
         this.project = project;
         this.domain = domain;
         this.pkg = basePackage + "." + identifier(domain.getName());
+        updateMergeTables = InterfaceDeclarations.updateMergeTables(domain);
         scenarios = domain.getMapsOfClass().values().stream().filter(SppScenario.class::isInstance)
                 .map(SppScenario.class::cast).filter(SppScenario::isReal)
                 .sorted(Comparator.comparing(SppScenario::getFuncName)).toList();
@@ -77,6 +79,10 @@ final class SpringDomainEmitter {
     }
 
     void prepareTables(Set<String> physicalTables) throws CompilationException {
+        if (!updateMergeTables.isEmpty()) {
+            if (project.distributedClaimed()) throw unsupported("@updateMerge requires the local Spring JDBC target");
+            project.useUpdateMerge();
+        }
         for (var appTable : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
             project.lower(domain.getName() + " table " + appTable.getName(), () -> {
                 var table = table(appTable);
@@ -919,7 +925,7 @@ final class SpringDomainEmitter {
     record Relationships(String table, List<PerformerLink> links) { }
 
     record Table(SppClass model, String name, List<Column> columns, List<Column> keys, List<Index> indexes,
-                 InlinePerformer performer, List<ForeignKey> foreignKeys, Relationships relationships) {
+                 InlinePerformer performer, List<ForeignKey> foreignKeys, Relationships relationships, boolean mergeUpdates) {
         String mapper() { return model.getName() + "Mapper"; }
         String variable() { return lower(mapper()); }
         Column column(String property) { return columns.stream().filter(c -> c.property().equals(property)).findFirst().orElse(null); }
@@ -1067,7 +1073,12 @@ final class SpringDomainEmitter {
             String suffix = Objects.toString(index.getName(), Integer.toString(indexes.size() + 1));
             indexes.add(new Index(sqlIdentifier("idx_" + table.getName() + "_" + suffix), index.isUnique(), indexedColumns));
         }
-        var result = new Table(table.getEntity(), sqlIdentifier(table.getName()), columns, keyColumns, indexes, inline, foreignKeys, relationships);
+        boolean mergeUpdates = updateMergeTables.contains(table.getName());
+        var result = new Table(table.getEntity(), sqlIdentifier(table.getName()), columns, keyColumns, indexes,
+                inline, foreignKeys, relationships, mergeUpdates);
+        if (mergeUpdates && (inline != null || relationships != null || result.ordinary().stream()
+                .anyMatch(column -> column.property().contains(".") || snapshotColumn(column))))
+            throw unsupported("@updateMerge requires scalar ordinary columns on " + table.getName());
         if (table.getReadCache() != null && !"invocation".equals(table.getReadCache())) {
             if (!"caffeine".equals(table.getReadCache()) || "agreed".equals(table.getCacheConsistency()))
                 throw unsupported("readCache: " + table.getReadCache() + ("agreed".equals(table.getCacheConsistency())
@@ -1328,7 +1339,9 @@ final class SpringDomainEmitter {
         sql(xml, "insert", "insert", "", "INSERT INTO " + table.name()
                 + "\n    " + sqlTuple(names) + "\nVALUES\n    " + sqlTuple(parameters));
         sql(xml, "delete", "delete", "", "DELETE FROM " + table.name() + "\nWHERE " + where);
-        if (!table.ordinary().isEmpty()) {
+        if (table.mergeUpdates() && !table.ordinary().isEmpty()) {
+            emitMergedUpdate(mapper, xml, table, keyParameters, keyNames, where);
+        } else if (!table.ordinary().isEmpty()) {
             line(mapper, 1, "int update(" + model + " row);");
             String assignments = table.ordinary().stream().map(c -> c.name() + " = " + parameter(c, c.property())).collect(Collectors.joining(",\n    "));
             assignments += ",\n    " + REVISION_COLUMN + " = #{sppRevision}";
@@ -1336,19 +1349,12 @@ final class SpringDomainEmitter {
                     + "\nWHERE " + table.keys().stream().map(key -> key.name() + " = " + parameter(key, key.property()))
                             .collect(Collectors.joining(" AND ")));
         }
-        if (mergeQuantum(table)) {
+        if (mergeQuantum(table) && table.ordinary().isEmpty()) {
             line(mapper, 1, "int sppUpdateBalances(" + keyParameters
                     + ", @Param(\"changes\") java.util.Map<String, BigDecimal> changes);");
-            var assignments = new ArrayList<String>();
-            for (var column : table.columns()) {
-                if (!quantumColumn(column)) continue;
-                String value = "changes." + changeKey(column);
-                assignments.add("    <if test=\"" + value + " != null\">" + column.name() + " = "
-                        + column.name() + " + #{" + value + "},</if>");
-            }
             sql(xml, "update", "sppUpdateBalances", "", "UPDATE " + table.name() + "\n<set>\n"
-                    + String.join("\n", assignments) + "\n</set>\nWHERE " + where);
-        } else for (var column : table.columns()) {
+                    + String.join("\n", quantumAssignments(table)) + "\n</set>\nWHERE " + where);
+        } else if (!mergeQuantum(table)) for (var column : table.columns()) {
             if (!column.field().isQuantum()) continue;
             for (boolean debit : List.of(true, false)) {
                 String method = movement(column, debit);
@@ -1388,9 +1394,49 @@ final class SpringDomainEmitter {
         project.resource(project.mapperDirectory(domain.getName()) + table.mapper() + ".xml", xml.append("</mapper>\n").toString());
     }
 
-    // A claiming extension can replace the guarded statements or the settlement helper itself.
-    private boolean mergeQuantum(Table table) {
-        return !project.distributedClaimed() && table.columns().stream().anyMatch(SpringDomainEmitter::quantumColumn);
+    private static boolean mergeQuantum(Table table) {
+        return table.mergeUpdates() && table.columns().stream().anyMatch(SpringDomainEmitter::quantumColumn);
+    }
+
+    private static List<String> quantumAssignments(Table table) {
+        return table.columns().stream().filter(SpringDomainEmitter::quantumColumn).map(column -> {
+            String value = "changes." + changeKey(column);
+            return "    <if test=\"" + value + " != null\">" + column.name() + " = "
+                    + column.name() + " + #{" + value + "},</if>";
+        }).toList();
+    }
+
+    private void emitMergedUpdate(StringBuilder mapper, StringBuilder xml, Table table, String keyParameters,
+                                  List<String> keyNames, String where) {
+        String model = table.model().getName();
+        String keys = String.join(", ", keyNames);
+        String rows = project.basePackage() + ".SppTxRows";
+        line(mapper, 1, "int sppMergeUpdate(" + keyParameters + ", @Param(\"row\") " + model
+                + " row, @Param(\"changes\") java.util.Map<String, BigDecimal> changes);");
+        line(mapper, 1, "default int update(" + model + " row) {");
+        line(mapper, 2, "var proposed = sppCopy(row);");
+        for (int i = 0; i < keyNames.size(); i++) {
+            line(mapper, 2, "var " + keyNames.get(i) + " = " + getter("row", table.keys().get(i)) + ";");
+        }
+        line(mapper, 2, "return " + rows + ".stageUpdate(" + quote(table.name()) + ", " + rows + ".key(" + keys + "),");
+        line(mapper, 3, "(" + model + " current) -> {");
+        line(mapper, 4, "var image = sppCopy(current);");
+        for (var column : table.ordinary())
+            line(mapper, 4, "image.set" + upper(column.property()) + "(" + getter("proposed", column) + ");");
+        line(mapper, 4, "image.setSppRevision(proposed.getSppRevision());");
+        line(mapper, 4, "return image;");
+        line(mapper, 3, "}, changes -> sppMergeUpdate(" + keys + ", proposed, changes));");
+        line(mapper, 1, "}");
+
+        var assignments = new ArrayList<String>();
+        assignments.add("    <if test=\"row != null\">");
+        for (var column : table.ordinary())
+            assignments.add("        " + column.name() + " = " + parameter(column, "row." + column.property()) + ",");
+        assignments.add("        " + REVISION_COLUMN + " = #{row.sppRevision},");
+        assignments.add("    </if>");
+        assignments.addAll(quantumAssignments(table));
+        sql(xml, "update", "sppMergeUpdate", "", "UPDATE " + table.name() + "\n<set>\n"
+                + String.join("\n", assignments) + "\n</set>\nWHERE " + where);
     }
 
     private static String changeKey(Column column) {
@@ -1398,7 +1444,7 @@ final class SpringDomainEmitter {
     }
 
     private String balanceKey(Column column) {
-        return quote(project.distributedClaimed() ? column.name() : changeKey(column));
+        return quote(changeKey(column));
     }
 
     /** Project pending movements onto a copy. The registry and MyBatis must retain the unadjusted database image. */
@@ -1455,8 +1501,10 @@ final class SpringDomainEmitter {
             line(mapper, 1, "}");
             if (mergeQuantum(table)) {
                 line(mapper, 1, "default int sppMove(" + params + ", String column, BigDecimal delta) {");
+                String write = table.ordinary().isEmpty() ? "sppUpdateBalances(" + args + ", changes)"
+                        : "sppMergeUpdate(" + args + ", null, changes)";
                 line(mapper, 2, "return " + rows + ".move(" + name + ", " + key + ", column, delta, "
-                        + "changes -> sppUpdateBalances(" + args + ", changes));");
+                        + "changes -> " + write + ");");
                 line(mapper, 1, "}");
                 emitBalanceView(mapper, table, model, params, args, key);
             } else {
@@ -1489,7 +1537,8 @@ final class SpringDomainEmitter {
         }
         for (var event : List.of("written", "inserted", "deleted")) {
             line(mapper, 1, "default void spp" + upper(event) + "(" + params + ") {");
-            line(mapper, 2, rows + "." + event + "(" + name + ", " + key + ");");
+            if (!table.mergeUpdates() || !event.equals("written"))
+                line(mapper, 2, rows + "." + event + "(" + name + ", " + key + ");");
             if (cached) line(mapper, 2, project.basePackage() + ".SppReadCache.written(" + name + ");");
             line(mapper, 1, "}");
         }
@@ -1724,8 +1773,7 @@ final class SpringDomainEmitter {
 
     /**
      * A-556 on Spring: a serial read, calculation and versioned write (or quantum transfer, A-563) that ends at a
-     * top-level transaction is replayed after that transaction rolled back with PERSISTENCE_VERSION_CONFLICT, a duplicate key
-     * (PERSISTENCE_ALREADY_EXISTS) or with a
+     * top-level transaction is replayed after that transaction rolled back with PERSISTENCE_VERSION_CONFLICT or with a
      * quantum bound rejection raised by the transfer ({@code BusinessException.isBoundRejection()}; an explicit reject
      * naming QUANTUM_BOUND_REJECTED is not replayed). The step's participants (facts, read
      * baselines, identification) return to their state at the start of the step, then the reads run again. Steps are
@@ -1753,7 +1801,7 @@ final class SpringDomainEmitter {
                 java.append(body.toString().indent(6));
                 line(java, 5, "break;");
                 line(java, 4, "} catch (BusinessException $conflict) {");
-                line(java, 5, "if (!(\"PERSISTENCE_VERSION_CONFLICT\".equals($conflict.getMessage()) || \"PERSISTENCE_ALREADY_EXISTS\".equals($conflict.getMessage())");
+                line(java, 5, "if (!(\"PERSISTENCE_VERSION_CONFLICT\".equals($conflict.getMessage())");
                 line(java, 7, "|| $conflict.isBoundRejection())");
                 line(java, 7, "|| $attempt >= " + InterfaceDeclarations.optimisticRetries(domain));
                 line(java, 7, "|| org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())");
@@ -2686,7 +2734,6 @@ final class SpringDomainEmitter {
         var service = call.getCallee();
         if (!call.getSharedPlayerBindings().isEmpty())
             throw unsupported("projected APP MyBatis query arguments on " + service.getFuncName());
-        if (transaction) project.useTransactionalSqlQueries();
         var formals = service.getServiceBody().getSppLocalVarList();
         var actuals = call.getSppParameterList();
         for (var query : boundQueries.get(service)) {
@@ -2705,7 +2752,6 @@ final class SpringDomainEmitter {
             for (int index = 0; index < actuals.size(); index++)
                 line(body, 3, "$parameters.put(" + quote(formals.get(index).getParticipantWireName()) + ", "
                         + participantArgument(scenario, actuals.get(index).getName()) + ");");
-            if (transaction) line(body, 3, project.basePackage() + ".SppTxRows.flushBalancesBeforeQuery();");
             line(body, 3, "var $rows = $querySession.<" + identifier(query.target().getType().getName())
                     + ">selectList(" + quote(query.namespace() + ".select") + ", $parameters);");
             if (query.target().isParticipantCollection()) {
@@ -4928,7 +4974,8 @@ final class SpringDomainEmitter {
     private String lockedBalance(Endpoint endpoint, String row) {
         String value = getter(row, endpoint.column());
         boolean integer = Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
-        return endpoint.mapper() + ".sppBalance(" + endpoint.key() + ", " + balanceKey(endpoint.column()) + ", "
+        String column = mergeQuantum(endpoint.table()) ? balanceKey(endpoint.column()) : quote(endpoint.column().name());
+        return endpoint.mapper() + ".sppBalance(" + endpoint.key() + ", " + column + ", "
                 + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ")";
     }
 

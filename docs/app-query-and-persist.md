@@ -299,7 +299,7 @@ as `SPP_LEGACY_SYNTAX` with the new spelling.
 
 ### Optimistic conflicts in serial steps (A-556, A-563)
 
-The native and `spring-mybatis` generators retry a serial read, calculation and ordinary versioned write together after a confirmed rollback with `PERSISTENCE_VERSION_CONFLICT`. It restores the step's input and reloads the row.
+The native, `spring-mybatis` and `ts-nest` generators retry a serial read, calculation and ordinary versioned write together after a confirmed rollback with `PERSISTENCE_VERSION_CONFLICT`. Each retry restores the step's inputs and reloads the row.
 
 A step that ends at a quantum transfer is retried the same way after the transfer's bound rejected the move, `QUANTUM_BOUND_REJECTED` (A-563). An amount computed before the transaction from a position that another request moved in between is stale; the retry reads the position again and computes a new amount. For example, with `atomic calculate all(Wallet, Ask) { ask.amount = wallet.cash; }`,
 
@@ -309,7 +309,16 @@ Scenario sweep(Wallet, Sink, Ask) { readWallet; readSink; all; transaction { dra
 
 replays the read, the calculation and the transfer when another sweep emptied the wallet first. A rejection that persists through the budget reaches the caller unchanged, with the attribute, value and bounds of the last attempt. Only the rejection raised by the transfer's own bound check is retried. A `require` or check that names the code `QUANTUM_BOUND_REJECTED` is an ordinary business rejection and makes one attempt. Earlier committed transactions stay committed. A direct serial sequence ends at its transaction. A separate nested commit, an unknown outcome, cleanup failures and other errors are outside this policy. Keep external side effects outside the retryable sequence.
 
-A duplicate key on an insert, `PERSISTENCE_ALREADY_EXISTS`, is retried the same way when it rolled back a step that qualifies (a read, then a versioned write or a quantum transfer). A business-key journal record that two requests insert at once makes the loser read again and plan again; its second attempt sees the row of the winner. A duplicate that is no race (the same key again and again) uses the budget and then reaches the caller as `PERSISTENCE_ALREADY_EXISTS`, unchanged.
+A strict insert that returns `PERSISTENCE_ALREADY_EXISTS` ends the attempt.
+A unique constraint alone provides no evidence that a read in the step
+became stale. The engine returns the duplicate code without replaying the
+step's reads or their technical hooks. In native JDBC, if an
+`insertIfAbsent` loses a concurrent creation and a subsequent checked write
+confirms the collision on its own key, the established
+`PERSISTENCE_VERSION_CONFLICT` path can still reload the row. On that replay,
+an after-read hook fires again only for a query that reads the colliding
+repository row. For duplicate
+requests managed at scenario entry, see [local order keys](local-order-keys.md).
 
 The default is three retries after the initial attempt. Set the domain APP budget to zero for one attempt. Exhaustion returns the technical code through the rejection path. For example, to allow one retry and expose HTTP 409, declare
 

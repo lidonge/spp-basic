@@ -98,6 +98,12 @@ public final class RepositoryParticipantSnapshots {
         loaded(participant, repository, snapshot, Map.of());
     }
     static void loaded(Object participant, ObjectRepository repository, ObjectSnapshot snapshot, Map<String,Object> platform) {
+        InsertRaceRetry.loaded(repository, snapshot);
+        rememberLoaded(participant, repository, snapshot, platform);
+    }
+
+    private static void rememberLoaded(Object participant, ObjectRepository repository, ObjectSnapshot snapshot,
+                                       Map<String, Object> platform) {
         put(participant, new Baseline(ParticipantCopies.copy(participant), Map.copyOf(platform),
                 mergeRevisions(participant, new Revision(repository, snapshot.objectType(), snapshot.objectId(), snapshot.revision()))));
     }
@@ -176,7 +182,7 @@ public final class RepositoryParticipantSnapshots {
     private static final ThreadLocal<Object[]> INSERTED = new ThreadLocal<>();
     /** {@link #loaded} for the row an insert has just written: its facts are the participant's own, as {@code remember} would copy them. */
     public static void loadedByInsert(Object participant, ObjectRepository repository, ObjectSnapshot snapshot) {
-        loaded(participant, repository, snapshot);
+        rememberLoaded(participant, repository, snapshot, Map.of());
         INSERTED.set(new Object[] { participant, CURRENT.get().get(participant) });
     }
     public static void remember(Object participant,ObjectRepository repository,String objectType,String objectId) {
@@ -273,7 +279,7 @@ public final class RepositoryParticipantSnapshots {
             String key = id.get();
             for (var row : skipped.rows()) {
                 if (row.type().equals(type) && row.id().equals(key) && jdbc.confirmSkippedInsert(row.repository(), type, key))
-                    throw new IllegalStateException("PERSISTENCE_VERSION_CONFLICT");
+                    throw new InsertRaceRetry.Conflict(row.repository(), type, key);
             }
         }
         return requireFacts(baseline);
