@@ -56,9 +56,9 @@ public final class JdbcRoleRelationshipStore {
         // A complete replacement prevents inactive alternatives from surviving a change of performer.
         if (!role.variants().isEmpty()) {
             if (!role.performerTable().isBlank()) delete(connection,type,identity);
-            else try (PreparedStatement clear = connection.prepareStatement("update " + role.table() + " set "
-                    + role.performers().stream().map(actor -> column(actor.slot()) + "=null").collect(java.util.stream.Collectors.joining(","))
-                    + " where " + role.primaryKey() + "=?")) {
+            else try (PreparedStatement clear = connection.prepareStatement("update " + SqlIdentifiers.render(role.table()) + " set "
+                    + role.performers().stream().map(actor -> SqlIdentifiers.render(column(actor.slot())) + "=null").collect(java.util.stream.Collectors.joining(","))
+                    + " where " + SqlIdentifiers.render(role.primaryKey()) + "=?")) {
                 clear.setString(1,identity); clear.executeUpdate();
             } catch (SQLException failure) { throw new IllegalStateException("ROLE_RELATIONSHIP_WRITE_FAILED",failure); }
         }
@@ -67,17 +67,17 @@ public final class JdbcRoleRelationshipStore {
             try {
                 String json = mapper.writeValueAsString(keys);
                 if (role.performerTable().isBlank()) {
-                    try (PreparedStatement statement = connection.prepareStatement("update " + role.table() + " set "
-                            + column(performer.slot()) + "=? where " + role.primaryKey() + "=?")) {
+                    try (PreparedStatement statement = connection.prepareStatement("update " + SqlIdentifiers.render(role.table()) + " set "
+                            + SqlIdentifiers.render(column(performer.slot())) + "=? where " + SqlIdentifiers.render(role.primaryKey()) + "=?")) {
                         statement.setString(1,json); statement.setString(2,identity);
                         if (statement.executeUpdate() != 1) throw new IllegalStateException("ROLE_STORAGE_ROW_NOT_FOUND");
                     }
                 } else {
-                    try (PreparedStatement delete = connection.prepareStatement("delete from " + role.performerTable()
+                    try (PreparedStatement delete = connection.prepareStatement("delete from " + SqlIdentifiers.render(role.performerTable())
                             + " where role_type=? and role_id=? and performer_type=?")) {
                         delete.setString(1,type); delete.setString(2,identity); delete.setString(3,performer.slot()); delete.executeUpdate();
                     }
-                    try (PreparedStatement insert = connection.prepareStatement("insert into " + role.performerTable()
+                    try (PreparedStatement insert = connection.prepareStatement("insert into " + SqlIdentifiers.render(role.performerTable())
                             + "(role_type,role_id,performer_type,performer_key) values (?,?,?,?)")) {
                         insert.setString(1,type); insert.setString(2,identity); insert.setString(3,performer.slot()); insert.setString(4,json); insert.executeUpdate();
                     }
@@ -95,8 +95,8 @@ public final class JdbcRoleRelationshipStore {
                 List<Object> actors = new ArrayList<>();
                 for (var performer : role.performers()) {
                     String sql = role.performerTable().isBlank()
-                            ? "select " + column(performer.slot()) + " from " + role.table() + " where " + role.primaryKey() + "=?"
-                            : "select performer_key from " + role.performerTable() + " where role_type=? and role_id=? and performer_type=?";
+                            ? "select " + SqlIdentifiers.render(column(performer.slot())) + " from " + SqlIdentifiers.render(role.table()) + " where " + SqlIdentifiers.render(role.primaryKey()) + "=?"
+                            : "select performer_key from " + SqlIdentifiers.render(role.performerTable()) + " where role_type=? and role_id=? and performer_type=?";
                     try (PreparedStatement statement = connection.prepareStatement(sql)) {
                         if (role.performerTable().isBlank()) statement.setString(1,identity);
                         else { statement.setString(1,type); statement.setString(2,identity); statement.setString(3,performer.slot()); }
@@ -145,7 +145,7 @@ public final class JdbcRoleRelationshipStore {
         var role = catalog.roleStorage().get(type);
         if (role == null || role.performerTable().isBlank()) return;
         if (connection == null) throw new IllegalStateException("ROLE_STORAGE_NOT_ENLISTED");
-        try (PreparedStatement statement = connection.prepareStatement("delete from " + role.performerTable() + " where role_type=? and role_id=?")) {
+        try (PreparedStatement statement = connection.prepareStatement("delete from " + SqlIdentifiers.render(role.performerTable()) + " where role_type=? and role_id=?")) {
             statement.setString(1,type); statement.setString(2,identity); statement.executeUpdate();
         } catch (SQLException failure) { throw new IllegalStateException("ROLE_RELATIONSHIP_DELETE_FAILED",failure); }
     }

@@ -46,10 +46,35 @@ public class AccessorNamingGenerationTest {
         try (var files = Files.walk(root.resolve("client/src/main/java"))) { files.filter(p -> p.toString().endsWith(".java")).forEach(p -> args.add(p.toString())); }
         if (Files.isDirectory(root.resolve("java/generated/acc/model"))) { try (var files = Files.walk(root.resolve("java/generated/acc/model"))) { files.filter(p -> p.toString().endsWith(".java")).forEach(p -> args.add(p.toString())); } }
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)));
+        // Compile the actual TableOps class as well as the public model.
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
+                "-classpath", classes + java.io.File.pathSeparator + System.getProperty("java.class.path"),
+                "-d", classes.toString(), root.resolve("java/generated/acc/repo/AccountTable.java").toString()));
         try (var loader = new URLClassLoader(new java.net.URL[]{classes.toUri().toURL()}, getClass().getClassLoader())) {
             Class<?> type = loader.loadClass("generated.acc.model.Account");
             for (String name : List.of("getCProduct", "getAFound", "getTotal")) assertNotNull(name, type.getMethod(name));
             for (String name : List.of("getcProduct", "getaFound")) assertThrows(NoSuchMethodException.class, () -> type.getMethod(name));
+            // Unquoted names fold to lower case on PostgreSQL. A mapper reads the quoted schema names.
+            var folded = new JdbcDataSource();
+            folded.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE");
+            var table = ((TableOps) loader.loadClass("generated.acc.repo.AccountTable").getConstructor().newInstance())
+                    .attach(null, "snapshots");
+            try (var connection = folded.getConnection(); var sql = connection.createStatement()) {
+                for (String ddl : table.ddl(true)) sql.execute(ddl);
+                sql.executeUpdate("insert into \"ACCOUNTS\" (\"ACCOUNTNUMBER\", \"CPRODUCT\") values ('X', 'A')");
+                assertEquals(1, table.rowsByKey(connection, List.of("X"), false).size());
+                var update = new NativeUpdate("ACCOUNTS", List.of(new NativeUpdate.Value("cProduct", "B")),
+                        List.of(new NativeUpdate.Value("accountNumber", "X")), Set.of("cProduct"), 0L);
+                try (var statement = connection.prepareStatement(update.sql())) {
+                    int index = 1;
+                    for (var value : update.parameters()) statement.setObject(index++, value.value());
+                    assertEquals(1, statement.executeUpdate());
+                }
+                try (var rows = sql.executeQuery("select \"CPRODUCT\" from \"ACCOUNTS\" where \"ACCOUNTNUMBER\" = 'X'")) {
+                    assertTrue(rows.next());
+                    assertEquals("B", rows.getString(1));
+                }
+            }
             var mapper = new ObjectMapper();
             var ds = new JdbcDataSource(); ds.setURL("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
             Properties properties = new Properties();

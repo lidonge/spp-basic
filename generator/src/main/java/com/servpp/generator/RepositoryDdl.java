@@ -31,8 +31,8 @@ public final class RepositoryDdl {
 
     /** The same statements for PostgreSQL: the type keywords it lacks are rewritten (clob to text, double to double precision). */
     public static List<String> postgres(List<String> statements) {
-        return statements.stream().map(ddl -> ddl.replaceAll("(?i)\\bclob\\b", "text")
-                .replaceAll("(?i)\\bdouble\\b(?!\\s+precision)", "double precision")).toList();
+        return statements.stream().map(ddl -> ddl.replaceAll("(?i)(?<!\")\\bclob\\b", "text")
+                .replaceAll("(?i)(?<!\")\\bdouble\\b(?!\\s+precision)", "double precision")).toList();
     }
 
     /** The PostgreSQL-only storage statement of the table (APP key {@code storage}), or null. */
@@ -41,7 +41,7 @@ public final class RepositoryDdl {
     }
 
     static String performerTableSql(String performerTable) {
-        return "create table if not exists " + performerTable
+        return "create table if not exists " + SqlIdentifiers.render(performerTable)
                 + " (role_type varchar(255) not null, role_id varchar(2048) not null,"
                 + " performer_type varchar(255) not null, performer_key clob not null,"
                 + " primary key(role_type, role_id, performer_type))";
@@ -60,7 +60,7 @@ public final class RepositoryDdl {
         if (role != null && role.performerTable().isBlank())
             for (var performer : role.performers())
                 if (table.columns().stream().noneMatch(column -> column.name().equals(performerColumn(performer.slot()))))
-                    definitions.add(performerColumn(performer.slot()) + " clob");
+                    definitions.add(SqlIdentifiers.render(performerColumn(performer.slot())) + " clob");
         if (!table.primaryKeys().isEmpty()) {
             List<String> primaryKeys = new ArrayList<>();
             for (String primaryKey : table.primaryKeys()) primaryKeys.add(safeIdentifier(primaryKey, "APP DDL primary key"));
