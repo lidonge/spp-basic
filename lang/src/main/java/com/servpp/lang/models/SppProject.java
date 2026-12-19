@@ -32,4 +32,20 @@ public class SppProject {
     public SppDomain getDomain(String name){
         return sppDomainMap.get(name);
     }
+
+    private boolean inlineSourceTransactions;
+
+    /**
+     * The selected emit target runs a mixed (SAGA) source transaction inline: its calls in source order inside one
+     * local transaction, an independently committed stage (a quantum service command) reversed automatically when a
+     * later step fails. The native prepared-stage plan limits of a mixed transaction then do not apply. Set by the
+     * compiler driver from a {@code TargetEmitExtension}; false for the native target.
+     */
+    public boolean isInlineSourceTransactions() {
+        return inlineSourceTransactions;
+    }
+
+    public void setInlineSourceTransactions(boolean inlineSourceTransactions) {
+        this.inlineSourceTransactions = inlineSourceTransactions;
+    }
 }

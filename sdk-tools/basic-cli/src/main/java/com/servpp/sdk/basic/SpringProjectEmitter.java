@@ -86,6 +86,16 @@ final class SpringProjectEmitter {
         return claimed != null;
     }
 
+    /**
+     * The claiming extension settles this domain's quantum store itself (for example a QService client): every quantum
+     * update is lowered through the replaceable {@code SppScalarSettlement} helper, never as inline mapper statements.
+     */
+    boolean externalQuantumStore(com.servpp.lang.models.SppDomain domain) {
+        return claimed != null && domain.getRuleBlock().getAppQuantumStoreAdapters().stream()
+                .anyMatch(store -> !Set.of("jdbcQuantum", "jdbc-quantum").contains(store.getAdapterName())
+                        && claimed.supportsQuantumStore(store.getAdapterName()));
+    }
+
     SpringProjectEmitter withSource(Path source) {
         this.source = source;
         return this;
@@ -171,12 +181,18 @@ final class SpringProjectEmitter {
             rules.getAppQuantumStoreAdapters().forEach(store -> addDatasource(datasources, store.getConfiguration()));
         }
         var enterpriseSettings = new java.util.ArrayList<String>();
+        var quantumStoreAdapters = new java.util.TreeSet<String>();
+        for (var domain : domains.values())
+            for (var store : domain.getRuleBlock().getAppQuantumStoreAdapters())
+                if (!Set.of("jdbcQuantum", "jdbc-quantum").contains(store.getAdapterName()))
+                    quantumStoreAdapters.add(store.getAdapterName());
         if (datasources.size() > 1)
             enterpriseSettings.add("APP environment `" + environment + "` uses " + datasources.size()
                     + " JDBC datasources or schemas");
         if (applications.size() > 1)
             enterpriseSettings.add("APP environment `" + environment + "` deploys " + applications.size()
                     + " applications " + applications.keySet());
+        for (String adapter : quantumStoreAdapters) enterpriseSettings.add("quantumStore adapter " + adapter);
         var extension = TargetEmitExtension.claiming("spring-mybatis", environment, enterpriseSettings);
         claimed = extension;
         lower("project", () -> {

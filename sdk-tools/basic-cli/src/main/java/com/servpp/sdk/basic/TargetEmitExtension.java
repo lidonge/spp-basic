@@ -45,6 +45,17 @@ public interface TargetEmitExtension {
     /** Reuse the local request claim and final SQL callback while the extension handles external effects. */
     default boolean supportsLocalRequestClaims() { return false; }
 
+    /**
+     * The extension runs a mixed (SAGA) source transaction of {@code target} inline, in source order, and reverses
+     * an independently committed stage when a later step fails; the native prepared-stage limits do not apply
+     * (see {@code SppProject#isInlineSourceTransactions}).
+     */
+    default boolean inlineSourceTransactions(String target) { return false; }
+
+    static boolean anyInlineSourceTransactions(String target) {
+        return all().stream().anyMatch(extension -> extension.inlineSourceTransactions(target));
+    }
+
     /** Runs after the Community emitter has written the project. A failure aborts the build with no output. */
     void emit(Context context) throws Exception;
 

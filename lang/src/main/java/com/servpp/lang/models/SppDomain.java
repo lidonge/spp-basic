@@ -1239,12 +1239,13 @@ public class SppDomain {
                     errors.add("Scenario " + scenario.getFuncName() + " nested REQUIRES_NEW v1 supports homogeneous AT or QUANTUM child only; mixed/SAGA child requires an unsupported propagation protocol.");
                 if (!group.isSourcePlan() && modes.size() > 1) errors.add("Scenario " + scenario.getFuncName()
                         + " transaction has incompatible APP modes " + modes + ".");
-                if (group.isSourcePlan() && modes.size() > 1 && !staticUpdatePlan(group.getTransactionCallList()))
+                boolean preparedPlan = project == null || !project.isInlineSourceTransactions();
+                if (preparedPlan && group.isSourcePlan() && modes.size() > 1 && !staticUpdatePlan(group.getTransactionCallList()))
                     errors.add("Scenario " + scenario.getFuncName() + " mixed transaction v1 supports prepared updates and post-settlement calculations; move query/check before the boundary.");
                 if (group.isSourcePlan() && containsIndependentBoundary(group.getTransactionCallList())
                         && (!modes.isEmpty() && !modes.equals(java.util.Set.of("AT")) && !modes.equals(java.util.Set.of("LOCAL"))))
                     errors.add("Scenario " + scenario.getFuncName() + " transaction v1 supports nested REQUIRES_NEW only in a homogeneous AT parent; mixed/quantum parents are unsupported.");
-                if (group.isSourcePlan() && modes.size() > 1) {
+                if (preparedPlan && group.isSourcePlan() && modes.size() > 1) {
                     var flattened = new ArrayList<SppServiceCall>();
                     flattenPreparedCalls(group.getTransactionCallList(), flattened);
                     var plannedModes = new java.util.ArrayList<>(modes);

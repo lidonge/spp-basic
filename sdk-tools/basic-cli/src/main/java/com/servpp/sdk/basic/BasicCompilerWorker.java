@@ -82,7 +82,8 @@ public final class BasicCompilerWorker {
                     }
                 } else if (spring || ts) {
                     var parsed = GeneratorUtil.compileProject(snapshot.toFile(),
-                            request.path("profile").isNull() ? null : request.path("profile").asText());
+                            request.path("profile").isNull() ? null : request.path("profile").asText(),
+                            spring && TargetEmitExtension.anyInlineSourceTransactions("spring-mybatis"));
                     String testOption = request.path("tests").asText();
                     Path tests = snapshot;
                     if (!testOption.isEmpty()) {

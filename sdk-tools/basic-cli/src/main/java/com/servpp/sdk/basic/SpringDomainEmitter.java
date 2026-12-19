@@ -4126,7 +4126,8 @@ final class SpringDomainEmitter {
 
     private void emitTransfer(StringBuilder java, SppScenario scenario, SppServiceCall call) throws CompilationException {
         var statements = call.getCallee().getDeclaredJavaStatements();
-        if (statements != null && statements.size() == 1 && statements.getFirst() instanceof QuantumTransferStatement) {
+        if (statements != null && statements.size() == 1 && statements.getFirst() instanceof QuantumTransferStatement
+                && !project.externalQuantumStore(domain)) {
             emitTransfer(java, call, transferBounds(scenario, call, call.getCallee()));
             return;
         }

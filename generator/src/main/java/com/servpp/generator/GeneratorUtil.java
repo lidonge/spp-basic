@@ -185,7 +185,14 @@ public class GeneratorUtil {
     /** Resolve and validate the shared front end without emitting the runtime backend. */
     public static SppProject compileProject(File source, String physicalProfile)
             throws MojoExecutionException, MojoFailureException {
-        return compileProject(source, physicalProfile, true, (project, sources) -> {}, null).project();
+        return compileProject(source, physicalProfile, false);
+    }
+
+    /** As {@link #compileProject(File, String)}; {@code inlineSourceTransactions} see {@link SppProject#isInlineSourceTransactions()}. */
+    public static SppProject compileProject(File source, String physicalProfile, boolean inlineSourceTransactions)
+            throws MojoExecutionException, MojoFailureException {
+        return compileProject(source, physicalProfile, true,
+                (project, sources) -> project.setInlineSourceTransactions(inlineSourceTransactions), null).project();
     }
 
     /** Resolve and validate business sources without reading deployment declarations or generating artifacts. */
