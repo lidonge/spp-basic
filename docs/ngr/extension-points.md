@@ -137,6 +137,11 @@ S7 — say which in your PR.
 * OSS adapters: `runtime/HttpRouteServer` (thin JDK HttpServer adapter over the typed routes the generated
   `<App>Application` builds; `GeneratedWebServer` is deleted, not retained), JDK HttpClient adapters, Seata/DTM clients.
 
+The native application launcher defaults the JDK's `sun.net.httpserver.nodelay` property to `true`.
+This sets `TCP_NODELAY` on accepted sockets so separate response writes can be sent promptly.
+The launcher preserves an explicit value such as `-Dsun.net.httpserver.nodelay=false`.
+Embedding hosts can choose the same setting with a JVM option before starting any JDK HTTP server.
+
 Everything else in `appframe/src/main` is generic layer to delete (baseline 82,859 lines; target ~7,000).
 
 ## 5. Merge gates (integrator runs these on every slice merge)

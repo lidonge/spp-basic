@@ -62,6 +62,7 @@ public class GeneratedAppWebExtensionTest {
         var source = Files.readString(output.resolve("src/main/java/" + className.replace('.', '/') + ".java"));
         assertTrue(source, source.contains("server.register(new com.servpp.sdk.basic.PingWebExtension());"));
         assertFalse(source, source.contains("ServiceLoader"));
+        assertTrue(source, source.contains("System.getProperties().putIfAbsent(\"sun.net.httpserver.nodelay\", \"true\");"));
 
         var catalog = new Properties();
         try (var in = Files.newInputStream(output.resolve("src/main/resources/META-INF/spp/applications.properties"))) { catalog.load(in); }

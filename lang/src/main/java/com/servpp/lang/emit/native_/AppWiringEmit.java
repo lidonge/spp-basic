@@ -367,6 +367,8 @@ public final class AppWiringEmit {
         }
         out.append("    private static String prop(String key, String fallback) { return com.servpp.service.runtime.PhyValue.prop(key, fallback); }\n\n");
         out.append("    public static void main(String[] args) throws Exception {\n");
+        out.append("        // Send split HTTP response writes without waiting for a TCP acknowledgement.\n");
+        out.append("        System.getProperties().putIfAbsent(\"sun.net.httpserver.nodelay\", \"true\");\n");
         if (!wiredMain) out.append("        var application = new ").append(className).append("();\n");
         else out.append("        var host = createRuntime();\n        var application = local(host.resources());\n        host.install(application);\n        try {\n");
         out.append("        var server = application.serve(new java.net.InetSocketAddress(prop(\"spp.web.host\", \"127.0.0.1\"), Integer.parseInt(prop(\"spp.web.port\", \"8086\"))));\n");
