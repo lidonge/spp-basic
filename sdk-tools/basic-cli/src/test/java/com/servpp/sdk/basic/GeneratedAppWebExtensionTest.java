@@ -33,13 +33,17 @@ public class GeneratedAppWebExtensionTest {
                 Role Counter { int total; }
                 atomic calculate bump(Counter) { counter.total += 1; }
                 readonly Scenario count(Counter) { bump; }
+                Contract Result { int amount; }
+                atomic calculate copyTotal(Counter, Result) { result.amount = counter.total + 1; }
+                readonly Scenario preview(Counter, Result) { copyTotal; }
                 """);
         Files.writeString(input.resolve("stats.app"), """
                 domain stats;
                 application statsDesk { environment develop { deploy stats; } }
-                scope { local { bump; count; } }
+                scope { local { bump; count; copyTotal; preview; } }
                 web {
                     expose count;
+                    expose preview;
                 %s
                 }
                 """.formatted(webEntries));
@@ -86,6 +90,29 @@ public class GeneratedAppWebExtensionTest {
                         HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, ping.statusCode());
                 assertEquals("{\"pong\":true}", ping.body());
+            }
+        }
+    }
+
+    @Test public void omittedWebParticipantBehavesLikeAnEmptyObject() throws Exception {
+        var output = generate("");
+        var classes = temporary.newFolder().toPath();
+        assertEquals(0, compile(output, classes));
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()}, getClass().getClassLoader());
+             var client = HttpClient.newHttpClient()) {
+            var type = loader.loadClass("com.servpp.generated.StatsDeskApplication");
+            try (var app = (AutoCloseable) type.getConstructor().newInstance();
+                 var server = (com.servpp.service.runtime.HttpRouteServer) type.getMethod("serve", InetSocketAddress.class)
+                         .invoke(app, new InetSocketAddress("127.0.0.1", 0))) {
+                var uri = URI.create("http://127.0.0.1:" + server.port() + "/api/stats.preview");
+                for (var suffix : List.of("", ",\"result\":{}", ",\"result\":null")) {
+                    var payload = "{\"counter\":{\"total\":5}" + suffix + "}";
+                    var reply = client.send(HttpRequest.newBuilder(uri).POST(HttpRequest.BodyPublishers.ofString(payload)).build(),
+                            HttpResponse.BodyHandlers.ofString());
+                    assertEquals(reply.body(), 200, reply.statusCode());
+                    assertEquals(6, new com.fasterxml.jackson.databind.ObjectMapper().readTree(reply.body())
+                            .at("/participants/result/amount").asInt());
+                }
             }
         }
     }

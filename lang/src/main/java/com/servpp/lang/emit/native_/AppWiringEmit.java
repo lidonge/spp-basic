@@ -383,9 +383,15 @@ public final class AppWiringEmit {
 
     private static void appendEmptyRequest(StringBuilder out, Node node) {
         out.append("            var request = new ").append(node.requestClass()).append("();\n");
+        appendParticipants(out, node, "request", false);
+    }
+
+    private static void appendParticipants(StringBuilder out, Node node, String target, boolean missingOnly) {
         for (var participant : node.service.getServiceBody().getSppLocalVarList()) {
-            String wire = participant.getParticipantWireName();
-            out.append("            request.set").append(cap(wire)).append('(');
+            String accessor = cap(participant.getParticipantWireName());
+            out.append("            ");
+            if (missingOnly) out.append("if (").append(target).append(".get").append(accessor).append("() == null) ");
+            out.append(target).append(".set").append(accessor).append('(');
             if (participant.getArrayDimension() > 0 || participant.isParticipantCollection()) out.append("new java.util.ArrayList<>()");
             else out.append("new ").append(node.service.getBasePackage()).append('.').append(node.domain).append(".model.")
                     .append(participant.getType().getName()).append("()");
@@ -473,7 +479,7 @@ public final class AppWiringEmit {
                 if (node == null) { problems.add("SPP_APP_WIRING: exposed service " + exposed + " of " + unit.domain().getName() + " was not generated"); continue; }
                 out.append("        routes.put(").append(literal(node.service.getDeploymentServiceName()))
                         .append(", new com.servpp.service.runtime.HttpRouteServer.Route(").append(node.requestClass()).append(".class, ")
-                        .append(node.field()).append(", ").append(headerBinding(node, basePackage)).append(", ")
+                        .append(node.field()).append(", ").append(requestBinding(node)).append(", ")
                         .append(ReplyEmit.hasReplies(unit.domain(), node.service)
                                 ? ReplyEmit.packageName(unit.domain(), basePackage) + "." + ReplyEmit.className(unit.domain()) + "::" + node.service.getFuncName()
                                 : "null").append("));\n");
@@ -486,13 +492,16 @@ public final class AppWiringEmit {
                 .findFirst().orElse(funcName);
     }
 
-    /** A typed lambda that stamps the call context into the request header, or null for services without one. */
-    private static String headerBinding(Node node, String basePackage) {
+    /** Complete the web request at the boundary. Internal calls retain their caller-supplied arguments. */
+    private static String requestBinding(Node node) {
+        var body = new StringBuilder("(request, call) -> { var typed = (").append(node.requestClass()).append(") request;\n");
+        appendParticipants(body, node, "typed", true);
         var scope = node.service.getScopeItem();
-        if (scope == null || scope.getScopeDefine() == null || scope.getScopeDefine().getIn() == null) return "null";
+        if (scope == null || scope.getScopeDefine() == null || scope.getScopeDefine().getIn() == null)
+            return body.append("        }").toString();
         var header = scope.getScopeDefine().getIn();
         String type = node.service.getBasePackage() + "." + node.domain + ".model." + cap(header.getName());
-        var body = new StringBuilder("(request, call) -> { var typed = (").append(node.requestClass()).append(") request; var header = typed.getAppHeader(); ")
+        body.append("            var header = typed.getAppHeader(); ")
                 .append("if (header == null) { header = new ").append(type).append("(); typed.setAppHeader(header); } ");
         String idempotency = header.hasUniqueIdempotencyField() ? header.getPreferredUniqueIdempotencyFieldName() : null;
         if (node.service.isUpdateEntry() && idempotency != null && header.findField(idempotency) != null) {
