@@ -8,7 +8,7 @@ Owner idea 12-08, revision 1. Baseline `c0c0f27`. The current generator produces
 | `calculate` | Deterministic Java with no I/O. Use exact `BigDecimal` arithmetic for addition, subtraction, multiplication and terminating quotients, matching the native compiler. Use `MathContext.DECIMAL128` (34 significant digits, HALF_EVEN) for repeating quotients and transcendental results. Apply the declared rounding at the assignment or explicit round operation. Preserve source overflow and division errors. |
 | `query` | A typed mapper method runs a MyBatis XML select. A scenario that reads and then writes the same persistent row must keep the read lock or equivalent optimistic revision check. |
 | `update` | Mapper insert, update or delete with bound JDBC parameters. Check affected rows wherever the source contract requires a row to exist. |
-| `quantum update` | Lower a supported two-leg transfer to two guarded SQL writes in a Spring transaction. Never publish a debit separately from its credit. |
+| `quantum update` | Check the locked balances at settlement. Combine pending movements into one SQL update per row at commit. |
 | Serial scenario | A Spring `@Service` executes calls in source order. Annotate the scenario method only when its body fits one source transaction or a read-only boundary. For multiple source transactions, use separate proxied service methods with the original boundaries and propagation. An annotation on a self-invoked method cannot establish a boundary. |
 | Roles and take | Generate explicit field access, aliases and role projections from resolved mappings. Use direct setters or records. Preserve aliases and distinguish call-scoped views from persisted snapshots. MapStruct adds a second mapping layer here. |
 | Enums and dates | Use Java enums with explicit wire codes where needed. Use `LocalDate.plusDays` and `TemporalAdjusters.lastDayOfMonth` for date operations. Use `BigDecimal.abs`, direct integer powers where equivalent, and a small decimal helper for remaining operations such as `.ln`. A binary floating-point approximation cannot reproduce decimal `.ln`. |
@@ -19,7 +19,31 @@ Owner idea 12-08, revision 1. Baseline `c0c0f27`. The current generator produces
 
 ## Local transfer semantics
 
-A supported transfer evaluates the amount once. On a zero-floor source with a nonnegative amount, the debit can use `UPDATE account SET balance = balance - #{amount} WHERE id = #{id} AND balance >= #{amount}`. The credit applies the exact same amount. Both statements must affect one row. A missing row, violated bound or thrown exception aborts the Spring transaction. Use source bounds, including nullable bounds and destination upper bounds. An intermediate debit and credit against the same row and column must be recognized as a net-zero movement. A source transaction whose final settlement can legally offset an interim deficit needs net settlement lowering or a compile error. Keep participant hydration and source error precedence when adding wider coverage.
+A local JDBC transfer evaluates the amount once. Once the transaction holds
+the row lock, the database image plus this transaction's pending changes gives
+the exact current balance. The generated Java code checks the proposed debit
+and credit against their inclusive bounds at the transfer call. Either bound
+may be absent. Multi-leg settlement checks each position's net movement for
+that command after the source constraints run. A subsequent command cannot
+rescue a rejected transfer. For example, debiting 6 from a balance of 5 with
+a zero floor fails even if the next call would credit 6.
+
+A missing row fails at lookup. A bound violation still raises
+`QUANTUM_BOUND_REJECTED` at settlement, with the same participant hydration,
+diagnostics and eligibility for bounded retry. Each retry starts with fresh
+transaction state. Successful calls expose the updated balances immediately.
+
+`SppTxRows` groups signed deltas by physical table, primary key and column.
+Generated row reads overlay those changes on a copy of the database image.
+Refreshing ordinary facts preserves pending movements. In Spring's
+`beforeCommit`, the mapper issues one parameterized `UPDATE` per affected
+row, combining the changed quantum columns in one `SET` clause. Each update
+must affect exactly one row. The transfer journal then flushes in the same
+transaction, preserving individual transfers and their order. Rollback
+discards both. Ordinary revision checks and writes remain independent.
+
+This is the default local JDBC lowering and requires no APP key. A deployment
+claimed through the target extension SPI retains its own settlement path.
 
 The target uses one process and one JDBC transaction manager. Distributed AT/XA/TCC/Saga modes, QService and the central quantum store are outside its contract. The emitted README states these limits. It also explains that separate databases and processes cannot share this transaction.
 
@@ -38,8 +62,8 @@ straight-line calculations and checks, plain scalar participants, same-name enum
 wire codes, and implicit scalar CRUD on APP-mapped tables with a single field key.
 It accepts a single transfer between two existing tables with equal fixed-scale
 decimal quantum columns and scalar invocation bounds. It locks the two rows in
-table order, applies each bound to the proposed final balance in SQL and returns
-the committed balances. A failed second update rolls back the first. An atomic
+table order, checks each proposed balance in Java and returns the updated
+balances. A rejected credit rolls back the debit. An atomic
 transfer with a possible same-row alias requires separate settlement lowering.
 
 The compiler also accepts `--tests DIR`. It translates functional `.spptest`
@@ -386,7 +410,7 @@ native-only (N/A) cases leave **68 total** for each Spring database, comprising
 
 The Spring emitter calls a scalar quantum provider through its Spring bean with
 mandatory transaction propagation. The provider locks rows in table and primary
-key order, applies both guarded writes and checks each returned row count. The
+key order and checks both movements before the caller commits. The
 cross-domain regression verifies both stored balances after a successful transfer
 and after a rejected credit. The caller and provider use one DataSource.
 
@@ -459,11 +483,10 @@ follow-on failures from unresolved prerequisites. The 186 construct categories
 in the phase 1d inventory remain the scope for interpreting those diagnostics.
 
 Collection quantum providers lock all selected rows in primary-key order within
-the owning table. They combine movement amounts by row and submit one
-guarded JDBC batch update per row. The transaction checks each row's count
-before returning balances and appending journal entries. A rejected guard rolls
-the batch back. The H2 regression verifies aggregation and forces the second
-row to reject after the first row's guard succeeds.
+the owning table. They sum amounts by row, check the proposed balances and
+queue both columns once per distinct row. The H2 regression verifies that two
+calls produce one update, a savepoint restores pending changes and a later
+bound rejection rolls back the entire transaction.
 
 The isolated failure handler runs after Spring reports the failed boundary's
 transaction outcome. A confirmed rollback restores the participants and read
@@ -627,7 +650,7 @@ Bank Deposit required two more lowering paths. In a scalar multi-leg quantum
 atomic, the generated code locks the affected rows in table and primary-key
 order, stages the transfers selected by the source calculation, and combines
 their movements per position. It checks each position's final balance against
-its declared bounds before guarded writes. The movement scale comes from the
+its declared bounds before queuing the changes. The movement scale comes from the
 resolved physical columns, including the six-place Bank Deposit balance
 columns used by the fractional debt case. The writes and transfer journal
 commit with the source transaction. Nested calculation calls apply their

@@ -1312,7 +1312,19 @@ final class SpringDomainEmitter {
                     + "\nWHERE " + table.keys().stream().map(key -> key.name() + " = " + parameter(key, key.property()))
                             .collect(Collectors.joining(" AND ")));
         }
-        for (var column : table.columns()) {
+        if (mergeQuantum(table)) {
+            line(mapper, 1, "int sppUpdateBalances(" + keyParameters
+                    + ", @Param(\"changes\") java.util.Map<String, BigDecimal> changes);");
+            var assignments = new ArrayList<String>();
+            for (var column : table.columns()) {
+                if (!quantumColumn(column)) continue;
+                String value = "changes." + changeKey(column);
+                assignments.add("    <if test=\"" + value + " != null\">" + column.name() + " = "
+                        + column.name() + " + #{" + value + "},</if>");
+            }
+            sql(xml, "update", "sppUpdateBalances", "", "UPDATE " + table.name() + "\n<set>\n"
+                    + String.join("\n", assignments) + "\n</set>\nWHERE " + where);
+        } else for (var column : table.columns()) {
             if (!column.field().isQuantum()) continue;
             for (boolean debit : List.of(true, false)) {
                 String method = movement(column, debit);
@@ -1352,6 +1364,46 @@ final class SpringDomainEmitter {
         project.resource(project.mapperDirectory(domain.getName()) + table.mapper() + ".xml", xml.append("</mapper>\n").toString());
     }
 
+    // A claiming extension can replace the guarded statements or the settlement helper itself.
+    private boolean mergeQuantum(Table table) {
+        return !project.distributedClaimed() && table.columns().stream().anyMatch(SpringDomainEmitter::quantumColumn);
+    }
+
+    private static String changeKey(Column column) {
+        return "q_" + column.property();
+    }
+
+    private String balanceKey(Column column) {
+        return quote(project.distributedClaimed() ? column.name() : changeKey(column));
+    }
+
+    /** Project pending movements onto a copy. The registry and MyBatis must retain the unadjusted database image. */
+    private void emitBalanceView(StringBuilder mapper, Table table, String model, String params, String args, String key) {
+        String rows = project.basePackage() + ".SppTxRows";
+        line(mapper, 1, "default " + model + " sppRead(" + params + ") {");
+        line(mapper, 2, "return sppView(findById(" + args + "), " + key + ");");
+        line(mapper, 1, "}");
+        line(mapper, 1, "default " + model + " sppView(" + model + " image, java.util.List<Object> key) {");
+        line(mapper, 2, "if (image == null) return null;");
+        line(mapper, 2, "var changes = " + rows + ".pending(" + quote(table.name()) + ", key);");
+        line(mapper, 2, "if (changes == null) return image;");
+        line(mapper, 2, "var copy = sppCopy(image);");
+        for (var column : table.columns()) {
+            if (!quantumColumn(column)) continue;
+            String value = getter("image", column);
+            String conversion = switch (column.type()) {
+                case "INTEGER" -> ".intValueExact()";
+                case "BIGINT" -> ".longValueExact()";
+                default -> "";
+            };
+            if (!conversion.isEmpty()) value = "BigDecimal.valueOf(" + value + ")";
+            line(mapper, 2, "if (changes.containsKey(" + balanceKey(column) + ")) copy.set" + upper(column.property())
+                    + "(" + value + ".add(changes.get(" + balanceKey(column) + "))" + conversion + ");");
+        }
+        line(mapper, 2, "return copy;");
+        line(mapper, 1, "}");
+    }
+
     /**
      * Mapper defaults over {@code SppTxRows}: in a source transaction each row is locked at most once, a written row is
      * read again only when needed (without a lock), and the read baseline after a write is deferred.
@@ -1367,23 +1419,36 @@ final class SpringDomainEmitter {
         for (var need : List.of("Lock:QUANTUM", "Current:ORDINARY", "Fresh:FULL")) {
             String[] parts = need.split(":");
             line(mapper, 1, "default " + model + " spp" + parts[0] + "(" + params + ") {");
-            line(mapper, 2, "return " + rows + ".row(" + name + ", " + key + ", " + rows + "." + parts[1]
-                    + ", () -> findForUpdate(" + args + "), () -> findById(" + args + "));");
+            String read = rows + ".row(" + name + ", " + key + ", " + rows + "." + parts[1]
+                    + ", () -> findForUpdate(" + args + "), () -> findById(" + args + "))";
+            if (mergeQuantum(table) && parts[1].equals("FULL")) read = "sppView(" + read + ", " + key + ")";
+            line(mapper, 2, "return " + read + ";");
             line(mapper, 1, "}");
         }
         if (table.hasQuantum()) {
             line(mapper, 1, "default java.math.BigDecimal sppBalance(" + params + ", String column, java.math.BigDecimal value) {");
             line(mapper, 2, "return " + rows + ".balance(" + name + ", " + key + ", column, value);");
             line(mapper, 1, "}");
-            line(mapper, 1, "default int sppMoved(int count, " + params + ", String column, java.math.BigDecimal delta) {");
-            line(mapper, 2, "return " + rows + ".moved(count, " + name + ", " + key + ", column, delta);");
-            line(mapper, 1, "}");
+            if (mergeQuantum(table)) {
+                line(mapper, 1, "default int sppMove(" + params + ", String column, BigDecimal delta) {");
+                line(mapper, 2, "return " + rows + ".move(" + name + ", " + key + ", column, delta, "
+                        + "changes -> sppUpdateBalances(" + args + ", changes));");
+                line(mapper, 1, "}");
+                emitBalanceView(mapper, table, model, params, args, key);
+            } else {
+                line(mapper, 1, "default int sppMoved(int count, " + params + ", String column, java.math.BigDecimal delta) {");
+                line(mapper, 2, "return " + rows + ".moved(count, " + name + ", " + key + ", column, delta);");
+                line(mapper, 1, "}");
+            }
         }
         if (table.relationships() == null && table.keys().stream().noneMatch(column -> column.property().contains("."))) {
             // The rows of a locked list or unique-lookup select are held by the transaction: register them.
             String image = table.keys().stream().map(column -> "(Object) " + getter("$row", column)).collect(Collectors.joining(", "));
             line(mapper, 1, "default java.util.List<" + model + "> sppHeld(boolean locked, java.util.List<" + model + "> rows) {");
-            line(mapper, 2, "return " + rows + ".held(locked, " + name + ", rows, $row -> " + rows + ".key(" + image + "));");
+            String rowKey = rows + ".key(" + image + ")";
+            String held = rows + ".held(locked, " + name + ", rows, $row -> " + rowKey + ")";
+            if (mergeQuantum(table)) held += ".stream().map($row -> sppView($row, " + rowKey + ")).toList()";
+            line(mapper, 2, "return " + held + ";");
             line(mapper, 1, "}");
         } else {
             line(mapper, 1, "default java.util.List<" + model + "> sppHeld(boolean locked, java.util.List<" + model + "> rows) {");
@@ -3818,7 +3883,7 @@ final class SpringDomainEmitter {
         String key = String.join(", ", keys);
         if (service.getServiceType() == query) {
             line(java, 2, "var $row = " + writable + " ? " + mapper + ".sppFresh(" + key
-                    + ") : " + mapper + (player.owner().readCached.contains(table) ? ".sppRead(" : ".findById(") + key + ");");
+                    + ") : " + mapper + (player.owner().readCached.contains(table) || mergeQuantum(table) ? ".sppRead(" : ".findById(") + key + ");");
             if (hasProviderFakes() && player.owner().domain != domain) {
                 String target = play.providerDomain() + ".find" + play.providerType();
                 line(java, 2, "var $override = $providerOverrides.getIfAvailable();");
@@ -3890,7 +3955,7 @@ final class SpringDomainEmitter {
                             Map<String, String> mappedFields) {
         String row = "$row" + queryOrdinal++;
         line(java, 2, "var " + row + " = " + writable + " ? " + table.variable() + ".sppFresh(" + key
-                + ") : " + table.variable() + (readCached.contains(table) ? ".sppRead(" : ".findById(") + key + ");");
+                + ") : " + table.variable() + (readCached.contains(table) || mergeQuantum(table) ? ".sppRead(" : ".findById(") + key + ");");
         line(java, 2, "if (" + row + " != null) {");
         if (mappedFields == null) {
             line(java, 3, "SppParticipants.hydrateCopy(" + argument + ", " + row + ");");
@@ -4083,7 +4148,9 @@ final class SpringDomainEmitter {
         String member = "$local_" + plainName(plan.loop().local.getName());
         String key = getter(member, table.key());
         var expressions = SpringExpressions.collectionSettlement(provider);
-        line(java, 2, "var $settlement = new " + project.basePackage() + ".SppCollectionSettlement<>($jdbc, "
+        project.useCollectionSettlement();
+        line(java, 2, "var $settlement = new " + project.basePackage() + ".SppCollectionSettlement<>("
+                + (mergeQuantum(table) ? "" : "$jdbc, ")
                 + table.variable() + "::sppFresh, " + table.model().getName() + "::get" + upper(plan.source())
                 + ", " + table.model().getName() + "::get" + upper(plan.destination()) + ");");
         line(java, 2, "if (" + members + " == null) throw BusinessException.executionFailure("
@@ -4112,11 +4179,17 @@ final class SpringDomainEmitter {
         emitCollectionStages(java, depth + 1, plan.loop().body, expressions, key);
         line(java, depth, "}");
         if (hasProviderFakes()) line(java, 2, "}");
-        String sql = "UPDATE " + table.name() + " SET " + source.name() + " = ?, " + destination.name() + " = ? WHERE "
-                + table.key().name() + " = ?"
-                + collectionGuard("CAST(" + source.name() + " AS BIGINT) - ?")
-                + collectionGuard("CAST(" + destination.name() + " AS BIGINT) + ?");
-        line(java, 2, "$settlement.apply(" + quote(sql) + ", " + bounds.getFirst().minimum() + ", "
+        String apply;
+        if (mergeQuantum(table)) {
+            apply = "(id, amount) -> { " + table.variable() + ".sppMove(id, " + balanceKey(source)
+                    + ", amount.negate()); " + table.variable() + ".sppMove(id, " + balanceKey(destination) + ", amount); }";
+        } else {
+            apply = quote("UPDATE " + table.name() + " SET " + source.name() + " = ?, " + destination.name() + " = ? WHERE "
+                    + table.key().name() + " = ?"
+                    + collectionGuard("CAST(" + source.name() + " AS BIGINT) - ?")
+                    + collectionGuard("CAST(" + destination.name() + " AS BIGINT) + ?"));
+        }
+        line(java, 2, "$settlement.apply(" + apply + ", " + bounds.getFirst().minimum() + ", "
                 + bounds.getFirst().maximum() + ", " + bounds.getLast().minimum() + ", " + bounds.getLast().maximum() + ", "
                 + quote(domain.getName() + "." + table.model().getName() + "." + plan.source()) + ", "
                 + quote(domain.getName() + "." + table.model().getName() + "." + plan.destination()) + ");");
@@ -4126,8 +4199,10 @@ final class SpringDomainEmitter {
                 + quote(table.model().getName() + "." + plan.source()) + ", id, "
                 + quote(table.model().getName() + "." + plan.destination()) + ", id, amount));");
         line(java, 2, "for (var " + member + " : " + members + ") {");
-        line(java, 3, table.variable() + ".sppMoved(1, " + key + ", " + quote(source.name()) + ", $settlement.amount(" + key + ").negate());");
-        line(java, 3, table.variable() + ".sppMoved(1, " + key + ", " + quote(destination.name()) + ", $settlement.amount(" + key + "));");
+        if (!mergeQuantum(table)) {
+            line(java, 3, table.variable() + ".sppMoved(1, " + key + ", " + quote(source.name()) + ", $settlement.amount(" + key + ").negate());");
+            line(java, 3, table.variable() + ".sppMoved(1, " + key + ", " + quote(destination.name()) + ", $settlement.amount(" + key + "));");
+        }
         line(java, 3, "var $row = $settlement.result(" + key + ");");
         line(java, 3, member + ".set" + upper(plan.source()) + "($row.source());");
         line(java, 3, member + ".set" + upper(plan.destination()) + "($row.destination());");
@@ -4375,7 +4450,12 @@ final class SpringDomainEmitter {
             line(java, depth + 2, "return $row == null ? null : " + lockedBalance(endpoint, "$row") + ";");
         }
         line(java, depth + 1, "},");
-        for (boolean debit : List.of(true, false))
+        if (mergeQuantum(endpoint.table())) {
+            // SppScalarSettlement.apply has checked every net position, including the invocation bounds.
+            for (String delta : List.of("$amount.negate()", "$amount"))
+                line(java, depth + 1, "($amount, $bounds) -> " + endpoint.mapper() + ".sppMove(" + endpoint.key()
+                        + ", " + balanceKey(endpoint.column()) + ", " + delta + "),");
+        } else for (boolean debit : List.of(true, false))
             line(java, depth + 1, "($amount, $bounds) -> " + endpoint.mapper() + ".sppMoved(" + endpoint.mapper() + "."
                     + movement(endpoint.column(), debit) + "(" + endpoint.key() + ", $amount, $bounds.minimum(), $bounds.maximum()), "
                     + endpoint.key() + ", " + quote(endpoint.column().name()) + ", " + (debit ? "$amount.negate()" : "$amount") + "),");
@@ -4589,7 +4669,7 @@ final class SpringDomainEmitter {
         line(java, 2, setter(destination, destinationBalance));
     }
 
-    private static String updatedBalance(Endpoint endpoint, String row, String operation, boolean integral) {
+    private String updatedBalance(Endpoint endpoint, String row, String operation, boolean integral) {
         String balance = lockedBalance(endpoint, row);
         if (!integral) return balance + "." + operation + "($transferAmount)";
         String conversion = endpoint.column().type().equals("INTEGER") ? "intValueExact" : "longValueExact";
@@ -4603,10 +4683,10 @@ final class SpringDomainEmitter {
     }
 
     /** The balance of a row locked with {@link #lockBalance}, as a BigDecimal: its image plus the movements since. */
-    private static String lockedBalance(Endpoint endpoint, String row) {
+    private String lockedBalance(Endpoint endpoint, String row) {
         String value = getter(row, endpoint.column());
         boolean integer = Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
-        return endpoint.mapper() + ".sppBalance(" + endpoint.key() + ", " + quote(endpoint.column().name()) + ", "
+        return endpoint.mapper() + ".sppBalance(" + endpoint.key() + ", " + balanceKey(endpoint.column()) + ", "
                 + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ")";
     }
 
@@ -4656,6 +4736,16 @@ final class SpringDomainEmitter {
 
     private void emitMovement(StringBuilder java, Endpoint endpoint, TransferBounds bounds, boolean debit)
             throws CompilationException {
+        if (mergeQuantum(endpoint.table())) {
+            String proposed = debit ? "$newSourceBalance" : "$newDestinationBalance";
+            if (Set.of("INTEGER", "BIGINT").contains(endpoint.column().type()))
+                proposed = "BigDecimal.valueOf(" + proposed + ")";
+            line(java, 2, "if (!" + project.basePackage() + ".SppTxRows.within(" + proposed + ", "
+                    + bounds.minimum() + ", " + bounds.maximum() + ")) throw BusinessException.boundRejected();");
+            line(java, 2, endpoint.mapper() + ".sppMove(" + endpoint.key() + ", " + balanceKey(endpoint.column())
+                    + ", " + (debit ? "$transferAmount.negate()" : "$transferAmount") + ");");
+            return;
+        }
         line(java, 2, "if (" + endpoint.mapper() + ".sppMoved(" + endpoint.mapper() + "." + movement(endpoint.column(), debit)
                 + "(" + endpoint.key() + ", $transferAmount, " + bounds.minimum() + ", " + bounds.maximum() + "), "
                 + endpoint.key() + ", " + quote(endpoint.column().name()) + ", "

@@ -164,11 +164,13 @@ public class SpringTargetTest {
         String service = Files.readString(output.resolve("src/main/java/example/client/transfercase/SubmitPaymentService.java"));
         assertTrue(service.replaceAll("\\s+", " ").contains("@Transactional public SubmitPaymentRequest submitPayment"));
         String settlement = Files.readString(output.resolve("src/main/java/example/client/transfercase/SubmitPaymentSettlement.java"));
-        assertTrue(settlement.indexOf(".debitBalance(") >= 0);
-        assertTrue(settlement.indexOf(".debitBalance(") < settlement.indexOf(".creditBalance("));
+        assertTrue(settlement.contains("SppTxRows.within(newSourceBalance"));
+        assertTrue(settlement.contains("SppTxRows.within(newDestinationBalance"));
+        assertTrue(settlement.contains("debitAccountMapper.sppMove("));
+        assertTrue(settlement.indexOf("debitAccountMapper.sppMove(") < settlement.indexOf("creditAccountMapper.sppMove("));
         String xml = Files.readString(output.resolve("src/main/resources/mappers/DebitAccountMapper.xml"));
         assertTrue(xml.contains("WHERE \"ACCOUNTID\" = #{id}"));
-        assertTrue(xml.contains("\"BALANCE\" - #{amount} >= #{minimum"));
+        assertTrue(xml.contains("\"BALANCE\" = \"BALANCE\" + #{changes.q_balance}"));
         String tests = Files.readString(output.resolve("src/test/java/example/client/transfercase/TransferDestinationCeilingRollsTheDebitBackTest.java"));
         assertTrue(tests.contains("Destination ceiling rolls the debit back"));
         assertTrue(tests.contains("SELECT \\\"BALANCE\\\" FROM \\\"SOURCE_ACCOUNTS\\\""));
@@ -776,6 +778,23 @@ public class SpringTargetTest {
 
                     @SpringBootTest
                     class CollectionSettlementTest {
+                        @Autowired org.springframework.transaction.PlatformTransactionManager manager;
+                        @Autowired example.client.warehouse.StockMapper mapper;
+                        @Autowired org.apache.ibatis.session.SqlSessionFactory sessions;
+
+                        @org.apache.ibatis.plugin.Intercepts(@org.apache.ibatis.plugin.Signature(
+                            type = org.apache.ibatis.executor.Executor.class, method = "update",
+                            args = {org.apache.ibatis.mapping.MappedStatement.class, Object.class}))
+                        static class Updates implements org.apache.ibatis.plugin.Interceptor {
+                            int count;
+
+                            public Object intercept(org.apache.ibatis.plugin.Invocation call) throws Throwable {
+                                var statement = (org.apache.ibatis.mapping.MappedStatement) call.getArgs()[0];
+                                if (statement.getSqlCommandType() == org.apache.ibatis.mapping.SqlCommandType.UPDATE) count++;
+                                return call.proceed();
+                            }
+                        }
+
                         @Autowired ShipService checkout;
                         @Autowired TryShipService tryShip;
                         @Autowired JdbcTemplate db;
@@ -811,6 +830,41 @@ public class SpringTargetTest {
                             assertEquals("0", result.getFailure().getMinimum());
                             assertEquals(List.of(7, 5), balances());
                             assertEquals(2, journalSize());
+
+                            var updates = new Updates();
+                            sessions.getConfiguration().addInterceptor(updates);
+                            var transaction = new org.springframework.transaction.support.TransactionTemplate(manager);
+                            order.setLines(List.of(shipment("A", 2)));
+                            transaction.executeWithoutResult(status -> {
+                                checkout.ship(List.of(a), order);
+                                var mark = SppTxRows.mark();
+                                checkout.ship(List.of(a), order);
+                                assertEquals(3, mapper.sppFresh("A").getAvailable());
+                                SppTxRows.reset(mark);
+                                assertEquals(5, mapper.sppRead("A").getAvailable());
+                                var held = mapper.sppHeld(true, List.of(mapper.findForUpdate("A")));
+                                assertEquals(7, held.getFirst().getReserved());
+                                checkout.ship(List.of(a), order);
+                                assertEquals(3, a.getAvailable());
+                                assertEquals(9, a.getReserved());
+                                assertEquals(List.of(7, 5), balances());
+                                assertEquals(0, updates.count);
+                            });
+                            assertEquals(1, updates.count);
+                            assertEquals(List.of(3, 5), balances());
+                            assertEquals(9, mapper.findById("A").getReserved());
+                            assertEquals(4, journalSize());
+
+                            // A later call sees the first debit. Reject before commit and discard the whole transaction.
+                            var rejected = assertThrows(BusinessException.class, () -> transaction.executeWithoutResult(status -> {
+                                checkout.ship(List.of(a), order);
+                                checkout.ship(List.of(a), order);
+                                fail("The second transfer must reject inside the transaction");
+                            }));
+                            assertTrue(rejected.isBoundRejection());
+                            assertEquals(1, updates.count);
+                            assertEquals(List.of(3, 5), balances());
+                            assertEquals(4, journalSize());
                         }
 
                         private List<Integer> balances() {

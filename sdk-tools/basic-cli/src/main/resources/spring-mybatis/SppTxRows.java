@@ -2,12 +2,14 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
 import org.springframework.core.Ordered;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -15,7 +17,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * The rows one source transaction has locked or written, so each row is locked at most once per transaction, and the
- * transfer journal of the transaction, written in one statement before it commits.
+ * pending quantum updates and transfer journal, written together before it commits.
  *
  * <p>A row read with {@code FOR UPDATE}, updated or inserted stays locked by the transaction until it ends, so no other
  * transaction changes it: the image read under the lock is the current state of the row until this transaction writes
@@ -42,10 +44,13 @@ public final class SppTxRows {
         private Object image;
         private boolean ordinaryValid;
         private Map<String, BigDecimal> deltas;
+        // A writer means these deltas are still pending. Extension-owned writes are already in the database.
+        private ToIntFunction<Map<String, BigDecimal>> update;
 
         private Entry copy() {
             var copy = new Entry();
             copy.image = image;
+            copy.update = update;
             copy.ordinaryValid = ordinaryValid;
             copy.deltas = deltas == null ? null : new HashMap<>(deltas);
             return copy;
@@ -65,7 +70,7 @@ public final class SppTxRows {
         }
     }
 
-    private final Map<Row, Entry> rows = new HashMap<>();
+    private final Map<Row, Entry> rows = new LinkedHashMap<>();
     private final List<JournalRow> journal = new ArrayList<>();
     private Consumer<List<JournalRow>> writer;
 
@@ -109,7 +114,7 @@ public final class SppTxRows {
         boolean valid = entry.image != null && switch (need) {
             case QUANTUM -> true;
             case ORDINARY -> entry.ordinaryValid;
-            default -> entry.ordinaryValid && (entry.deltas == null || entry.deltas.isEmpty());
+            default -> entry.ordinaryValid && (entry.update != null || entry.deltas == null || entry.deltas.isEmpty());
         };
         @SuppressWarnings("unchecked")
         T image = valid ? (T) entry.image : read.get();
@@ -121,10 +126,11 @@ public final class SppTxRows {
     }
 
     private void loaded(Row row, Object image) {
-        var entry = new Entry();
+        // A new SELECT sees ordinary writes, but none of our pending quantum movements.
+        var entry = rows.computeIfAbsent(row, unused -> new Entry());
+        if (entry.update == null) entry.deltas = null;
         entry.image = image;
         entry.ordinaryValid = true;
-        rows.put(row, entry);
     }
 
     /**
@@ -144,6 +150,34 @@ public final class SppTxRows {
         var entry = registry.rows.get(new Row(table, key));
         BigDecimal delta = entry == null || entry.deltas == null ? null : entry.deltas.get(column);
         return delta == null ? imageValue : imageValue.add(delta);
+    }
+
+    /** The unflushed changes to overlay on a fresh database image. */
+    public static Map<String, BigDecimal> pending(String table, List<Object> key) {
+        var registry = current();
+        var entry = registry == null ? null : registry.rows.get(new Row(table, key));
+        return entry == null || entry.update == null ? null : entry.deltas;
+    }
+
+    /** Check the proposed balance at the transfer, including earlier movements of this transaction. */
+    public static boolean within(BigDecimal value, BigDecimal minimum, BigDecimal maximum) {
+        return (minimum == null || value.compareTo(minimum) >= 0)
+                && (maximum == null || value.compareTo(maximum) <= 0);
+    }
+
+    /** Queue an already checked delta. The mapper captures the typed key, never the mutable participant. */
+    public static int move(String table, List<Object> key, String column, BigDecimal delta,
+                           ToIntFunction<Map<String, BigDecimal>> update) {
+        var registry = current();
+        if (registry == null) return update.applyAsInt(Map.of(column, delta));
+        var entry = registry.rows.get(new Row(table, key));
+        if (entry == null || entry.image == null) throw BusinessException.executionFailure("PERSISTENCE_NOT_FOUND");
+        if (entry.update == null) {
+            entry.update = update;
+            entry.deltas = new HashMap<>();
+        }
+        entry.deltas.merge(column, delta, BigDecimal::add);
+        return 1;
     }
 
     /** Records a quantum movement that updated {@code count} rows; returns {@code count}. */
@@ -253,7 +287,7 @@ public final class SppTxRows {
         var registry = TransactionSynchronizationManager.isSynchronizationActive()
                 ? (SppTxRows) TransactionSynchronizationManager.getResource(SppTxRows.class) : null;
         if (registry == null) return null;
-        var rows = new HashMap<Row, Entry>();
+        var rows = new LinkedHashMap<Row, Entry>();
         registry.rows.forEach((row, entry) -> rows.put(row, entry.copy()));
         return new Mark(rows, registry.journal.size());
     }
@@ -298,6 +332,10 @@ public final class SppTxRows {
 
         @Override
         public void beforeCommit(boolean readOnly) {
+            for (var entry : rows.values()) {
+                if (entry.update != null && entry.update.applyAsInt(entry.deltas) != 1)
+                    throw BusinessException.executionFailure("QUANTUM_GUARD_MISMATCH");
+            }
             SppTxRows.this.writeJournal();
         }
 
