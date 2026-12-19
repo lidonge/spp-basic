@@ -679,6 +679,16 @@ final class SpringDomainEmitter {
             line(java, 1, "public String getSppRevision() { return sppRevision; }");
             line(java, 1, "public void setSppRevision(String sppRevision) { this.sppRevision = sppRevision; }");
         }
+        if (table != null) for (var ordinal : ordinals(table)) {
+            // A technical column (A-580): the space ordinal kept with the row; never part of the business model.
+            String type = ordinal.type().equals("BIGINT") ? "Long" : "Integer";
+            String property = ordinal.property();
+            line(java, 1, "private " + type + " " + property + ";");
+            java.append('\n');
+            line(java, 1, "@com.fasterxml.jackson.annotation.JsonIgnore");
+            line(java, 1, "public " + type + " get" + upper(property) + "() { return " + property + "; }");
+            line(java, 1, "public void set" + upper(property) + "(" + type + " value) { this." + property + " = value; }");
+        }
         for (var field : model.getSppFieldList()) {
             String property = javaName(field.getName());
             String type = javaType(field);
@@ -943,6 +953,73 @@ final class SpringDomainEmitter {
         List<Column> ordinary() { return columns.stream().filter(c -> !c.field().isQuantum() && !keys.contains(c)).toList(); }
         boolean hasQuantum() { return columns.stream().anyMatch(c -> c.field().isQuantum()); }
         boolean hasRevision() { return !hasQuantum() || !ordinary().isEmpty(); }
+    }
+
+    /**
+     * A technical ordinal column of a row (owner rule 12-19 14:10, A-580). With an external quantum store the space
+     * allocates an ordinal for each position, hold and book when its owner row is created; the row keeps it, next to
+     * the space-group incarnation it was allocated in ({@code SPP_QS_GROUP}, checked on every use), and later commands
+     * and reads address the space by it only. Community storage has none.
+     */
+    record Ordinal(String property, String column, String type) { }
+
+    private static final String ORDINAL_GROUP = "sppQsGroup";
+
+    List<Ordinal> ordinals(Table table) throws CompilationException {
+        if (!project.externalQuantumStore(domain)) return List.of();
+        var result = new ArrayList<Ordinal>();
+        for (var column : table.columns())
+            if (column.field().isQuantum()) result.add(new Ordinal(ordinalProperty(column),
+                    "\"SPP_Q_" + unquoted(column.name()) + "\"", "INTEGER"));
+        String name = unquoted(table.name()).toUpperCase(Locale.ROOT);
+        var books = new TreeMap<String, Ordinal>();
+        boolean member = false;
+        for (var storage : memberStorages()) {
+            if (storage.element().getName().equals(table.model().getName())) member = true;
+            if (!storage.links().equals(("SPP_" + name + "_" + storage.array().getName()).toUpperCase(Locale.ROOT)))
+                continue;
+            var book = new Ordinal(bookProperty(storage), "\"SPP_QB_" + storage.array().getName().toUpperCase(Locale.ROOT)
+                    + "\"", "INTEGER");
+            var previous = books.put(book.column(), book);
+            if (previous != null && !previous.equals(book))
+                throw unsupported("two hold books named " + storage.array().getName() + " on " + table.name());
+        }
+        if (member) result.add(new Ordinal("sppQh", "\"SPP_QH\"", "INTEGER"));
+        result.addAll(books.values());
+        if (!result.isEmpty()) result.add(new Ordinal(ORDINAL_GROUP, "\"SPP_QS_GROUP\"", "BIGINT"));
+        return result;
+    }
+
+    static String ordinalProperty(Column column) throws CompilationException {
+        if (!SourceVersion.isIdentifier(column.property()))
+            throw unsupported("quantum column " + column.name() + " on a nested property " + column.property());
+        return "sppQ" + upper(column.property());
+    }
+
+    static String bookProperty(MemberStorage storage) {
+        return "sppQb" + upper(storage.array().getName());
+    }
+
+    /** Every stored hold book of the project: an owner table may hold books of roles played in other domains. */
+    private List<MemberStorage> memberStorages() {
+        var found = new LinkedHashSet<MemberStorage>();
+        for (var other : domain.getProject().getSppDomainMap().values()) {
+            for (var unit : other.getMapsOfClass().values())
+                if (unit instanceof SppClass type && !(unit instanceof SppService))
+                    for (var field : type.getSppFieldList())
+                        if (field.memberStorage() != null) found.add(field.memberStorage());
+            found.addAll(MemberStorage.played(other));
+        }
+        return List.copyOf(found);
+    }
+
+    private static String unquoted(String name) {
+        return name.startsWith("\"") && name.endsWith("\"") ? name.substring(1, name.length() - 1) : name;
+    }
+
+    /** Whether rows of this table are hold members kept in the external quantum store (no database row). */
+    private boolean externalMember(Table table) throws CompilationException {
+        return ordinals(table).stream().anyMatch(ordinal -> ordinal.property().equals("sppQh"));
     }
 
     Table table(AppTable table) throws CompilationException {
@@ -1283,6 +1360,11 @@ final class SpringDomainEmitter {
             parameters.add("COALESCE(#{sppRevision,jdbcType=VARCHAR}, '0')");
             definitions.add("    " + REVISION_COLUMN + " VARCHAR(36) DEFAULT '0' NOT NULL");
         }
+        for (var ordinal : ordinals(table)) {
+            names.add(ordinal.column());
+            parameters.add("#{" + ordinal.property() + ",jdbcType=" + ordinal.type() + "}");
+            definitions.add("    " + ordinal.column() + " " + ordinal.type());
+        }
         for (var column : table.columns()) {
             if (!snapshotColumn(column)) continue;
             var field = column.field();
@@ -1340,6 +1422,8 @@ final class SpringDomainEmitter {
             if (!table.keys().contains(column)) resultColumn(xml, "result", column);
         }
         if (table.hasRevision()) line(xml, 2, "<result property=\"sppRevision\" column=\"SPP_REVISION\"/>");
+        for (var ordinal : ordinals(table))
+            line(xml, 2, "<result column=\"" + unquoted(ordinal.column()) + "\" property=\"" + ordinal.property() + "\"/>");
         if (inline != null)
             line(xml, 2, "<result property=\"" + inline.property() + "\" column=\""
                     + inline.column().substring(1, inline.column().length() - 1) + "\" typeHandler=\""
@@ -4306,7 +4390,7 @@ final class SpringDomainEmitter {
             line(java, 3, "$work.identify(" + argument + ");");
             line(java, 2, "} else $work.forgetIdentity(" + argument + ");");
             if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", $row);");
-            emitMembers(java, (SppClass) domain.getSppClass(play.role()), argument, key);
+            emitMembers(java, (SppClass) domain.getSppClass(play.role()), argument, key, "$row");
             return;
         }
         if (!"update".equals(service.getPersistenceOperation()) || !writable.equals("true")
@@ -4388,11 +4472,11 @@ final class SpringDomainEmitter {
         line(java, 2, "} else {");
         line(java, 3, "$work.forgetIdentity(" + argument + ");");
         line(java, 2, "}");
-        emitMembers(java, table.model(), argument, key);
+        emitMembers(java, table.model(), argument, key, row);
         return row;
     }
 
-    private void emitMembers(StringBuilder java, SppClass owner, String argument, String key) {
+    private void emitMembers(StringBuilder java, SppClass owner, String argument, String key, String row) {
         for (var field : owner.getSppFieldList()) {
             var layout = field.memberStorage();
             if (layout == null) continue;
@@ -4423,11 +4507,22 @@ final class SpringDomainEmitter {
             }
             line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
                     + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
-                    + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
+                    + ", " + bookOwner(layout, key, row) + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
                     + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
                     + "$m -> " + insert + ", $m -> " + mapper + ".delete(" + getter("$m", member.key()) + "), "
                     + materialize + "));");
         }
+    }
+
+    /**
+     * The owner of a hold book. With an external quantum store the book ordinal comes from the owner row (A-580): an
+     * owner without a row holds no book (ledger-core principle 5, no lazy creation).
+     */
+    private String bookOwner(MemberStorage layout, String key, String row) {
+        if (!project.externalQuantumStore(domain)) return key;
+        String settlement = project.basePackage() + ".SppScalarSettlement";
+        return settlement + ".book(" + key + ", " + row + " == null ? null : " + row + ".get" + upper(bookProperty(layout))
+                + "(), " + row + " == null ? null : " + row + ".get" + upper(ORDINAL_GROUP) + "())";
     }
 
     private record Endpoint(Table table, Column column, SppParameter argument, List<String> keyProperties, String balanceProperty,
@@ -5055,9 +5150,13 @@ final class SpringDomainEmitter {
         if (project.externalQuantumStore(domain)) {
             // An external quantum store holds the balance and orders the movements: the row only has to exist, so it
             // is read without a lock and not registered in SppTxRows.
-            String value = getter("$row", endpoint.column());
-            line(java, depth + 2, "var $row = " + endpoint.mapper() + ".findById(" + endpoint.key() + ");");
-            line(java, depth + 2, "return $row == null ? null : " + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ";");
+            // The row carries the space ordinal of the position (A-580); a hold member carries its own (no row).
+            String property = ordinalProperty(endpoint.column());
+            String source = "$row";
+            if (endpoint.owner().externalMember(endpoint.table())) source = endpoint.receiver();
+            else line(java, depth + 2, "var $row = " + endpoint.mapper() + ".findById(" + endpoint.key() + ");");
+            line(java, depth + 2, "return " + source + " == null ? null : " + type + ".position(" + source + ".get"
+                    + upper(property) + "(), " + source + ".get" + upper(ORDINAL_GROUP) + "());");
         } else {
             lockBalance(java, depth + 2, endpoint, "$row", true);
             line(java, depth + 2, "return $row == null ? null : " + lockedBalance(endpoint, "$row") + ";");
