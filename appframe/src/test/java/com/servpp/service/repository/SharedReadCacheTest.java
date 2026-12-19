@@ -5,6 +5,7 @@ import com.servpp.service.jdbc.JdbcTransactionScope;
 import com.servpp.service.runtime.AppDdlCatalog;
 import com.servpp.service.technical.ReadSource;
 import com.servpp.service.transaction.*;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -17,10 +18,13 @@ import static org.junit.Assert.*;
 public class SharedReadCacheTest {
     public static class Item extends com.servpp.service.ngr.TestModel {
         private String code, name;
+        private BigDecimal balance;
         public String getCode() { return code; }
         public void setCode(String value) { code = value; }
         public String getName() { return name; }
         public void setName(String value) { name = value; }
+        public BigDecimal getBalance() { return balance; }
+        public void setBalance(BigDecimal value) { balance = value; }
     }
 
     /** The smallest possible adapter: the contract of {@link SharedReadCache} over a map, with the same epoch rule. */
@@ -54,8 +58,14 @@ public class SharedReadCacheTest {
     @After public void cleanUp() { SharedReadCaches.reset(); }
 
     private TestRepository open(String mode) throws Exception {
+        return open(mode, false);
+    }
+
+    private TestRepository open(String mode, boolean quantum) throws Exception {
         SharedReadCaches.reset();
-        cache = new MapCache();
+        cache = new MapCache() {
+            @Override public String name() { return quantum && "valkey".equals(mode) ? mode : super.name(); }
+        };
         SharedReadCaches.install(cache);
         source = new JdbcDataSource();
         source.setURL("jdbc:h2:mem:scache_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
@@ -68,7 +78,11 @@ public class SharedReadCacheTest {
         p.setProperty("table.ITEMS.category", "entities");
         p.setProperty("table.ITEMS.businessType", "Item");
         p.setProperty("table.ITEMS.primaryKeys", "code");
-        p.setProperty("table.ITEMS.columns", "code,name");
+        p.setProperty("table.ITEMS.columns", quantum ? "code,name,spaceOrdinal" : "code,name");
+        if (quantum) {
+            p.setProperty("table.ITEMS.column.spaceOrdinal.type", "BIGINT");
+            p.setProperty("table.ITEMS.column.spaceOrdinal.objectBacked", "false");
+        }
         p.setProperty("table.ITEMS.column.code.type", "VARCHAR");
         p.setProperty("table.ITEMS.column.code.objectBacked", "true");
         p.setProperty("table.ITEMS.column.name.type", "VARCHAR");
@@ -94,6 +108,84 @@ public class SharedReadCacheTest {
     }
 
     private Item item(String code, String name) { var i = new Item(); i.setCode(code); i.setName(name); return i; }
+
+    @Test public void quantumTransfersRetainOrdinaryRowsInEveryCacheMode() throws Exception {
+        for (var mode : List.of("invocation", "caffeine", "valkey")) {
+            open(mode, true);
+            var ledger = new JdbcQuantumJournalStore(source);
+            repository.useQuantumFacts(ledger, List.of("Item.balance"));
+            var debit = item("a", "first"); debit.setBalance(BigDecimal.TEN);
+            transaction(() -> {
+                write(TestWriteRule.Operation.INSERT, debit);
+                write(TestWriteRule.Operation.INSERT, item("b", "second"));
+            });
+            try (var connection = source.getConnection(); var sql = connection.createStatement()) {
+                sql.executeUpdate("update ITEMS set spaceOrdinal = 4 where code = 'a'");
+            }
+
+            ReadIdentityCache.execute(() -> {
+                assertEquals(10, account("a").getBalance().intValueExact());
+                if ("caffeine".equals(mode))
+                    assertEquals(10, repository.findBy("Item", "name", "first", Item.class).getFirst().getBalance().intValueExact());
+                SharedReadCaches.resetCounters();
+                ReadIdentityCache.resetCounters();
+                cache.invalidations.clear();
+                var transfer = new QuantumEntanglementBoundary("move", List.of("ledger"));
+                var amount = BigDecimal.valueOf(3);
+                transfer.addRecord(new QuantumConservationRecord("total", "Item.balance", "a",
+                        BigDecimal.TEN, amount.negate(), BigDecimal.valueOf(7)));
+                transfer.addRecord(new QuantumConservationRecord("total", "Item.balance", "b",
+                        BigDecimal.ZERO, amount, amount));
+                transfer.validateConservation();
+                transfer.markCommitted();
+                ledger.append(new TransactionContext(Map.of("ledger", TransactionMode.QUANTUM)), transfer);
+
+                var hit = account("a");
+                assertEquals(7, hit.getBalance().intValueExact());
+                assertEquals(4L, RepositoryParticipantSnapshots.platform(hit, "spaceOrdinal"));
+                assertEquals(mode, 1, SharedReadCaches.hits() + ReadIdentityCache.hits());
+                assertEquals(mode, List.of(), cache.invalidations);
+                if ("caffeine".equals(mode)) {
+                    assertEquals(7, repository.findBy("Item", "name", "first", Item.class).getFirst().getBalance().intValueExact());
+                    assertEquals(2, SharedReadCaches.hits());
+                }
+
+                RowImage before = storeWithConnection(connection ->
+                        RowImage.read(connection, "ITEMS", List.of("CODE"), List.of("a")));
+                var image = new WriteImage(source, "Item:a", List.of(before));
+                transaction(() -> {
+                    var locked = repository.findForUpdate("Item", "a", Item.class).orElseThrow();
+                    assertEquals(7, locked.getBalance().intValueExact());
+                    assertEquals(mode, "caffeine".equals(mode) ? 2 : 1, SharedReadCaches.hits() + ReadIdentityCache.hits());
+                    locked.setName("stage");
+                    write(TestWriteRule.Operation.UPDATE, locked);
+                    image.captureAfter(JdbcTransactionScope.currentConnection(source).orElseThrow());
+                });
+                assertEquals("stage", account("a").getName());
+
+                assertThrows(IllegalStateException.class, () -> transaction(() -> {
+                    var row = account("a"); row.setName("rolled back");
+                    write(TestWriteRule.Operation.UPDATE, row);
+                    assertEquals("rolled back", account("a").getName());
+                    throw new IllegalStateException("rollback");
+                }));
+                assertEquals("stage", account("a").getName());
+                storeWithConnection(connection -> { image.restore(connection, "SAGA"); return null; });
+                assertEquals("first", account("a").getName());
+                assertEquals(7, account("a").getBalance().intValueExact());
+            });
+        }
+    }
+
+    private Item account(String code) { return repository.require("Item", code, Item.class); }
+
+    private <T> T storeWithConnection(JdbcTransactionScope.JdbcWork<T> work) {
+        try {
+            return JdbcTransactionScope.execute(source, work);
+        } catch (java.sql.SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
 
     private String name(String code) { return repository.require("Item", code, Item.class).getName(); }
 

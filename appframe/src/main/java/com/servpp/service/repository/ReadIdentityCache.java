@@ -15,8 +15,8 @@ import java.util.Map;
  *
  * <p>Invalidation: every write the repository makes to a table through {@link TableOps} drops that table's rows; a
  * locked read refreshes its row; a rollback of a boundary or savepoint, and a SAGA restore, drop everything. Another
- * invocation has its own scope and never sees these rows. Quantum positions are not cached (the repository never
- * selects a table that holds quantum facts).
+ * invocation has its own scope and never sees these rows. The repository hydrates quantum positions from the
+ * ledger after the ordinary row lookup.
  */
 public final class ReadIdentityCache {
     private static final ThreadLocal<Scope> CURRENT = new ThreadLocal<>();

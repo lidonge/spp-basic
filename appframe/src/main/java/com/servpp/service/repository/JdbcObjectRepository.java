@@ -3,11 +3,14 @@ package com.servpp.service.repository;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -753,7 +756,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
                 : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
-        if (route == ReadRoute.PRIMARY || hasQuantumFacts(type))
+        if (route == ReadRoute.PRIMARY)
             return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
         if (table.sharedReadCache() != null) return sharedRow(table, keys, locked);
         if (route == ReadRoute.REPLICA || !table.readCached())
@@ -764,7 +767,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             if (cached != null) return Optional.of(cached);
         }
         var row = reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
-        if (row.isPresent()) ReadIdentityCache.put(table.name(), keys, row.get());
+        if (row.isPresent()) ReadIdentityCache.put(table.name(), keys, ordinaryRow(table, row.get()));
         return row;
     }
 
@@ -779,14 +782,15 @@ public class JdbcObjectRepository implements ObjectRepository {
         if (locked || open.isPresent() && SharedReadCaches.dirty(open.get(), table.name()))
             return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
         if (cache instanceof SharedReadCache.Agreed agreed) {
-            var snapshot = agreed.snapshot(SharedReadCaches.normal(table.name()), () -> reading(table::allRows));
+            var snapshot = agreed.snapshot(SharedReadCaches.normal(table.name()), () -> reading(table::allRows)
+                    .stream().map(row -> ordinaryRow(table, row)).toList());
             return Optional.ofNullable(snapshot.get(table.cacheObjectId(keys)));
         }
         var found = SharedReadCaches.lookup(cache, table.name(), keys);
         if (found.row() != null) return Optional.of(found.row());
         var row = reading(connection -> table.rowsByKey(connection, keys, false)).stream().findFirst();
         if (route == ReadRoute.DEFAULT && row.isPresent())
-            SharedReadCaches.put(cache, table.name(), found.epoch(), keys, row.get());
+            SharedReadCaches.put(cache, table.name(), found.epoch(), keys, ordinaryRow(table, row.get()));
         return row;
     }
 
@@ -805,13 +809,27 @@ public class JdbcObjectRepository implements ObjectRepository {
                 .filter(value -> local || pathsMatch(completeQueryFacts(type, value, paths), paths, values)).toList();
     }
 
-    private boolean hasQuantumFacts(String type) {
-        return quantumFacts != null && quantumFacts.attributes().containsKey(type);
+    private Stream<String> quantumColumns(TableOps table) {
+        if (quantumFacts == null) return Stream.empty();
+        String type = table.businessType();
+        return quantumFacts.attributes().getOrDefault(type, Set.of()).stream()
+                .map(property -> table.columnForPath(property)).flatMap(Optional::stream);
+    }
+
+    private TableOps.Row ordinaryRow(TableOps table, TableOps.Row row) {
+        // The normal JDBC row has no quantum columns. Some store adapters keep them in the same table.
+        var columns = quantumColumns(table).toList();
+        if (columns.isEmpty()) return row;
+        var ordinary = new LinkedHashMap<>(row.columns());
+        columns.forEach(ordinary::remove);
+        return new TableOps.Row(row.id(), row.revision(), ordinary);
     }
 
     private SharedReadCache.QueryResults queryCache(TableOps table) {
         if (!"caffeine".equals(table.sharedReadCache()) || route == ReadRoute.PRIMARY
-                || hasQuantumFacts(table.businessType()) || !table.versioned() || table.role() != null) return null;
+                || !table.versioned() || table.role() != null) return null;
+        // If an adapter exposes quantum SQL columns, query membership or ordering might depend on them.
+        if (quantumColumns(table).findAny().isPresent()) return null;
         for (boolean json : table.json()) if (json) return null;
         var open = transactionConnection();
         if (open.isPresent() && SharedReadCaches.dirty(open.get(), table.name())) return null;
