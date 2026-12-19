@@ -834,6 +834,10 @@ public class JdbcObjectRepository implements ObjectRepository {
         return new TableOps.Row(row.id(), row.revision(), ordinary);
     }
 
+    private boolean hasQuantumFacts(String type) {
+        return quantumFacts != null && quantumFacts.attributes().containsKey(type);
+    }
+
     private SharedReadCache.QueryResults queryCache(TableOps table) {
         if (!"caffeine".equals(table.sharedReadCache()) || route == ReadRoute.PRIMARY
                 || !table.versioned() || table.role() != null) return null;
