@@ -2,6 +2,7 @@ package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppClass;
+import com.servpp.lang.models.SppField;
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppScenario;
 import com.servpp.lang.models.app.InterfaceDeclarations;
@@ -189,7 +190,7 @@ final class TsController {
         String method = Objects.requireNonNullElse(operation.method(), "PUT");
         String path = "/" + domain.getName() + "/" + operation.path();
         paths.reserveResourcePath(method, path);
-        var inputs = new LinkedHashMap<SppLocalVar, List<String>>();
+        var inputs = new LinkedHashMap<SppLocalVar, Map<SppField, String>>();
         var sources = new LinkedHashSet<String>();
         for (var entry : operation.request()) {
             var participant = projectionParticipant(scenario, entry.participant(), entry.field());
@@ -201,7 +202,9 @@ final class TsController {
                 case "generate" -> "randomUUID()";
                 default -> throw unsupported("APP payload input " + entry.kind());
             };
-            inputs.computeIfAbsent(participant, ignored -> new ArrayList<>()).add(quote(entry.field()) + ": " + value);
+            var field = ((SppClass) participant.getType()).getField(entry.field());
+            if (!field.isSystemResult())
+                inputs.computeIfAbsent(participant, ignored -> new LinkedHashMap<>()).put(field, value);
         }
         var args = new ArrayList<String>();
         if (sources.contains("path")) args.add("@Param() path: Record<string, string>");
@@ -214,13 +217,25 @@ final class TsController {
                 .append(quote(path.replaceAll("\\{([^}]+)}", ":$1"))).append(")\n  @HttpCode(200)\n  async ")
                 .append(handler).append("(").append(String.join(", ", args)).append(") {\n");
         if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
-        ts.append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
+        var arguments = new ArrayList<String>();
+        int index = 0;
         for (var participant : parameters(scenario)) {
-            // A collection participant is filled by the scenario itself (find ... into); the route starts it empty.
-            String value = participant.getArrayDimension() != 0 && !inputs.containsKey(participant) ? "undefined"
-                    : "{ " + String.join(", ", inputs.getOrDefault(participant, List.of())) + " }";
-            ts.append("      ").append(decodeParticipant(participant, value)).append(",\n");
+            // Use the usual model defaults for fields the contract does not supply.
+            String input = "$input" + index++;
+            arguments.add(input);
+            ts.append("    const ").append(input).append(" = ")
+                    .append(decodeParticipant(participant, "undefined")).append(";\n");
+            for (var entry : inputs.getOrDefault(participant, Map.of()).entrySet()) {
+                var field = entry.getKey();
+                String value = "$value" + index++;
+                ts.append("    const ").append(value).append(" = ").append(entry.getValue()).append(";\n");
+                ts.append("    if (").append(value).append(" !== undefined) ").append(input)
+                        .append("[").append(quote(field.getName())).append("] = ")
+                        .append(TsNestEmitter.decode(field, value, "model.")).append(";\n");
+            }
         }
+        ts.append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
+        for (String argument : arguments) ts.append("      ").append(argument).append(",\n");
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append("    );\n");
         if (operation.response().isEmpty()) ts.append("    return wireFact(result);\n");
@@ -236,7 +251,7 @@ final class TsController {
             String path = participant.getName() + "." + entry.field();
             var binding = formats.stream().filter(format -> format.target().equalsIgnoreCase(path)
                     || format.target().equalsIgnoreCase(entry.participant() + "." + entry.field())).findFirst().orElse(null);
-            String reply = binding == null ? "result[" + quote(participant.getParticipantWireName()) + "][" + quote(entry.field()) + "]"
+            String reply = binding == null ? "result[" + quote(participant.getParticipantWireName()) + "]?.[" + quote(entry.field()) + "]"
                     : localizedReply(scenario, binding);
             ts.append("      [").append(json(entry.wireName().split("\\."))).append(", ").append(reply).append("],\n");
         }
