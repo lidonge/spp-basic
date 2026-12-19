@@ -536,7 +536,7 @@ final class SpringDomainEmitter {
         var scope = service.getScopeItem();
         for (var binding : service.getTechnicalBindings()) {
             if (service instanceof SppScenario && !INVOCATION_TRACE_TYPE.equals(binding.implementation().className())) continue;
-            if (proceeding(service) && binding.implementation().configuration().isEmpty()) continue;
+            if (proceeding(service)) continue;
             if (!INVOCATION_TRACE_TYPE.equals(binding.implementation().className())
                     || !Set.of("before", "after", "failure").contains(binding.phase())
                     || binding.implementation().configuration().keySet().stream().anyMatch(key -> !key.equals("logger")))
@@ -1351,6 +1351,14 @@ final class SpringDomainEmitter {
         if (cachedQuantum(table)) emitQuantumCacheRead(mapper, xml, table);
         sql(xml, "insert", "insert", "", "INSERT INTO " + table.name()
                 + "\n    " + sqlTuple(names) + "\nVALUES\n    " + sqlTuple(parameters));
+        if (domain.getMapsOfClass().values().stream().anyMatch(unit -> unit instanceof SppService service
+                && proceeding(service) && service.getServiceBody().getSppLocalVarList().getFirst().getType().getName().equals(model))) {
+            line(mapper, 1, "int sppInsertBatch(@Param(\"rows\") java.util.List<" + model + "> rows);");
+            var tuple = sqlTuple(parameters).replace("#{", "#{item.");
+            sql(xml, "insert", "sppInsertBatch", "", "INSERT INTO " + table.name()
+                    + "\n    " + sqlTuple(names) + "\nVALUES\n    <foreach collection=\"rows\" item=\"item\" separator=\",\">"
+                    + "\n        " + tuple + "\n    </foreach>");
+        }
         sql(xml, "delete", "delete", "", "DELETE FROM " + table.name() + "\nWHERE " + where);
         if (table.mergeUpdates() && !table.ordinary().isEmpty()) {
             emitMergedUpdate(mapper, xml, table, keyParameters, keyNames, where);
@@ -3532,7 +3540,16 @@ final class SpringDomainEmitter {
         line(methods, 2, "var tx = new org.springframework.transaction.support.TransactionTemplate($transactionManager);");
         line(methods, 2, "tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);");
         String method = identifier(service.getFuncName());
-        line(methods, 2, "hook.bind(" + name + ", " + type + ".class, value -> tx.executeWithoutResult(status -> " + method + "(value)));");
+        var config = binding.implementation().configuration();
+        if (!config.isEmpty()) {
+            String entries = config.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .map(e -> "java.util.Map.entry(" + quote(e.getKey()) + ", "
+                            + com.servpp.lang.emit.native_.AppWiringEmit.physicalValue(e.getValue()) + ")")
+                    .collect(Collectors.joining(", "));
+            line(methods, 2, "hook.configure(java.util.Map.ofEntries(" + entries + "));");
+        }
+        line(methods, 2, "hook.bindBatch(" + name + ", " + type
+                + ".class, rows -> tx.executeWithoutResult(status -> insertBatch(rows)));");
         line(methods, 1, "}");
         line(methods, 1, "@jakarta.annotation.PreDestroy public void close() { hook.close(); }");
         line(methods, 1, "public void awaitProceed() { hook.awaitIdle(); }");
@@ -3541,6 +3558,20 @@ final class SpringDomainEmitter {
         for (var number : service.getScopeItem().getBusinessNumbers()) emitNumber(methods, table, "$participant", number);
         validateWriteKeys(methods, table, "$participant");
         line(methods, 2, "if (!hook.intercept(" + name + ", $participant)) " + method + "($participant);");
+        line(methods, 1, "}");
+        line(methods, 1, "private void insertBatch(java.util.List<" + type + "> rows) {");
+        line(methods, 2, "if (rows.size() == 1) { " + method + "(rows.getFirst()); return; }");
+        line(methods, 2, "for (var row : rows) {");
+        emitCanonicalWriteKeys(methods, table, "row");
+        if (table.hasRevision()) line(methods, 3, "row.setSppRevision(java.util.UUID.randomUUID().toString());");
+        line(methods, 2, "}");
+        line(methods, 2, "try {");
+        rejectPersistenceIf(methods, 3, table.variable() + ".sppInsertBatch(rows) != rows.size()", "PERSISTENCE_INSERT_FAILED");
+        line(methods, 2, "} catch (org.springframework.dao.DuplicateKeyException duplicate) {");
+        line(methods, 3, "throw BusinessException.executionFailure(\"PERSISTENCE_ALREADY_EXISTS\");");
+        line(methods, 2, "}");
+        String keys = table.keys().stream().map(column -> getter("row", column)).collect(Collectors.joining(", "));
+        line(methods, 2, "for (var row : rows) " + table.variable() + ".sppInserted(" + keys + ");");
         line(methods, 1, "}");
         line(methods, 1, "private void " + method + "(" + type + " $participant) {");
         emitCrudRow(methods, service, "true", table, "$participant", false, "insert");

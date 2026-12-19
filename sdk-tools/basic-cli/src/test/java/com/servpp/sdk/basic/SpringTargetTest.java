@@ -335,7 +335,10 @@ public class SpringTargetTest {
         Path phy = source.resolve("tickets.phy");
         Files.writeString(phy, Files.readString(phy).replace("phy {", """
                 phy {
-                    technical service background { implementation: "com.servpp.service.technical.DurableAsyncService"; }
+                    technical service background {
+                        implementation: "com.servpp.service.technical.DurableAsyncService";
+                        config fsync = "${spp.async.fsync:true}";
+                    }
                 """));
         Files.writeString(source.resolve("tickets.app"), """
                 technical services { background; }
@@ -346,6 +349,8 @@ public class SpringTargetTest {
         String code = Files.readString(output.resolve("src/main/java/com/servpp/generated/transfercase/IssueInterception.java"));
         assertTrue(code, code.contains("PROPAGATION_REQUIRES_NEW"));
         assertTrue(code, code.contains("new DurableAsyncService()"));
+        assertTrue(code, code.contains("hook.configure(") && code.contains("spp.async.fsync"));
+        assertTrue(code, code.contains("hook.bindBatch(") && code.contains(".sppInsertBatch(rows)"));
         assertTrue(code, code.contains("NumberService.assign(") && code.contains("hook.intercept(")
                 && code.indexOf("NumberService.assign(") < code.indexOf("hook.intercept("));
         assertTrue(code, code.contains("PERSISTENCE_MISSING_KEY"));

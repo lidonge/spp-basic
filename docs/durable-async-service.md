@@ -22,6 +22,7 @@ In the selected PHY environment, bind the implementation.
 ```phy
 technical service backgroundWrites {
     implementation: "com.servpp.service.technical.DurableAsyncService";
+    config fsync = "${spp.async.fsync:true}";
 }
 ```
 
@@ -31,15 +32,18 @@ The portable binding covers one before hook on a direct single-row insert with o
 
 ## Operation
 
-Set JVM system properties on the application. The component reads them at startup.
+The PHY binding passes the durability policy to the component at startup. Use `config fsync = "true";` for a fixed policy or the placeholder above for a deployment override. The component accepts only `true` or `false`. An invalid policy fails startup. Without the key it reads the JVM property. Batch tuning stays in the component.
 
 | Property | Default | Meaning |
 | --- | --- | --- |
 | `spp.async.dir` | `spp-async` | Private persistent directory for this application instance. Use a distinct directory for each process and test deployment. |
-| `spp.async.threads` | `2` | Positive worker count per service. Several workers can complete out of order. |
+| `spp.async.batchSize` | `64` | Maximum rows per batch. Use 1 for immediate single inserts. Choose a limit within the database bind parameter budget for this row width. |
+| `spp.async.batchMillis` | `10` | Nonnegative collection delay in milliseconds when the queue first becomes nonempty. Replay and backlog drain immediately. |
 | `spp.async.fsync` | `true` | Force log writes and directory creation. Setting false removes the power-loss guarantee. |
 
-On a local filesystem supporting directory sync and file locks, each service owns a locked `<domain>.<service>.calls` file. Protect this directory like the database. It contains JSON arguments in plaintext, with a 16 MiB limit per call. A failed append fails the caller. After append, only the offset enters the pool. The generated continuation reads a fresh argument for each attempt, opens an independent transaction and invokes the insert body directly. A committed insert or duplicate produces a completion frame. The file is reclaimed when all calls have completed.
+On a local filesystem supporting directory sync and file locks, each service owns a locked `<domain>.<service>.calls` file. Protect this directory like the database. It contains JSON arguments in plaintext, with a 16 MiB limit per call. A failed append fails the caller. After append, only the offset enters the pool. The generated continuation reads a fresh argument for each attempt, opens an independent transaction and invokes the insert body directly. The worker drains offsets in append order, including across retries. A delayed retry blocks later rows for that service, even for different keys. Each service has one ordered worker. The former `spp.async.threads` setting no longer controls concurrency. Separate services and application instances commit independently. There is no cross-file ordering or atomicity.
+
+The generated Spring MyBatis and native JDBC continuations combine ordinary mapped rows into a multi-row INSERT. A batch commits before its completion frames are written. A duplicate rolls back the batch. The worker splits it into ordered sub-batches and acknowledges a duplicate only at singleton size. A crash after commit can repeat an INSERT attempt. The unique key guarantees a single stored row. The file is reclaimed when all calls have completed.
 
 At startup, replay starts without waiting for another invocation. An incomplete tail is truncated. A bad header or checksum fails recovery. Keep the log and investigate storage faults before restarting. Disk failure or loss of the application volume requires separate storage protection.
 
@@ -47,6 +51,6 @@ Failures back off from 50 ms to 1.6 s, then pause 10 s before another round. The
 
 ## Extension and tests
 
-`ProceedingService.bind` receives the generated typed continuation once per application. The hook can complete the before call and run the continuation later from detached data. It must acknowledge only after commit and must not carry a caller connection or a mutable participant into a worker. Generated test fixtures use `awaitProceed()` after requests so that the next assertion sees completed writes. Production calls do not wait for this barrier.
+`ProceedingService.bindBatch` receives the generated typed continuation once per application. Its default adapter gives older `bind` implementations a single-row continuation. The hook can complete the before call and run the continuation later from detached data. It must acknowledge only after commit and must not carry a caller connection or a mutable participant into a worker. Generated test fixtures use `awaitProceed()` after requests so that the next assertion sees completed writes. Production calls do not wait for this barrier.
 
-`DurableAsyncServiceTest` exercises a blocked insert, database recovery, two process exits around commit, a torn tail and checksum corruption.
+`DurableAsyncServiceTest` exercises a blocked insert, database recovery, two process exits around commit, a torn tail, checksum corruption, a failed head, invalid durability policy and a mixed batch with a duplicate.
