@@ -58,6 +58,112 @@ public class NgrCompletenessGapsTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void memberLoopsSharePositionsAndKeepDeclaredFacts() throws Throwable {
+        var source = temporary.newFolder("member-loops").toPath();
+        Files.copy(fixture("members").resolve("book.phy"), source.resolve("book.phy"));
+        Files.writeString(source.resolve("book.app"), """
+                domain book;
+                application bookApp { environment testing { deploy book; transactions { mode: LOCAL; resource: bookDb; } } }
+                transactions { default at resource bookDb; }
+                scope { local { reservePlan; reserveCopies; release; inspect; seed; } }
+                """);
+        Files.writeString(source.resolve("book.spp"), """
+                domain book;
+                Entity Account { String code; quantum long free; Hold[] holds ordered by id unique; }
+                Role Hold short hold, holds { String id; long period; boolean fresh; quantum long amount; }
+                Role Plan short plan, plans { String id; long period; boolean fresh; long refund; }
+                take Plan as Hold { String id = id; long period = period; }
+                Contract Request { String code; String[] ids; }
+                take Request as Account { String code = code; }
+                atomic calculate prepare(Account, Request, Plan[]) {
+                    for (String k : request.ids) {
+                        Hold h = account.holds[id == k].first;
+                        plans += { id: k, period: 7, fresh: h == null, refund: h == null ? 0 : h.amount };
+                    }
+                }
+                quantum update place(Account, Plan[]) {
+                    for (Plan p : plans) {
+                        if (p.fresh) {
+                            Hold h = new Hold();
+                            h.id = p.id;
+                            h.period = p.period;
+                            account.holds += h;
+                            account.free -> h.amount : 1;
+                        } else {
+                            Hold h = account.holds[id == p.id].first;
+                            account.free -> h.amount : 1;
+                        }
+                    }
+                }
+                quantum update refund(Account, Plan[]) {
+                    for (Plan p : plans) {
+                        Hold h = account.holds[id == p.id].first;
+                        h.amount -> account.free : p.refund;
+                        account.holds -= h;
+                    }
+                }
+                atomic calculate copies(Account, Request, Hold[]) {
+                    for (String k : request.ids) {
+                        Hold h = account.holds[id == k].first;
+                        if (h != null) { holds += h; }
+                        else { holds += { id: k, period: 7, fresh: true }; }
+                        Hold c = holds[id == k].one;
+                        c.fresh = h == null;
+                    }
+                }
+                quantum update placeCopies(Account, Hold[]) {
+                    for (Hold h : holds) {
+                        if (h.fresh) { account.holds += h; }
+                        account.free -> h.amount : 1;
+                    }
+                }
+                Scenario reservePlan(Account, Request, Plan[]) {
+                    findAccount by request; prepare;
+                    transaction { place bounds { account.free: [0, null]; account.holds.amount: [0, 2]; }; }
+                }
+                Scenario reserveCopies(Account, Request, Hold[]) {
+                    findAccount by request; copies;
+                    transaction { placeCopies bounds { account.free: [0, null]; holds.amount: [0, 2]; }; }
+                }
+                Scenario release(Account, Request, Plan[]) { findAccount by request; prepare; transaction { refund bounds { account.holds.amount: [0, null]; }; } }
+                readonly Scenario inspect(Account, Request) { findAccount by request; }
+                Scenario seed(Account, Request) { transaction { insertAccount; } }
+                """);
+        var suite = source.resolve("book.spptest");
+        var cases = new StringBuilder("domain book;\napplication bookApp;\n");
+        for (var scenario : List.of("reservePlan", "reserveCopies")) cases.append("""
+                test "%1$s opens, reuses, rolls back and removes" scenario %1$s {
+                    given Account "A" { code = "A"; free = 5 }
+                    request { request = { code = "A"; ids = ["a"] } }
+                    expect accepted;
+                    request %1$s { request = { code = "A"; ids = ["a", "b"] } }
+                    expect accepted;
+                    request %1$s { request = { code = "A"; ids = ["c", "a"] } }
+                    expect rejected QUANTUM_BOUND_REJECTED;
+                    request inspect { request = { code = "A" } }
+                    expect reply.account.holds.size == 2;
+                    expect reply.account.holds[0].period == 7;
+                    expect reply.account.holds[0].amount == 2;
+                    expect reply.account.holds[1].amount == 1;
+                    request release { request = { code = "A"; ids = ["a", "b"] } }
+                    expect accepted;
+                    request inspect { request = { code = "A" } }
+                    expect reply.account.holds.size == 0;
+                    expect Account "A".free == 5;
+                }
+                """.formatted(scenario));
+        Files.writeString(suite, cases);
+        assertEquals(2, runNativeSuite(source, suite));
+        var output = temporary.getRoot().toPath().resolve("spring");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--tests", source.toString(), "--out", output.toString(), "--environment", "testing"});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+        var error = assertThrows(CompilationException.class, () -> Main.run(new String[]{"build", "--target", "ts-nest",
+                "--source", source.toString(), "--out", temporary.getRoot().toPath().resolve("ts").toString(), "--environment", "testing"}));
+        assertEquals("TS_TARGET_UNSUPPORTED", error.code());
+        assertTrue(error.getMessage(), error.getMessage().contains("Account.holds"));
+    }
+
     @Test public void explicitMemberTableAndCollectionBindingOverrideTheDefaults() throws Throwable {
         var input = temporary.newFolder("bound").toPath();
         for (var file : List.of("book.app", "book.phy", "book.spp", "book.spptest"))

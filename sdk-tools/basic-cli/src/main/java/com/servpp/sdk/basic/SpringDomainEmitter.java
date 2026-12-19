@@ -4484,7 +4484,7 @@ final class SpringDomainEmitter {
         if (statements == null || statements.isEmpty())
             throw unsupported("non-scalar multi-leg quantum update in " + call.getCallee().getFuncName());
         if (statements.size() == 1 && statements.getFirst() instanceof CalculationControl loop
-                && loop.kind == CalculationControl.Kind.EACH) {
+                && loop.kind == CalculationControl.Kind.EACH && !memberLoop(call.getCallee(), loop)) {
             emitLoopSettlement(java, scenario, call, loop);
             return;
         }
@@ -4582,6 +4582,13 @@ final class SpringDomainEmitter {
                 && call.getCallee().scheduleInvocations.isEmpty() && MemberStorage.mutations(call.getCallee(), false).isEmpty();
     }
 
+    // A plan can supply ordinary facts without owning a single position. Its body
+    // identifies the actual participants, possibly in different lexical branches.
+    private boolean memberLoop(SppService atomic, CalculationControl loop) {
+        return atomic.hasMemberEndpoints() || !tables.containsKey(loop.local.getType().getName())
+                && !MemberStorage.mutations(atomic, false).isEmpty();
+    }
+
     private void emitScalarSettlement(StringBuilder java, SppScenario scenario, SppServiceCall call,
                                       List<IJavaStatement> statements) throws CompilationException {
         var atomic = call.getCallee();
@@ -4640,9 +4647,11 @@ final class SpringDomainEmitter {
         }
         // A trailing each and the preceding scalar legs share one net settlement. Register
         // all rows before locking, then evaluate the staged bodies against the locked image.
-        CalculationControl each = !statements.isEmpty() && statements.getLast() instanceof CalculationControl loop
+        CalculationControl loopStatement = !statements.isEmpty() && statements.getLast() instanceof CalculationControl loop
                 && loop.kind == CalculationControl.Kind.EACH ? loop : null;
-        var scalar = statements.subList(start, statements.size() - (each == null ? 0 : 1));
+        var scalar = statements.subList(start, statements.size() - (loopStatement == null ? 0 : 1));
+        var plan = loopStatement != null && memberLoop(atomic, loopStatement) ? loopStatement : null;
+        var each = plan == null ? loopStatement : null;
         emitScalarStages(staging, 3, call, scalar, expressions, positions, picks);
         var perRow = new StringBuilder();
         var eachPicks = new LinkedHashMap<>(picks);
@@ -4682,6 +4691,25 @@ final class SpringDomainEmitter {
             line(java, 3, "}");
             line(staging, 3, "$steps.forEach(Runnable::run);");
         }
+        if (plan != null) {
+            String receiver = "$local_" + plainName(plan.local.getName());
+            if (plan.condition instanceof Reference ref && tables.containsKey(plan.local.getType().getName())
+                    && atomic.getLocalVar(ref.getValue()) != null) {
+                var argument = call.getSppParameterList().get(formals.indexOf(atomic.getLocalVar(ref.getValue())));
+                eachPicks.put(plan.local.getName(), settlementMember(atomic, plan.local, argument, receiver));
+            }
+            var loop = new MemberStages(scenarioExpressions, bounds, new HashSet<>());
+            var body = new StringBuilder();
+            emitScalarStages(body, 4, call, plan.body, SpringExpressions.collectionSettlement(atomic, aliases),
+                    positions, eachPicks, loop);
+            bounds.keySet().removeAll(loop.used());
+            line(java, 3, "var $steps = new java.util.ArrayList<Runnable>();");
+            line(java, 3, "var $removals = new java.util.ArrayList<Runnable>();");
+            line(java, 3, "for (var " + receiver + " : SppCollections.iterable(" + expressions.value(plan.condition) + ")) {");
+            java.append(body);
+            line(java, 3, "}");
+            line(staging, 3, "$steps.forEach(Runnable::run);");
+        }
         for (var position : positions.values()) {
             var endpoint = position.endpoint();
             bounds.remove(memberBoundPath(atomic, endpoint));
@@ -4698,13 +4726,58 @@ final class SpringDomainEmitter {
                         + ")) throw new BusinessException(\"QUANTUM_CONSTRAINT_REJECTED\");");
             line(java, 3, "});");
         }
+        if (plan != null) line(java, 3, "$removals.forEach(Runnable::run);");
         line(java, 2, "}");
         project.useScalarSettlement();
         project.useTransferJournal();
     }
 
+    private record MemberStages(SpringExpressions scenario, Map<String, QuantumCallBound> bounds, Set<String> used) { }
+
+    /** Register positions after lookup or insertion in the branch that uses them. Collect
+     * the legs in source order, sharing the scalar prefix's ordered lock and net apply. */
+    private void emitMemberTransfer(StringBuilder java, int depth, SppServiceCall call, QuantumTransferStatement transfer,
+                                    SpringExpressions expressions, Map<String, ScalarPosition> outer,
+                                    Map<String, PickedMember> picks, MemberStages loop) throws CompilationException {
+        var atomic = call.getCallee();
+        var formals = atomic.getServiceBody().getSppLocalVarList();
+        var positions = new LinkedHashMap<>(outer);
+        var members = new LinkedHashMap<>(picks);
+        line(java, depth, "{");
+        for (var ref : List.of(transfer.source(), transfer.destination())) {
+            var prior = positions.get(ref.getValue());
+            if (prior != null) {
+                if (outer.containsKey(ref.getValue())) line(java, depth + 1, "$settlement.use(" + prior.variable() + ");");
+                continue;
+            }
+            var path = atomic.memberPath(ref);
+            if (path != null && ref instanceof CalculationReference local) {
+                var owner = atomic.getLocalVar(path.substring(0, path.indexOf('.')));
+                var argument = call.getSppParameterList().get(formals.indexOf(owner));
+                String name = local.root.getName();
+                members.put(name, settlementMember(atomic, local.root, argument, "$local_" + plainName(name)));
+            }
+            var position = scalarPosition(call, ref, positions, members);
+            var endpoint = position.endpoint();
+            String boundPath = memberBoundPath(path, endpoint);
+            loop.used().add(boundPath);
+            var bound = loop.bounds().get(boundPath);
+            emitSettlementPosition(java, depth + 1, project.basePackage() + ".SppScalarSettlement", position,
+                    bound == null ? "null" : loop.scenario().memberBound(bound.minimum, endpoint.receiver()),
+                    bound == null ? "null" : loop.scenario().memberBound(bound.maximum, endpoint.receiver()), true);
+        }
+        line(java, depth + 1, "$steps.add(() -> {");
+        emitScalarStages(java, depth + 2, call, List.of(transfer), expressions, positions, members);
+        line(java, depth + 1, "});");
+        line(java, depth, "}");
+    }
+
     private static String memberBoundPath(SppService service, Endpoint endpoint) {
         String path = endpoint.receiver().startsWith("$local_") ? service.memberPath(endpoint.receiver().substring(7)) : null;
+        return memberBoundPath(path, endpoint);
+    }
+
+    private static String memberBoundPath(String path, Endpoint endpoint) {
         return endpoint.argument().getName() + (path == null ? "" : path.substring(path.indexOf('.')))
                 + "." + endpoint.balanceProperty();
     }
@@ -4747,8 +4820,16 @@ final class SpringDomainEmitter {
     private void emitScalarStages(StringBuilder java, int depth, SppServiceCall call, List<IJavaStatement> statements,
                                   SpringExpressions expressions, Map<String, ScalarPosition> positions, Map<String, PickedMember> picks)
             throws CompilationException {
+        emitScalarStages(java, depth, call, statements, expressions, positions, picks, null);
+    }
+
+    private void emitScalarStages(StringBuilder java, int depth, SppServiceCall call, List<IJavaStatement> statements,
+                                  SpringExpressions expressions, Map<String, ScalarPosition> positions,
+                                  Map<String, PickedMember> picks, MemberStages loop) throws CompilationException {
         for (var statement : statements) {
-            if (statement instanceof QuantumTransferStatement transfer) {
+            if (statement instanceof QuantumTransferStatement transfer && loop != null) {
+                emitMemberTransfer(java, depth, call, transfer, expressions, positions, picks, loop);
+            } else if (statement instanceof QuantumTransferStatement transfer) {
                 var source = scalarPosition(call, transfer.source(), positions, picks);
                 var destination = scalarPosition(call, transfer.destination(), positions, picks);
                 if (source.scale() != destination.scale())
@@ -4763,21 +4844,26 @@ final class SpringDomainEmitter {
                         + ".toString(), $amount.toPlainString()));");
             } else if (statement instanceof CalculationRule rule) {
                 line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
-                emitScalarStages(java, depth + 1, call, rule.getWhenTrue(), expressions, positions, picks);
+                emitScalarStages(java, depth + 1, call, rule.getWhenTrue(), expressions, positions, picks, loop);
                 if (!rule.getWhenFalse().isEmpty()) {
                     line(java, depth, "} else {");
-                    emitScalarStages(java, depth + 1, call, rule.getWhenFalse(), expressions, positions, picks);
+                    emitScalarStages(java, depth + 1, call, rule.getWhenFalse(), expressions, positions, picks, loop);
                 }
                 line(java, depth, "}");
             } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.LOCAL
-                    && !MemberStorage.mutations(call.getCallee(), false).isEmpty()) {
+                    && (loop != null || !MemberStorage.mutations(call.getCallee(), false).isEmpty())) {
                 emitCalculationControl(java, depth, call.getCallee(), expressions, control);
             } else if (statement instanceof AssignExpression assignment
-                    && !MemberStorage.mutations(call.getCallee(), false).isEmpty()) {
-                line(java, depth, expressions.assignment(assignment));
+                    && (loop != null || !MemberStorage.mutations(call.getCallee(), false).isEmpty())) {
+                String change = expressions.assignment(assignment);
+                // The zero-balance check of -= must see the group's final balances.
+                boolean remove = loop != null && assignment.getOperation() instanceof IAssignOperation op
+                        && "-".equals(op.getAssocOperation()) && assignment.getLeft() instanceof CalculationReference ref
+                        && ref.field instanceof SppField field && field.memberStorage() != null;
+                line(java, depth, remove ? "$removals.add(() -> { " + change + " });" : change);
             } else if (statement instanceof CalculationControl control
                     && control.kind == CalculationControl.Kind.BLOCK) {
-                emitScalarStages(java, depth, call, control.body, expressions, positions, picks);
+                emitScalarStages(java, depth, call, control.body, expressions, positions, picks, loop);
             } else {
                 throw unsupported("the statement " + statement.getClass().getSimpleName() + " in quantum update "
                         + call.getCallee().getFuncName()

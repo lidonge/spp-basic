@@ -269,6 +269,11 @@ final class TsNestEmitter {
     private static void validate(SppDomain domain, TargetEmitExtension extension) throws CompilationException {
         boolean distributed = extension != null;
         InterfaceDeclarations.optimisticRetries(domain);
+        for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof SppClass owner)
+                for (var field : owner.getSppFieldList())
+                    if (field.memberStorage() != null)
+                        throw unsupported("independently stored member collection " + owner.getName() + "." + field.getName());
         var rules = domain.getRuleBlock();
         var deployment = rules.getDeploymentTransactionMode();
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
