@@ -133,16 +133,29 @@ final class SpringExpressions {
     }
 
     private String projection(SppRoleMapper take, String source, String target) throws CompilationException {
-        var fields = new LinkedHashMap<String, String>();
-        take.valueFields().forEach((to, from) -> fields.put(to.getName(), from.getName()));
-        String call = "SppParticipants.projected(" + source + ", " + target + ", " + SpringDomainEmitter.fieldMap(fields);
-        if (take.valueExpressions().isEmpty()) return call + ")";
-        var expressions = new SpringExpressions(take.valueExpressionContext(), Map.of());
         var body = new StringBuilder();
-        for (var entry : take.valueExpressions().entrySet()) {
-            var fact = take.getRole().getField(entry.getKey());
-            body.append("$sppTakeTarget.set").append(upper(entry.getKey())).append("(")
-                    .append(expressions.assignedValue(fact, entry.getValue())).append("); ");
+        // valueFields already excludes unmapped facts, computed facts and quantum targets.
+        // Preserve Spring conversion for any fields whose physical Java layouts differ.
+        var conversions = new LinkedHashMap<String, String>();
+        for (var entry : take.valueFields().entrySet()) {
+            var to = entry.getKey();
+            var from = entry.getValue();
+            if (SpringDomainEmitter.javaType(to).equals(SpringDomainEmitter.javaType(from))) {
+                body.append("$sppTakeTarget.set").append(upper(to.getName())).append("($sppTakeSource.get")
+                        .append(upper(from.getName())).append("()); ");
+            } else conversions.put(to.getName(), from.getName());
+        }
+        String call = "SppParticipants.projectValue(" + source + ", " + target;
+        if (!conversions.isEmpty())
+            body.append("SppParticipants.projectInto($sppTakeSource, $sppTakeTarget, ")
+                    .append(SpringDomainEmitter.fieldMap(conversions)).append("); ");
+        if (!take.valueExpressions().isEmpty()) {
+            var expressions = new SpringExpressions(take.valueExpressionContext(), Map.of());
+            for (var entry : take.valueExpressions().entrySet()) {
+                var fact = take.getRole().getField(entry.getKey());
+                body.append("$sppTakeTarget.set").append(upper(entry.getKey())).append("(")
+                        .append(expressions.assignedValue(fact, entry.getValue())).append("); ");
+            }
         }
         return call + ", ($sppTakeSource, $sppTakeTarget) -> { " + body + "})";
     }

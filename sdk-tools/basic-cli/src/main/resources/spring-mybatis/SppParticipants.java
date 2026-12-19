@@ -135,7 +135,12 @@ public final class SppParticipants {
         fields.forEach((property, origin) -> to.setPropertyValue(property, from.getPropertyValue(origin)));
     }
 
-    /** A new participant holding the mapped facts of another participant type. */
+    /** Apply a generated take to a new or existing participant, evaluating both arguments once. */
+    public static <S, T> T projectValue(S source, T target, java.util.function.BiConsumer<S, T> copy) {
+        if (source != null && target != null) copy.accept(source, target);
+        return target;
+    }
+
     public static <T> T projected(Object source, T target, Map<String, String> fields) {
         projectInto(source, target, fields);
         return target;

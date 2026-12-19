@@ -32,10 +32,23 @@ public class NgrCompletenessGapsTest {
 
     private static Path fixture(String name) { return Path.of("src", "test", "resources", "ngr-gaps", name).toAbsolutePath(); }
 
+    private String springSources(String fixture) throws Exception {
+        var root = temporary.getRoot().toPath().resolve(fixture + "-spring-mybatis/src/main/java");
+        var code = new StringBuilder();
+        try (var files = Files.walk(root)) {
+            for (var file : files.filter(path -> path.toString().endsWith(".java")).toList())
+                code.append(Files.readString(file));
+        }
+        return code.toString();
+    }
+
     @Test public void storedMembersOnPlayedAndProjectedRoles() throws Throwable {
         var input = fixture("projected-members");
         assertEquals(1, runNativeSuite(input, input.resolve("book.spptest")));
         assertEquals("ok", build("projected-members", "spring-mybatis"));
+        String code = springSources("projected-members");
+        assertTrue(code.contains(".setLabels(sppTakeSource.getLabels())"));
+        assertTrue(code.contains(".setRank(sppTakeSource.getRank())"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects"))
             verify(temporary.getRoot().toPath().resolve("projected-members-spring-mybatis"));
     }
