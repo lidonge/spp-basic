@@ -41,6 +41,7 @@ final class SpringProjectEmitter {
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
+    private boolean readCache;
     private boolean providerFakes;
     private final boolean skipUnsupportedTests = Boolean.getBoolean("spp.spring.skipUnsupportedTests") || "true".equals(System.getenv("SPP_SPRING_SKIP_UNSUPPORTED_TESTS"));
     private final List<String> skippedTests = new java.util.ArrayList<>();
@@ -271,6 +272,7 @@ final class SpringProjectEmitter {
         }
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
         if (invocationTrace) helper(basePackage, "InvocationTrace");
+        if (readCache) helper(basePackage, "SppReadCache");
         if (!messageBundles.isEmpty()) helper(basePackage, "LocalizedReplies");
         emitMessages();
         report.put("domainCount", emitters.size());
@@ -296,7 +298,7 @@ final class SpringProjectEmitter {
         }
 
         String artifactId = multiDomain ? basePackage.substring(basePackage.lastIndexOf('.') + 1) : domains.firstKey();
-        write("pom.xml", """
+        String pom = """
                 <project xmlns="http://maven.apache.org/POM/4.0.0">
                     <modelVersion>4.0.0</modelVersion>
                     <parent>
@@ -366,7 +368,10 @@ final class SpringProjectEmitter {
                         </plugins>
                     </build>
                 </project>
-                """.formatted(groupId, artifactId));
+                """.formatted(groupId, artifactId);
+        if (readCache) pom = pom.replace("    </dependencies>", "        <dependency>\n            <groupId>com.github.ben-manes.caffeine</groupId>\n"
+                + "            <artifactId>caffeine</artifactId>\n        </dependency>\n    </dependencies>");
+        write("pom.xml", pom);
         javaFile(basePackage, "Application", """
                 import org.springframework.boot.SpringApplication;
                 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -627,6 +632,15 @@ final class SpringProjectEmitter {
 
     void useJsonColumns() {
         jsonColumns = true;
+    }
+
+    /** A table names {@code readCache: caffeine}: the project carries the cache helper and the Caffeine dependency. */
+    void useReadCache() {
+        readCache = true;
+    }
+
+    boolean usesReadCache() {
+        return readCache;
     }
 
     void useInvocationTrace() {

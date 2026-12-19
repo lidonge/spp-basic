@@ -72,7 +72,9 @@ public class GeneratedReadCacheKeyTest {
         for (var provider : List.of("caffeine", "valkey")) {
             var on = generate("readCache: " + provider + ";");
             var changed = differing(off, on);
-            assertEquals(changed.toString(), 2, changed.size());
+            assertEquals(changed.toString(), 4, changed.size());
+            assertTrue("the project depends on the adapter module", on.get("pom.xml").contains("<artifactId>appframe-cache</artifactId>"));
+            assertFalse(off.get("pom.xml").contains("appframe-cache"));
             var table = on.entrySet().stream().filter(e -> e.getKey().endsWith("ProductTable.java")).findFirst().orElseThrow().getValue();
             assertTrue(table.contains("public String sharedReadCache() { return \"" + provider + "\"; }"));
             assertFalse("a shared cache is not the invocation cache", table.contains("readCached"));
@@ -114,5 +116,47 @@ public class GeneratedReadCacheKeyTest {
                 "readCache: caffeine; consistency: agreed; concurrency: snapshot;",
                 "readCache: caffeine; consistency: eventual; consistency: agreed;"))
             assertThrows(keys, Throwable.class, () -> generate(keys));
+    }
+
+    private Map<String, String> springProject(boolean cached) throws Exception {
+        Path source = temporary.newFolder().toPath();
+        var fixtures = Path.of("src/test/resources/concurrent-settle");
+        Files.copy(fixtures.resolve("tally.spp"), source.resolve("tally.spp"));
+        String app = Files.readString(fixtures.resolve("tally.app"));
+        if (cached) app = app.replace("table COUNTER(Counter) { primarykey", "table COUNTER(Counter) { readCache: caffeine; primarykey");
+        Files.writeString(source.resolve("tally.app"), app);
+        Files.writeString(source.resolve("tally.phy"), """
+                domain tally;
+                phy { environment testing {
+                    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:tally"; config driverClassName = "org.h2.Driver"; config table = "records"; }
+                    backend tallyDb { adapter localJdbc; at tallyResource; repository records;
+                        config datasourceUrl = "jdbc:h2:mem:tally"; config driverClassName = "org.h2.Driver"; }
+                } }
+                """);
+        var output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        var files = new TreeMap<String, String>();
+        try (var walk = Files.walk(output)) {
+            for (Path file : walk.filter(Files::isRegularFile).toList())
+                files.put(output.relativize(file).toString(), Files.readString(file));
+        }
+        return files;
+    }
+
+    @Test public void springServesReadsOfACaffeineTableFromTheSharedCache() throws Exception {
+        var off = springProject(false);
+        assertTrue(off.keySet().stream().noneMatch(name -> name.endsWith("SppReadCache.java")));
+        assertFalse(off.get("pom.xml").contains("caffeine"));
+        assertTrue(off.values().stream().noneMatch(text -> text.contains("SppReadCache")));
+        var on = springProject(true);
+        assertTrue(on.keySet().stream().anyMatch(name -> name.endsWith("SppReadCache.java")));
+        assertTrue(on.get("pom.xml").contains("<artifactId>caffeine</artifactId>"));
+        var counter = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterMapper.java")).findFirst().orElseThrow().getValue();
+        assertTrue(counter.contains("SppReadCache.read(") && counter.contains("SppReadCache.written("));
+        assertTrue("queries of the table by other keys are served too", counter.contains("Cached("));
+        var event = on.entrySet().stream().filter(e -> e.getKey().endsWith("EventMapper.java")).findFirst().orElseThrow().getValue();
+        assertFalse(event.contains("SppReadCache"));
     }
 }

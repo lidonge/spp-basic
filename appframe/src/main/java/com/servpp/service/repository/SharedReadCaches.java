@@ -75,6 +75,15 @@ public final class SharedReadCaches {
         active = false; HITS.reset(); MISSES.reset();
     }
 
+    /**
+     * Empties the caches of every bound table and forgets the open write sets: the store behind them was replaced
+     * (a test application starts or closes its private database).
+     */
+    public static void invalidateAll() {
+        synchronized (WRITTEN) { WRITTEN.clear(); PENDING.clear(); }
+        invalidate(new HashSet<>(TABLES.keySet()), true);
+    }
+
     /** Binds a table that names a provider; fails at once when the provider is absent. */
     static SharedReadCache bind(TableOps table) {
         var provider = provider(table.sharedReadCache());

@@ -31,6 +31,7 @@ export async function optimisticStep<Database>(
             if (
               !(error instanceof Rejection) ||
               (error.code !== "PERSISTENCE_VERSION_CONFLICT" &&
+                error.code !== "PERSISTENCE_ALREADY_EXISTS" &&
                 !(error instanceof QuantumBoundRejection))
             )
               throw error;

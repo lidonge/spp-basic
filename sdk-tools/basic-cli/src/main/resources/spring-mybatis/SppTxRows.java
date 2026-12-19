@@ -127,6 +127,16 @@ public final class SppTxRows {
         rows.put(row, entry);
     }
 
+    /**
+     * Rows a list or unique-lookup select returned: with {@code locked} the transaction now holds each of them and the
+     * select read its current image, so later reads by key reuse it instead of locking the row again.
+     */
+    public static <T> List<T> held(boolean locked, String table, List<T> rows, java.util.function.Function<T, List<Object>> key) {
+        var registry = locked ? current() : null;
+        if (registry != null) for (T image : rows) registry.loaded(new Row(table, key.apply(image)), image);
+        return rows;
+    }
+
     /** A quantum balance of a row read with {@link #row}: the value in its image plus the movements since. */
     public static BigDecimal balance(String table, List<Object> key, String column, BigDecimal imageValue) {
         var registry = current();

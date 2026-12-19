@@ -601,6 +601,7 @@ final class SpringTestEmitter {
         String where = names.stream().map(name -> name + " = ?").collect(Collectors.joining(" AND "));
         line(java, 2, "db.update(" + quote("DELETE FROM " + table.name() + " WHERE " + where)
                 + ", " + String.join(", ", args) + ");");
+        resetReadCache(java);
         var snapshots = SpringDomainEmitter.fixtureSnapshots(table);
         for (var field : fields.entrySet()) {
             String snapshot = snapshots.get(field.getKey());
@@ -620,6 +621,12 @@ final class SpringTestEmitter {
         String sql = "INSERT INTO " + table.name() + " (" + String.join(", ", names) + ") VALUES ("
                 + names.stream().map(n -> "?").collect(Collectors.joining(", ")) + ")";
         line(java, 2, "db.update(" + quote(sql) + ", " + String.join(", ", args) + ");");
+        resetReadCache(java);
+    }
+
+    /** The test changed the database by hand, so the shared read cache (readCache: caffeine) must not keep older rows. */
+    private void resetReadCache(StringBuilder java) {
+        if (project.usesReadCache()) line(java, 2, project.basePackage() + ".SppReadCache.reset();");
     }
 
     private static void flattenSeed(String root, JsonNode object, Map<String, JsonNode> fields, Set<String> snapshots) {

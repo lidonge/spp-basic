@@ -39,6 +39,7 @@ public final class SppTestApp implements AutoCloseable {
         this.jdbcUrl = "jdbc:h2:mem:spptest_" + UUID.randomUUID().toString().replace('-', '_') + ";DB_CLOSE_DELAY=-1";
         this.previousUrl = System.getProperty(this.urlProperty);
         System.setProperty(this.urlProperty, jdbcUrl);
+        com.servpp.service.repository.SharedReadCaches.invalidateAll();
         DefaultServiceContainer.getInstance().clear();
         runtime = LocalResources.forLocalTests(
                 new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper);
@@ -83,6 +84,8 @@ public final class SppTestApp implements AutoCloseable {
 
     private void cleanup() {
         com.servpp.service.ngr.QuantumStores.clearLastContext();
+        // The private database of this test goes away: rows a shared read cache (readCache: caffeine) kept are stale.
+        com.servpp.service.repository.SharedReadCaches.invalidateAll();
         DefaultServiceContainer.getInstance().clear();
         com.servpp.service.runtime.CrossDomainHook.clear();
         if (previousUrl == null) System.clearProperty(urlProperty); else System.setProperty(urlProperty, previousUrl);

@@ -46,6 +46,7 @@ public final class BasicCompilerWorker {
             Path snapshot=SourceSnapshot.capture(source,staging.resolve(".spp-input"));
             try(var files=Files.walk(snapshot)){if(files.noneMatch(path->path.toString().endsWith(".spp") && Files.isRegularFile(path)))throw new CompilationException("INVALID_SOURCE","Source contains no .spp files.");}
             var project=new java.util.LinkedHashMap<String,Object>();
+            var readCaches=new java.util.TreeSet<String>();
             Path assets=staging.resolve(".spp-assets");
             boolean spring = request.path("target").asText().equals("spring-mybatis");
             boolean ts = request.path("target").asText().equals("ts-nest");
@@ -108,6 +109,8 @@ public final class BasicCompilerWorker {
                     if (!testOption.isEmpty()) SourceSnapshot.remove(tests);
                 } else GeneratorUtil.executeInspected(snapshot.toFile(),staging.resolve("openapi").toFile(),staging.resolve("src/main/java").toFile(),basePackage,request.path("profile").isNull()?null:request.path("profile").asText(),(parsed, sources) -> {
                     project.put("domainCount",parsed.getSppDomainMap().size());
+                    for(var domain:parsed.getSppDomainMap().values())for(var group:domain.getRuleBlock().getAppTables())for(var table:group.getAppTableList())
+                        if(table.getReadCache()!=null)readCaches.add(table.getReadCache());
                     long scenarios=parsed.getSppDomainMap().values().stream().flatMap(d -> d.getMapsOfClass().values().stream())
                         .filter(u -> u instanceof com.servpp.lang.models.SppScenario && u.isReal()).count();
                     project.put("scenarioCount",scenarios);
@@ -130,7 +133,10 @@ public final class BasicCompilerWorker {
             SourceSnapshot.remove(snapshot);if(Files.exists(assets))SourceSnapshot.remove(assets);
             if(operation.equals("generate") && !spring && !ts) {
                 String release = request.path("releaseVersion").asText();
-                new JavaProjectWriter().write(staging, basePackage, release, java.util.List.of());
+                // A table that names a shared read cache (caffeine or valkey) needs the optional adapter module on the project classpath.
+                var runtime=new java.util.ArrayList<JavaProjectWriter.RuntimeDependency>();
+                if(readCaches.contains("caffeine")||readCaches.contains("valkey"))runtime.add(new JavaProjectWriter.RuntimeDependency("com.servpp","appframe-cache",release));
+                new JavaProjectWriter().write(staging, basePackage, release, runtime);
                 var provenance=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(staging.resolve("spp-generation.json").toFile());
                 provenance.set("project",json.valueToTree(project));
                 provenance.put("edition","basic");provenance.put("sdkRelease",release);provenance.put("environment",environment);

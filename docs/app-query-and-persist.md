@@ -309,6 +309,8 @@ Scenario sweep(Wallet, Sink, Ask) { readWallet; readSink; all; transaction { dra
 
 replays the read, the calculation and the transfer when another sweep emptied the wallet first. A rejection that persists through the budget reaches the caller unchanged, with the attribute, value and bounds of the last attempt. Only the rejection raised by the transfer's own bound check is retried. A `require` or check that names the code `QUANTUM_BOUND_REJECTED` is an ordinary business rejection and makes one attempt. Earlier committed transactions stay committed. A direct serial sequence ends at its transaction. A separate nested commit, an unknown outcome, cleanup failures and other errors are outside this policy. Keep external side effects outside the retryable sequence.
 
+A duplicate key on an insert, `PERSISTENCE_ALREADY_EXISTS`, is retried the same way when it rolled back a step that qualifies (a read, then a versioned write or a quantum transfer). A business-key journal record that two requests insert at once makes the loser read again and plan again; its second attempt sees the row of the winner. A duplicate that is no race (the same key again and again) uses the budget and then reaches the caller as `PERSISTENCE_ALREADY_EXISTS`, unchanged.
+
 The default is three retries after the initial attempt. Set the domain APP budget to zero for one attempt. Exhaustion returns the technical code through the rejection path. For example, to allow one retry and expose HTTP 409, declare
 
 ```app
