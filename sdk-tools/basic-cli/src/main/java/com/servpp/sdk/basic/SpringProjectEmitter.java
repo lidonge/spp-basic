@@ -41,6 +41,7 @@ final class SpringProjectEmitter {
     final ResourceRoutes.Paths resourcePaths = new ResourceRoutes.Paths();
     private boolean sourceTransactions;
     private boolean customQueries;
+    private boolean transactionalSqlQueries;
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
@@ -121,6 +122,10 @@ final class SpringProjectEmitter {
 
     void useCustomQueries() {
         customQueries = true;
+    }
+
+    void useTransactionalSqlQueries() {
+        transactionalSqlQueries = true;
     }
 
     String sourceDoc(SppSourcePosition position, String fallback) throws IOException {
@@ -303,6 +308,9 @@ final class SpringProjectEmitter {
             if (invocationTrace) testHelper(basePackage, "InvocationTrace");
         }
         report.put("testCount", emitTests(tests, emitters));
+        // The row helper depends on the query calls emitted across all domains and test services.
+        if (domainUtilities.contains("SppTxRows")) helper(basePackage, "SppTxRows");
+        if (testDomainUtilities.contains("SppTxRows")) testHelper(basePackage, "SppTxRows");
         if (!skippedTests.isEmpty()) report.put("skippedTests", skippedTests);
         if (!requestPolicies.isEmpty()) {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -898,11 +906,10 @@ final class SpringProjectEmitter {
             domainUtility("SppTxRows", test);
         }
         if ("SppCollections".equals(name)) domainUtility("SppParticipants", test);
-        if (test) {
-            if (testDomainUtilities.add(name)) testHelper(basePackage, name);
-        } else if (domainUtilities.add(name)) {
-            helper(basePackage, name);
-        }
+        var utilities = test ? testDomainUtilities : domainUtilities;
+        if (!utilities.add(name) || "SppTxRows".equals(name)) return;
+        if (test) testHelper(basePackage, name);
+        else helper(basePackage, name);
     }
 
     void helper(String pkg, String name) throws IOException {
@@ -923,6 +930,14 @@ final class SpringProjectEmitter {
                         .map(model -> "        json.addMixIn(" + model + ".class, StorageIdentity.class);")
                         .collect(java.util.stream.Collectors.joining("\n"));
                 body = body.replace("        // SPP_STORAGE_MIXINS", registrations);
+            }
+            if ("SppTxRows".equals(name)) {
+                String start = "    // SPP_SQL_QUERY_FLUSH_BEGIN\n";
+                String end = "    // SPP_SQL_QUERY_FLUSH_END\n";
+                int from = body.indexOf(start);
+                int to = body.indexOf(end, from);
+                String flush = transactionalSqlQueries ? body.substring(from + start.length(), to) : "";
+                body = body.substring(0, from) + flush + body.substring(to + end.length());
             }
             return body;
         }

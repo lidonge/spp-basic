@@ -159,6 +159,27 @@ public final class SppTxRows {
         return entry == null || entry.update == null ? null : entry.deltas;
     }
 
+    // SPP_SQL_QUERY_FLUSH_BEGIN
+    /** APP MyBatis SQL reads the database directly and cannot overlay pending quantum movements. */
+    public static void flushBalancesBeforeQuery() {
+        var registry = (SppTxRows) TransactionSynchronizationManager.getResource(SppTxRows.class);
+        if (registry != null) registry.flushBalances();
+    }
+
+    private void flushBalances() {
+        for (var entry : rows.values()) {
+            if (entry.update == null) continue;
+            if (entry.update.applyAsInt(entry.deltas) != 1)
+                throw BusinessException.executionFailure("QUANTUM_GUARD_MISMATCH");
+            // The database now includes the deltas. Discard the old image but keep the row's lock.
+            entry.image = null;
+            entry.ordinaryValid = false;
+            entry.deltas = null;
+            entry.update = null;
+        }
+    }
+
+    // SPP_SQL_QUERY_FLUSH_END
     /** Check the proposed balance at the transfer, including earlier movements of this transaction. */
     public static boolean within(BigDecimal value, BigDecimal minimum, BigDecimal maximum) {
         return (minimum == null || value.compareTo(minimum) >= 0)

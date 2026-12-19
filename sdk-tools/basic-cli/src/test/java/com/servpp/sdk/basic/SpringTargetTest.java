@@ -15,6 +15,96 @@ import static org.junit.Assert.*;
 public class SpringTargetTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void appSqlReadsTheBalanceAtItsSourcePosition() throws Exception {
+        Path source = temporary.newFolder("ordered-query").toPath();
+        Files.copy(Path.of("src/test/resources/spring-mybatis/transfer/transfercase.phy"), source.resolve("transfercase.phy"));
+        Files.writeString(source.resolve("transfercase.spp"), """
+                domain transfercase;
+                Entity Stock { String code; quantum long free; quantum long held; }
+                Contract Snapshot { String code; long held; }
+                Contract Order { long quantity; }
+                quantum update reserve(Stock, Order) { stock.free -> stock.held : order.quantity; }
+                atomic query readStockSql(Snapshot);
+                Scenario reserveTwice(Stock, Order, Snapshot) {
+                    transaction {
+                        reserve bounds { stock.free: [0, null]; };
+                        readStockSql;
+                        reserve bounds { stock.free: [0, null]; };
+                    }
+                }
+                """);
+        Files.writeString(source.resolve("transfercase.app"), """
+                domain transfercase;
+                application transferApp {
+                    environment develop { deploy transfercase; transactions { mode: LOCAL; resource: localDatabase; } }
+                }
+                tables entities { table STOCK(Stock) { primarykey(Stock.code); } }
+                scope { local { query snapshot using mybatis "stock.xml#balance" readStockSql; } }
+                web { expose reserveTwice; }
+                """);
+        Files.writeString(source.resolve("stock.xml"), """
+                <?xml version="1.0" encoding="UTF-8" ?>
+                <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+                <mapper namespace="fixture.Stock">
+                    <select id="balance" resultType="result">
+                        SELECT CODE, HELD FROM STOCK WHERE CODE = #{snapshot.code}
+                    </select>
+                </mapper>
+                """);
+        Path output = temporary.getRoot().toPath().resolve("ordered-query-project");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        Path code = output.resolve("src/main/java/example/client/transfercase/ReserveTwiceService.java");
+        assertTrue(Files.readString(code).contains("SppTxRows.flushBalancesBeforeQuery();"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            Path test = output.resolve("src/test/java/example/client/BalanceOrderTest.java");
+            Files.createDirectories(test.getParent());
+            Files.writeString(test, """
+                    package example.client;
+
+                    import example.client.transfercase.Order;
+                    import example.client.transfercase.ReserveTwiceService;
+                    import example.client.transfercase.Snapshot;
+                    import example.client.transfercase.Stock;
+                    import org.junit.jupiter.api.Test;
+                    import org.springframework.beans.factory.annotation.Autowired;
+                    import org.springframework.boot.test.context.SpringBootTest;
+                    import org.springframework.jdbc.core.JdbcTemplate;
+                    import static org.junit.jupiter.api.Assertions.*;
+
+                    @SpringBootTest
+                    class BalanceOrderTest {
+                        @Autowired ReserveTwiceService reservations;
+                        @Autowired JdbcTemplate db;
+
+                        @Test void queryReadsTheFirstTransferAndLaterRejectionRollsBackTheFlush() {
+                            db.update("INSERT INTO STOCK (CODE, FREE, HELD) VALUES ('A', 20, 0)");
+                            var stock = new Stock();
+                            stock.setCode("A");
+                            var order = new Order();
+                            order.setQuantity(5L);
+                            var snapshot = new Snapshot();
+                            snapshot.setCode("A");
+                            reservations.reserveTwice(stock, order, snapshot);
+                            assertEquals(5L, snapshot.getHeld());
+                            assertEquals(10L, held());
+
+                            order.setQuantity(6L);
+                            var rejected = assertThrows(BusinessException.class,
+                                    () -> reservations.reserveTwice(stock, order, snapshot));
+                            assertTrue(rejected.isBoundRejection());
+                            assertEquals(10L, held());
+                        }
+
+                        private long held() {
+                            return db.queryForObject("SELECT HELD FROM STOCK WHERE CODE = 'A'", Long.class);
+                        }
+                    }
+                    """);
+            verify(output);
+        }
+    }
+
     @Test public void localBindingVersionAndConditionalLoopCanShareAnApplication() throws Exception {
         Path source = temporary.newFolder("vault").toPath();
         Files.copy(Path.of("src/test/resources/spring-mybatis/transfer/transfercase.phy"), source.resolve("vault.phy"));

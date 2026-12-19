@@ -35,8 +35,11 @@ transaction state. Successful calls expose the updated balances immediately.
 
 `SppTxRows` groups signed deltas by physical table, primary key and column.
 Generated row reads overlay those changes on a copy of the database image.
-Refreshing ordinary facts preserves pending movements. In Spring's
-`beforeCommit`, the mapper issues one parameterized `UPDATE` per affected
+Refreshing ordinary facts preserves pending movements. An explicit APP MyBatis
+query inside the transaction flushes pending balances before running its SQL,
+so it observes earlier transfers at the query's position in the source. The
+transaction retains the row locks. Spring's `beforeCommit` flushes any
+remaining movements. Each flush issues one parameterized `UPDATE` per affected
 row, combining the changed quantum columns in one `SET` clause. Each update
 must affect exactly one row. The transfer journal then flushes in the same
 transaction, preserving individual transfers and their order. Rollback

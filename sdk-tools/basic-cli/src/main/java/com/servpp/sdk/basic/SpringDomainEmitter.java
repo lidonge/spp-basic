@@ -2041,7 +2041,7 @@ final class SpringDomainEmitter {
         } else if (needsExplicitPersistence(callee)) {
             emitExplicitPersistence(atomicCall, scenario, call, writable);
         } else if (boundQueries.containsKey(callee)) {
-            emitBoundQueryCall(atomicCall, scenario, call);
+            emitBoundQueryCall(atomicCall, scenario, call, transaction);
         } else if (isRepositoryQuery(callee)) {
             emitRepositoryQueryCall(atomicCall, call, writable, scenario);
         } else {
@@ -2681,11 +2681,12 @@ final class SpringDomainEmitter {
         project.javaFile(pkg, "AppQueryConfiguration", java.toString());
     }
 
-    private void emitBoundQueryCall(StringBuilder java, SppScenario scenario, SppServiceCall call)
+    private void emitBoundQueryCall(StringBuilder java, SppScenario scenario, SppServiceCall call, boolean transaction)
             throws CompilationException {
         var service = call.getCallee();
         if (!call.getSharedPlayerBindings().isEmpty())
             throw unsupported("projected APP MyBatis query arguments on " + service.getFuncName());
+        if (transaction) project.useTransactionalSqlQueries();
         var formals = service.getServiceBody().getSppLocalVarList();
         var actuals = call.getSppParameterList();
         for (var query : boundQueries.get(service)) {
@@ -2704,6 +2705,7 @@ final class SpringDomainEmitter {
             for (int index = 0; index < actuals.size(); index++)
                 line(body, 3, "$parameters.put(" + quote(formals.get(index).getParticipantWireName()) + ", "
                         + participantArgument(scenario, actuals.get(index).getName()) + ");");
+            if (transaction) line(body, 3, project.basePackage() + ".SppTxRows.flushBalancesBeforeQuery();");
             line(body, 3, "var $rows = $querySession.<" + identifier(query.target().getType().getName())
                     + ">selectList(" + quote(query.namespace() + ".select") + ", $parameters);");
             if (query.target().isParticipantCollection()) {
