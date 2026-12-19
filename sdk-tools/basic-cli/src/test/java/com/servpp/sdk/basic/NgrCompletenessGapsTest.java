@@ -271,6 +271,9 @@ public class NgrCompletenessGapsTest {
     /** Both targets emit it (the Spring project's generated tests pass with -Dspp.spring.verifyGeneratedProjects=true). */
     @Test public void crossDomainBoundReadOnSpringAndTypeScript() throws Exception {
         assertEquals("ok", build("cross-read", "spring-mybatis"));
+        String code = springSources("cross-read");
+        assertTrue(code.contains("providerArgument0.setSize(argument0.getSize())"));
+        assertTrue(code.contains("argument0.setSize(providerArgument0.getSize())"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects"))
             verify(temporary.getRoot().toPath().resolve("cross-read-spring-mybatis"));
         assertEquals("ok", build("cross-read", "ts-nest"));

@@ -2521,7 +2521,7 @@ final class SpringDomainEmitter {
                         + quote("QUANTUM_COLLECTION_REQUIRED") + ");");
                 line(java, 3, "var " + view + " = new java.util.ArrayList<" + providerType + ">();");
                 line(java, 3, "for (var $member : " + argument + ") {");
-                emitProviderView(java, 4, "$member", "$projected", providerType, source, destination, facts);
+                emitProviderView(java, 4, "$member", "$projected", providerType, source, destination, facts, ownerPackage);
                 line(java, 4, view + ".add($projected);");
                 line(java, 3, "}");
                 var merge = new StringBuilder();
@@ -2529,7 +2529,7 @@ final class SpringDomainEmitter {
                     line(merge, 3, "for (int $index = 0; $index < " + view + ".size(); $index++) {");
                     String original = argument + ".get($index)";
                     String projected = view + ".get($index)";
-                    emitProviderCopy(merge, 4, projected, original, destination, source, outputs);
+                    emitProviderCopy(merge, 4, projected, original, destination, source, outputs, pkg);
                     if (kind == query) emitConfirmation(merge, 4, projected, original);
                     line(merge, 3, "}");
                 } else {
@@ -2540,7 +2540,7 @@ final class SpringDomainEmitter {
                     line(merge, 3, "SppParticipants.mergeProviderCollection(" + argument + ", " + view
                             + ", java.util.List.of(" + paths + "), " + existing + ", " + identifier(source.getName())
                             + "::new, ($returned, $original) -> {");
-                    emitProviderCopy(merge, 4, "$returned", "$original", destination, source, outputs);
+                    emitProviderCopy(merge, 4, "$returned", "$original", destination, source, outputs, pkg);
                     if (kind == query) {
                         emitConfirmation(merge, 4, "$returned", "$original");
                         // Subsequent provider updates must use the revision read for this collection member.
@@ -2552,10 +2552,10 @@ final class SpringDomainEmitter {
                 if (kind == query) emitConfirmation(merge, 3, view, argument);
                 copies.add(merge.toString());
             } else {
-                emitProviderView(java, 3, argument, view, providerType, source, destination, facts);
+                emitProviderView(java, 3, argument, view, providerType, source, destination, facts, ownerPackage);
                 if (kind != check && !outputs.isEmpty()) {
                     var merge = new StringBuilder();
-                    emitProviderCopy(merge, 3, view, argument, destination, source, outputs);
+                    emitProviderCopy(merge, 3, view, argument, destination, source, outputs, pkg);
                     if (kind == query) emitConfirmation(merge, 3, view, argument);
                     copies.add(merge.toString());
                 }
@@ -2586,10 +2586,11 @@ final class SpringDomainEmitter {
     }
 
     private void emitProviderView(StringBuilder java, int depth, String participant, String view,
-                                  String providerType, SppClass source, SppClass destination, List<String> facts) {
+                                  String providerType, SppClass source, SppClass destination, List<String> facts,
+                                  String ownerPackage) throws CompilationException {
         line(java, depth, "var " + view + " = $work.view(" + participant
                 + ", " + providerType + ".class, " + providerType + "::new);");
-        emitProviderCopy(java, depth, participant, view, source, destination, facts);
+        emitProviderCopy(java, depth, participant, view, source, destination, facts, ownerPackage);
         emitConfirmation(java, depth, participant, view);
     }
 
@@ -2619,18 +2620,25 @@ final class SpringDomainEmitter {
     }
 
     private void emitProviderCopy(StringBuilder java, int depth, String source, String destination,
-                                  SppClass from, SppClass to, List<String> facts) {
-        var structured = facts.stream().filter(fact -> from.getField(fact).getType().getType() != null
-                || from.getField(fact).getArrayDimension() != 0).toList();
-        String ignored = Stream.concat(Stream.of("sppRevision"),
-                from.getSppFieldList().stream().map(SppField::getName)
-                        .filter(field -> !facts.contains(field) || structured.contains(field)))
-                .map(SpringDomainEmitter::quote).collect(Collectors.joining(", "));
-        line(java, depth, "org.springframework.beans.BeanUtils.copyProperties(" + source + ", " + destination
-                + ", " + ignored + ");");
-        for (var fact : structured) {
+                                  SppClass from, SppClass to, List<String> facts, String targetPackage)
+            throws CompilationException {
+        // compatibleProviderFact already checked the scalar Java types. Copy only the
+        // selected facts, then convert structured values with the provider's JSON binding.
+        for (var fact : facts) {
+            var field = from.getField(fact);
+            if (field.getArrayDimension() == 0 && field.getType().getType() == null)
+                line(java, depth, destination + ".set" + upper(fact) + "(" + getter(source, fact) + ");");
+        }
+        for (var fact : facts) {
+            var field = to.getField(fact);
+            if (field.getArrayDimension() == 0 && field.getType() instanceof SppEnum) {
+                String type = targetPackage + "." + identifier(field.getType().getName());
+                line(java, depth, destination + ".set" + upper(fact) + "($providerJson.convertValue("
+                        + getter(source, fact) + ", " + type + ".class));");
+            } else if (field.getArrayDimension() != 0 || field.getType().getType() != null) {
                 line(java, depth, "SppParticipants.copyBoundFact($providerJson, " + source + ", " + destination
-                    + ", " + quote(to.getField(fact).getName()) + ");");
+                        + ", " + quote(fact) + ");");
+            }
         }
     }
 
