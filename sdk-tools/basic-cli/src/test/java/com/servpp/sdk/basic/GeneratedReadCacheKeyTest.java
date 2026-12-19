@@ -150,12 +150,13 @@ public class GeneratedReadCacheKeyTest {
         }
     }
 
-    @Test public void nativeDoesNotBindACacheForAQuantumTable() throws Exception {
+    private Path quantumSource(String wallet, String sink) throws Exception {
         var fixtures = Path.of("src/test/resources/bounded-draw");
         var source = temporary.newFolder().toPath();
         Files.copy(fixtures.resolve("purse.spp"), source.resolve("purse.spp"));
         Files.writeString(source.resolve("purse.app"), Files.readString(fixtures.resolve("purse.app"))
-                .replace("table WALLET(Wallet) {", "table WALLET(Wallet) { readCache: caffeine;"));
+                .replace("table WALLET(Wallet) {", "table WALLET(Wallet) { " + wallet)
+                .replace("table SINK(Sink) {", "table SINK(Sink) { " + sink));
         Files.writeString(source.resolve("purse.phy"), """
                 domain purse;
                 phy { environment testing {
@@ -167,10 +168,34 @@ public class GeneratedReadCacheKeyTest {
                         config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore"; config journalTable = "journal"; config valueTable = "vals"; }
                 } }
                 """);
+        return source;
+    }
+
+    @Test public void nativeBindsEachCacheModeForAQuantumTable() throws Exception {
+        for (var mode : List.of("invocation", "caffeine", "valkey")) {
+            var source = quantumSource("readCache: " + mode + ";", "");
+            var output = temporary.newFolder().toPath().resolve("out");
+            Main.run(new String[]{"generate", "--source", source.toString(), "--environment", "testing",
+                    "--output", output.toString()});
+            String wallet = generatedFile(output, "WalletTable.java");
+            assertTrue(wallet, mode.equals("invocation") ? wallet.contains("readCached() { return true; }")
+                    : wallet.contains("sharedReadCache() { return \"" + mode + "\"; }"));
+        }
+    }
+
+    @Test public void springCachesOrdinaryImagesOfQuantumRows() throws Exception {
+        var source = quantumSource("readCache: invocation;", "readCache: caffeine;");
         var output = temporary.newFolder().toPath().resolve("out");
-        Main.run(new String[]{"generate", "--source", source.toString(), "--environment", "testing",
-                "--output", output.toString()});
-        assertFalse(generatedFile(output, "WalletTable.java").contains("sharedReadCache()"));
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        assertTrue(generatedFile(output, "WalletMapper.java").contains("SppInvocationReadCache.read("));
+        assertTrue(generatedFile(output, "SinkMapper.java").contains("SppQuantumReadCache.read("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            var test = output.resolve("src/test/java/com/servpp/generated/purse/QuantumReadCacheSpringTest.java");
+            Files.createDirectories(test.getParent());
+            Files.copy(Path.of("src/test/resources/spring-mybatis/QuantumReadCacheSpringTest.java"), test);
+            SpringTargetTest.verify(output);
+        }
     }
 
     private static String generatedFile(Path output, String suffix) throws Exception {

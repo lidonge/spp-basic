@@ -46,6 +46,7 @@ final class SpringProjectEmitter {
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
     private boolean readCache;
+    private boolean invocationReadCache;
     boolean proceeding;
     boolean orderKeys;
     private boolean providerFakes;
@@ -291,6 +292,7 @@ final class SpringProjectEmitter {
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
         if (invocationTrace) helper(basePackage, "InvocationTrace");
         if (readCache) helper(basePackage, "SppReadCache");
+        if (invocationReadCache) helper(basePackage, "SppInvocationReadCache");
         if (!messageBundles.isEmpty()) helper(basePackage, "LocalizedReplies");
         emitMessages();
         report.put("domainCount", emitters.size());
@@ -683,6 +685,14 @@ final class SpringProjectEmitter {
         readCache = true;
     }
 
+    void useInvocationReadCache() {
+        invocationReadCache = true;
+    }
+
+    boolean usesInvocationReadCache() {
+        return invocationReadCache;
+    }
+
     boolean usesReadCache() {
         return readCache;
     }
@@ -926,6 +936,9 @@ final class SpringProjectEmitter {
         try (var template = SpringProjectEmitter.class.getResourceAsStream("/spring-mybatis/" + name + ".java")) {
             if (template == null) throw new IOException("Missing Spring target template " + name);
             String body = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            if ("SppReadCache".equals(name) && domainUtilities.contains("SppQuantumReadCache"))
+                body = body.replace("A table that holds quantum facts is never cached.",
+                        "Quantum-owning rows store only ordinary columns here.");
             if ("JsonColumnHandler".equals(name)) {
                 String registrations = storageIdentities.stream()
                         .map(model -> "        json.addMixIn(" + model + ".class, StorageIdentity.class);")

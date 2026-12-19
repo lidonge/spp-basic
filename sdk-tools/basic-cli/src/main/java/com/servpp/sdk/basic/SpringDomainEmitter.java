@@ -1079,17 +1079,22 @@ final class SpringDomainEmitter {
         if (mergeUpdates && (inline != null || relationships != null || result.ordinary().stream()
                 .anyMatch(column -> column.property().contains(".") || snapshotColumn(column))))
             throw unsupported("@updateMerge requires scalar ordinary columns on " + table.getName());
-        if (table.getReadCache() != null && !"invocation".equals(table.getReadCache())) {
-            if (!"caffeine".equals(table.getReadCache()) || "agreed".equals(table.getCacheConsistency()))
+        if (table.getReadCache() != null) {
+            boolean invocation = "invocation".equals(table.getReadCache());
+            if (!invocation && (!"caffeine".equals(table.getReadCache()) || "agreed".equals(table.getCacheConsistency())))
                 throw unsupported("readCache: " + table.getReadCache() + ("agreed".equals(table.getCacheConsistency())
                         ? " with consistency: agreed" : "") + " on " + table.getName()
                         + " (the Spring target serves readCache: caffeine only)");
-            // A-213: quantum positions are never cached; rows with participant-valued or stored-array columns are
-            // mutable beyond a shallow copy, rows with role links or an inline performer need more than the row.
-            if (!result.hasQuantum() && result.hasRevision() && relationships == null && inline == null
+            // Participant-valued columns need more than a shallow copy; role links need more than the row.
+            if ((result.hasRevision() || result.hasQuantum()) && relationships == null && inline == null
                     && result.keys().stream().noneMatch(key -> key.property().contains("."))
-                    && columns.stream().noneMatch(column -> snapshotColumn(column) || column.field().isParticipantCollection()))
-                readCached.add(result);
+                    && columns.stream().noneMatch(column -> snapshotColumn(column) || column.field().isParticipantCollection())) {
+                if (!invocation) readCached.add(result);
+                else if (result.hasQuantum()) {
+                    invocationCached.add(result);
+                    project.useInvocationReadCache();
+                }
+            }
         }
         if (result.hasRevision() && (result.column("sppRevision") != null
                 || columns.stream().anyMatch(column -> REVISION_COLUMN.equals(column.name()))))
@@ -1334,8 +1339,9 @@ final class SpringDomainEmitter {
         line(xml, 1, "</resultMap>");
         if (table.relationships() != null) emitRelationshipWrites(mapper, xml, table);
         String selectByKey = "SELECT" + sqlList(selected, "    ") + "\nFROM " + table.name() + "\nWHERE " + where;
-        sql(xml, "select", "findById", " resultMap=\"row\"", selectByKey);
+        sql(xml, "select", "findById", " resultMap=\"row\"" + (cachedQuantum(table) ? FRESH_SELECT : ""), selectByKey);
         sql(xml, "select", "findForUpdate", " resultMap=\"row\"", selectByKey + "\nFOR UPDATE");
+        if (cachedQuantum(table)) emitQuantumCacheRead(mapper, xml, table);
         sql(xml, "insert", "insert", "", "INSERT INTO " + table.name()
                 + "\n    " + sqlTuple(names) + "\nVALUES\n    " + sqlTuple(parameters));
         sql(xml, "delete", "delete", "", "DELETE FROM " + table.name() + "\nWHERE " + where);
@@ -1448,11 +1454,8 @@ final class SpringDomainEmitter {
     }
 
     /** Project pending movements onto a copy. The registry and MyBatis must retain the unadjusted database image. */
-    private void emitBalanceView(StringBuilder mapper, Table table, String model, String params, String args, String key) {
+    private void emitBalanceView(StringBuilder mapper, Table table, String model) {
         String rows = project.basePackage() + ".SppTxRows";
-        line(mapper, 1, "default " + model + " sppRead(" + params + ") {");
-        line(mapper, 2, "return sppView(findById(" + args + "), " + key + ");");
-        line(mapper, 1, "}");
         line(mapper, 1, "default " + model + " sppView(" + model + " image, java.util.List<Object> key) {");
         line(mapper, 2, "if (image == null) return null;");
         line(mapper, 2, "var changes = " + rows + ".pending(" + quote(table.name()) + ", key);");
@@ -1506,7 +1509,12 @@ final class SpringDomainEmitter {
                 line(mapper, 2, "return " + rows + ".move(" + name + ", " + key + ", column, delta, "
                         + "changes -> " + write + ");");
                 line(mapper, 1, "}");
-                emitBalanceView(mapper, table, model, params, args, key);
+                if (!rowCached(table)) {
+                    line(mapper, 1, "default " + model + " sppRead(" + params + ") {");
+                    line(mapper, 2, "return sppView(findById(" + args + "), " + key + ");");
+                    line(mapper, 1, "}");
+                }
+                emitBalanceView(mapper, table, model);
             } else {
                 line(mapper, 1, "default int sppMoved(int count, " + params + ", String column, java.math.BigDecimal delta) {");
                 line(mapper, 2, "return " + rows + ".moved(count, " + name + ", " + key + ", column, delta);");
@@ -1527,19 +1535,22 @@ final class SpringDomainEmitter {
             line(mapper, 2, "return rows;");
             line(mapper, 1, "}");
         }
-        boolean cached = readCached.contains(table);
+        boolean cached = rowCached(table);
         if (cached) {
-            project.useReadCache();
+            String read = cacheHelper(table) + ".read(" + name + ", " + key + ", () -> findById(" + args + "), ";
+            if (table.hasQuantum()) read += "this::sppCopyOrdinary, row -> sppRefreshQuantum(java.util.List.of(row))"
+                    + ".stream().findFirst().orElse(null))";
+            else read += "this::sppCopy)";
+            if (mergeQuantum(table)) read = "sppView(" + read + ", " + key + ")";
             line(mapper, 1, "default " + model + " sppRead(" + params + ") {");
-            line(mapper, 2, "return " + project.basePackage() + ".SppReadCache.read(" + name + ", " + key + ", () -> findById("
-                    + args + "), this::sppCopy);");
+            line(mapper, 2, "return " + read + ";");
             line(mapper, 1, "}");
         }
         for (var event : List.of("written", "inserted", "deleted")) {
             line(mapper, 1, "default void spp" + upper(event) + "(" + params + ") {");
             if (!table.mergeUpdates() || !event.equals("written"))
                 line(mapper, 2, rows + "." + event + "(" + name + ", " + key + ");");
-            if (cached) line(mapper, 2, project.basePackage() + ".SppReadCache.written(" + name + ");");
+            if (cached) line(mapper, 2, cacheHelper(table) + ".written(" + name + ");");
             line(mapper, 1, "}");
         }
         line(mapper, 1, "default " + model + " sppCopy(" + model + " image) {");
@@ -1590,6 +1601,61 @@ final class SpringDomainEmitter {
     private final Set<String> emittedJsonHandlers = new HashSet<>();
     /** Tables whose rows read by primary key without a lock are served from the shared read cache (readCache: caffeine). */
     private final Set<Table> readCached = new HashSet<>();
+    private final Set<Table> invocationCached = new HashSet<>();
+    private static final String FRESH_SELECT = " flushCache=\"true\" useCache=\"false\"";
+
+    private boolean rowCached(Table table) {
+        return readCached.contains(table) || invocationCached.contains(table);
+    }
+
+    private boolean cachedQuantum(Table table) {
+        return table.hasQuantum() && rowCached(table);
+    }
+
+    private String cacheHelper(Table table) {
+        String helper;
+        if (invocationCached.contains(table)) helper = "SppInvocationReadCache";
+        else {
+            project.useReadCache();
+            helper = table.hasQuantum() ? "SppQuantumReadCache" : "SppReadCache";
+        }
+        return project.basePackage() + "." + helper;
+    }
+
+    private void emitQuantumCacheRead(StringBuilder mapper, StringBuilder xml, Table table) throws IOException {
+        if (readCached.contains(table)) project.domainUtility("SppQuantumReadCache", false);
+        String model = table.model().getName();
+        var quantum = table.columns().stream().filter(column -> column.field().isQuantum()).toList();
+        line(mapper, 1, "default " + model + " sppCopyOrdinary(" + model + " image) {");
+        line(mapper, 2, "var copy = new " + model + "();");
+        line(mapper, 2, "org.springframework.beans.BeanUtils.copyProperties(image, copy, "
+                + quantum.stream().map(column -> quote(column.property())).collect(Collectors.joining(", ")) + ");");
+        line(mapper, 2, "return copy;");
+        line(mapper, 1, "}");
+        line(mapper, 1, "java.util.List<" + model + "> sppReadQuantum(@Param(\"rows\") java.util.List<" + model + "> rows);");
+        line(mapper, 1, "default java.util.List<" + model + "> sppRefreshQuantum(java.util.List<" + model + "> rows) {");
+        line(mapper, 2, "if (rows.isEmpty()) return rows;");
+        String key = table.keys().stream().map(column -> "(Object) " + getter("row", column)).collect(Collectors.joining(", "));
+        line(mapper, 2, "var current = new java.util.HashMap<java.util.List<Object>, " + model + ">();");
+        line(mapper, 2, "for (var row : sppReadQuantum(rows)) current.put(java.util.Arrays.asList(" + key + "), row);");
+        line(mapper, 2, "var refreshed = new java.util.ArrayList<" + model + ">(rows.size());");
+        line(mapper, 2, "for (var row : rows) {");
+        line(mapper, 3, "var balances = current.get(java.util.Arrays.asList(" + key + "));");
+        line(mapper, 3, "if (balances == null) continue;");
+        for (var column : quantum)
+            line(mapper, 3, "row.set" + upper(column.property()) + "(" + getter("balances", column) + ");");
+        line(mapper, 3, "refreshed.add(row);");
+        line(mapper, 2, "}");
+        line(mapper, 2, "return refreshed;");
+        line(mapper, 1, "}");
+        var selected = Stream.concat(table.keys().stream(), quantum.stream()).map(Column::name).toList();
+        var conditions = table.keys().stream().map(column -> column.name() + " = " + parameter(column, "row." + column.property())).toList();
+        // The normal result mapping also runs the deployed ledger interceptor (for example QService).
+        sql(xml, "select", "sppReadQuantum", " resultMap=\"row\"" + FRESH_SELECT,
+                "SELECT" + sqlList(selected, "    ") + "\nFROM " + table.name() + "\nWHERE "
+                        + "<foreach collection=\"rows\" item=\"row\" separator=\" OR \">("
+                        + String.join(" AND ", conditions) + ")</foreach>");
+    }
 
     private void emitJsonHandler(String model, String name, boolean collection) throws IOException {
         if (!emittedJsonHandlers.add(name)) return;
@@ -1700,6 +1766,8 @@ final class SpringDomainEmitter {
         }
         line(java, 1, (traced ? "private " + request + " execute" + upper(name) : "public " + request + " " + name) + "("
                 + String.join(", ", workingSignature) + ") {");
+        if (project.usesInvocationReadCache())
+            line(java, 2, "try (var $readScope = " + project.basePackage() + ".SppInvocationReadCache.open()) {");
         for (var participant : participants) {
             if (isScenarioParticipant(participant)) {
                 String argument = variable(participant.getName());
@@ -1764,6 +1832,7 @@ final class SpringDomainEmitter {
             line(java, 3, "throw rejected;");
             line(java, 2, "}");
         }
+        if (project.usesInvocationReadCache()) line(java, 2, "}");
         line(java, 1, "}");
     }
 
@@ -2787,10 +2856,25 @@ final class SpringDomainEmitter {
     /** {@code constant} is the Java value of a named business constant the column is compared with (no argument is read), else null. */
     private record QueryInput(int argument, String property, Table owner, Column column, ForeignKey association, PathPredicate joined,
                               RepositoryHydrationRule.Op operation, boolean tuple, String constant) { }
-    /** A query on a readCache: caffeine table that reads that table only and takes no lock: its result is served from the cache. */
+    /** A row-cache entry may depend only on ordinary columns of this table. */
     private boolean cachedQuery(RepositoryQuery query) {
-        return readCached.contains(query.table())
-                && query.inputs().stream().allMatch(input -> input.association() == null && input.joined() == null);
+        var table = query.table();
+        if (!rowCached(table) || query.inputs().stream().anyMatch(input ->
+                input.association() != null || input.joined() != null || input.column().field().isQuantum())) return false;
+        return !invocationCached.contains(table) || query.inputs().size() == table.keys().size()
+                && query.inputs().stream().allMatch(input -> input.operation() == RepositoryHydrationRule.Op.EQ)
+                && table.keys().containsAll(query.inputs().stream().map(QueryInput::column).toList());
+    }
+
+    private String repositorySelect(RepositoryQuery query, List<String> args, String lock) {
+        String mapper = query.table().variable();
+        String select = mapper + ".sppHeld(" + lock + ", " + mapper + "." + query.method()
+                + "(" + String.join(", ", args) + "))";
+        if (!cachedQuery(query)) return select;
+        String cached = mapper + "." + query.method() + "Cached("
+                + String.join(", ", args.subList(0, args.size() - 1)) + ")";
+        if (lock.equals("false")) return cached;
+        return cachedQuantum(query.table()) && lock.equals("$writable") ? "(" + lock + " ? " + select + " : " + cached + ")" : select;
     }
 
     private record RepositoryQuery(Table table, String method, int result, String resultMember, boolean collection,
@@ -2866,10 +2950,7 @@ final class SpringDomainEmitter {
             args.add(argument);
         }
         args.add(lock);
-        String select = cachedQuery(query) && lock.equals("false")
-                ? query.table().variable() + "." + query.method() + "Cached(" + String.join(", ", args.subList(0, args.size() - 1)) + ")"
-                : query.table().variable() + ".sppHeld(" + lock + ", " + query.table().variable() + "." + query.method()
-                        + "(" + String.join(", ", args) + "))";
+        String select = repositorySelect(query, args, lock);
         line(java, 4, "var $rows = " + String.join(" || ", missing) + " ? java.util.List.<" + type + ">of() : " + select + ";");
         rejectPersistenceIf(java, 4, "$rows.size() > 1", "REPOSITORY_SCALAR_QUERY_AMBIGUOUS");
         line(java, 4, "if ($rows.isEmpty()) $work.forgetIdentity($item);");
@@ -2946,10 +3027,7 @@ final class SpringDomainEmitter {
             String resultOwner = participantArgument(owner, resultPath.substring(0, resultPath.lastIndexOf('.')));
             rejectPersistenceIf(java, 3, resultOwner + " == null", "QUERY_PARTICIPANT_OWNER_REQUIRED");
         }
-        String select = cachedQuery(query) && lock.equals("false")
-                ? query.table().variable() + "." + query.method() + "Cached(" + String.join(", ", args.subList(0, args.size() - 1)) + ")"
-                : query.table().variable() + ".sppHeld(" + lock + ", " + query.table().variable() + "." + query.method()
-                        + "(" + String.join(", ", args) + "))";
+        String select = repositorySelect(query, args, lock);
         String row = "$row" + queryOrdinal++;
         line(java, 3, "var $rows = " + select + ";");
         String hydratedRows = projectQueryRows(java, query, nested ? null : adapter);
@@ -3195,23 +3273,28 @@ final class SpringDomainEmitter {
         line(mapper, 1, "java.util.List<" + query.table().model().getName() + "> " + query.method()
                 + "(" + String.join(", ", arguments) + ");");
         if (cachedQuery(query)) {
-            project.useReadCache();
             var declared = arguments.subList(0, arguments.size() - 1).stream()
                     .map(argument -> argument.replaceFirst("^@Param\\(\"[^\"]*\"\\) ", "")).toList();
             var values = IntStream.range(0, declared.size()).mapToObj(index -> "value" + index).toList();
             String model = query.table().model().getName();
             line(mapper, 1, "default java.util.List<" + model + "> " + query.method() + "Cached(" + String.join(", ", declared) + ") {");
-            line(mapper, 2, "return " + project.basePackage() + ".SppReadCache.readList(" + quote(query.table().name()) + ", "
+            String read = cacheHelper(query.table()) + ".readList(" + quote(query.table().name()) + ", "
                     + project.basePackage() + ".SppTxRows.key(" + Stream.concat(Stream.of(quote(query.method())), values.stream())
                             .collect(Collectors.joining(", ")) + "), () -> " + query.method() + "("
-                    + String.join(", ", values) + (values.isEmpty() ? "" : ", ") + "false), this::sppCopy);");
+                    + String.join(", ", values) + (values.isEmpty() ? "" : ", ") + "false), ";
+            if (query.table().hasQuantum()) {
+                read += "this::sppCopyOrdinary, this::sppRefreshQuantum)";
+                if (mergeQuantum(query.table())) read = "sppHeld(false, " + read + ")";
+            } else read += "this::sppCopy)";
+            line(mapper, 2, "return " + read + ";");
             line(mapper, 1, "}");
         }
         String where = predicates.isEmpty() ? "" : "\nWHERE " + String.join("\n  AND ", predicates);
         query.table().keys().forEach(key -> ordering.putIfAbsent(key, "r." + key.name()));
         String order = String.join(", ", ordering.values());
         String limit = query.rule().limit() > 0 ? "\nFETCH FIRST " + query.rule().limit() + " ROWS ONLY" : "";
-        sql(xml, "select", query.method(), " resultMap=\"row\"", "SELECT r.*\nFROM " + query.table().name() + " r"
+        String fresh = cachedQuantum(query.table()) ? FRESH_SELECT : "";
+        sql(xml, "select", query.method(), " resultMap=\"row\"" + fresh, "SELECT r.*\nFROM " + query.table().name() + " r"
                 + String.join("", joins.values()) + where + "\nORDER BY " + order + limit
                 + "\n<if test=\"lockRows\">FOR UPDATE</if>");
     }
@@ -4052,7 +4135,7 @@ final class SpringDomainEmitter {
         String key = String.join(", ", keys);
         if (service.getServiceType() == query) {
             line(java, 2, "var $row = " + writable + " ? " + mapper + ".sppFresh(" + key
-                    + ") : " + mapper + (player.owner().readCached.contains(table) || mergeQuantum(table) ? ".sppRead(" : ".findById(") + key + ");");
+                    + ") : " + mapper + (player.owner().rowCached(table) || mergeQuantum(table) ? ".sppRead(" : ".findById(") + key + ");");
             if (hasProviderFakes() && player.owner().domain != domain) {
                 String target = play.providerDomain() + ".find" + play.providerType();
                 line(java, 2, "var $override = $providerOverrides.getIfAvailable();");
@@ -4140,7 +4223,7 @@ final class SpringDomainEmitter {
                             Map<String, String> mappedFields) {
         String row = "$row" + queryOrdinal++;
         line(java, 2, "var " + row + " = " + writable + " ? " + table.variable() + ".sppFresh(" + key
-                + ") : " + table.variable() + (readCached.contains(table) || mergeQuantum(table) ? ".sppRead(" : ".findById(") + key + ");");
+                + ") : " + table.variable() + (rowCached(table) || mergeQuantum(table) ? ".sppRead(" : ".findById(") + key + ");");
         line(java, 2, "if (" + row + " != null) {");
         if (mappedFields == null) {
             line(java, 3, "SppParticipants.hydrateCopy(" + argument + ", " + row + ");");
