@@ -656,19 +656,12 @@ final class SpringDomainEmitter {
         for (var entry : types.entrySet()) {
             var field = entry.getKey();
             String property = javaName(field.getName());
-            String initial = field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName())
-                    ? " = false" : "";
+            String initial = fieldDefault(field, entry.getValue());
             if (field.defaultsToZero()) {
-                initial = " = " + switch (entry.getValue()) {
-                    case "Integer" -> "0";
-                    case "Long" -> "0L";
-                    case "BigDecimal" -> "BigDecimal.ZERO";
-                    default -> throw unsupported("numeric default for " + entry.getValue());
-                };
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
             line(java, 1, schema(field, !field.isNullableNumeric() && !field.isSystemResult()));
-            line(java, 1, "private " + entry.getValue() + " " + property + initial + ";");
+            line(java, 1, "private " + entry.getValue() + " " + property + (initial == null ? "" : " = " + initial) + ";");
         }
         var table = tables.get(model.getName());
         if (table != null && table.relationships() != null) {
@@ -807,13 +800,23 @@ final class SpringDomainEmitter {
                             return fromStoredCode(result.getString(column));
                         }
 
-                        private %1$s fromStoredCode(String code) {
+                        public static %1$s fromStoredCode(String code) {
                             return %2$sdecode(code);
                         }
                     }
                 }
                 """.formatted(name, missing == null ? "code == null ? null : " : ""));
         project.javaFile(pkg, name, java.toString());
+    }
+
+    private static String fieldDefault(SppField field, String type) throws CompilationException {
+        if (field.defaultsToZero()) return switch (type) {
+            case "Integer" -> "0";
+            case "Long" -> "0L";
+            case "BigDecimal" -> "BigDecimal.ZERO";
+            default -> throw unsupported("numeric default for " + type);
+        };
+        return field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName()) ? "false" : null;
     }
 
     private void emitOpenEnum(StringBuilder java, SppEnum enumeration, String name) throws CompilationException {
@@ -1349,8 +1352,9 @@ final class SpringDomainEmitter {
         sql(xml, "select", "findById", " resultMap=\"row\"" + (cachedQuantum(table) ? FRESH_SELECT : ""), selectByKey);
         sql(xml, "select", "findForUpdate", " resultMap=\"row\"", selectByKey + "\nFOR UPDATE");
         if (cachedQuantum(table)) emitQuantumCacheRead(mapper, xml, table);
-        sql(xml, "insert", "insert", "", "INSERT INTO " + table.name()
-                + "\n    " + sqlTuple(names) + "\nVALUES\n    " + sqlTuple(parameters));
+        String insert = "INSERT INTO " + table.name() + "\n    " + sqlTuple(names) + "\nVALUES\n    " + sqlTuple(parameters);
+        sql(xml, "insert", "insert", "", insert);
+        if (capturesInsert(table)) emitInsertImage(mapper, xml, table, names, insert);
         if (domain.getMapsOfClass().values().stream().anyMatch(unit -> unit instanceof SppService service
                 && proceeding(service) && service.getServiceBody().getSppLocalVarList().getFirst().getType().getName().equals(model))) {
             line(mapper, 1, "int sppInsertBatch(@Param(\"rows\") java.util.List<" + model + "> rows);");
@@ -1460,6 +1464,73 @@ final class SpringDomainEmitter {
                 + String.join("\n", assignments) + "\n</set>\nWHERE " + where);
     }
 
+    // External quantum stores provision positions through the mapper's insert hook and overlay them on reads.
+    // Performer links and flattened nested facts require the regular result map.
+    private boolean capturesInsert(Table table) {
+        return !(project.distributedClaimed() && table.hasQuantum())
+                && table.relationships() == null && table.performer() == null
+                && table.columns().stream().noneMatch(column -> column.property().contains("."));
+    }
+
+    private void emitInsertImage(StringBuilder mapper, StringBuilder xml, Table table, List<String> names, String insert) throws CompilationException {
+        String model = table.model().getName();
+        String rows = project.basePackage() + ".SppTxRows";
+        var raw = table.columns().stream().filter(column -> snapshotColumn(column)
+                || column.field().getType() instanceof SppEnum enumeration && customWireCodes(enumeration)).toList();
+        var keyProperties = new ArrayList<String>();
+        for (var column : table.columns())
+            keyProperties.add((raw.contains(column) ? "raw." : "image.") + column.property());
+        if (table.hasRevision()) keyProperties.add("image.sppRevision");
+        // Supplying column names makes PgJDBC add INSERT ... RETURNING. Other drivers expose the requested row via
+        // getGeneratedKeys. The targets are independent of the business participant and preserve SQL conversions.
+        String keyColumns = names.stream().map(name -> name.substring(1, name.length() - 1)).collect(Collectors.joining(","));
+        sql(xml, "insert", "insertImage", " useGeneratedKeys=\"true\" keyProperty=\"" + String.join(",", keyProperties)
+                + "\" keyColumn=\"" + keyColumns + "\"", insert.replace("#{", "#{row."));
+        line(mapper, 1, "int insertImage(@Param(\"row\") " + model + " row, @Param(\"image\") " + model + " image"
+                + (raw.isEmpty() ? "" : ", @Param(\"raw\") java.util.Map<String, String> raw") + ");");
+        line(mapper, 1, "default int sppInsert(" + model + " row) {");
+        line(mapper, 2, "var image = new " + model + "();");
+        for (var column : table.keys())
+            if (!raw.contains(column)) line(mapper, 2, "image.set" + upper(column.property()) + "(null);");
+        if (!raw.isEmpty())
+            line(mapper, 2, "var raw = new java.util.HashMap<String, String>();");
+        line(mapper, 2, "int count = insertImage(row, image" + (raw.isEmpty() ? "" : ", raw") + ");");
+        line(mapper, 2, "if (count != 1) return count;");
+        String key = table.keys().stream().map(column -> getter("row", column)).collect(Collectors.joining(", "));
+        // A driver may return no image. Non-null returned key parts distinguish that from a persisted row.
+        String known = table.keys().stream().map(column -> (raw.contains(column)
+                ? "raw.get(" + quote(column.property()) + ")" : getter("image", column)) + " != null")
+                .collect(Collectors.joining(" && "));
+        line(mapper, 2, "if (" + known + ") {");
+        for (var column : table.columns()) {
+            String decoded;
+            if (snapshotColumn(column)) {
+                decoded = "new " + snapshotHandler(column) + "().decodeInserted(raw.get(" + quote(column.property()) + "))";
+            } else if (raw.contains(column)) {
+                decoded = identifier(column.field().getType().getName()) + ".CodeHandler.fromStoredCode(raw.get("
+                        + quote(column.property()) + "))";
+            } else if (encodedText.contains(column)) {
+                decoded = project.basePackage() + ".SppJdbcText.decode(" + getter("image", column) + ")";
+            } else {
+                // The regular MyBatis result map leaves a model's defaults alone when the SQL value is null.
+                String initial = fieldDefault(column.field(), javaType(column.field()));
+                if (initial != null) line(mapper, 3, "if (" + getter("image", column) + " == null) image.set"
+                        + upper(column.property()) + "(" + initial + ");");
+                continue;
+            }
+            line(mapper, 3, "image.set" + upper(column.property()) + "(" + decoded + ");");
+        }
+        String imageKey = table.keys().stream().map(column -> getter("image", column)).collect(Collectors.joining(", "));
+        line(mapper, 3, rows + ".inserted(" + quote(table.name()) + ", " + rows + ".key(" + imageKey + "), image);");
+        line(mapper, 2, "} else {");
+        line(mapper, 3, rows + ".inserted(" + quote(table.name()) + ", " + rows + ".key(" + key + "));");
+        line(mapper, 2, "}");
+        if (readCached.contains(table))
+            line(mapper, 2, project.basePackage() + ".SppReadCache.written(" + quote(table.name()) + ");");
+        line(mapper, 2, "return count;");
+        line(mapper, 1, "}");
+    }
+
     private static String changeKey(Column column) {
         return "q_" + column.property();
     }
@@ -1558,7 +1629,12 @@ final class SpringDomainEmitter {
             else read += "this::sppCopy)";
             if (mergeQuantum(table)) read = "sppView(" + read + ", " + key + ")";
             line(mapper, 1, "default " + model + " sppRead(" + params + ") {");
+            if (capturesInsert(table)) read = rows + ".readInserted(" + name + ", " + key + ", () -> " + read + ")";
             line(mapper, 2, "return " + read + ";");
+            line(mapper, 1, "}");
+        } else if (!mergeQuantum(table) && capturesInsert(table)) {
+            line(mapper, 1, "default " + model + " sppRead(" + params + ") {");
+            line(mapper, 2, "return " + rows + ".readInserted(" + name + ", " + key + ", () -> findById(" + args + "));");
             line(mapper, 1, "}");
         }
         for (var event : List.of("written", "inserted", "deleted")) {
@@ -3878,9 +3954,9 @@ final class SpringDomainEmitter {
         if ("insertIfAbsent".equals(write.operation())) {
             line(java, 2, "try {");
             line(java, 3, "$transactions.nested(() -> {");
-            rejectPersistenceIf(java, 4, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
+            rejectPersistenceIf(java, 4, mapper + insertMethod(table) + "(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
             line(java, 3, "});");
-            line(java, 3, mapper + ".sppInserted(" + key + ");");
+            if (!capturesInsert(table)) line(java, 3, mapper + ".sppInserted(" + key + ");");
             // Only our successful insert establishes a new baseline. On a duplicate keep the earlier read.
             if (table.hasRevision()) rememberWritten(java, 3, mapper, argument, key);
             line(java, 2, "} catch (org.springframework.dao.DuplicateKeyException existing) {");
@@ -3889,8 +3965,8 @@ final class SpringDomainEmitter {
             return;
         }
         line(java, 2, "if (" + mapper + ".sppCurrent(" + key + ") == null) {");
-        emitInsertRow(java, 3, mapper, argument);
-        line(java, 3, mapper + ".sppInserted(" + key + ");");
+        emitInsertRow(java, 3, table, mapper, argument);
+        if (!capturesInsert(table)) line(java, 3, mapper + ".sppInserted(" + key + ");");
         if (!table.ordinary().isEmpty()) {
             line(java, 2, "} else {");
             rejectPersistenceIf(java, 3, mapper + ".update(" + argument + ") != 1", "PERSISTENCE_NOT_FOUND");
@@ -3908,9 +3984,13 @@ final class SpringDomainEmitter {
         }
     }
 
-    private void emitInsertRow(StringBuilder java, int depth, String mapper, String argument) {
+    private String insertMethod(Table table) {
+        return capturesInsert(table) ? ".sppInsert" : ".insert";
+    }
+
+    private void emitInsertRow(StringBuilder java, int depth, Table table, String mapper, String argument) {
         line(java, depth, "try {");
-        rejectPersistenceIf(java, depth + 1, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
+        rejectPersistenceIf(java, depth + 1, mapper + insertMethod(table) + "(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
         line(java, depth, "} catch (org.springframework.dao.DuplicateKeyException duplicate) {");
         line(java, depth + 1, "throw BusinessException.executionFailure(\"PERSISTENCE_ALREADY_EXISTS\");");
         line(java, depth, "}");
@@ -3988,8 +4068,8 @@ final class SpringDomainEmitter {
         if (table.hasRevision() && !"delete".equals(operation))
             line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         if ("insert".equals(operation)) {
-            emitInsertRow(java, 2, mapper, argument);
-            line(java, 2, mapper + ".sppInserted(" + key + ");");
+            emitInsertRow(java, 2, table, mapper, argument);
+            if (!capturesInsert(table)) line(java, 2, mapper + ".sppInserted(" + key + ");");
             if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
             if (table.hasRevision() && recordInsertRevision) rememberWritten(java, 2, mapper, argument, key);
         } else {
@@ -4207,7 +4287,7 @@ final class SpringDomainEmitter {
         String key = String.join(", ", keys);
         if (service.getServiceType() == query) {
             line(java, 2, "var $row = " + writable + " ? " + mapper + ".sppFresh(" + key
-                    + ") : " + mapper + (player.owner().rowCached(table) || mergeQuantum(table) ? ".sppRead(" : ".findById(") + key + ");");
+                    + ") : " + mapper + (player.owner().rowCached(table) || mergeQuantum(table) || player.owner().capturesInsert(table) ? ".sppRead(" : ".findById(") + key + ");");
             if (hasProviderFakes() && player.owner().domain != domain) {
                 String target = play.providerDomain() + ".find" + play.providerType();
                 line(java, 2, "var $override = $providerOverrides.getIfAvailable();");
@@ -4295,7 +4375,7 @@ final class SpringDomainEmitter {
                             Map<String, String> mappedFields) {
         String row = "$row" + queryOrdinal++;
         line(java, 2, "var " + row + " = " + writable + " ? " + table.variable() + ".sppFresh(" + key
-                + ") : " + table.variable() + (rowCached(table) || mergeQuantum(table) ? ".sppRead(" : ".findById(") + key + ");");
+                + ") : " + table.variable() + (rowCached(table) || mergeQuantum(table) || capturesInsert(table) ? ".sppRead(" : ".findById(") + key + ");");
         line(java, 2, "if (" + row + " != null) {");
         if (mappedFields == null) {
             line(java, 3, "SppParticipants.hydrateCopy(" + argument + ", " + row + ");");

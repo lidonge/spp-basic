@@ -1,0 +1,14 @@
+domain entries;
+application entriesApp;
+
+test "Read observes the inserted row rather than later changes to the argument" scenario storeAndRead {
+    request { entry = { id = "E1"; step = 7; amount = 12.34 } }
+    expect accepted;
+    expect reply.entry.amount == 12.34;
+}
+
+test "Update can use the optimistic revision established by the insert" scenario storeAndUpdate {
+    request { entry = { id = "E1"; step = 7; amount = 12.34 } }
+    expect accepted;
+    expect reply.entry.amount == 13.34;
+}

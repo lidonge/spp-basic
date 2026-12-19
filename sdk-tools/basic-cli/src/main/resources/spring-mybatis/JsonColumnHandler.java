@@ -64,4 +64,13 @@ public abstract class JsonColumnHandler<T> extends BaseTypeHandler<T> {
             throw new SQLException("Cannot deserialize a stored participant", invalid);
         }
     }
+
+    /** Decodes the same stored value when it was returned by a JDBC insert. */
+    public final T decodeInserted(String value) {
+        try {
+            return decode(value);
+        } catch (SQLException invalid) {
+            throw new org.apache.ibatis.type.TypeException(invalid.getMessage(), invalid);
+        }
+    }
 }

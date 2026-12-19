@@ -43,6 +43,7 @@ public final class SppTxRows {
     private static final class Entry {
         private Object image;
         private boolean ordinaryValid;
+        private boolean inserted;
         private Map<String, BigDecimal> deltas;
         // A writer means these deltas are still pending. Extension-owned writes are already in the database.
         private ToIntFunction<Map<String, BigDecimal>> update;
@@ -52,6 +53,7 @@ public final class SppTxRows {
             copy.image = image;
             copy.update = update;
             copy.ordinaryValid = ordinaryValid;
+            copy.inserted = inserted;
             copy.deltas = deltas == null ? null : new HashMap<>(deltas);
             return copy;
         }
@@ -250,8 +252,29 @@ public final class SppTxRows {
 
     /** The transaction inserted a row: it holds the row, which has no image yet. */
     public static void inserted(String table, List<Object> key) {
+        inserted(table, key, null);
+    }
+
+    /** The inserted image is held under the write lock for the rest of this transaction. */
+    public static void inserted(String table, List<Object> key, Object image) {
         var registry = current();
-        if (registry != null) registry.rows.put(new Row(table, key), new Entry());
+        if (registry == null) return;
+        var entry = new Entry();
+        entry.image = image;
+        entry.ordinaryValid = image != null;
+        entry.inserted = image != null;
+        registry.rows.put(new Row(table, key), entry);
+    }
+
+    /** Reads without a lock can also use the insertion image. Never load a new locked row here. */
+    public static <T> T readInserted(String table, List<Object> key, Supplier<T> read) {
+        var registry = (SppTxRows) TransactionSynchronizationManager.getResource(SppTxRows.class);
+        var entry = registry == null ? null : registry.rows.get(new Row(table, key));
+        if (entry == null || !entry.inserted || !entry.ordinaryValid
+                || entry.update == null && entry.deltas != null && !entry.deltas.isEmpty()) return read.get();
+        @SuppressWarnings("unchecked")
+        T image = (T) entry.image;
+        return image;
     }
 
     /** The transaction deleted a row. */

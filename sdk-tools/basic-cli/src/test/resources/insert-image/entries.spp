@@ -1,0 +1,19 @@
+domain entries;
+Entity Entry short entry { String id; int step; decimal(9,2) amount; }
+Contract Change short change { int marker; }
+atomic calculate raise(Entry) { entry.amount += 1; }
+Scenario storeAndRead(Entry, Change) {
+    transaction {
+        insertEntry;
+        raise;
+        findEntry;
+    }
+}
+Scenario storeAndUpdate(Entry, Change) {
+    transaction {
+        insertEntry;
+        raise;
+        updateEntry;
+        findEntry;
+    }
+}
