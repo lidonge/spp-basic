@@ -75,7 +75,9 @@ public class SdkGapsNativeTest {
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", playSource().toString(),
                 "--out", output.toString(), "--package", "ex.gaps", "--group-id", "ex", "--environment", "testing"});
         String store = Files.readString(output.resolve("src/main/java/ex/gaps/gaph/PeerStore.java"));
-        assertTrue(store, store.contains("holderMapper.findById("));
+        String mapper = Files.readString(output.resolve("src/main/java/ex/gaps/gaph/HolderMapper.java"));
+        assertTrue(store, store.contains("holderMapper.sppRead("));
+        assertTrue(mapper, mapper.contains("() -> findById(id)"));
         // The locked read goes through the per-transaction row registry (each row locked at most once).
         assertTrue(store, store.contains("holderMapper.sppCurrent("));
         assertTrue(store, store.contains("PERSISTENCE_VERSION_CONFLICT"));
