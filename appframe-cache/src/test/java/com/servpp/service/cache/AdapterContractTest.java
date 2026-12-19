@@ -74,6 +74,22 @@ public class AdapterContractTest {
 
     @Test public void caffeineKeepsTheContract() { contract(new CaffeineSharedReadCache("maximumSize=100"), "items"); }
 
+    @Test public void caffeineQueryResultsAndRowsShareTheEpoch() {
+        var cache = new CaffeineSharedReadCache("maximumSize=100");
+        var key = List.of("a");
+        var miss = cache.lookupQuery("items", key);
+        assertNull(miss.rows());
+        cache.putQuery("items", miss.epoch(), key, List.of());
+        cache.put("items", miss.epoch(), key, row("a", "first"));
+        assertEquals(List.of(), cache.lookupQuery("items", key).rows());
+        assertEquals("a", cache.lookup("items", key).row().id());
+
+        cache.invalidate("items");
+        cache.putQuery("items", miss.epoch(), key, List.of(row("a", "stale")));
+        assertNull(cache.lookupQuery("items", key).rows());
+        assertNull(cache.lookup("items", key).row());
+    }
+
     @Test public void valkeyKeepsTheContract() { contract(valkey(unique(), Duration.ofMinutes(5)), "items"); }
 
     @Test public void caffeineEntriesExpireByTheNativeSpec() throws Exception {

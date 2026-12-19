@@ -338,8 +338,10 @@ public final class RepositoryTableGenerator {
             j.append("\n    @Override public String businessType() { return ").append(str(table.businessType())).append("; }\n");
             j.append("    @Override public String name() { return ").append(str(table.name())).append("; }\n");
             j.append("    @Override public boolean versioned() { return ").append(table.versioned()).append("; }\n");
-            if (table.invocationCache()) j.append("    @Override public boolean readCached() { return true; }\n");
-            if (table.sharedCache() != null) j.append("    @Override public String sharedReadCache() { return ").append(str(table.sharedCache())).append("; }\n");
+            if (entity.getSppFieldList().stream().noneMatch(field -> field.isQuantum())) {
+                if (table.invocationCache()) j.append("    @Override public boolean readCached() { return true; }\n");
+                if (table.sharedCache() != null) j.append("    @Override public String sharedReadCache() { return ").append(str(table.sharedCache())).append("; }\n");
+            }
             j.append("    @Override protected String[] columns() { return COLUMNS; }\n");
             j.append("    @Override protected String[] normalizedColumns() { return NORMALIZED; }\n");
             j.append("    @Override protected String[] types() { return TYPES; }\n");

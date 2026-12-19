@@ -916,7 +916,7 @@ connectionTimeout=1000
 
 pgJDBC balances physical connections. Pooled requests can reuse the same standby. An absent pool file or a failed borrow sends the read to the primary before SQL runs. SQL errors propagate without a retry. Both repository hydration and MyBatis bindings keep the original parameters and result mapping. Routed reads bypass the invocation row cache in both directions.
 
-For tables with `readCache: caffeine` or `readCache: valkey`, a replica query can use a shared primary-key hit in the current table epoch. On a miss, the replica returns its own row without caching it, since it may still be behind the latest commit. `PrimaryRead` and fallback to the primary bypass both caches and reuse the open transaction connection when present.
+For tables with `readCache: caffeine` or `readCache: valkey`, a replica can use a shared primary-key hit in the current table epoch. With Caffeine and eventual consistency, that also applies to unlocked, single-table repository queries. On a miss, the replica returns its result without caching it, since it may still be behind the latest commit. `PrimaryRead` and fallback to the primary bypass both caches and reuse the open transaction connection when present.
 
 A custom selector declares `TechnicalService.Capability.SELECT_READ_SOURCE` and calls `event.call().useReadSource(ReadSource.primary())` or supplies `ReadSource.of(dataSource)`. Only one selector may bind to a query, in `before`. It must let the query hydrate its participants. Replacing an enlisted connection fails. The implementation owns the consistency decision.
 

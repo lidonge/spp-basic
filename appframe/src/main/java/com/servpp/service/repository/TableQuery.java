@@ -25,6 +25,7 @@ public final class TableQuery {
 
     private final int limit;
     private final boolean locked;
+    private final boolean singleTable;
     private final int[] shape;
     private final String[] orderColumns;
     private final boolean[] descending;
@@ -36,8 +37,15 @@ public final class TableQuery {
     /** {@code sql} = plain select (with the limit), locked select without limit (or null), locked recheck of one candidate (or null). */
     public TableQuery(int limit, boolean locked, int[] shape, String[] orderColumns, boolean[] descending,
                       String plain, String lockedSql, String recheck) {
+        this(limit, locked, shape, orderColumns, descending, plain, lockedSql, recheck, false);
+    }
+
+    /** {@code singleTable} marks a query whose result depends only on the selected table. */
+    public TableQuery(int limit, boolean locked, int[] shape, String[] orderColumns, boolean[] descending,
+                      String plain, String lockedSql, String recheck, boolean singleTable) {
         this.limit = limit;
         this.locked = locked;
+        this.singleTable = singleTable;
         this.shape = shape;
         this.orderColumns = orderColumns;
         this.descending = descending;
@@ -46,6 +54,7 @@ public final class TableQuery {
 
     public int limit() { return limit; }
     public boolean locked() { return locked; }
+    boolean singleTable() { return singleTable; }
 
     String[] sql(String snapshotTable) {
         var current = resolved;

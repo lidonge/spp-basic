@@ -1,10 +1,13 @@
 package com.servpp.service.repository;
 
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -659,8 +662,10 @@ public class JdbcObjectRepository implements ObjectRepository {
     public <T> List<T> findWhere(String objectType, TableQuery query, Object[] bound, Class<T> type) {
         var table = ops(objectType);
         if (query.locked()) verifyWriteTransaction();
-        return reading(connection -> table.rowsWhere(connection, store.getTableName(), query, bound))
-                .stream().map(row -> materialize(objectType, row, type)).toList();
+        Function<Connection, List<TableOps.Row>> load = connection -> table.rowsWhere(connection, store.getTableName(), query, bound);
+        var cache = query.singleTable() && !query.locked() ? queryCache(table) : null;
+        var rows = cache == null ? reading(load) : cachedQuery(cache, table, query, Arrays.asList(bound), load);
+        return rows.stream().map(row -> materialize(objectType, row, type)).toList();
     }
 
     @Override
@@ -748,7 +753,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
                 : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
-        if (route == ReadRoute.PRIMARY || quantumFacts != null && quantumFacts.attributes().containsKey(type))
+        if (route == ReadRoute.PRIMARY || hasQuantumFacts(type))
             return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
         if (table.sharedReadCache() != null) return sharedRow(table, keys, locked);
         if (route == ReadRoute.REPLICA || !table.readCached())
@@ -790,10 +795,42 @@ public class JdbcObjectRepository implements ObjectRepository {
         var table = ops(type);
         boolean local = paths.stream().allMatch(path -> table.columnForPath(path).isPresent());
         if (!local && rejection != null) throw new IllegalArgumentException("No mapped column for " + paths);
-        var rows = reading(connection -> paths.isEmpty() && !locked && rejection == null ? table.allRows(connection)
-                : table.rows(connection, store.getTableName(), local ? paths : List.of(), local ? values : List.of(), locked, rejection));
+        Function<Connection, List<TableOps.Row>> load = connection -> paths.isEmpty() && !locked && rejection == null
+                ? table.allRows(connection)
+                : table.rows(connection, store.getTableName(), local ? paths : List.of(), local ? values : List.of(), locked, rejection);
+        var cache = local && !locked ? queryCache(table) : null;
+        var rows = cache == null ? reading(load)
+                : cachedQuery(cache, table, new KeyedQuery(List.copyOf(paths), rejection != null), values, load);
         return rows.stream().map(row -> materialize(type, row, model))
                 .filter(value -> local || pathsMatch(completeQueryFacts(type, value, paths), paths, values)).toList();
+    }
+
+    private boolean hasQuantumFacts(String type) {
+        return quantumFacts != null && quantumFacts.attributes().containsKey(type);
+    }
+
+    private SharedReadCache.QueryResults queryCache(TableOps table) {
+        if (!"caffeine".equals(table.sharedReadCache()) || route == ReadRoute.PRIMARY
+                || hasQuantumFacts(table.businessType()) || !table.versioned() || table.role() != null) return null;
+        for (boolean json : table.json()) if (json) return null;
+        var open = transactionConnection();
+        if (open.isPresent() && SharedReadCaches.dirty(open.get(), table.name())) return null;
+        return SharedReadCaches.bind(table) instanceof SharedReadCache.QueryResults cache ? cache : null;
+    }
+
+    private record KeyedQuery(List<String> paths, boolean unique) { }
+
+    private List<TableOps.Row> cachedQuery(SharedReadCache.QueryResults cache, TableOps table, Object query, List<?> terms,
+                                           Function<Connection, List<TableOps.Row>> load) {
+        var key = List.of(root, query, terms.stream().map(JdbcObjectRepository::queryKeyValue).toList());
+        return SharedReadCaches.readQuery(cache, table.name(), key, route == ReadRoute.DEFAULT, () -> reading(load));
+    }
+
+    private static Object queryKeyValue(Object value) {
+        if (value instanceof List<?> list) return list.stream().map(JdbcObjectRepository::queryKeyValue).toList();
+        if (value instanceof java.util.Date date) return List.of(date.getClass(), date.clone());
+        if (value instanceof byte[] bytes) return java.nio.ByteBuffer.wrap(bytes.clone()).asReadOnlyBuffer();
+        return value;
     }
 
     private java.util.Map<String,Object> physicalFacts(String type, TableOps.Row row) {

@@ -24,9 +24,11 @@ public class SharedReadCacheTest {
     }
 
     /** The smallest possible adapter: the contract of {@link SharedReadCache} over a map, with the same epoch rule. */
-    static class MapCache implements SharedReadCache {
+    static class MapCache implements SharedReadCache.QueryResults {
+        record QueryEntry(String table, long epoch, List<?> key) { }
         final ConcurrentHashMap<String, AtomicLong> epochs = new ConcurrentHashMap<>();
         final ConcurrentHashMap<String, TableOps.Row> rows = new ConcurrentHashMap<>();
+        final ConcurrentHashMap<QueryEntry, List<TableOps.Row>> results = new ConcurrentHashMap<>();
         final List<String> invalidations = Collections.synchronizedList(new ArrayList<>());
         @Override public String name() { return "caffeine"; }
         long epoch(String table) { return epochs.computeIfAbsent(table, t -> new AtomicLong()).get(); }
@@ -35,6 +37,13 @@ public class SharedReadCacheTest {
             return new Lookup(epoch, rows.get(table + epoch + key));
         }
         @Override public void put(String table, long epoch, List<?> key, TableOps.Row row) { rows.put(table + epoch + List.copyOf(key), row); }
+        @Override public QueryLookup lookupQuery(String table, List<?> key) {
+            long epoch = epoch(table);
+            return new QueryLookup(epoch, results.get(new QueryEntry(table, epoch, key)));
+        }
+        @Override public void putQuery(String table, long epoch, List<?> key, List<TableOps.Row> rows) {
+            results.put(new QueryEntry(table, epoch, key), List.copyOf(rows));
+        }
         @Override public void invalidate(String table) { invalidations.add(table); epochs.computeIfAbsent(table, t -> new AtomicLong()).incrementAndGet(); }
     }
 
@@ -241,6 +250,61 @@ public class SharedReadCacheTest {
         update("a", "second");
         cache.put("items", lookup.epoch(), List.of("a"), oldRow);
         transaction(() -> assertEquals("second", name("a")));
+    }
+
+    @Test public void nonPrimaryQueriesShareResultsAndRespectTheTableWriteSet() throws Exception {
+        open("caffeine");
+        transaction(() -> {
+            write(TestWriteRule.Operation.INSERT, item("a", "first"));
+            write(TestWriteRule.Operation.INSERT, item("b", "first"));
+        });
+        var sql = repository.table("Item").selectHead() + " where p.name = ? order by p.code";
+        var query = new TableQuery(0, false, new int[]{1}, new String[]{"code"}, new boolean[]{false},
+                sql, null, null, true);
+        var locked = new TableQuery(0, true, new int[]{1}, new String[]{"code"}, new boolean[]{false},
+                sql, sql + " for update", null);
+        SharedReadCaches.resetCounters();
+        var first = repository.findWhere("Item", query, new Object[]{"first"}, Item.class);
+        assertEquals(List.of("a", "b"), first.stream().map(Item::getCode).toList());
+        first.getFirst().setName("local edit");
+        assertEquals("first", repository.findWhere("Item", query, new Object[]{"first"}, Item.class).getFirst().getName());
+        assertEquals(List.of(), codes(query, "second"));
+        assertEquals(List.of(), codes(query, "second"));
+        assertEquals(2, SharedReadCaches.hits());
+        assertEquals(2, SharedReadCaches.misses());
+
+        cache.invalidations.clear();
+        transaction(() -> {
+            assertEquals(List.of("a", "b"), codes(locked, "first"));
+            var firstItem = repository.findBy("Item", "name", "first", Item.class).getFirst();
+            firstItem.setName("second");
+            write(TestWriteRule.Operation.UPDATE, firstItem);
+            assertEquals(List.of("b"), codes(query, "first"));
+            assertEquals(List.of("a"), codes(query, "second"));
+            assertEquals(2, SharedReadCaches.hits());
+            assertEquals(3, SharedReadCaches.misses());
+        });
+        assertEquals(List.of("items"), cache.invalidations);
+        assertEquals(List.of("b"), codes(query, "first"));
+        assertEquals(List.of("a"), codes(query, "second"));
+        assertEquals(5, SharedReadCaches.misses());
+
+        cache.invalidations.clear();
+        assertThrows(IllegalStateException.class, () -> transaction(() -> {
+            var secondItem = repository.findWhere("Item", query, new Object[]{"second"}, Item.class).getFirst();
+            secondItem.setName("rolled back");
+            write(TestWriteRule.Operation.UPDATE, secondItem);
+            assertEquals(List.of(), codes(query, "second"));
+            throw new IllegalStateException("injected rollback");
+        }));
+        assertTrue(cache.invalidations.isEmpty());
+        assertEquals(List.of("a"), codes(query, "second"));
+        assertEquals(4, SharedReadCaches.hits());
+        assertEquals(5, SharedReadCaches.misses());
+    }
+
+    private List<String> codes(TableQuery query, String name) {
+        return repository.findWhere("Item", query, new Object[]{name}, Item.class).stream().map(Item::getCode).toList();
     }
 
     private void callerOwned(java.sql.Connection connection, String name) throws Exception {

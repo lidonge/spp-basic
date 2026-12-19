@@ -118,7 +118,7 @@ public class GeneratedReadCacheKeyTest {
             assertThrows(keys, Throwable.class, () -> generate(keys));
     }
 
-    private Map<String, String> springProject(boolean cached) throws Exception {
+    private Path tallySource(boolean cached) throws Exception {
         Path source = temporary.newFolder().toPath();
         var fixtures = Path.of("src/test/resources/concurrent-settle");
         Files.copy(fixtures.resolve("tally.spp"), source.resolve("tally.spp"));
@@ -134,6 +134,54 @@ public class GeneratedReadCacheKeyTest {
                         config datasourceUrl = "jdbc:h2:mem:tally"; config driverClassName = "org.h2.Driver"; }
                 } }
                 """);
+        return source;
+    }
+
+    @Test public void nativeMarksOnlyUnlockedRepositoryQueriesOfTheCaffeineTable() throws Exception {
+        var source = tallySource(true);
+        var output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"generate", "--source", source.toString(), "--environment", "testing",
+                "--output", output.toString()});
+        String queries = generatedFile(output, "Queries.java");
+        for (String name : List.of("findFlagged", "findOpen", "findOpenLocked", "readEvent")) {
+            String query = queries.substring(queries.indexOf("/** " + name + ","));
+            query = query.substring(0, query.indexOf(");") + 2);
+            assertEquals(query, name.equals("findFlagged") || name.equals("findOpen"), query.endsWith(", true);"));
+        }
+    }
+
+    @Test public void nativeDoesNotBindACacheForAQuantumTable() throws Exception {
+        var fixtures = Path.of("src/test/resources/bounded-draw");
+        var source = temporary.newFolder().toPath();
+        Files.copy(fixtures.resolve("purse.spp"), source.resolve("purse.spp"));
+        Files.writeString(source.resolve("purse.app"), Files.readString(fixtures.resolve("purse.app"))
+                .replace("table WALLET(Wallet) {", "table WALLET(Wallet) { readCache: caffeine;"));
+        Files.writeString(source.resolve("purse.phy"), """
+                domain purse;
+                phy { environment testing {
+                    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:purse"; config driverClassName = "org.h2.Driver"; config table = "records"; }
+                    backend purseDb { adapter localJdbc; at purseResource; repository records; quantumStore q;
+                        config datasourceUrl = "jdbc:h2:mem:purse"; config driverClassName = "org.h2.Driver"; }
+                    quantumStore q { adapter jdbcQuantum; config datasourceUrl = "jdbc:h2:mem:purse"; config driverClassName = "org.h2.Driver";
+                        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore"; config journalTable = "journal"; config valueTable = "vals"; }
+                } }
+                """);
+        var output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"generate", "--source", source.toString(), "--environment", "testing",
+                "--output", output.toString()});
+        assertFalse(generatedFile(output, "WalletTable.java").contains("sharedReadCache()"));
+    }
+
+    private static String generatedFile(Path output, String suffix) throws Exception {
+        try (var walk = Files.walk(output)) {
+            return Files.readString(walk.filter(path -> path.getFileName().toString().endsWith(suffix))
+                    .findFirst().orElseThrow());
+        }
+    }
+
+    private Map<String, String> springProject(boolean cached) throws Exception {
+        var source = tallySource(cached);
         var output = temporary.newFolder().toPath().resolve("out");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--environment", "testing", "--out", output.toString()});

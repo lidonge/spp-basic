@@ -11,6 +11,7 @@ import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Supplier;
 
 /**
  * Coordinates APP shared read caches and agreed table snapshots (A-213).
@@ -109,6 +110,29 @@ public final class SharedReadCaches {
         if (epoch < 0) return;
         try { cache.put(normal(table), epoch, key, row); }
         catch (RuntimeException failure) { LOG.log(System.Logger.Level.WARNING, "shared read cache store failed", failure); }
+    }
+
+    static List<TableOps.Row> readQuery(SharedReadCache.QueryResults cache, String table, List<?> key, boolean fill,
+                                       Supplier<List<TableOps.Row>> load) {
+        String name = normal(table);
+        long epoch = -1;
+        try {
+            var found = cache.lookupQuery(name, key);
+            if (found.rows() != null) {
+                HITS.increment();
+                return found.rows();
+            }
+            epoch = found.epoch();
+        } catch (RuntimeException failure) {
+            LOG.log(System.Logger.Level.WARNING, "shared read cache lookup failed, reading the database", failure);
+        }
+        MISSES.increment();
+        var rows = load.get();
+        if (fill && epoch >= 0) {
+            try { cache.putQuery(name, epoch, key, rows); }
+            catch (RuntimeException failure) { LOG.log(System.Logger.Level.WARNING, "shared read cache store failed", failure); }
+        }
+        return rows;
     }
 
     /** The transaction on {@code connection} wrote {@code table}. A no-op for a table without a shared cache. */

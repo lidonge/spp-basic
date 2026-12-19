@@ -31,6 +31,16 @@ public interface SharedReadCache {
     /** Every cached row of the table is stale: later lookups start a new epoch. */
     void invalidate(String table);
 
+    /** A provider that also keeps single-table query results under the same table epoch as primary-key rows. */
+    interface QueryResults extends SharedReadCache {
+        /** Null rows on a miss. An empty list is a cached result. */
+        record QueryLookup(long epoch, List<TableOps.Row> rows) { }
+
+        QueryLookup lookupQuery(String table, List<?> key);
+
+        void putQuery(String table, long epoch, List<?> key, List<TableOps.Row> rows);
+    }
+
     /** Agreed reads take a single committed image of the whole table, including the absence of keys. */
     interface Agreed extends SharedReadCache {
         Map<String, TableOps.Row> snapshot(String table, Supplier<List<TableOps.Row>> load);

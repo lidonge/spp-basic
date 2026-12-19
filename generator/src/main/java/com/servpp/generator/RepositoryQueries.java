@@ -109,9 +109,11 @@ final class RepositoryQueries {
         var order = new LinkedHashMap<String, Boolean>();
         var tuple = new ArrayList<String>();
         RepositoryHydrationRule.Op tupleOp = null;
+        boolean cacheable = !locked && "caffeine".equals(table.sharedCache());
         for (var target : rule.keyTargets()) {
             var path = scope.queryPath(target);
             if (path != null) {
+                cacheable = false;
                 boolean list = target.op() == RepositoryHydrationRule.Op.IN;
                 conditions.add(predicate(catalogs, catalog, table, path, list ? " in (" + TableQuery_LIST_MARK + ")" : " = ?"));
                 shape.add(list ? -1 : 1);
@@ -150,7 +152,8 @@ final class RepositoryQueries {
                 + "}, new String[]{" + order.keySet().stream().map(RepositoryTableGenerator::str).collect(Collectors.joining(", "))
                 + "}, new boolean[]{" + order.values().stream().map(String::valueOf).collect(Collectors.joining(", ")) + "},\n            "
                 + RepositoryTableGenerator.str(plain) + ",\n            " + (lockedSql == null ? "null" : RepositoryTableGenerator.str(lockedSql))
-                + ",\n            " + (recheckSql == null ? "null" : RepositoryTableGenerator.str(recheckSql)) + ")";
+                + ",\n            " + (recheckSql == null ? "null" : RepositoryTableGenerator.str(recheckSql))
+                + (cacheable ? ", true" : "") + ")";
     }
 
     private static String column(AppDdlCatalog catalog, AppDdlCatalog.Table table, String path) {
