@@ -75,6 +75,23 @@ public final class ReplyRendering {
         if (text != null) write(root, path, TextNode.valueOf(text));
     }
 
+    public static ObjectNode payload() { return JSON.createObjectNode(); }
+
+    /** Adds one selected field using the native APP wire representation. */
+    public static void project(ObjectNode target, String path, Object fact) {
+        if (fact == null) return;
+        var factory = JSON.getNodeFactory();
+        JsonNode value = switch (fact) {
+            case JsonNode node -> node;
+            case String text -> factory.textNode(text);
+            case Boolean flag -> factory.booleanNode(flag);
+            case Integer number -> factory.numberNode(number.intValue());
+            case Long number -> factory.numberNode(number.longValue());
+            default -> JSON.valueToTree(fact);
+        };
+        if (!value.isNull() && !value.isMissingNode()) write(target, path, value);
+    }
+
     /** Shared APP response projection. */
     public static ObjectNode shape(ObjectNode facts, List<InterfaceCatalog.Output> outputs) {
         ObjectNode result = facts.objectNode();

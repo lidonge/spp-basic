@@ -6,6 +6,11 @@ import com.sun.net.httpserver.HttpServer;
 import com.servpp.service.Service;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -28,6 +33,7 @@ public final class HttpRouteServer implements AutoCloseable {
 
     private final HttpServer server;
     private final ObjectMapper mapper;
+    private final List<HttpPayloadRoute.Template> payloads = new ArrayList<>();
     private final Map<String, Route> routes;
     private final java.util.concurrent.ExecutorService executor = Executors.newFixedThreadPool(8);
     private volatile boolean ready;
@@ -42,7 +48,9 @@ public final class HttpRouteServer implements AutoCloseable {
             if (!"GET".equals(exchange.getRequestMethod())) { json(exchange, 405, Map.of("error", "GET_REQUIRED")); return; }
             json(exchange, ready ? 200 : 503, Map.of("ready", ready));
         });
-        server.createContext("/", this::staticResource);
+        server.createContext("/", exchange -> {
+            if (!executePayload(exchange)) staticResource(exchange);
+        });
     }
     /** Runs a front-end scenario the way a request does (entry check, invocation scope); used for start-up services. */
     public static Object enter(Service service, Object request) {
@@ -50,6 +58,11 @@ public final class HttpRouteServer implements AutoCloseable {
     }
     /** Adds the endpoints of an APP-declared web extension; the generated application calls this, typed, before {@link #start()}. */
     public void register(com.servpp.service.extension.WebServerExtension extension) { extension.register(server, mapper); }
+    /** Adds generated APP operations before the server starts. */
+    public void registerPayload(HttpPayloadRoute route) {
+        payloads.add(new HttpPayloadRoute.Template(route));
+        payloads.sort(Comparator.comparingInt(template -> template.names().size()));
+    }
     public void start() { server.start(); }
     public void markReady() { ready = true; }
     public int port() { return server.getAddress().getPort(); }
@@ -65,17 +78,8 @@ public final class HttpRouteServer implements AutoCloseable {
             byte[] body = exchange.getRequestBody().readNBytes(1024 * 1024 + 1);
             if (body.length > 1024 * 1024) { json(exchange, 413, Map.of("error", "REQUEST_TOO_LARGE")); return; }
             Object request = mapper.readValue(body, route.requestType());
-            String serial = exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial");
-            if (serial == null || serial.isBlank()) serial = UUID.randomUUID().toString();
-            InvocationContext.Header invocation = new InvocationContext.Header(InvocationContext.Mode.REMOTE,
-                    InvocationContext.Origin.USER, browserCaller(exchange), serial);
-            if (route.header() != null) route.header().bind(request, invocation);
-            BusinessChecks.restoreScenarioResult(null);
-            com.servpp.service.idempotency.BusinessIdempotencyManager.resetReplay();
             String requestedLocale = exchange.getRequestHeaders().getFirst("Accept-Language");
-            String locale = requestedLocale == null ? null : requestedLocale.split("[,;]", 2)[0].trim();
-            Object result = InternationalizedConstants.withLocale(locale, () -> InvocationContext.with(invocation,
-                    () -> GeneratedServiceEntry.dispatch(route.service(), () -> route.service().execute(request))));
+            Object result = invoke(exchange, route, request, requestedLocale);
             Map<String, Object> response = new LinkedHashMap<>();
             BusinessChecks.Result checked = BusinessChecks.scenarioResult();
             Object participants = request;
@@ -102,6 +106,87 @@ public final class HttpRouteServer implements AutoCloseable {
             }
         }
     }
+    private Object invoke(HttpExchange exchange, Route route, Object request, String requestedLocale) {
+        String serial = exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial");
+        if (serial == null || serial.isBlank()) serial = UUID.randomUUID().toString();
+        InvocationContext.Header invocation = new InvocationContext.Header(InvocationContext.Mode.REMOTE,
+                InvocationContext.Origin.USER, browserCaller(exchange), serial);
+        if (route.header() != null) route.header().bind(request, invocation);
+        BusinessChecks.restoreScenarioResult(null);
+        com.servpp.service.idempotency.BusinessIdempotencyManager.resetReplay();
+        String locale = requestedLocale == null ? null : requestedLocale.split("[,;]", 2)[0].trim();
+        return InternationalizedConstants.withLocale(locale, () -> InvocationContext.with(invocation,
+                () -> GeneratedServiceEntry.dispatch(route.service(), () -> route.service().execute(request))));
+    }
+
+    private boolean executePayload(HttpExchange exchange) throws IOException {
+        if (payloads.isEmpty()) return false;
+        String requestPath = exchange.getRequestURI().getPath();
+        boolean knownPath = false;
+        for (var template : payloads) {
+            var path = template.match(requestPath);
+            if (path == null) continue;
+            knownPath = true;
+            var operation = template.route();
+            if (!exchange.getRequestMethod().equals(operation.method())) continue;
+            if (!ready) { json(exchange, 503, Map.of("error", "APP_DEPLOYMENT_NOT_READY")); return true; }
+            byte[] data = exchange.getRequestBody().readNBytes(1024 * 1024 + 1);
+            if (data.length > 1024 * 1024) { json(exchange, 413, Map.of("error", "REQUEST_TOO_LARGE")); return true; }
+            Object request;
+            try {
+                request = operation.request() == null ? mapper.readValue(data, operation.service().requestType())
+                        : operation.request().bind(mapper, path, query(exchange),
+                                data.length == 0 ? null : mapper.reader()
+                                        .with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                                        .readTree(data));
+            } catch (IOException | IllegalArgumentException invalid) {
+                problem(exchange, 400, "MALFORMED_REQUEST");
+                return true;
+            }
+            String language = exchange.getRequestHeaders().getFirst("Accept-Language");
+            Object reply;
+            try {
+                invoke(exchange, operation.service(), request, language);
+                var outcome = BusinessChecks.scenarioResult();
+                if (!outcome.passed()) {
+                    problem(exchange, operation.catalog().statusOf(outcome.code()), outcome.code());
+                    return true;
+                }
+                reply = operation.reply() == null ? request : operation.reply().project(request, language);
+            } catch (RuntimeException failure) {
+                problem(exchange, 500, "INTERNAL_ERROR");
+                return true;
+            }
+            json(exchange, 200, reply);
+            return true;
+        }
+        if (knownPath) problem(exchange, 405, "METHOD_NOT_ALLOWED");
+        return knownPath;
+    }
+
+    private static Map<String, String> query(HttpExchange exchange) {
+        String raw = exchange.getRequestURI().getRawQuery();
+        if (raw == null) return Map.of();
+        var query = new LinkedHashMap<String, String>();
+        for (String parameter : raw.split("&")) {
+            String[] parts = parameter.split("=", 2);
+            query.putIfAbsent(URLDecoder.decode(parts[0], StandardCharsets.UTF_8),
+                    parts.length == 1 ? "" : URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
+        }
+        return query;
+    }
+
+    private void problem(HttpExchange exchange, int status, String code) throws IOException {
+        var body = mapper.createObjectNode();
+        body.put("type", "about:blank");
+        body.put("title", "Business rejection");
+        body.put("status", status);
+        body.put("detail", code);
+        body.put("instance", exchange.getRequestURI().getPath());
+        body.put("code", code);
+        writeJson(exchange, status, "application/problem+json", body);
+    }
+
     private String browserCaller(HttpExchange exchange) {
         String cookies = exchange.getRequestHeaders().getFirst("Cookie");
         if (cookies != null) for (String cookie : cookies.split(";")) {
@@ -127,8 +212,12 @@ public final class HttpRouteServer implements AutoCloseable {
         }
     }
     private void json(HttpExchange exchange, int status, Object value) throws IOException {
+        writeJson(exchange, status, "application/json; charset=utf-8", value);
+    }
+
+    private void writeJson(HttpExchange exchange, int status, String contentType, Object value) throws IOException {
         byte[] data = mapper.writeValueAsBytes(value);
-        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.getResponseHeaders().set("Content-Type", contentType);
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.sendResponseHeaders(status, data.length); exchange.getResponseBody().write(data); exchange.close();
     }

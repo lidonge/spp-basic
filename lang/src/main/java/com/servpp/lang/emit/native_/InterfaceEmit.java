@@ -64,6 +64,10 @@ public final class InterfaceEmit {
             first = false;
         }
         out.append("), ").append(fallback == null ? "null" : fallback.toString()).append(");\n\n");
+        for (var service : scenarios) {
+            if (!domain.getRuleBlock().getWebServiceNames().contains(service.getFuncName())) continue;
+            for (var operation : PayloadEmit.operations(service)) PayloadEmit.emit(out, domain, service, operation);
+        }
         out.append("    /** Registers the reply presenters and response projections of this domain's scenarios. */\n");
         out.append("    public static void register() {\n").append(String.join("", registrations)).append("    }\n}\n");
         return out.toString();

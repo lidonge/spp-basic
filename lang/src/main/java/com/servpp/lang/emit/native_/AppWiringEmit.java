@@ -351,6 +351,7 @@ public final class AppWiringEmit {
         out.append("    /** Starts the HTTP adapter over the generated routes, runs start-up and opens the readiness gate. */\n");
         out.append("    public com.servpp.service.runtime.HttpRouteServer serve(java.net.InetSocketAddress address) throws Exception {\n");
         out.append("        var server = new com.servpp.service.runtime.HttpRouteServer(routes, new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules(), address);\n");
+        appendPayloadRoutes(out, domains, basePackage);
         var extensions = new LinkedHashSet<String>();
         for (var unit : domains) extensions.addAll(unit.domain().getRuleBlock().getWebExtensionClasses());
         for (String extension : extensions) out.append("        server.register(new ").append(extension).append("());\n");
@@ -494,6 +495,27 @@ public final class AppWiringEmit {
                         .append(ReplyEmit.hasReplies(unit.domain(), node.service)
                                 ? ReplyEmit.packageName(unit.domain(), basePackage) + "." + ReplyEmit.className(unit.domain()) + "::" + node.service.getFuncName()
                                 : "null").append("));\n");
+            }
+        }
+    }
+
+    private static void appendPayloadRoutes(StringBuilder out, List<DomainServices> domains, String basePackage) {
+        for (var unit : domains) {
+            var domain = unit.domain();
+            String adapters = ReplyEmit.packageName(domain, basePackage) + "." + InterfaceEmit.className(domain);
+            for (var service : scenariosOf(unit)) {
+                if (!domain.getRuleBlock().getWebServiceNames().contains(service.getFuncName())) continue;
+                for (var operation : PayloadEmit.operations(service)) {
+                    var declaration = operation.declaration();
+                    String method = java.util.Objects.requireNonNullElse(declaration.method(), "PUT");
+                    String request = declaration.hasRequestMapping() ? adapters + "::bind" + operation.name() : "null";
+                    String reply = !declaration.response().isEmpty() || ReplyEmit.hasReplies(domain, service)
+                            ? adapters + "::reply" + operation.name() : "null";
+                    out.append("        server.registerPayload(new com.servpp.service.runtime.HttpPayloadRoute(")
+                            .append(literal(method)).append(", ").append(literal(operation.path(service))).append(", routes.get(")
+                            .append(literal(service.getDeploymentServiceName())).append("), ").append(adapters).append(".CATALOG, ")
+                            .append(request).append(", ").append(reply).append("));\n");
+                }
             }
         }
     }
