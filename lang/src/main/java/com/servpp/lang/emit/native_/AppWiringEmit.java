@@ -393,8 +393,12 @@ public final class AppWiringEmit {
             if (missingOnly) out.append("if (").append(target).append(".get").append(accessor).append("() == null) ");
             out.append(target).append(".set").append(accessor).append('(');
             if (participant.getArrayDimension() > 0 || participant.isParticipantCollection()) out.append("new java.util.ArrayList<>()");
-            else out.append("new ").append(node.service.getBasePackage()).append('.').append(node.domain).append(".model.")
-                    .append(participant.getType().getName()).append("()");
+            else {
+                if (missingOnly) out.append("com.servpp.service.numeric.NumericDefaults.fill(");
+                out.append("new ").append(node.service.getBasePackage()).append('.').append(node.domain).append(".model.")
+                        .append(participant.getType().getName()).append("()");
+                if (missingOnly) out.append(')');
+            }
             out.append(");\n");
         }
     }

@@ -33,7 +33,7 @@ public class GeneratedAppWebExtensionTest {
                 Role Counter { int total; }
                 atomic calculate bump(Counter) { counter.total += 1; }
                 readonly Scenario count(Counter) { bump; }
-                Contract Result { int amount; }
+                Contract Result { int amount; int step; }
                 atomic calculate copyTotal(Counter, Result) { result.amount = counter.total + 1; }
                 readonly Scenario preview(Counter, Result) { copyTotal; }
                 """);
@@ -110,8 +110,9 @@ public class GeneratedAppWebExtensionTest {
                     var reply = client.send(HttpRequest.newBuilder(uri).POST(HttpRequest.BodyPublishers.ofString(payload)).build(),
                             HttpResponse.BodyHandlers.ofString());
                     assertEquals(reply.body(), 200, reply.statusCode());
-                    assertEquals(6, new com.fasterxml.jackson.databind.ObjectMapper().readTree(reply.body())
-                            .at("/participants/result/amount").asInt());
+                    var result = new com.fasterxml.jackson.databind.ObjectMapper().readTree(reply.body()).at("/participants/result");
+                    assertEquals(6, result.path("amount").asInt());
+                    assertEquals(0, result.path("step").asInt(-1));
                 }
             }
         }
