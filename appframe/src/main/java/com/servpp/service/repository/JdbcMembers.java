@@ -1,6 +1,7 @@
 package com.servpp.service.repository;
 
 import com.servpp.service.jdbc.JdbcTransactionScope;
+import com.servpp.service.ngr.QuantumGraph;
 import com.servpp.service.ngr.QuantumStores;
 import com.servpp.service.ngr.ModelFacts;
 import com.servpp.service.runtime.ParticipantCollections;
@@ -130,7 +131,8 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             if (add && table.rowsByKey(connection, List.of(id), false).isEmpty()) {
                 table.insert(connection, id, value, false);
                 com.servpp.service.ngr.QuantumCall.provision(value);
-                for (String attribute : attributes) store.insertInitialValue(attribute, id, BigDecimal.ZERO);
+                for (String attribute : attributes)
+                    if (!QuantumGraph.opened(value, attribute, id)) store.insertInitialValue(attribute, id, BigDecimal.ZERO);
             }
             String sql = add ? "INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)"
                     : "DELETE FROM " + links + " WHERE owner_key=? AND member_key=?";

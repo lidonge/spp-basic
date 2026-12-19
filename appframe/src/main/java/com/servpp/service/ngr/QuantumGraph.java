@@ -38,6 +38,31 @@ public final class QuantumGraph {
     private Set<Object> seen;
     private Set<Object> members;
     private boolean rescan;
+    private final Set<Object> arguments = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Object> stored = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /** A value copy can carry its own ordinary facts while sharing the stored member's positions. */
+    public <T> T argument(T value) {
+        arguments.add(value);
+        return value;
+    }
+
+    public <T> Collection<T> storedMembers(List<T> list) {
+        var values = com.servpp.service.repository.JdbcMembers.accessed(list);
+        if (list instanceof com.servpp.service.repository.JdbcMembers<?>) stored.addAll(values);
+        return values;
+    }
+
+    boolean memberAlias(Object a, Object b) {
+        return a.getClass() == b.getClass() && (stored.contains(a) && arguments.contains(b)
+                || stored.contains(b) && arguments.contains(a));
+    }
+
+    /** Only reuse an opening made by this call for the very same row. */
+    public static boolean opened(Object owner, String attribute, String id) {
+        var graph = CURRENT.get();
+        return graph != null && graph.arguments.contains(owner) && graph.call.opened(owner, attribute, id);
+    }
 
     QuantumGraph(QuantumCall call, String group, Consumer<QuantumGraph> walk, TransactionContext context, boolean keyed) {
         this.call = call; this.group = group; this.walk = walk; this.context = context; this.keyed = keyed;

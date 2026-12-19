@@ -798,7 +798,9 @@ public final class QuantumEmit {
             String visitor = "$gv_" + type.getName();
             if (participant.getArrayDimension() == 1)
                 java.append("            if (").append(participant.getName()).append(" != null) for (var $e : ").append(participant.getName())
-                        .append(") ").append(visitor).append("($g, $e, true);\n");
+                        .append(") ").append(visitor).append("($g, ")
+                        .append(MemberStorage.isStoredMember(s.getDeclaringDomain(), type) ? "$g.argument($e)" : "$e")
+                        .append(", true);\n");
             else java.append("            ").append(visitor).append("($g, ").append(participant.getName()).append(", false);\n");
         }
         return java.append("        });\n        $q.lockPositions();\n").toString();
@@ -852,7 +854,7 @@ public final class QuantumEmit {
                 String getter = "$v.get" + cap(field.getName()) + "()";
                 String visitor = "$gv_" + child.getName();
                 if (field.memberStorage() != null)
-                    getter = "com.servpp.service.repository.JdbcMembers.accessed(" + getter + ")";
+                    getter = "$g.storedMembers(" + getter + ")";
                 if (field.getArrayDimension() == 1)
                     java.append("        { var $c = ").append(getter).append("; if ($c != null) for (var $i : $c) { $g.parent($i, $v); ")
                             .append(visitor).append("($g, $i, true); } }\n");

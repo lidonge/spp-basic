@@ -128,7 +128,7 @@ public final class QuantumCall {
         int sequence;
         boolean created;
         BigDecimal before;
-        boolean unset;
+        boolean unset, opened;
         Position(String group, String attributeId, String objectId, Object owner, String property, Supplier<Object> reader,
                  Consumer<BigDecimal> writer, boolean played, boolean alone) {
             this.group = group; this.attributeId = attributeId; this.objectId = objectId; this.owner = owner;
@@ -399,6 +399,7 @@ public final class QuantumCall {
         }
         if (syncs()) for (Position position : positions) {
             BigDecimal value = current(position.attributeId, position.objectId, decimal(position.reader.get()));
+            position.opened = value == null;
             if (value != null || position.played) position.writer.accept(value == null ? BigDecimal.ZERO : value);
         }
         for (Position position : positions) {
@@ -463,12 +464,20 @@ public final class QuantumCall {
         }
     }
 
+    boolean opened(Object owner, String attribute, String id) {
+        for (var position : positions)
+            if (position.opened && position.owner == owner && same(position.attributeId, position.objectId, attribute, id))
+                return true;
+        return false;
+    }
+
     /** A position the graph visitors reached; a row the body created opens at zero and must not exist yet. */
     void addGraph(String group, String attributeId, String objectId, Object owner, String property, Supplier<Object> reader,
                   Consumer<BigDecimal> writer, boolean created, boolean keyed) {
         if (keyed) {
             for (Position seen : positions)
-                if (seen.attributeId.equals(attributeId) && seen.objectId.equals(objectId))
+                if (seen.attributeId.equals(attributeId) && seen.objectId.equals(objectId)
+                        && (created || !graph.memberAlias(seen.owner, owner)))
                     throw new IllegalStateException("STRUCTURED_QUANTUM_DUPLICATE_POSITION: " + attributeId);
             if (created && !provisioned(owner) && (pendingValue(context, attributeId, objectId).isPresent()
                     || ((JdbcQuantumJournalStore) context.getQuantumJournalStore()).findCurrentValueForUpdate(attributeId, objectId).isPresent()))
