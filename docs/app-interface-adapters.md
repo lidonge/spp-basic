@@ -5,6 +5,33 @@ path, query parameters, wire names and nesting, and the HTTP status of a busines
 This page describes the declarations the basic SDK reads for that, the runtime that serves them, the adapter that
 calls other REST services, and the design (not yet built) for publishing events.
 
+## Intercepting a scenario entry
+
+Bind a scenario by name using the same APP and PHY declarations as a service.
+
+```
+technical services { receipt; }
+intercept receive { before: receipt; after: receipt; failure: receipt; }
+```
+
+The PHY `technical service receipt` declaration names a Java implementation of
+[TechnicalService](../appframe/src/main/java/com/servpp/service/technical/TechnicalService.java).
+Native Java and Spring MyBatis run the declared phases through the same
+[technical service contract](../EXTENSION-CONTRACTS.md#ext-1-technical-service-lifecycle).
+The entry exposes detached request facts through `call().argumentFacts()`. A
+before hook can let the scenario run or use `complete(response, businessResult)`
+to skip its body and return a stored response or a business refusal. Supply the
+response type used by the generated entry on that target.
+
+After receives normal and business-rejected outcomes, including a short circuit.
+Failure receives the original unhandled exception after the scenario's transaction
+processing. Before runs ahead of scenario checks, local order-key claims, and
+source transactions. After observes any independently committed stage through
+`call().hasCommittedStage()`. An enclosing transaction can still be open.
+
+TypeScript/Nest reports custom scenario interception as pending at compile time.
+See the [Spring support table](design/emit-spring-mybatis.md#app-technical-interception).
+
 ## Serving a scenario over HTTP
 
 ### Declarations (APP annotations)

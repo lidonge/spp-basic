@@ -1,5 +1,18 @@
 # Emit a standalone Spring Boot and MyBatis project
 
+## APP technical interception
+
+| APP binding | Spring MyBatis support |
+| --- | --- |
+| Scenario `before`, `after`, `failure` | Custom Java `TechnicalService` via `TechnicalFrame` and `TechnicalCall`, including return of a complete response and business refusal. The generated application uses Java 25 when it binds a custom scenario hook. |
+| Invocation tracing | Built-in trace for scenarios and atomic services. A trace bound alongside a custom scenario hook runs in APP declaration order in the shared frame. |
+| Detached atomic continuation | A single before hook on an eligible single-participant persistence insert, using `ProceedingService`. |
+| Other custom atomic bindings | Existing target diagnostics apply. |
+
+See [scenario entry interception](../app-interface-adapters.md#intercepting-a-scenario-entry)
+for the APP/PHY binding and lifecycle.
+
+
 Owner idea 12-08, revision 1. Baseline `c0c0f27`. The current generator produces Java that calls the S++ execution engine. This target shares the typed front end and emits a separate Maven project for maintainers who work directly in Spring and MyBatis.
 
 | Input | Java and SQL mapping |

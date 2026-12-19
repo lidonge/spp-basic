@@ -48,6 +48,15 @@ the operation declares `critical()`. Its error must reach the owner; a failure
 after an actual commit cannot turn that committed business work into a rollback.
 See [lifecycle acceptance](appframe/src/test/java/com/servpp/service/technical/TechnicalCoordinationTest.java).
 
+Native Java and Spring MyBatis apply this lifecycle to scenarios declared in
+APP `intercept` blocks. A scenario takes its detached argument facts from the
+entry request, using its participant wire names. Interceptors run in APP order
+within each phase. Before runs outside the scenario's source transactions, and
+a completed before result bypasses the body. After is notified of the replay
+or business refusal once. An unhandled exception takes the failure path, with
+observer exceptions suppressed on the original failure. The commit indicator
+reports a committed source stage even if a later stage fails.
+
 Use [APP repository key interception](docs/app-repository-key-interception.md)
 to derive physical String keys for an explicit query. It applies to the
 repository lookup independently of Java lifecycle handlers.
