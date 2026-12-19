@@ -49,6 +49,7 @@ public class NgrCompletenessGapsTest {
         String code = springSources("projected-members");
         assertTrue(code.contains(".setLabels(sppTakeSource.getLabels())"));
         assertTrue(code.contains(".setRank(sppTakeSource.getRank())"));
+        assertTrue(code.contains("participant.setFree(row.getFree())"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects"))
             verify(temporary.getRoot().toPath().resolve("projected-members-spring-mybatis"));
     }

@@ -4067,7 +4067,7 @@ final class SpringDomainEmitter {
                 line(java, 2, "}");
             }
             line(java, 2, "if ($row != null) {");
-            line(java, 3, "SppParticipants.projectInto($row, " + argument + ", " + fieldMap(play.fields()) + ");");
+            emitPlayerFacts(java, 3, "$row", table.model(), argument, (SppClass) domain.getSppClass(play.role()), play.fields());
             line(java, 3, "$work.identify(" + argument + ");");
             line(java, 2, "} else $work.forgetIdentity(" + argument + ");");
             if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", $row);");
@@ -4086,11 +4086,26 @@ final class SpringDomainEmitter {
         // The locked image may be shared with other baselines: patch a copy.
         String row = current + "Patch";
         line(java, 2, "var " + row + " = " + mapper + ".sppCopy(" + current + ");");
-        line(java, 2, "SppParticipants.projectInto(" + argument + ", " + row + ", " + fieldMap(patch) + ");");
+        emitPlayerFacts(java, 2, argument, (SppClass) domain.getSppClass(play.role()), row, table.model(), patch);
         line(java, 2, row + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         rejectPersistenceIf(java, 2, mapper + ".update(" + row + ") != 1", "PERSISTENCE_NOT_FOUND");
         line(java, 2, mapper + ".sppWritten(" + key + ");");
         line(java, 2, "$work.remember(" + argument + ", " + row + ");");
+    }
+
+    private void emitPlayerFacts(StringBuilder java, int depth, String source, SppClass from,
+                                 String target, SppClass to, Map<String, String> mapping) throws CompilationException {
+        var conversions = new LinkedHashMap<String, String>();
+        for (var entry : mapping.entrySet()) {
+            var origin = from.getField(entry.getValue());
+            var fact = to.getField(entry.getKey());
+            if (origin != null && fact != null && origin.getType().getType() == null && fact.getType().getType() == null
+                    && origin.getArrayDimension() == 0 && javaType(origin).equals(javaType(fact))) {
+                line(java, depth, target + ".set" + upper(fact.getName()) + "(" + getter(source, origin.getName()) + ");");
+            } else conversions.put(entry.getKey(), entry.getValue());
+        }
+        if (!conversions.isEmpty())
+            line(java, depth, "SppParticipants.projectInto(" + source + ", " + target + ", " + fieldMap(conversions) + ");");
     }
 
     static String fieldMap(Map<String, String> mapping) {
