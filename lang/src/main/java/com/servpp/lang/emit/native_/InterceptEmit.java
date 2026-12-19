@@ -180,15 +180,28 @@ public final class InterceptEmit {
         if (bindings.isEmpty()) return "";
         var names = new ArrayList<String>();
         var fields = new StringBuilder();
+        // A continuation captures the wired repository, so each application needs its own instance.
+        boolean proceed = TechnicalServices.canProceed(service);
+        String modifier = proceed ? "    private final " : "    private static final ";
         for (var binding : bindings) {
             if (names.contains(binding.name())) continue;
             names.add(binding.name());
             String config = binding.implementation().configuration().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
                     .map(entry -> "java.util.Map.entry(" + TechnicalServices.quote(entry.getKey()) + ", " + AppWiringEmit.physicalValue(entry.getValue()) + ")")
                     .collect(Collectors.joining(", "));
-            fields.append("    private static final com.servpp.service.technical.TechnicalService $sppTechnical_").append(names.size() - 1)
+            fields.append(modifier).append("com.servpp.service.technical.TechnicalService $sppTechnical_").append(names.size() - 1)
                     .append(" = com.servpp.service.technical.TechnicalFrame.configured(new ")
                     .append(binding.implementation().className()).append("(), java.util.Map.ofEntries(").append(config).append("));\n");
+        }
+        if (proceed) {
+            fields.append("""
+                        public void awaitProceed() {
+                            if ($sppTechnical_0 instanceof com.servpp.service.technical.ProceedingService hook) hook.awaitIdle();
+                        }
+                        public void closeProceed() {
+                            if ($sppTechnical_0 instanceof com.servpp.service.technical.ProceedingService hook) hook.close();
+                        }
+                    """);
         }
         boolean quantum = TechnicalServices.quantumBoundary(service);
         boolean query = "ATOMIC_QUERY".equals(service.getGeneratedServiceKindLiteral())
@@ -205,8 +218,15 @@ public final class InterceptEmit {
             String check = "com.servpp.service.technical.TechnicalFrame.validate(" + hook + ", " + quantum + ", "
                     + (query && first) + ", " + previous + ");";
             if (first) {
-                fields.append("    private static final boolean ").append(selector).append(" = ").append(check).append("\n");
+                fields.append(modifier).append("boolean ").append(selector).append(" = ").append(check).append("\n");
                 selectors.add(selector);
+                if (proceed) {
+                    for (var number : service.getScopeItem().getBusinessNumbers())
+                        before.append("                    if (" + hook + " instanceof com.servpp.service.technical.ProceedingService) "
+                                + "com.servpp.service.runtime.BusinessNumbering.assign(arguments[0], "
+                                + TechnicalServices.quote(number.target().getObjectIdPath()) + ", "
+                                + TechnicalServices.quote(number.prefix()) + ");\n");
+                }
                 String invoke = hook + ".handle(frame.before(" + selector + "));";
                 before.append("                    ").append(quantum
                         ? "try { " + invoke + " } catch (RuntimeException | Error e) { frame.afterFailed(false, e); }"
@@ -242,7 +262,7 @@ public final class InterceptEmit {
 
     /** execute enters once and calls the private implementation, just like the typed entry. */
     public static String executeCall(SppService service) {
-        if (service.getTechnicalBindings().isEmpty()) return service.getFuncName() + "(";
+        if (service.getTechnicalBindings().isEmpty() || TechnicalServices.canProceed(service)) return service.getFuncName() + "(";
         if (service instanceof SppScenario) return "$sppScenarioBody(";
         return "$sppInvoke($sppSource" + (service.getParameterNamesJava().isEmpty() ? "" : ", ");
     }
@@ -286,6 +306,7 @@ public final class InterceptEmit {
             // LocalTx and delegate providers enter through $body, keeping their caller's undo/quantum boundary.
             call = call.replace("$body(", "$sppWrite(");
             body = "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + params + ") {\n"
+                    + (TechnicalServices.canProceed(service) ? "        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();\n" : "")
                     + "        $sppIntercept(new Object[]{" + names + "}, $sppSource -> { $sppWrite($sppTx" + args + "); return null; });\n    }\n\n"
                     + body.replace("public void $body(", "private void $sppWrite(");
         } else {
@@ -362,7 +383,7 @@ public final class InterceptEmit {
     }
 
     public static String atomicExecuteEntry(SppService service) {
-        if (service.getTechnicalBindings().isEmpty()) return "";
+        if (service.getTechnicalBindings().isEmpty() || TechnicalServices.canProceed(service)) return "";
         return "        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();\n"
                 + "        return $sppIntercept(params, $sppSource -> $sppExecute($sppSource, params));\n    }\n\n"
                 + "    private Object $sppExecute(com.servpp.service.technical.ReadSource $sppSource, Object... params) {\n";

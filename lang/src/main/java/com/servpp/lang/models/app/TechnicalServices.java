@@ -77,6 +77,21 @@ public final class TechnicalServices {
         return hook.targets().contains("services") || hook.targets().contains(service.getFuncName())
                 || hook.targets().contains("scenarios") && service instanceof SppScenario;
     }
+    /** A detached insert has one independently serializable argument and one idempotency key.
+     * The implementation chooses whether to take ownership in before. */
+    public static boolean canProceed(SppService service) {
+        var hooks = service.getTechnicalBindings();
+        if (hooks.size() != 1 || !"before".equals(hooks.getFirst().phase())
+                || !service.hasPersistenceRules() || quantumBoundary(service)
+                || service.hasLocalServiceBinding() || service.hasObjectSnapshotRules()) return false;
+        var rules = service.getScopeItem().getPersistenceRules();
+        var args = service.getServiceBody().getSppLocalVarList();
+        return rules.size() == 1 && "insert".equals(rules.getFirst().operation())
+                && args.size() == 1 && args.getFirst().getArrayDimension() == 0
+                && args.getFirst().getType().getName().equals(rules.getFirst().objectType())
+                && service.getScopeItem().getRecordValues().isEmpty();
+    }
+
     public static String quote(String value) {
         var out = new StringBuilder("\"");
         for (char ch : value.toCharArray()) {

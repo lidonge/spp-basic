@@ -83,6 +83,16 @@ public final class SppTestApp implements AutoCloseable {
     }
 
     private void cleanup() {
+        try {
+            if (application instanceof AutoCloseable resource) resource.close();
+        } catch (Exception failure) {
+            throw new IllegalStateException("Application shutdown failed", failure);
+        } finally {
+            cleanupDatabase();
+        }
+    }
+
+    private void cleanupDatabase() {
         com.servpp.service.ngr.QuantumStores.clearLastContext();
         // The private database of this test goes away: rows a shared read cache (readCache: caffeine) kept are stale.
         com.servpp.service.repository.SharedReadCaches.invalidateAll();

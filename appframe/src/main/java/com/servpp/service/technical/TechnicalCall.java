@@ -63,6 +63,11 @@ public final class TechnicalCall {
     }
     /** Includes fresh/unidentified inputs as well as queried participants; values are detached. */
     public JsonNode argumentFacts() { return JSON.valueToTree(arguments); }
+    byte[] snapshotArgument(ObjectMapper mapper) throws java.io.IOException {
+        requireBefore();
+        if (arguments.length != 1 || arguments[0] == null) throw new IllegalStateException("ONE_ARGUMENT_REQUIRED");
+        return mapper.writeValueAsBytes(arguments[0]);
+    }
     public boolean replayed() { return completed; }
     public JsonNode resultFacts() { return JSON.valueToTree(result); }
     public String resultType() { return result == null ? "" : result.getClass().getName(); }

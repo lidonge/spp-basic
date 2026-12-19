@@ -202,6 +202,10 @@ final class SpringDomainEmitter {
 
     private void emitService() throws IOException, CompilationException {
         var members = new LinkedHashMap<String, StringBuilder>();
+        for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
+            if (unit instanceof SppService service && proceeding(service))
+                emitProceedingService(members, service);
+        }
         for (var scenario : scenarios) {
             var body = new StringBuilder();
             project.lower(domain.getName() + "." + scenario.getFuncName(), () -> emitScenario(body, scenario));
@@ -373,6 +377,10 @@ final class SpringDomainEmitter {
 
     private Map<String, String> dependencies() {
         var dependencies = new LinkedHashMap<String, String>();
+        if (!proceedingBeans.isEmpty()) {
+            dependencies.put("$transactionManager", "org.springframework.transaction.PlatformTransactionManager");
+            for (String bean : proceedingBeans) dependencies.put("$" + lower(bean), bean);
+        }
         dependencies.put("$invocationTrace", project.basePackage() + ".InvocationTrace");
         dependencies.put("$transactions", project.basePackage() + ".SourceTransactions");
         dependencies.put("$jdbc", "org.springframework.jdbc.core.JdbcTemplate");
@@ -428,7 +436,8 @@ final class SpringDomainEmitter {
         else if (component) line(java, 0, "@Service");
         if (original != null) line(java, 0, "@org.springframework.context.annotation.Primary");
         line(java, 0, (component ? "public class " : "final class ") + className
-                + (original == null ? "" : " extends " + name) + " {");
+                + (original == null ? "" : " extends " + name)
+                + (proceedingBeans.contains(name) ? " implements com.servpp.service.technical.ProceedingService.Host" : "") + " {");
         if (original != null) original.dependencies().forEach(dependencies::putIfAbsent);
         dependencies.forEach((variable, type) -> line(java, 1, "private final " + type + " " + variable + ";"));
         if (!dependencies.isEmpty()) {
@@ -497,9 +506,15 @@ final class SpringDomainEmitter {
         if (condition) project.reportUnsupported(domain.getName(), unsupported(construct));
     }
 
+    private static boolean proceeding(SppService service) {
+        return com.servpp.lang.models.app.TechnicalServices.canProceed(service)
+                && !INVOCATION_TRACE_TYPE.equals(service.getTechnicalBindings().getFirst().implementation().className());
+    }
+
     private void validateBinding(SppService service) throws CompilationException {
         var scope = service.getScopeItem();
         for (var binding : service.getTechnicalBindings()) {
+            if (proceeding(service) && binding.implementation().configuration().isEmpty()) continue;
             if (!INVOCATION_TRACE_TYPE.equals(binding.implementation().className())
                     || !Set.of("before", "after", "failure").contains(binding.phase())
                     || binding.implementation().configuration().keySet().stream().anyMatch(key -> !key.equals("logger")))
@@ -1744,7 +1759,7 @@ final class SpringDomainEmitter {
     }
 
     private void emitTrace(StringBuilder java, SppService service, StringBuilder body) {
-        if (service.getTechnicalBindings().isEmpty()) {
+        if (service.getTechnicalBindings().isEmpty() || proceeding(service)) {
             java.append(body);
             return;
         }
@@ -3271,6 +3286,52 @@ final class SpringDomainEmitter {
         return (group.isEmpty() ? upper(model.getName()) : group) + "Store";
     }
 
+    private final Set<String> proceedingBeans = new LinkedHashSet<>();
+
+    private static String proceedingBean(SppService service) {
+        return upper(service.getFuncName()) + "Interception";
+    }
+
+    /** Generate exactly one continuation per bound service, including when there are several callers. */
+    private void emitProceedingService(Map<String, StringBuilder> members, SppService service) throws CompilationException {
+        project.proceeding = true;
+        String owner = proceedingBean(service);
+        proceedingBeans.add(owner);
+        var binding = service.getTechnicalBindings().getFirst();
+        var parameter = service.getServiceBody().getSppLocalVarList().getFirst();
+        String type = javaType(parameter);
+        String name = quote(domain.getName() + "." + service.getFuncName());
+        var table = tables.get(parameter.getType().getName());
+        if (table == null || table.hasQuantum() || table.relationships() != null)
+            throw unsupported("detached insert requires an ordinary row on " + service.getFuncName());
+        var methods = new StringBuilder();
+        members.put(owner, methods);
+        line(methods, 1, "private final com.servpp.service.technical.ProceedingService hook = new "
+                + binding.implementation().className() + "();");
+        line(methods, 1, "@jakarta.annotation.PostConstruct public void start() {");
+        line(methods, 2, "var tx = new org.springframework.transaction.support.TransactionTemplate($transactionManager);");
+        line(methods, 2, "tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);");
+        String method = identifier(service.getFuncName());
+        line(methods, 2, "hook.bind(" + name + ", " + type + ".class, value -> tx.executeWithoutResult(status -> " + method + "(value)));");
+        line(methods, 1, "}");
+        line(methods, 1, "@jakarta.annotation.PreDestroy public void close() { hook.close(); }");
+        line(methods, 1, "public void awaitProceed() { hook.awaitIdle(); }");
+        line(methods, 1, "void invoke(" + type + " $participant) {");
+        rejectPersistenceIf(methods, 2, "$participant == null", "PERSISTENCE_MISSING_TARGET");
+        for (var number : service.getScopeItem().getBusinessNumbers()) emitNumber(methods, table, "$participant", number);
+        validateWriteKeys(methods, table, "$participant");
+        line(methods, 2, "if (!hook.intercept(" + name + ", $participant)) " + method + "($participant);");
+        line(methods, 1, "}");
+        line(methods, 1, "private void " + method + "(" + type + " $participant) {");
+        emitCrudRow(methods, service, "true", table, "$participant", false, "insert");
+        line(methods, 1, "}");
+    }
+
+    private static void invokeHook(StringBuilder java, SppServiceCall call, String argument) throws CompilationException {
+        if (!call.getSharedPlayerBindings().isEmpty()) throw unsupported("detached insert on a projected argument");
+        line(java, 2, "$" + lower(proceedingBean(call.getCallee())) + ".invoke(" + argument + ");");
+    }
+
     private void emitStorageCall(StringBuilder java, SppServiceCall call, String writable, String argument)
             throws CompilationException {
         emitStorageCall(java, call, writable, argument, true);
@@ -3284,6 +3345,10 @@ final class SpringDomainEmitter {
             throw unsupported("write without a source transaction in " + service.getFuncName());
         if (call.getSppParameterList().size() != 1)
             throw unsupported("CRUD without a single participant argument on " + service.getFuncName());
+        if (proceeding(service)) {
+            invokeHook(java, call, argument);
+            return;
+        }
         var parameter = call.getSppParameterList().getFirst();
         String type = javaType(parameter);
         var model = service.getImplicitCrudTarget();
@@ -3399,6 +3464,17 @@ final class SpringDomainEmitter {
         return writes;
     }
 
+    private void validateWriteKeys(StringBuilder row, Table table, String target) throws CompilationException {
+        for (var column : table.keys()) {
+            String key = getter(target, column);
+            String effective = canonicalKey(table, column, key);
+            String missing = effective + " == null";
+            if ("String".equals(column.field().getType().getName())
+                    && blankKeyPolicy(table, column) == null) missing += " || " + key + ".isBlank()";
+            rejectPersistenceIf(row, 2, missing, "PERSISTENCE_MISSING_KEY");
+        }
+    }
+
     private void emitPersistenceProvider(StringBuilder java, SppService provider) throws CompilationException {
         var parameters = provider.getServiceBody().getSppLocalVarList();
         var call = new SppServiceCall();
@@ -3421,6 +3497,10 @@ final class SpringDomainEmitter {
             throw unsupported("unresolved explicit APP persistence on " + callee.getFuncName());
         if (!writable)
             throw unsupported("explicit APP persistence without a writable transaction on " + callee.getFuncName());
+        if (proceeding(callee)) {
+            invokeHook(java, call, participantArgument(scenario, call.getSppParameterList().getFirst().getName()));
+            return;
+        }
         var body = new StringBuilder();
         for (var write : writes) {
             var actual = call.getSppParameterList().get(write.argument());
@@ -3440,14 +3520,7 @@ final class SpringDomainEmitter {
                     emitNumber(row, write.table(), target, number);
                 }
             }
-            for (var column : write.table().keys()) {
-                String key = getter(target, column);
-                String effective = canonicalKey(write.table(), column, key);
-                String missing = effective + " == null";
-                if ("String".equals(column.field().getType().getName())
-                        && blankKeyPolicy(write.table(), column) == null) missing += " || " + key + ".isBlank()";
-                rejectPersistenceIf(row, 2, missing, "PERSISTENCE_MISSING_KEY");
-            }
+            validateWriteKeys(row, write.table(), target);
             if (Set.of("upsert", "insertIfAbsent").contains(write.operation())) {
                 emitAlternateInsert(row, write, target);
             } else {
@@ -3628,7 +3701,7 @@ final class SpringDomainEmitter {
             throw unsupported("update with no ordinary fields in " + callee.getFuncName());
         if ("delete".equals(operation) && table.hasQuantum())
             throw unsupported("deletion of a row containing quantum balances on " + callee.getFuncName());
-        if ("insert".equals(operation) && callee.isImplicitParticipantCrud() && callee.getScopeItem() != null)
+        if ("insert".equals(operation) && callee.isImplicitParticipantCrud() && callee.getScopeItem() != null && !proceeding(callee))
             for (var number : callee.getScopeItem().getBusinessNumbers()) emitNumber(java, table, argument, number);
         if ("delete".equals(operation) && table.hasRevision()) {
             line(java, 2, "if ($work.baseline(" + argument + ") != null) {");

@@ -97,6 +97,8 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 
 ### Technical services (native Java)
 
+Native Java and Spring MyBatis also support a [durable background insert](durable-async-service.md) through a named before hook on an ordinary single-row insert.
+
 ```app
 technical services { entryPrimary; feeReplicas; }
 intercept findEntry { before: entryPrimary; }

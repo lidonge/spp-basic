@@ -67,7 +67,9 @@ public final class RepoEmit {
 
     /** The install-time wiring of the service's APP rules (NGR): exactly the resources it uses, no runtime decoration. */
     public static String wiringInterface(SppService self) {
-        return wiringLines(self).isEmpty() ? "" : ", com.servpp.service.repository.GeneratedWiring";
+        return wiringLines(self).isEmpty() ? "" : ", com.servpp.service.repository.GeneratedWiring"
+                + (com.servpp.lang.models.app.TechnicalServices.canProceed(self)
+                ? ", com.servpp.service.technical.ProceedingService.Host" : "");
     }
 
     public static String wiringMethod(SppService self) {
@@ -78,6 +80,12 @@ public final class RepoEmit {
     private static String wiringLines(SppService self) {
         var j = new StringBuilder();
         if (self.hasPersistenceRules()) j.append("        configureRepositoryWrites(wiring.repository());\n");
+        if (com.servpp.lang.models.app.TechnicalServices.canProceed(self)) {
+            var type = self.getServiceBody().getSppLocalVarList().getFirst().getServiceJavaType();
+            j.append("        if ($sppTechnical_0 instanceof com.servpp.service.technical.ProceedingService hook)\n")
+                    .append("            hook.bind(getName(), ").append(type).append(".class, value -> ")
+                    .append("com.servpp.service.runtime.GeneratedServiceEntry.proceed(this, value, tx -> $sppWrite(tx, value)));\n");
+        }
         if (self.hasRepositoryHydrationRules()) j.append("        configureRepositoryReads(wiring.reads());\n");
         if (self.scopeItem != null && self.scopeItem.hasQueryBindings()) j.append("        configureQueryRepository(wiring.repository());\n");
         if (self.hasObjectSnapshotRules()) j.append("        configureSnapshotWrites(wiring.snapshots(getTransactionResourceId()));\n");

@@ -42,6 +42,7 @@ final class SpringProjectEmitter {
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
     private boolean readCache;
+    boolean proceeding;
     private boolean providerFakes;
     private final boolean skipUnsupportedTests = Boolean.getBoolean("spp.spring.skipUnsupportedTests") || "true".equals(System.getenv("SPP_SPRING_SKIP_UNSUPPORTED_TESTS"));
     private final List<String> skippedTests = new java.util.ArrayList<>();
@@ -371,6 +372,17 @@ final class SpringProjectEmitter {
                 """.formatted(groupId, artifactId);
         if (readCache) pom = pom.replace("    </dependencies>", "        <dependency>\n            <groupId>com.github.ben-manes.caffeine</groupId>\n"
                 + "            <artifactId>caffeine</artifactId>\n        </dependency>\n    </dependencies>");
+        if (proceeding) {
+            pom = pom.replace("<java.version>21", "<java.version>25")
+                    .replace("    </dependencies>", """
+                            <dependency>
+                                <groupId>com.servpp</groupId>
+                                <artifactId>appframe</artifactId>
+                                <version>%s</version>
+                                <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                            </dependency>
+                        </dependencies>""".formatted(Main.RELEASE_VERSION).indent(4).stripTrailing());
+        }
         write("pom.xml", pom);
         javaFile(basePackage, "Application", """
                 import org.springframework.boot.SpringApplication;

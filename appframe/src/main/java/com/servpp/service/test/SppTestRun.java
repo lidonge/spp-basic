@@ -458,6 +458,8 @@ public final class SppTestRun implements AutoCloseable {
         try (var capture = ExecutionTrace.capture()) {
             try {
                 executeRequest(qualified, request, atomic);
+                for (var service : app.application.services().values())
+                    if (service instanceof com.servpp.service.technical.ProceedingService.Host host) host.awaitProceed();
                 capture.complete(lastFailure, lastAccepted ? null : lastCode);
             } finally {
                 lastSppFailure = capture.failure();

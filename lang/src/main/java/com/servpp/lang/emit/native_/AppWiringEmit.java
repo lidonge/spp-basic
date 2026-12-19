@@ -350,27 +350,31 @@ public final class AppWiringEmit {
         for (String extension : extensions) out.append("        server.register(new ").append(extension).append("());\n");
         out.append("        server.start();\n        try { startup(); server.markReady(); } catch (Exception | Error failure) { server.close(); throw failure; }\n");
         out.append("        return server;\n    }\n\n");
-        if (txFields.isEmpty()) out.append("    @Override public void close() { }\n\n");
+        var proceeding = order.stream().filter(node -> com.servpp.lang.models.app.TechnicalServices.canProceed(node.service)).toList();
+        boolean wiredMain = !txFields.isEmpty() || !proceeding.isEmpty() && transactionSource != null;
+        if (txFields.isEmpty() && proceeding.isEmpty()) out.append("    @Override public void close() { }\n\n");
         else {
             out.append("    @Override public void close() {\n");
+            for (var node : proceeding)
+                out.append("        ((").append(node.simple()).append(") ").append(node.field()).append(").closeProceed();\n");
             for (var field : txFields.reversed())
                 out.append("        if (").append(field.name()).append(" != null) ").append(field.name()).append(".close();\n");
             out.append("    }\n\n");
-            out.append("    public static com.servpp.service.test.GeneratedApp createRuntime() {\n")
+            if (wiredMain) out.append("    public static com.servpp.service.test.GeneratedApp createRuntime() {\n")
                     .append("        return com.servpp.service.test.GeneratedApp.boot(\n")
                     .append("                new DataSources().").append(transactionSource)
                     .append(", new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());\n    }\n\n");
         }
         out.append("    private static String prop(String key, String fallback) { return com.servpp.service.runtime.PhyValue.prop(key, fallback); }\n\n");
         out.append("    public static void main(String[] args) throws Exception {\n");
-        if (txFields.isEmpty()) out.append("        var application = new ").append(className).append("();\n");
+        if (!wiredMain) out.append("        var application = new ").append(className).append("();\n");
         else out.append("        var host = createRuntime();\n        var application = local(host.resources());\n        host.install(application);\n        try {\n");
         out.append("        var server = application.serve(new java.net.InetSocketAddress(prop(\"spp.web.host\", \"127.0.0.1\"), Integer.parseInt(prop(\"spp.web.port\", \"8086\"))));\n");
         out.append("        Runtime.getRuntime().addShutdownHook(new Thread(")
-                .append(txFields.isEmpty() ? "server::close" : "() -> { try { server.close(); } finally { application.close(); } }")
+                .append(!wiredMain ? "server::close" : "() -> { try { server.close(); } finally { application.close(); } }")
                 .append("));\n");
         out.append("        System.out.println(\"SPP web: http://\" + prop(\"spp.web.host\", \"127.0.0.1\") + \":\" + server.port());\n");
-        if (!txFields.isEmpty()) out.append("        } catch (Exception | Error failure) { application.close(); throw failure; }\n");
+        if (wiredMain) out.append("        } catch (Exception | Error failure) { application.close(); throw failure; }\n");
         out.append("    }\n}\n");
         return new Emitted(className, out.toString(), problems);
     }

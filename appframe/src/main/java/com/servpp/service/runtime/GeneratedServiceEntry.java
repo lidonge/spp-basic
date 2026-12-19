@@ -58,6 +58,22 @@ public final class GeneratedServiceEntry {
             throw new IllegalStateException("P0-b: call the atomic service from its scenario.");
     }
 
+    /** Enter a generated, detached persistence body on a worker, without carrying caller state. */
+    public static void proceed(Service service, Object argument, java.util.function.Consumer<com.servpp.service.ngr.LocalTx> body) {
+        inService(() -> {
+            com.servpp.service.repository.RepositoryParticipantSnapshots.execute(() ->
+                    com.servpp.service.ngr.LocalBlocks.localPlan(new Object[]{argument}, () -> {
+                        try (var tx = com.servpp.service.ngr.LocalTx.forService(service)) {
+                            body.accept(tx);
+                            tx.commit();
+                        } catch (java.sql.SQLException error) {
+                            throw new IllegalStateException("PERSISTENCE_TRANSACTION_FAILED", error);
+                        }
+                    }));
+            return null;
+        });
+    }
+
     /** S++ tests: run an atomic service directly, as its scenario would (white-box unit test of one atomic service). */
     public static <T> T inTestScenario(Supplier<T> action) { return inService(action); }
 

@@ -11,7 +11,7 @@ import java.util.*;
 
 /** Offline CLI using only the public compiler and basic runtime. */
 public final class Main {
-    private static final String RELEASE_VERSION = releaseVersion();
+    static final String RELEASE_VERSION = releaseVersion();
     public static void main(String[] arguments)throws Exception {
         var protocol=System.out;System.setOut(System.err);
         var json = new ObjectMapper();

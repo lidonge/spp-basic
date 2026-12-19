@@ -96,7 +96,7 @@ public class SpringTargetTest {
         }
     }
 
-    @Test public void explicitNumberedInsertAssignsBeforeKeyValidation() throws Exception {
+    private Path numberedTickets() throws Exception {
         Path source = temporary.newFolder("tickets").toPath();
         Files.writeString(source.resolve("tickets.phy"), """
                 domain transfercase;
@@ -122,6 +122,11 @@ public class SpringTargetTest {
                 scope { local { persist ticket insert keys (code) number(ticket.code, "TK") issue; } }
                 web { expose register; }
                 """);
+        return source;
+    }
+
+    @Test public void explicitNumberedInsertAssignsBeforeKeyValidation() throws Exception {
+        Path source = numberedTickets();
         Path output = temporary.getRoot().toPath().resolve("tickets-out");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()});
         try (var files = Files.walk(output)) {
@@ -130,6 +135,28 @@ public class SpringTargetTest {
             int assign = code.indexOf("NumberService.assign(");
             assertTrue(code, assign >= 0 && assign < code.indexOf("PERSISTENCE_MISSING_KEY"));
         }
+    }
+
+    @Test public void namedBeforeCanOwnAnExplicitPersistenceCall() throws Exception {
+        Path source = numberedTickets();
+        Path phy = source.resolve("tickets.phy");
+        Files.writeString(phy, Files.readString(phy).replace("phy {", """
+                phy {
+                    technical service background { implementation: "com.servpp.service.technical.DurableAsyncService"; }
+                """));
+        Files.writeString(source.resolve("tickets.app"), """
+                technical services { background; }
+                intercept issue { before: background; }
+                """, java.nio.file.StandardOpenOption.APPEND);
+        Path output = temporary.getRoot().toPath().resolve("detached-out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()});
+        String code = Files.readString(output.resolve("src/main/java/com/servpp/generated/transfercase/IssueInterception.java"));
+        assertTrue(code, code.contains("PROPAGATION_REQUIRES_NEW"));
+        assertTrue(code, code.contains("new DurableAsyncService()"));
+        assertTrue(code, code.contains("NumberService.assign(") && code.contains("hook.intercept(")
+                && code.indexOf("NumberService.assign(") < code.indexOf("hook.intercept("));
+        assertTrue(code, code.contains("PERSISTENCE_MISSING_KEY"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
     @Test public void emitsStandaloneServiceMapperAndTranslatedSuite() throws Exception {

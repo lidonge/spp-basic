@@ -89,6 +89,8 @@ final class SpringTestEmitter {
         line(fixtureCode, 1, "@Autowired MockMvc http;");
         line(fixtureCode, 1, "@Autowired ObjectMapper json;");
         line(fixtureCode, 1, "@Autowired JdbcTemplate db;");
+        if (project.proceeding)
+            line(fixtureCode, 1, "@Autowired java.util.List<com.servpp.service.technical.ProceedingService.Host> hooks;");
         if (fakes) line(fixtureCode, 1, "@Autowired " + project.basePackage() + ".ProviderFakes fakes;");
         boolean units = suite.test().stream().anyMatch(test -> test.getStart().getText().equals("unit"));
         if (units) {
@@ -515,6 +517,7 @@ final class SpringTestEmitter {
             line(java, 4, ".queryParam(" + quote(parameter.getKey()) + ", " + parameter.getValue() + ")");
         line(java, 4, ".contentType(\"application/json\").header(\"Accept-Language\", " + quote(locale) + ")");
         line(java, 4, ".content(" + payload + ")).andReturn();");
+        if (project.proceeding) line(java, 3, "hooks.forEach(hook -> hook.awaitProceed());");
         line(java, 2, "}");
         return operation != null;
     }
