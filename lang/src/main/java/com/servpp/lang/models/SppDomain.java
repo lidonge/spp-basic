@@ -403,7 +403,6 @@ public class SppDomain {
             errors.addAll(validateDeclaredTransactionGroups(false));
             return errors;
         }
-        MemberStorage.prepare(this, errors);
         errors.addAll(validatePhysicalRuntimeDeclarations());
         errors.addAll(com.servpp.lang.models.app.InterfaceDeclarations.validate(this));
         errors.addAll(ruleBlock.getReplyFormats().validate(this));
@@ -1120,7 +1119,7 @@ public class SppDomain {
                         String property = bound.path.substring(prefix.length());
                         var field = type.getField(property);
                         int memberDot = property.indexOf('.');
-                        if (field == null && memberDot > 0 && target != null && target.isMemberPosition(
+                        if (memberDot > 0 && target != null && target.isMemberPosition(
                                 target.getServiceBody().getSppLocalVarList().get(call.getSppParameterList().indexOf(argument)).getName(), property)) {
                             var collection = type.getField(property.substring(0, memberDot));
                             if (collection != null && collection.getType() instanceof SppClass element) {

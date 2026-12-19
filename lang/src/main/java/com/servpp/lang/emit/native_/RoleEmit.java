@@ -113,7 +113,7 @@ public final class RoleEmit {
                 String keys = step.keyPaths().stream().map(path -> "\"" + path + "\"").collect(Collectors.joining(", "));
                 return "new com.servpp.service.runtime.ParticipantRoleQueries.Play(\"" + step.service() + "\", " + self.getBasePackage() + "." + step.providerClass() + ".class, java.util.Map.ofEntries(" + mappings + "), java.util.List.of(" + keys + "), java.util.Map.ofEntries(" + codeTables + "))";
             }).collect(Collectors.joining(", "));
-            return "        com.servpp.service.runtime.ParticipantRoleQueries.play(" + parameter.getName() + ", new String[]{" + quantumFields + "}, " + alternatives + ");\n";
+            return "        com.servpp.service.runtime.ParticipantRoleQueries.play(" + parameter.getName() + ", new String[]{" + quantumFields + "}, " + alternatives + ");\n" + RepoEmit.memberReads(self, parameter);
         }).collect(Collectors.joining());
     }
 

@@ -766,6 +766,13 @@ public final class NumericJavaRenderer {
                         : right instanceof Literal && left.getReturnType() instanceof com.servpp.lang.models.SppEnum
                         ? new AssignOperation().getRightExpr(left, right)
                         : roleValue(right, left.getReturnType(), resolve(reference) == null ? 0 : resolve(reference).getArrayDimension());
+                // A take into a new member produces a fresh instance, just like a constructor.
+                if (take != null && reference instanceof CalculationReference local && local.local
+                        && service.memberPath(reference.getValue()) != null && left.getReturnType() != right.getReturnType()) {
+                    var created = com.servpp.lang.emit.native_.QuantumEmit.graphCreated(service, left.getReturnType().getName(),
+                            take.javaMapper() + ".project(" + expression(right) + ")");
+                    if (created != null) value = created;
+                }
                 boolean projected = roleBinding(right, left.getReturnType()) != null;
                 if (resolve(reference) != null && resolve(reference).getArrayDimension() == 1
                         && reference.getValue().contains(".") && rootArray(right) && !projected) {
@@ -778,7 +785,11 @@ public final class NumericJavaRenderer {
                 }
                 if (!service.isDeclaredQuantumService() && right instanceof Reference && reference.getValue().contains(".") && resolve(reference) != null && resolve(reference).getArrayDimension() == 0
                         && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null) {
-                    value = take == null ? "com.servpp.service.runtime.ParticipantFacts.assign(" + expression(left) + ", " + value + ")"
+                    if (take == null && right.getReturnType() == left.getReturnType()
+                            && com.servpp.lang.models.MemberStorage.isStoredMember(service.getDeclaringDomain(), left.getReturnType())) {
+                        // A reference to a stored member must keep the selected row's identity.
+                        value = expression(right);
+                    } else value = take == null ? "com.servpp.service.runtime.ParticipantFacts.assign(" + expression(left) + ", " + value + ")"
                             : take.javaMapper() + ".projectInto(" + expression(right) + ", " + expression(left) + ")";
                 }
                 if (operation.getOperation() instanceof IAssignOperation assignment

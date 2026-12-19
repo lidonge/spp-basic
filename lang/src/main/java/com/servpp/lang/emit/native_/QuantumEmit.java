@@ -820,12 +820,29 @@ public final class QuantumEmit {
             java.append("    private static void $gv_").append(type.getName()).append('(').append(graph).append(" $g, ").append(name)
                     .append(" $v, boolean $member) {\n        if (!$g.visit($v, $member)) return;\n");
             StringBuilder zero = new StringBuilder();
+            var plays = s.getDeclaringDomain().getRuleBlock().getRolePlays().stream()
+                    .filter(p -> p.role().equals(type.getName()) && (s.hasMemberEndpoints() || !MemberStorage.mutations(s, false).isEmpty())).toList();
+            var play = plays.size() == 1 ? plays.getFirst() : null;
+            if (play != null) {
+                var provider = s.getDeclaringDomain().getProject().getDomain(play.providerDomain());
+                var entity = (SppClass) provider.getSppClass(play.providerType());
+                var parts = new ArrayList<String>();
+                for (var part : ParticipantRoleBindings.primaryKeys(provider, entity)) {
+                    var mapped = play.fields().entrySet().stream().filter(e -> part.equals(e.getValue())).toList();
+                    if (mapped.size() != 1 || play.codeTables().containsKey(mapped.getFirst().getKey()))
+                        throw new IllegalStateException("QUANTUM_GRAPH_PROVIDER_KEY: " + type.getName());
+                    parts.add(read("$v", mapped.getFirst().getKey()));
+                }
+                key = CALL + ".composite(" + String.join(", ", parts) + ")";
+                java.append("        if (").append(key).append(" == null) return;\n");
+            }
             for (SppField field : type.getSppFieldList()) {
                 if (!field.isQuantum()) continue;
                 String javaType = decimalType(field.getJavaType());
                 if (javaType == null) throw new IllegalStateException("QUANTUM_GRAPH_PROPERTY_TYPE: " + type.getName() + "." + field.getName());
                 String property = field.getName(), cap = cap(property);
-                java.append("        $g.position($v, \"").append(type.getName()).append('.').append(property).append("\", \"").append(property)
+                String attribute = play == null ? type.getName() + "." + property : play.providerType() + "." + play.fields().get(property);
+                java.append("        $g.position($v, \"").append(attribute).append("\", \"").append(property)
                         .append("\", () -> $v.get").append(cap).append("(), $x -> $v.set").append(cap).append('(')
                         .append(fromDecimal(javaType, "$x")).append("), () -> ").append(key).append(");\n");
                 zero.append("        $v.set").append(cap).append('(').append(fromDecimal(javaType, "java.math.BigDecimal.ZERO")).append(");\n");

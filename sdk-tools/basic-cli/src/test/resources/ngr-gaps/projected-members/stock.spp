@@ -1,0 +1,15 @@
+domain stock;
+Entity Bin { String code; quantum long free; quantum long issued; }
+Entity Slot short slot, slots { String code; quantum long used; }
+Contract Init { String code; }
+quantum update charge(Bin, Slot[]) {
+    bin.issued -> bin.free : 6;
+    for (Slot s : slots) { bin.free -> s.used : 1; }
+}
+Scenario seed(Init, Bin, Slot[]) {
+    transaction {
+        insertBin;
+        insertSlot(slots);
+        charge bounds { bin.issued: [null, null]; bin.free: [0, null]; slots.used: [0, 1]; };
+    }
+}

@@ -96,6 +96,8 @@ final class SpringDomainEmitter {
     }
 
     void emitMappers(StringBuilder schema) throws IOException, CompilationException {
+        for (var member : MemberStorage.played(domain))
+            member.ddl().forEach(sql -> schema.append(sql).append(";\n"));
         for (var table : tables.values()) {
             project.lower(domain.getName() + "." + table.name(), () -> emitMapper(table, schema));
             for (var field : table.model().getSppFieldList())
@@ -3992,6 +3994,7 @@ final class SpringDomainEmitter {
             line(java, 3, "$work.identify(" + argument + ");");
             line(java, 2, "} else $work.forgetIdentity(" + argument + ");");
             if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", $row);");
+            emitMembers(java, (SppClass) domain.getSppClass(play.role()), argument, key);
             return;
         }
         if (!"update".equals(service.getPersistenceOperation()) || !writable.equals("true")
@@ -4058,13 +4061,18 @@ final class SpringDomainEmitter {
         line(java, 2, "} else {");
         line(java, 3, "$work.forgetIdentity(" + argument + ");");
         line(java, 2, "}");
-        for (var field : table.model().getSppFieldList()) {
+        emitMembers(java, table.model(), argument, key);
+        return row;
+    }
+
+    private void emitMembers(StringBuilder java, SppClass owner, String argument, String key) {
+        for (var field : owner.getSppFieldList()) {
             var layout = field.memberStorage();
             if (layout == null) continue;
             var member = tables.get(layout.element().getName());
             String mapper = member.variable();
-            var links = tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
-                    .map(SppField::memberStorage).filter(other -> other != null && other.element() == layout.element())
+            var links = Stream.concat(tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
+                    .map(SppField::memberStorage), MemberStorage.played(domain).stream()).filter(other -> other != null && other.element() == layout.element())
                     .map(other -> quote(other.links())).collect(Collectors.joining(", "));
             String id = switch (member.key().type()) {
                 case "BIGINT" -> "Long.valueOf($id)";
@@ -4093,7 +4101,6 @@ final class SpringDomainEmitter {
                     + "$m -> " + insert + ", $m -> " + mapper + ".delete(" + getter("$m", member.key()) + "), "
                     + materialize + "));");
         }
-        return row;
     }
 
     private record Endpoint(Table table, Column column, SppParameter argument, List<String> keyProperties, String balanceProperty,
@@ -4551,21 +4558,56 @@ final class SpringDomainEmitter {
             line(java, 3, "var " + receiver + " = $local_" + plainName(pick.local.getName()) + ";");
             picks.put(pick.local.getName(), new PickedMember(table, source, receiver));
         }
-        emitScalarStages(staging, 3, call, statements.subList(start, statements.size()), expressions, positions, picks);
+        // A trailing each and the preceding scalar legs share one net settlement. Register
+        // all rows before locking, then evaluate the staged bodies against the locked image.
+        CalculationControl each = !statements.isEmpty() && statements.getLast() instanceof CalculationControl loop
+                && loop.kind == CalculationControl.Kind.EACH ? loop : null;
+        var scalar = statements.subList(start, statements.size() - (each == null ? 0 : 1));
+        emitScalarStages(staging, 3, call, scalar, expressions, positions, picks);
+        var perRow = new StringBuilder();
+        var eachPicks = new LinkedHashMap<>(picks);
+        if (each != null) {
+            if (!(each.condition instanceof Reference ref) || atomic.getLocalVar(ref.getValue()) == null)
+                throw unsupported("non-participant settlement loop in " + atomic.getFuncName());
+            var argument = call.getSppParameterList().get(formals.indexOf(atomic.getLocalVar(ref.getValue())));
+            String receiver = "$local_" + plainName(each.local.getName());
+            eachPicks.put(each.local.getName(), settlementMember(atomic, each.local, argument, receiver));
+            emitScalarStages(perRow, 5, call, each.body, expressions, positions, eachPicks);
+        }
         var scenarioExpressions = new SpringExpressions(scenario, Map.of());
         for (var position : positions.values()) {
             var endpoint = position.endpoint();
+            if (each != null && endpoint.receiver().equals(eachPicks.get(each.local.getName()).receiver())) continue;
             var bound = bounds.get(memberBoundPath(atomic, endpoint));
             var minimum = scenarioExpressions.bound(bound == null ? null : bound.minimum);
             var maximum = scenarioExpressions.bound(bound == null ? null : bound.maximum);
             emitSettlementPosition(java, 3, type, position, minimum, maximum, false);
+        }
+        if (each != null) {
+            var receiver = eachPicks.get(each.local.getName()).receiver();
+            line(java, 3, "var $steps = new java.util.ArrayList<Runnable>();");
+            line(java, 3, "for (var " + receiver + " : SppCollections.iterable(" + expressions.value(each.condition) + ")) {");
+            for (var position : positions.values()) {
+                var endpoint = position.endpoint();
+                if (!endpoint.receiver().equals(receiver)) continue;
+                var bound = bounds.get(memberBoundPath(atomic, endpoint));
+                emitSettlementPosition(java, 4, type, position,
+                        scenarioExpressions.bound(bound == null ? null : bound.minimum),
+                        scenarioExpressions.bound(bound == null ? null : bound.maximum), true);
+            }
+            emitScalarUses(java, 4, call, each.body, expressions, positions, eachPicks);
+            line(java, 4, "$steps.add(() -> {");
+            java.append(perRow);
+            line(java, 4, "});");
+            line(java, 3, "}");
+            line(staging, 3, "$steps.forEach(Runnable::run);");
         }
         for (var position : positions.values()) {
             var endpoint = position.endpoint();
             bounds.remove(memberBoundPath(atomic, endpoint));
         }
         if (!bounds.isEmpty()) throw unsupported("bound on a fact outside the transfer in " + scenario.getFuncName());
-        emitScalarUses(java, 3, call, statements.subList(start, statements.size()), expressions, positions, picks);
+        emitScalarUses(java, 3, call, scalar, expressions, positions, picks);
         line(java, 3, "$settlement.lock();");
         java.append(staging);
         if (constraints.isEmpty()) line(java, 3, "$settlement.apply();");
@@ -4647,6 +4689,12 @@ final class SpringDomainEmitter {
                     emitScalarStages(java, depth + 1, call, rule.getWhenFalse(), expressions, positions, picks);
                 }
                 line(java, depth, "}");
+            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.LOCAL
+                    && !MemberStorage.mutations(call.getCallee(), false).isEmpty()) {
+                emitCalculationControl(java, depth, call.getCallee(), expressions, control);
+            } else if (statement instanceof AssignExpression assignment
+                    && !MemberStorage.mutations(call.getCallee(), false).isEmpty()) {
+                line(java, depth, expressions.assignment(assignment));
             } else if (statement instanceof CalculationControl control
                     && control.kind == CalculationControl.Kind.BLOCK) {
                 emitScalarStages(java, depth, call, control.body, expressions, positions, picks);

@@ -1,0 +1,45 @@
+domain book;
+const String GREEN = "green";
+Role Source { String code; quantum long free; Item[] items ordered by id unique; }
+Role Shelf { String code; Item[] queue ordered by rank; }
+Role Label { String text; }
+Role Details { business("Item identifier") String id; long rank; Label[] labels; }
+Role Item;
+take Details as Item { takeall; quantum long amount; }
+Role Selection { Item item; }
+Contract Request { String code; String id; long count; boolean close; }
+take Request as Source { mapsame; }
+take Request as Shelf { mapsame; }
+atomic calculate prepare(Details) {
+    details.labels += { text: GREEN };
+}
+quantum update addItem(Source, Shelf, Details) {
+    Item row = details;
+    source.items += row;
+    shelf.queue += row;
+    details.id = row.id;
+    source.free -> row.amount : 1;
+}
+atomic calculate choose(Request, Source, Selection) {
+    selection.item = source.items[id == request.id].first;
+}
+quantum update refund(Source, Request, Selection) {
+    Item row = selection.item;
+    row.amount -> source.free : request.count;
+}
+quantum update removeItem(Source, Shelf, Selection) {
+    Item row = selection.item;
+    source.items -= row;
+    shelf.queue -= row;
+}
+Scenario put(Request, Source, Shelf, Details) {
+    findSource by request; findShelf by request; prepare;
+    transaction { addItem bounds { source.free: [0, null]; }; }
+}
+Scenario pop(Request, Source, Shelf, Selection) {
+    findSource by request; findShelf by request; choose;
+    if (selection.item != null) {
+        transaction { refund bounds { selection.item.amount: [0, null]; }; if (request.close) { removeItem; } }
+    }
+}
+readonly Scenario inspect(Request, Source, Shelf) { findSource by request; findShelf by request; }

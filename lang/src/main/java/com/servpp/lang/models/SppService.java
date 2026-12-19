@@ -215,7 +215,7 @@ public class SppService extends SppClass{
         var owner = getLocalVar(path.substring(0, dot));
         if (owner == null || !(owner.getType() instanceof SppClass type)) return null;
         var field = type.getField(path.substring(dot + 1));
-        return field != null && field.getArrayDimension() == 1 ? field : null;
+        return field != null && field.getArrayDimension() <= 1 && field.getType() instanceof SppClass ? field : null;
     }
 
     public SppLocalVar createdTransferLocal(Reference endpoint) {
@@ -372,7 +372,7 @@ public class SppService extends SppClass{
                 expressions.add(expression);
                 if (expression.getOperation() instanceof IAssignOperation op && "+".equals(op.getAssocOperation())
                         && expression.getLeft() instanceof Reference array && expression.getRight() instanceof Reference value
-                        && memberField(array.getValue()) != null && getLocalVar(value.getValue()) == null)
+                        && memberField(array.getValue()) != null && memberField(array.getValue()).isParticipantCollection() && getLocalVar(value.getValue()) == null)
                     members.putIfAbsent(value.getValue(), array.getValue());
             }
             if (statement instanceof com.servpp.lang.models.app.expr.QuantumTransferStatement transfer) {
@@ -396,6 +396,13 @@ public class SppService extends SppClass{
                     IExpression source = array.source;
                     while (source instanceof com.servpp.lang.models.app.expr.ArrayExpression filter) source = filter.source;
                     if (source instanceof Reference ref && memberField(ref.getValue()) != null)
+                        members.put(control.local.getName(), ref.getValue());
+                }
+                // A direct scalar alias has the same identity and bounds path as the participant field.
+                if (control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.LOCAL
+                        && control.local != null && control.condition instanceof Reference ref) {
+                    var field = memberField(ref.getValue());
+                    if (field != null && field.getArrayDimension() == 0 && field.getType() == control.local.getType())
                         members.put(control.local.getName(), ref.getValue());
                 }
                 var nested = loopParameters;

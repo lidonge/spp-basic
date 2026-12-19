@@ -35,7 +35,10 @@ public record MemberStorage(SppField array, SppClass element, String key, String
             var parameter = service.getLocalVar(path[0]);
             if (parameter == null || !(parameter.getType() instanceof SppClass owner)) continue;
             var field = owner.getField(path[1]);
-            if (field != null && field.isParticipantCollection()) fields.add(field);
+            // Contract lines are assembled before their owner exists. Their existing aggregate
+            // persistence writes them with the contract, including any generated line numbers.
+            if (field != null && field.isParticipantCollection()
+                    && owner.getType() != com.servpp.lang.general.IConstance.CompilationUnitType.contract) fields.add(field);
         }
         return List.copyOf(fields);
     }
@@ -45,6 +48,23 @@ public record MemberStorage(SppField array, SppClass element, String key, String
         for (var unit : domain.getMapsOfClass().values())
             if (unit instanceof SppService service && service.hasBusinessImplementation() && !service.hasPushdownDeclaration())
                 fields.addAll(mutations(service, false));
+        // Read-only models may pass a selected member to an update through a scalar field.
+        var aliases = new HashSet<SppClass>();
+        for (var unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppService service) || !service.hasMemberEndpoints()) continue;
+            for (var arg : service.getServiceBody().getSppLocalVarList()) {
+                if (!(arg.getType() instanceof SppClass owner)) continue;
+                for (var field : owner.getSppFieldList())
+                    if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass child
+                            && child.getSppFieldList().stream().anyMatch(f -> service.isMemberPosition(
+                                    arg.getName(), field.getName() + "." + f.getName()))) aliases.add(child);
+            }
+        }
+        if (!aliases.isEmpty()) for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof SppClass owner && !(owner instanceof SppService))
+                for (var field : owner.getSppFieldList())
+                    if (field.isParticipantCollection() && aliases.contains(field.getType())
+                            && field.isArrayUnique()) fields.add(field);
         return fields;
     }
 
@@ -55,7 +75,13 @@ public record MemberStorage(SppField array, SppClass element, String key, String
         if (rules.getAppRepositoryAdapters().isEmpty()) return;
         for (var array : mutatedFields(domain)) {
             var owner = array.getParent();
-            if (owner == null || owner.getType() != com.servpp.lang.general.IConstance.CompilationUnitType.entity
+            // A role consisting solely of a scalar identity and collections represents a keyed
+            // projection. It owns links independently of the rows it was projected from.
+            if (owner == null) continue;
+            boolean projection = owner.getType() == com.servpp.lang.general.IConstance.CompilationUnitType.role
+                    && owner.getSppFieldList().stream().filter(f -> !f.isParticipantCollection()).count() == 1
+                    && rules.getRolePlays().stream().noneMatch(play -> play.role().equals(owner.getName()));
+            if (!projection && owner.getType() != com.servpp.lang.general.IConstance.CompilationUnitType.entity
                     || owner.getReferenceSource() != null || domain.resolveAppTable(owner.getName()) != null
                     || !(array.getType() instanceof SppClass element)
                     || element.getSppFieldList().stream().noneMatch(SppField::isQuantum)) continue;
@@ -68,8 +94,10 @@ public record MemberStorage(SppField array, SppClass element, String key, String
             if (keys.isEmpty()) keys = owner.getSppFieldList().stream()
                     .filter(f -> !f.isQuantum() && f.getArrayDimension() == 0 && f.getName().matches("id|code|.+Id|.+Code"))
                     .map(SppField::getName).toList();
-            if (keys.size() == 1 && owner.getField(keys.getFirst()) != null)
-                addTable(domain, owner, keys.getFirst(), owner.getName().toUpperCase(Locale.ROOT), AppTables.Category.entities, errors);
+            if (keys.size() == 1 && owner.getField(keys.getFirst()) != null) {
+                if (projection) owner.getField(keys.getFirst()).setPerformerStorageIdentity(true);
+                addTable(domain, owner, keys.getFirst(), owner.getName().toUpperCase(Locale.ROOT), projection ? AppTables.Category.roles : AppTables.Category.entities, errors);
+            }
         }
     }
 
@@ -90,12 +118,44 @@ public record MemberStorage(SppField array, SppClass element, String key, String
         rules.getAppTables().add(group);
     }
 
+    /** A played role can own additional links keyed by its provider's scalar identity. */
+    public static List<MemberStorage> played(SppDomain domain) {
+        return domain.getRuleBlock().getRolePlays().stream().map(p -> domain.getSppClass(p.role()))
+                .filter(SppClass.class::isInstance).map(SppClass.class::cast).distinct()
+                .filter(role -> domain.resolveAppTable(role.getName()) == null)
+                .flatMap(role -> role.getSppFieldList().stream()).map(SppField::memberStorage)
+                .filter(Objects::nonNull).toList();
+    }
+
+    public static boolean isStoredMember(SppDomain domain, SppCompilationUnit type) {
+        return played(domain).stream().anyMatch(member -> member.element().getName().equals(type.getName()))
+                || domain.getRuleBlock().getAllTables().values().stream().flatMap(t -> t.getEntity().getSppFieldList().stream())
+                .anyMatch(field -> field.memberStorage() != null && field.getType().getName().equals(type.getName()));
+    }
+
     static void prepare(SppDomain domain, List<String> errors) {
         var rules = domain.getRuleBlock();
         var fields = mutatedFields(domain);
         for (var array : fields) {
             var owner = domain.resolveAppTable(array.getParent().getName());
-            if (owner == null || !(array.getType() instanceof SppClass element)) continue;
+            if (!(array.getType() instanceof SppClass element)) continue;
+            String ownerKey = null;
+            if (owner == null) {
+                var plays = rules.getRolePlays().stream().filter(p -> p.role().equals(array.getParent().getName())).toList();
+                if (plays.size() != 1) continue;
+                var play = plays.getFirst();
+                var provider = domain.getProject().getDomain(play.providerDomain());
+                if (provider == null || (owner = provider.resolveAppTable(play.providerType())) == null) continue;
+                if (owner.getPrimaryKeys().size() == 1) {
+                    String key = owner.getPrimaryKeys().getFirst().getObjectPath();
+                    var mapped = play.fields().entrySet().stream().filter(e -> key.equals(e.getValue())).toList();
+                    if (mapped.size() != 1 || play.codeTables().containsKey(mapped.getFirst().getKey())) {
+                        errors.add("Stored collection requires one directly mapped owner key: " + play.role());
+                        continue;
+                    }
+                    ownerKey = mapped.getFirst().getKey();
+                }
+            }
             var table = domain.resolveAppTable(element.getName());
             var keys = rules.getPrimaryKeys().getKeys().stream().filter(k -> k.getOwnerTypeName().equals(element.getName()))
                     .map(SppFieldReference::getObjectPath).toList();
@@ -110,10 +170,16 @@ public record MemberStorage(SppField array, SppClass element, String key, String
                         + " needs a single owner and member key (primary or ordered by ... unique).");
                 continue;
             }
-            if (table == null) addTable(domain, element, key, "SPP_" + element.getName().toUpperCase(Locale.ROOT),
-                    AppTables.Category.roles, errors);
+            if (table == null) {
+                addTable(domain, element, key, "SPP_" + element.getName().toUpperCase(Locale.ROOT),
+                        AppTables.Category.roles, errors);
+                // Take-all copies become facts of the new member; the source need not survive.
+                for (var field : element.getSppFieldList())
+                    if (field.isInheritedThroughTakeAll() && !field.isQuantum()) field.setSnapshotStorageFact(true);
+            }
             String links = ("SPP_" + owner.getName() + "_" + array.getName()).toUpperCase(Locale.ROOT);
-            array.setMemberStorage(new MemberStorage(array, element, key, owner.getPrimaryKeys().getFirst().getObjectPath(), links));
+            if (ownerKey == null) ownerKey = owner.getPrimaryKeys().getFirst().getObjectPath();
+            array.setMemberStorage(new MemberStorage(array, element, key, ownerKey, links));
         }
     }
 }

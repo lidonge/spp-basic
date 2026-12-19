@@ -253,7 +253,11 @@ public final class RepositoryTableGenerator {
                 var nested = nestedPlatformKey(column);
                 return code.append(nested == null ? "        return null;\n" : readNested(nested)).toString();
             }
-            if (steps.size() == 1 && isAssociation(steps.get(0).field())) return code.append("        return null;\n").toString();
+            // A nested JSON fact travels with the member, unlike a separately stored association.
+            if (steps.size() == 1 && isAssociation(steps.get(0).field())
+                    && !(table.columns().get(index).json(table)
+                         && com.servpp.lang.models.MemberStorage.isStoredMember(domain, entity)))
+                return code.append("        return null;\n").toString();
             String current = "m";
             for (int i = 0; i < steps.size(); i++) {
                 var step = steps.get(i);
@@ -367,6 +371,8 @@ public final class RepositoryTableGenerator {
             var ddl = new ArrayList<>(RepositoryDdl.statements(table, catalog));
             if (entity != null) for (var field : entity.getSppFieldList())
                 if (field.memberStorage() != null) ddl.addAll(field.memberStorage().ddl());
+            for (var member : com.servpp.lang.models.MemberStorage.played(domain))
+                if (member.element().getName().equals(table.businessType())) ddl.addAll(member.ddl());
             j.append("    private static final String[] DDL = ").append(array(ddl)).append(";\n");
             j.append("    private static final String[] DDL_POSTGRES = ").append(array(withStorage(RepositoryDdl.postgres(ddl), RepositoryDdl.storageSql(table)))).append(";\n");
             j.append("    @Override public String[] ddl(boolean postgres) { return postgres ? DDL_POSTGRES : DDL; }\n");

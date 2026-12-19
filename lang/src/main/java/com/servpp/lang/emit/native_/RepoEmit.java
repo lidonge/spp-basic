@@ -281,20 +281,23 @@ public final class RepoEmit {
         String arguments = self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "));
         return "        if ($sppReads == null) throw new IllegalStateException(\"PERSISTENCE_REPOSITORY_REQUIRED\");\n"
                 + "        $sppReads.hydrate(" + (self.getTechnicalBindings().isEmpty() || self.getServiceType() != IConstance.ServiceType.query
-                        ? "" : "$sppSource, ") + "$SPP_READS, new Object[]{" + arguments + "});" + memberReads(self);
+                        ? "" : "$sppSource, ") + "$SPP_READS, new Object[]{" + arguments + "});" + memberReads(self, null);
     }
 
-    private static String memberReads(SppService self) {
+    static String memberReads(SppService self, SppLocalVar playedRole) {
         var code = new StringBuilder();
+        String qualifier = playedRole == null ? "" : "java.util.";
         for (var arg : self.serviceBody.getSppLocalVarList()) {
+            if (playedRole != null && arg != playedRole) continue;
             if (arg.getArrayDimension() != 0 || !(arg.getType() instanceof SppClass owner)) continue;
             for (var field : owner.getSppFieldList()) {
                 var layout = field.memberStorage();
                 if (layout == null) continue;
                 var member = layout.element();
                 var attributes = member.getSppFieldList().stream().filter(SppField::isQuantum).toList();
-                var links = self.declaringDomain.getRuleBlock().getAllTables().values().stream()
-                        .flatMap(table -> table.getEntity().getSppFieldList().stream()).map(SppField::memberStorage)
+                var links = java.util.stream.Stream.concat(self.declaringDomain.getRuleBlock().getAllTables().values().stream()
+                        .flatMap(table -> table.getEntity().getSppFieldList().stream()).map(SppField::memberStorage),
+                                MemberStorage.played(self.declaringDomain).stream())
                         .filter(other -> other != null && other.element() == member).map(MemberStorage::links).toList();
                 String table = self.getBasePackage() + "." + self.getDomainName() + ".repo." + tableClassName(member.getName());
                 String key = NameUtil.getNameCall(arg.getName() + "." + layout.ownerKey());
@@ -304,7 +307,7 @@ public final class RepoEmit {
                         .append(member.getName()).append(">(new ").append(table).append("(), \"").append(layout.links())
                         .append("\", ").append(key).append(", $m -> ").append(NameUtil.getNameCall("$m." + layout.key()))
                         .append(", $m -> ").append(NameUtil.getNameCall("$m." + layout.order())).append(", ")
-                        .append(QuantumEmit.javaStringList(attributes.stream().map(a -> member.getName() + "." + a.getName()).toList()))
+                        .append(qualifier).append(QuantumEmit.javaStringList(attributes.stream().map(a -> member.getName() + "." + a.getName()).toList()))
                         .append(", ($m, $q) -> { ");
                 for (var attribute : attributes) {
                     String value = "$q.getOrDefault(\"" + member.getName() + "." + attribute.getName() + "\", java.math.BigDecimal.ZERO)";
@@ -312,7 +315,7 @@ public final class RepoEmit {
                             .append(QuantumEmit.fromDecimal(QuantumEmit.decimalType(attribute.getJavaType()), value)).append("); ");
                 }
                 var binding = self.declaringDomain.boundCollection(field);
-                code.append("}, ").append(QuantumEmit.javaStringList(links)).append(", ")
+                code.append("}, ").append(qualifier).append(QuantumEmit.javaStringList(links)).append(", ")
                         .append(binding == null ? "null" : "\"" + RoleEmit.escapeJava(self, binding.descriptor()) + "\"")
                         .append(", ").append(field.isArrayUnique()).append("));");
             }

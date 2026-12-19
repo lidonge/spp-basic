@@ -90,6 +90,8 @@ public final class DomainDeploymentValidator {
         // All query destinations must be available before cross-domain signatures are resolved.
         for (var domain : project.getSppDomainMap().values()) errors.addAll(domain.prepareDefaultParticipantBindings());
         errors.addAll(DeploymentEnvironmentPlanner.validateRolePlays(project, true));
+        // Resolve stored member identities before inferring a player from value projections.
+        for (var domain : project.getSppDomainMap().values()) MemberStorage.prepare(domain, errors);
         errors.addAll(DeploymentEnvironmentPlanner.bindQuantumTransfers(project));
         for (SppDomain domain : project.getSppDomainMap().values()) {
             setBusinessConstants(domain);
@@ -571,6 +573,12 @@ public final class DomainDeploymentValidator {
                 for (int index = 0; index < inputs.size(); index++) {
                     var parameter = inputs.get(index);
                     if (parameter.getType() != mapper.getRole() || service.getPlayQueries().containsKey(index)) continue;
+                    // A stored member or an owner of links is read by its own key. The take
+                    // source is a projection input, not a row that must be read again.
+                    if (service.getServiceType() == IConstance.ServiceType.query
+                            && domain.resolveAppTable(mapper.getRole().getName()) != null
+                            && (MemberStorage.isStoredMember(domain, mapper.getRole())
+                            || mapper.getRole().getSppFieldList().stream().anyMatch(f -> f.memberStorage() != null))) continue;
                     boolean queried = service.getServiceType() == IConstance.ServiceType.query
                             && (service.isQueryFromPerformers() || service.getScopeItem().getRepositoryHydrationRules().stream()
                             .anyMatch(rule -> rule.responseMethodName().equals(parameter.getName())));

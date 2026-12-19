@@ -1,0 +1,23 @@
+domain book;
+application bookApp;
+test "A played owner shares a numbered member and its snapshot with a projected owner" scenario put {
+    request stock.seed { init = { code = "B" }; bin = { code = "B" }; slots = [{ code = "X" }, { code = "Y" }] }
+    expect reply.slots[1].used == 1;
+    expect accepted;
+    request put { request = { code = "B" }; details = { rank = 5 } }
+    expect accepted;
+    expect reply.details.id != null;
+    request inspect { request = { code = "B" } }
+    expect reply.source.free == 3;
+    expect reply.shelf.queue[0].labels[0].text == "green";
+    request pop { request = { code = "B"; id = reply.shelf.queue[0].id; count = 2 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    request inspect { request = { code = "B" } }
+    expect reply.source.items[0].amount == 1;
+    request pop { request = { code = "B"; id = reply.source.items[0].id; count = 1; close = true } }
+    expect accepted;
+    request inspect { request = { code = "B" } }
+    expect reply.source.free == 4;
+    expect reply.source.items.size == 0;
+    expect reply.shelf.queue.size == 0;
+}

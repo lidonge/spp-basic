@@ -306,7 +306,7 @@ public final class BusinessCalculationValidator {
         var createdLocal = service.createdTransferLocal(reference);
         boolean created = path.length == 2 && createdLocal != null && createdLocal == lookupLocal(path[0]);
         boolean graph = service.isDeclaredQuantumService()
-                && (graphLocals.contains(lookupLocal(path[0])) || path.length > 2 && service.getLocalVar(path[0]) != null);
+                && (graphLocals.contains(lookupLocal(path[0])) || service.memberPath(reference) != null || path.length > 2 && service.getLocalVar(path[0]) != null);
         if (graph) service.enableQuantumParticipantGraph();
         if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0]) && !created && !graph) {
             rule("SPP_QUANTUM_LOOP_ENDPOINT", locationOf(reference), "Transfer endpoint " + reference.getValue()
