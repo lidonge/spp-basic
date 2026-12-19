@@ -443,18 +443,21 @@ public final class QuantumCall {
 
     /**
      * A structured quantum update: the emitted visitors reach every quantum property of the argument graph (group =
-     * the transaction resource); transfers between them aggregate. It needs the local journal; one runs at a time.
+     * the transaction resource); transfers between them aggregate. Only the local journal needs the graph lock.
      */
     public void graph(String group, java.util.function.Consumer<QuantumGraph> walk) {
         var adapter = QuantumStores.current().getQuantumAccessAdapter();
-        if (!(adapter instanceof com.servpp.service.transaction.SettlementQuantumAccessAdapter settlement)
-                || !(settlement.getService() instanceof com.servpp.service.transaction.JournalQuantumSettlement journal)
-                || journal.getJournalStore() != context.getQuantumJournalStore())
-            throw new IllegalStateException("STRUCTURED_QUANTUM_REQUIRES_LOCAL_JOURNAL");
-        QuantumGraph.acquire(context);
+        boolean remote = adapter instanceof com.servpp.service.transaction.QuantumMemberStore;
+        if (!remote) {
+            if (!(adapter instanceof com.servpp.service.transaction.SettlementQuantumAccessAdapter settlement)
+                    || !(settlement.getService() instanceof com.servpp.service.transaction.JournalQuantumSettlement journal)
+                    || journal.getJournalStore() != context.getQuantumJournalStore())
+                throw new IllegalStateException("STRUCTURED_QUANTUM_REQUIRES_LOCAL_JOURNAL");
+            QuantumGraph.acquire(context);
+        }
         aggregate = true;
         if (positions == null) { positions = new ArrayList<>(); identities = new java.util.HashSet<>(); }
-        graph = new QuantumGraph(this, group, walk, context, context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore);
+        graph = new QuantumGraph(this, group, walk, context, remote || context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore);
         graph.bind();
         restoreOnRollback(graph::rollback);
         try { graph.scan(false); }
@@ -479,8 +482,8 @@ public final class QuantumCall {
                 if (seen.attributeId.equals(attributeId) && seen.objectId.equals(objectId)
                         && (created || !graph.memberAlias(seen.owner, owner)))
                     throw new IllegalStateException("STRUCTURED_QUANTUM_DUPLICATE_POSITION: " + attributeId);
-            if (created && !provisioned(owner) && (pendingValue(context, attributeId, objectId).isPresent()
-                    || ((JdbcQuantumJournalStore) context.getQuantumJournalStore()).findCurrentValueForUpdate(attributeId, objectId).isPresent()))
+            if (created && store != null && !provisioned(owner) && (pendingValue(context, attributeId, objectId).isPresent()
+                    || store.findCurrentValueForUpdate(attributeId, objectId).isPresent()))
                 throw new IllegalStateException("STRUCTURED_QUANTUM_POSITION_ALREADY_EXISTS: " + attributeId);
         }
         var position = new Position(group, attributeId, objectId, owner, property, reader, writer, false, false);

@@ -68,6 +68,13 @@ public class LocalPhysicalRuntime {
     }
 
     public void setQuantumAccessAdapter(QuantumAccessAdapter quantumAccessAdapter) {
+        if (quantumAccessAdapter instanceof com.servpp.service.transaction.QuantumStageStore store) {
+            try { store.recover(quantumJournalStore); }
+            catch (RuntimeException | Error failure) {
+                try { store.close(); } catch (RuntimeException close) { failure.addSuppressed(close); }
+                throw failure;
+            }
+        }
         this.quantumAccessAdapter = Objects.requireNonNull(quantumAccessAdapter, "quantumAccessAdapter");
         com.servpp.service.ngr.QuantumStores.process().setQuantumAccessAdapter(quantumAccessAdapter);
     }

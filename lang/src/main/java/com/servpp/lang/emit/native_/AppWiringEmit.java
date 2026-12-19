@@ -256,11 +256,17 @@ public final class AppWiringEmit {
         out.append("    public static final String NAME = ").append(literal(application.name())).append(";\n");
         out.append("    public static final java.util.List<String> DOMAINS = java.util.List.of(")
                 .append(domains.stream().map(unit -> literal(unit.domain().getName())).collect(Collectors.joining(", "))).append(");\n\n");
+        boolean remoteQuantum = deployment != null && domains.stream().anyMatch(unit -> unit.domain().getRuleBlock()
+                .getAppQuantumStoreAdapters().stream().anyMatch(store -> "quantumService".equals(store.getAdapterName())));
+        if (remoteQuantum) out.append("    private com.servpp.service.transaction.QuantumStageStore quantumStore;\n");
         out.append(deploymentMembers);
         out.append("    static ").append(className).append(" local(com.servpp.service.runtime.LocalResources host) {\n");
         out.append("        var sources = new DataSources(host.testDataSource());\n");
         if (deployment != null) out.append("        configure(host, sources);\n");
-        out.append("        return new ").append(className).append("(sources, host.wiring());\n    }\n\n");
+        if (remoteQuantum) out.append("        var application = new ").append(className).append("(sources, host.wiring());\n")
+                .append("        if (host.getPhysicalRuntime().getQuantumAccessAdapter() instanceof com.servpp.service.transaction.QuantumStageStore store) application.quantumStore = store;\n")
+                .append("        return application;\n    }\n\n");
+        else out.append("        return new ").append(className).append("(sources, host.wiring());\n    }\n\n");
         out.append("    /** The JDBC resources of this application, one per distinct physical connection (PHY). */\n");
         out.append("    public static final class DataSources {\n");
         for (var field : sources.keySet()) out.append("        public final javax.sql.DataSource ").append(field).append(";\n");
@@ -351,14 +357,15 @@ public final class AppWiringEmit {
         out.append("        server.start();\n        try { startup(); server.markReady(); } catch (Exception | Error failure) { server.close(); throw failure; }\n");
         out.append("        return server;\n    }\n\n");
         var proceeding = order.stream().filter(node -> com.servpp.lang.models.app.TechnicalServices.canProceed(node.service)).toList();
-        boolean wiredMain = !txFields.isEmpty() || !proceeding.isEmpty() && transactionSource != null;
-        if (txFields.isEmpty() && proceeding.isEmpty()) out.append("    @Override public void close() { }\n\n");
+        boolean wiredMain = !txFields.isEmpty() || (remoteQuantum || !proceeding.isEmpty()) && transactionSource != null;
+        if (!remoteQuantum && txFields.isEmpty() && proceeding.isEmpty()) out.append("    @Override public void close() { }\n\n");
         else {
             out.append("    @Override public void close() {\n");
             for (var node : proceeding)
                 out.append("        ((").append(node.simple()).append(") ").append(node.field()).append(").closeProceed();\n");
             for (var field : txFields.reversed())
                 out.append("        if (").append(field.name()).append(" != null) ").append(field.name()).append(".close();\n");
+            if (remoteQuantum) out.append("        if (quantumStore != null) quantumStore.close();\n");
             out.append("    }\n\n");
             if (wiredMain) out.append("    public static com.servpp.service.test.GeneratedApp createRuntime() {\n")
                     .append("        return com.servpp.service.test.GeneratedApp.boot(\n")

@@ -3,6 +3,7 @@ package com.servpp.service.ngr;
 import com.servpp.service.Service;
 import com.servpp.service.jdbc.JdbcTransactionScope;
 import com.servpp.service.transaction.QuantumBoundaries;
+import com.servpp.service.transaction.QuantumStageStore;
 import com.servpp.service.transaction.QuantumInvocationBounds;
 import com.servpp.service.transaction.SourceTransactionBoundary;
 import com.servpp.service.transaction.TransactionContext;
@@ -364,7 +365,59 @@ public final class LocalBlocks {
         }));
     }
 
+    /**
+     * The generated QUANTUM -> AT pair has just one independent commit to compensate. The store keeps
+     * its receipt (also for link-only commands). The last stage needs no row images or Saga table:
+     * all its calls join one JDBC transaction, including the application commit witness.
+     */
+    private static void quantumThenAt(QuantumStageStore store, Stage quantum, Stage ordinary, javax.sql.DataSource source) {
+        var receipt = store.beginStage();
+        try {
+            TransactionOutcomes.observeIndependent(() -> SourceTransactionBoundary.executeStage(quantum.mode(),
+                    () -> ScopedValue.where(QuantumStageStore.CURRENT, receipt)
+                            .run(() -> openLocal(quantum.mode(), true, quantum.body()))));
+            SourceTransactionBoundary.executeStage(ordinary.mode(), () -> {
+                try (LocalTx tx = LocalTx.begin(source)) {
+                    try {
+                        openLocal(ordinary.mode(), true, ordinary.body());
+                        SourceTransactionBoundary.assertCommittable();
+                        receipt.witness(tx.connection());
+                        tx.commit();
+                    } catch (java.sql.SQLException | RuntimeException | Error failure) {
+                        tx.fail(failure);
+                        throw failure;
+                    }
+                } catch (java.sql.SQLException failure) {
+                    throw new IllegalStateException("Cannot execute repository transaction", failure);
+                }
+            });
+        } catch (RuntimeException | Error failure) {
+            var outcome = TransactionOutcomes.outcome(failure);
+            if (outcome != TransactionOutcomes.Outcome.UNKNOWN && outcome != TransactionOutcomes.Outcome.COMMITTED) {
+                try {
+                    TransactionOutcomes.observeIndependent(() -> {
+                        if (receipt.reverse())
+                            com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
+                    });
+                    TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);
+                } catch (RuntimeException | Error recovery) {
+                    recoveryRequired(failure, recovery, null);
+                }
+            }
+            throw failure;
+        }
+        receipt.done();
+    }
+
     private static void runStages(Stage[] stages) {
+        if (stages.length == 2 && stages[0].mode() == TransactionMode.QUANTUM && stages[1].mode() == TransactionMode.AT
+                && QuantumStores.current().getQuantumAccessAdapter() instanceof QuantumStageStore store) {
+            var sources = Held.dataSources(stages[1]);
+            if (sources.size() == 1) {
+                quantumThenAt(store, stages[0], stages[1], sources.iterator().next());
+                return;
+            }
+        }
         List<Committed> completed = new ArrayList<>();
         Held held = Held.open(stages);
         try {

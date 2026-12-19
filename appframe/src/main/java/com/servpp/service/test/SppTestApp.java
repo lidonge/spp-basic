@@ -46,6 +46,7 @@ public final class SppTestApp implements AutoCloseable {
         try {
             this.application = index.bootLocal(selected, runtime);
             runtime.install(this.application);
+            journal().observeTest();
             if (!this.application.domains().contains(domain))
                 throw new IllegalArgumentException("Domain " + domain + " is not deployed in application " + selected);
         } catch (RuntimeException | Error failure) {
@@ -60,7 +61,8 @@ public final class SppTestApp implements AutoCloseable {
         return runtime.getGeneratedServiceRuntime().getRepository();
     }
 
-    com.servpp.service.transaction.JdbcQuantumJournalStore journal() {
+    QuantumTestEvidence journal() {
+        if (runtime.getPhysicalRuntime().getQuantumAccessAdapter() instanceof QuantumTestEvidence external) return external;
         runtime.install();
         return runtime.getPhysicalRuntime().getQuantumJournalStore();
     }

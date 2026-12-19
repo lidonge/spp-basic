@@ -1346,6 +1346,11 @@ public final class TxEmit {
     /** See {@link #localBlockUpdates}. */
     static void appendLocalBlock(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries,
                                  LocalCalls calls, boolean checks, int indent, String mode, boolean plan) {
+        appendLocalBlock(self, java, top, entries, calls, checks, indent, mode, plan, true);
+    }
+
+    private static void appendLocalBlock(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries,
+                                         LocalCalls calls, boolean checks, int indent, String mode, boolean plan, boolean framed) {
         List<String> objects = new ArrayList<>();
         if (checks) objects.addAll(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList());
         else for (var statement : top) objects.addAll(entryObjects(self, statement));
@@ -1364,7 +1369,7 @@ public final class TxEmit {
         // The resources the quantum frame enlists: the updates', else the reads' (a block of reads only).
         var enlisted = (updates.isEmpty() ? calls.reads() : updates).stream().map(SppServiceCall::getCallee).toList();
         requireSingleDataSource(self, updates.stream().map(SppServiceCall::getCallee).toList(), mode);
-        openLocalBlock(self, java, objects, tx, q, boundary, quantum, enlisted, indent, mode, plan);
+        openLocalBlock(self, java, objects, tx, q, boundary, quantum, enlisted, indent, mode, plan, framed);
         LocalBlock previous = LOCAL_BLOCK.get();
         String resource = enlisted.isEmpty() ? null : enlisted.get(0).getTransactionResourceIdLiteral();
         LOCAL_BLOCK.set(new LocalBlock(tx, quantum ? q : null, resource, mode));
@@ -1389,7 +1394,7 @@ public final class TxEmit {
         TxEmit.indent(self, java, indent + 8).append("} catch (java.sql.SQLException | RuntimeException | Error $sppFailure) { ")
                 .append(tx).append(".fail($sppFailure); ").append(quantum ? q + ".fail($sppFailure); " : "").append("throw $sppFailure; }\n");
         TxEmit.indent(self, java, indent + 4).append("} catch (java.sql.SQLException $sppSql) { throw new IllegalStateException(\"Cannot execute repository transaction\", $sppSql); }\n");
-        TxEmit.indent(self, java, indent).append("});\n");
+        if (framed) TxEmit.indent(self, java, indent).append("});\n");
     }
 
     /**
@@ -1498,12 +1503,36 @@ public final class TxEmit {
         for (int index = 0; index < entries.size();)
             index = appendLocalEntries(self, java, entries, index, indent + 12, tx, quantum ? q : null, resource, mode, plan && parallel);
         TxEmit.indent(self, java, indent + 12).append("com.servpp.service.transaction.SourceTransactionBoundary.assertCommittable();\n");
+        if (!framed && quantum && "QUANTUM".equals(mode) && self.getDeclaringDomain() != null
+                && self.getDeclaringDomain().getRuleBlock().getAppQuantumStoreAdapters().stream()
+                    .anyMatch(store -> "quantumService".equals(store.getAdapterName())))
+            appendOpenings(self, java, top, q, indent + 12);
         if (quantum) TxEmit.indent(self, java, indent + 12).append(q).append(".commit();\n");
         TxEmit.indent(self, java, indent + 12).append(tx).append(".commit();\n");
         TxEmit.indent(self, java, indent + 8).append("} catch (java.sql.SQLException | RuntimeException | Error $sppFailure) { ")
                 .append(tx).append(".fail($sppFailure); ").append(quantum ? q + ".fail($sppFailure); " : "").append("throw $sppFailure; }\n");
         TxEmit.indent(self, java, indent + 4).append("} catch (java.sql.SQLException $sppSql) { throw new IllegalStateException(\"Cannot execute repository transaction\", $sppSql); }\n");
         if (framed) TxEmit.indent(self, java, indent).append("});\n");
+    }
+
+    private static void appendOpenings(SppService self, StringBuilder java, List<IServiceBodyStatement> statements,
+                                       String frame, int indent) {
+        for (var statement : statements) {
+            if (statement instanceof ConditionalBlock branch) {
+                var yes = new StringBuilder();
+                var no = new StringBuilder();
+                appendOpenings(self, yes, branch.getThenStatements(), frame, indent + 4);
+                appendOpenings(self, no, branch.getElseStatements(), frame, indent + 4);
+                if (yes.isEmpty() && no.isEmpty()) continue;
+                String condition = new com.servpp.lang.models.app.expr.NumericJavaRenderer(self).condition(branch.getCondition());
+                indent(self, java, indent).append("if (").append(condition).append(") {\n").append(yes);
+                if (!no.isEmpty()) indent(self, java, indent).append("} else {\n").append(no);
+                indent(self, java, indent).append("}\n");
+            } else if (statement instanceof SppServiceCall call && "AT".equals(planMode(self, call)))
+                java.append(RepoWriteEmit.openings(call.getCallee(), call, frame, " ".repeat(indent)));
+            else if (statement instanceof TransactionBlock nested && "REQUIRED".equals(nested.getPropagation()))
+                appendOpenings(self, java, self.transactionStatementsInSourceOrder(nested), frame, indent);
+        }
     }
 
     /**
@@ -1638,6 +1667,8 @@ public final class TxEmit {
                                   List<TxEntry> entries, int indent) {
         List<String> objects = new ArrayList<>();
         for (var statement : top) objects.addAll(entryObjects(self, statement));
+        if (entries.stream().anyMatch(e -> e.statement() instanceof ConditionalBlock)
+                && conditionalStages(self, java, block, top, entries, objects, indent)) return;
         List<List<TxEntry>> stages = new ArrayList<>();
         List<String> stageModes = new ArrayList<>();
         List<TxEntry> ready = new ArrayList<>();
@@ -1653,6 +1684,32 @@ public final class TxEmit {
             return;
         }
         throw unsupported(self, "staged block (modes " + stageModes + ")");
+    }
+
+    /**
+     * EXT-4. Run the transfers together, then the prepared ordinary writes, then the conditional
+     * statements. Both branches stay inside the final AT transaction. The stage owns its frame.
+     */
+    private static boolean conditionalStages(SppService self, StringBuilder java, TransactionBlock block,
+                                             List<IServiceBodyStatement> top, List<TxEntry> entries,
+                                             List<String> objects, int indent) {
+        List<TxEntry> transfers = new ArrayList<>(), ordinary = new ArrayList<>();
+        for (var entry : entries) {
+            if (entry.opaque() && !(entry.statement() instanceof ConditionalBlock)) return false;
+            switch (entryMode(self, entry)) {
+                case "QUANTUM" -> transfers.add(entry);
+                case "AT" -> ordinary.add(entry);
+                default -> { return false; }
+            }
+        }
+        if (transfers.isEmpty()) return false;
+        // Preserve source order among the prepared writes and among the calculations and branches.
+        ordinary.sort(Comparator.comparing(e -> e.opaque() || !preparedOrdinaryUpdate(self, e.call())));
+        var calls = localBlockUpdates(self, block, top, ordinary, false, "AT");
+        if (calls == null || !localStages(self, block, List.of(transfers), List.of("QUANTUM"))) return false;
+        appendLocalStages(self, java, block, top, List.of(transfers, ordinary), List.of("QUANTUM", "AT"),
+                objects, indent, calls);
+        return true;
     }
 
     /**
@@ -1684,17 +1741,26 @@ public final class TxEmit {
      */
     static void appendLocalStages(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
                                   List<List<TxEntry>> stages, List<String> stageModes, List<String> objects, int indent) {
+        appendLocalStages(self, java, block, top, stages, stageModes, objects, indent, null);
+    }
+
+    private static void appendLocalStages(SppService self, StringBuilder java, TransactionBlock block,
+                                          List<IServiceBodyStatement> top, List<List<TxEntry>> stages,
+                                          List<String> stageModes, List<String> objects, int indent, LocalCalls conditional) {
         TxEmit.indent(self, java, indent).append(TransactionCoordinatorEmit.stagedCall(self, block, stageModes))
                 .append("com.servpp.service.transaction.TransactionPropagation.")
                 .append(block.getPropagation()).append(", new Object[]{").append(String.join(", ", objects)).append("}");
         for (int index = 0; index < stages.size(); index++) {
             var members = stages.get(index);
-            String updates = members.stream().filter(entry -> !plainRead(self, entry.call()))
-                    .map(entry -> entry.call().getCallee().getFuncName()).distinct().collect(Collectors.joining(", "));
+            boolean branch = conditional != null && "AT".equals(stageModes.get(index));
+            var writes = branch ? conditional.updates().stream()
+                    : members.stream().map(TxEntry::call).filter(call -> !plainRead(self, call));
+            String updates = writes.map(call -> call.getCallee().getFuncName()).distinct().collect(Collectors.joining(", "));
             java.append(",\n");
             TxEmit.indent(self, java, indent + 4).append("new ").append(LB).append(".Stage(").append(MODE).append(stageModes.get(index))
                     .append(", new Service[]{").append(updates).append("}, () -> {\n");
-            appendLocalPlan(self, java, top, members, indent + 4, stageModes.get(index), true, block.isParallelOrdinaryUpdates(), false);
+            if (branch) appendLocalBlock(self, java, top, members, conditional, false, indent + 4, "AT", true, false);
+            else appendLocalPlan(self, java, top, members, indent + 4, stageModes.get(index), true, block.isParallelOrdinaryUpdates(), false);
             TxEmit.indent(self, java, indent + 4).append("})");
         }
         java.append(");\n");

@@ -6,6 +6,7 @@ import com.servpp.service.ngr.QuantumStores;
 import com.servpp.service.ngr.ModelFacts;
 import com.servpp.service.runtime.ParticipantCollections;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
+import com.servpp.service.transaction.QuantumMemberStore;
 
 import java.math.BigDecimal;
 import java.sql.*;
@@ -15,6 +16,8 @@ import java.util.function.*;
 /** One owner's view of an independently stored member table. Reads are keyed until the program iterates. */
 public final class JdbcMembers<T> extends AbstractList<T> {
     private final JdbcQuantumJournalStore store;
+    private final QuantumMemberStore remote;
+    private final Map<String, Object> versions = new HashMap<>();
     private final TableOps table;
     private final String links, owner, binding;
     private final boolean unique;
@@ -30,7 +33,9 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                        String binding, boolean unique) {
         this.binding = binding;
         this.unique = unique;
-        this.store = (JdbcQuantumJournalStore) QuantumStores.current().getQuantumJournalStore();
+        var stores = QuantumStores.current();
+        remote = !attributes.isEmpty() && stores.getQuantumAccessAdapter() instanceof QuantumMemberStore members ? members : null;
+        this.store = remote == null ? (JdbcQuantumJournalStore) stores.getQuantumJournalStore() : null;
         this.table = table.attach(null, table.name());
         this.links = links;
         this.owner = Objects.requireNonNull(owner).toString();
@@ -62,10 +67,34 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         }));
     }
 
+    @SuppressWarnings("unchecked")
+    private T load(QuantumMemberStore.Member member) {
+        versions.put(member.key(), member.version());
+        return loaded.computeIfAbsent(member.key(), id -> (T) identities.computeIfAbsent(List.of(remote, table.name(), id), ignored -> {
+            var value = (T) table.create();
+            remote.populate(value, member.detail());
+            hydrate.accept(value, member.balances());
+            return value;
+        }));
+    }
+
+    // A service can re-read the same book before its single remote group is posted.
+    // Share the overlay between views and discard it with the quantum boundary.
+    private Map<String,T> edits() {
+        var tx = QuantumStores.activeContext();
+        if (tx == null) return Collections.emptyMap();
+        return tx.getOrCreateAttribute(JdbcMembers.class.getName() + "." + links + ":" + owner, LinkedHashMap::new);
+    }
+
     public T findByKey(Object key) {
         if (key == null) return null;
         String id = key.toString();
+        if (remote != null && edits().containsKey(id)) return edits().get(id);
         if (loaded.containsKey(id)) return loaded.get(id);
+        if (remote != null) {
+            var result = remote.members(links, owner, id);
+            return result.isEmpty() ? null : load(result.getFirst());
+        }
         return read(connection -> {
             try (var statement = connection.prepareStatement("SELECT member_key FROM " + links + " WHERE owner_key=? AND member_key=?")) {
                 statement.setString(1, owner);
@@ -76,6 +105,18 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     }
 
     private List<T> rows() {
+        if (rows == null && remote != null) {
+            var byKey = new LinkedHashMap<String,T>();
+            for (var member : remote.members(links, owner, null)) byKey.put(member.key(), load(member));
+            var edits = edits();
+            edits.forEach((id, value) -> {
+                if (value == null) byKey.remove(id);
+                else byKey.put(id, value);
+            });
+            var members = new ArrayList<>(byKey.values());
+            if (!edits.isEmpty()) members.sort((a, b) -> compare(order.apply(a), order.apply(b)));
+            rows = binding == null ? members : ParticipantCollections.bound(members, order, unique, binding);
+        }
         if (rows == null) rows = read(connection -> {
             var members = new ArrayList<T>();
             try (var statement = connection.prepareStatement("SELECT member_key FROM " + links + " WHERE owner_key=? ORDER BY sort_key, ordinal")) {
@@ -87,6 +128,12 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             return binding == null ? members : ParticipantCollections.bound(members, order, unique, binding);
         });
         return rows;
+    }
+
+    private static int compare(Object a, Object b) {
+        if (a instanceof Number && b instanceof Number)
+            return new BigDecimal(a.toString()).compareTo(new BigDecimal(b.toString()));
+        return a.toString().compareTo(b.toString());
     }
 
     @Override public T get(int index) { return rows().get(index); }
@@ -101,10 +148,15 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         if (add && prefix != null) {
             var current = ObjectPropertyAccess.read(value, number);
             if (current == null || current.toString().isBlank()) {
-                var tx = JdbcTransactionScope.currentOwner(members.store.getDataSource());
-                if (tx == null) throw new IllegalStateException("MEMBER_TRANSACTION_REQUIRED");
-                ModelFacts.set(value, number, members.read(c -> allocate(c, prefix)));
-                tx.onRollback(() -> ModelFacts.set(value, number, current));
+                if (members.remote != null) {
+                    ModelFacts.set(value, number, members.remote.number(prefix));
+                    QuantumStores.onRollback(cause -> ModelFacts.set(value, number, current));
+                } else {
+                    var tx = JdbcTransactionScope.currentOwner(members.store.getDataSource());
+                    if (tx == null) throw new IllegalStateException("MEMBER_TRANSACTION_REQUIRED");
+                    ModelFacts.set(value, number, members.read(c -> allocate(c, prefix)));
+                    tx.onRollback(() -> ModelFacts.set(value, number, current));
+                }
             }
         }
         members.change(value, add, removable);
@@ -123,6 +175,21 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     }
 
     private void change(T value, boolean add, Predicate<T> removable) {
+        if (remote != null) {
+            var context = Objects.requireNonNull(QuantumStores.activeContext(), "MEMBER_TRANSACTION_REQUIRED");
+            String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
+            if (!add && !versions.containsKey(id)) findByKey(id);
+            remote.change(context, links, owner, table.businessType(), id, order.apply(value), unique, attributes,
+                    value, versions.get(id), add);
+            edits().put(id, add ? value : null);
+            if (add) {
+                identities.put(List.of(remote, table.name(), id), value);
+                loaded.put(id, value);
+            } else loaded.remove(id);
+            rows = null;
+            QuantumStores.onRollback(cause -> { identities.clear(); loaded.clear(); versions.clear(); rows = null; });
+            return;
+        }
         var tx = JdbcTransactionScope.currentOwner(store.getDataSource());
         if (tx == null) throw new IllegalStateException("MEMBER_TRANSACTION_REQUIRED");
         var connection = tx.connection();

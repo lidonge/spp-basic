@@ -282,6 +282,29 @@ final class RepoWriteEmit {
         return result;
     }
 
+    /** EXT-4. A prepared insert may create the owner of a position used by the preceding group.
+     * Use precisely the same key as its repository write. No JDBC row is inserted here. */
+    static String openings(SppService self, com.servpp.lang.models.SppServiceCall call, String frame, String indent) {
+        if (!self.hasPersistenceRules()) return "";
+        restart();
+        var out = new StringBuilder();
+        for (var rule : rules(self)) {
+            var write = rule.write();
+            if (!List.of("insert", "upsert", "insertIfAbsent").contains(write.operation())
+                    || rule.projection() != null || rule.cls() == null || !TxEmit.hasQuantumFields(rule.cls())
+                    || !write.blankKeys().isEmpty() || write.keys().contains("@generatedIdentity")) continue;
+            var input = call.getSppParameterList().get(rule.rule().argumentIndex()).getNameCall();
+            out.append(indent).append("for (var $row : ").append(RW).append(".members(").append(input).append(")) {\n")
+                    .append(indent).append("    var $owner = (").append(modelType(rule.cls())).append(") $row;\n");
+            objectId(out, indent + "    ", self, write, rule.cls(), "$owner", "$id");
+            for (var field : rule.cls().getSppFieldList()) if (field.isQuantum())
+                out.append(indent).append("    ").append(frame).append(".context().getQuantumEntanglementBoundary().addOpening(")
+                        .append(str(write.type() + "." + field.getName())).append(", $id);\n");
+            out.append(indent).append("}\n");
+        }
+        return out.toString();
+    }
+
     /** The blank-key constants of the service's rules (declared once, used by the typed writes). */
     private static String blankConstants(SppService self) {
         var j = new StringBuilder();

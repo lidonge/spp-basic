@@ -14,7 +14,21 @@ import javax.sql.DataSource;
 
 import com.servpp.service.jdbc.JdbcTransactionScope;
 
-public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFactLedger {
+public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFactLedger, com.servpp.service.test.QuantumTestEvidence {
+    @Override public void observeTest() { }
+
+    /** Commit evidence only. The remote store owns the positions, including those of a link-only command. */
+    public void witness(Connection connection, TransactionContext context) throws SQLException {
+        var boundary = context.getQuantumEntanglementBoundary();
+        if (boundary.getRecords().isEmpty()) {
+            var marker = new QuantumEntanglementBoundary(boundary.getServiceId(), boundary.getResourceIds());
+            marker.addRecord(new QuantumConservationRecord("$receipt", "$receipt", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+            marker.markCommitted();
+            boundary = marker;
+        }
+        insertJournal(connection, context, boundary, null);
+    }
+
     private static final String DEFAULT_JOURNAL_TABLE = "quantum_journal";
     private static final String DEFAULT_VALUE_TABLE = "quantum_attribute_value";
     public static final String DEFAULT_OBJECT_ID = "GLOBAL";
