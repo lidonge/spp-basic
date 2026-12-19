@@ -114,6 +114,30 @@ allocation runs before key validation on each row. An explicit
 against the read baseline and advances the integral version. A successful
 `insertIfAbsent` establishes that baseline. A duplicate preserves the earlier read.
 
+Each source transaction locks a row at most once. The generated mappers route
+their locked reads through `SppTxRows`, a registry bound to the physical Spring
+transaction. A row read with `FOR UPDATE`, updated or inserted stays locked
+until the transaction ends. Its image stays valid until the transaction writes
+the row again. The registry keeps that image with the quantum movements applied
+since, as per-column deltas, and marks ordinary writes as stale. A later
+settlement, revision check or locked read reuses the image when what it needs is
+still current. Otherwise it reads the row again without a lock. An inserted row
+is never selected `FOR UPDATE`. A savepoint rollback restores the registry. A
+`REQUIRES_NEW` transaction gets its own registry.
+
+The read baseline after a write is the image of the written row. A scenario
+with one source transaction reads that image only when a later write of the
+same participant checks it, while the transaction still holds the row. Every
+generated write sets a new revision. A different revision on that read shows
+that the transaction wrote the row again, and the baseline keeps the revision
+of the first write, so the check fails as before. A scenario with several
+source transactions reads the baseline right after each write.
+
+The transfers of a source transaction go to the transfer journal in one
+multi-row `INSERT` in staging order, in chunks of 1000 rows, just before the
+transaction commits. A rolled-back transaction writes no journal rows. Outside a
+transaction, each transfer writes its row at once.
+
 Spring quantum endpoints can use fixed decimals or supported integral columns.
 For composite player keys, map every key property. SQL binds the individual
 columns and the lock ordering and journal use the composite identity. A

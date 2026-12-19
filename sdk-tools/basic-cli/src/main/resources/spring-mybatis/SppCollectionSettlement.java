@@ -110,6 +110,11 @@ public final class SppCollectionSettlement<T> {
         });
     }
 
+    /** The net amount moved from the source to the destination balance of a row. */
+    public BigDecimal amount(String key) {
+        return rows.get(key).amount;
+    }
+
     public Balances result(String key) {
         return rows.get(key).after;
     }

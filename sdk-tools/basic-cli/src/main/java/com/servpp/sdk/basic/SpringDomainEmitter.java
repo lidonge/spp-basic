@@ -1193,10 +1193,14 @@ final class SpringDomainEmitter {
         String model = table.model().getName();
         var arguments = new ArrayList<String>();
         var conditions = new ArrayList<String>();
+        var keyNames = new ArrayList<String>();
+        var plainKeys = new ArrayList<String>();
         for (Column key : table.keys()) {
             String parameter = table.keys().size() == 1 ? "id" : "id" + arguments.size();
             arguments.add("@Param(\"" + parameter + "\") " + javaType(key.field()) + " " + parameter);
             conditions.add(key.name() + " = " + parameter(key, parameter));
+            keyNames.add(parameter);
+            plainKeys.add(javaType(key.field()) + " " + parameter);
         }
         String keyParameters = String.join(", ", arguments);
         String where = String.join(" AND ", conditions);
@@ -1261,6 +1265,7 @@ final class SpringDomainEmitter {
         line(mapper, 1, model + " findForUpdate(" + keyParameters + ");");
         line(mapper, 1, "int insert(" + model + " row);");
         line(mapper, 1, "int delete(" + keyParameters + ");");
+        emitRowRegistry(mapper, table, model, keyNames, plainKeys);
         var xml = new StringBuilder("""
                 <?xml version="1.0" encoding="UTF-8"?>
                 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
@@ -1317,15 +1322,72 @@ final class SpringDomainEmitter {
             if (lookup.getKey().table() == table) emitUniqueLookup(mapper, xml, lookup.getKey(), lookup.getValue());
         }
         if (transferSources.contains(table)) {
-            line(mapper, 1, "void recordTransfer(@Param(\"source\") String source, @Param(\"sourceKey\") String sourceKey,");
-            line(mapper, 2, "@Param(\"destination\") String destination, @Param(\"destinationKey\") String destinationKey,");
-            line(mapper, 2, "@Param(\"amount\") String amount);");
-            sql(xml, "insert", "recordTransfer", "", "INSERT INTO " + SpringProjectEmitter.JOURNAL
+            // The transfers of a source transaction are journaled in one multi-row statement before it commits.
+            String rows = project.basePackage() + ".SppTxRows";
+            line(mapper, 1, "default void recordTransfer(String source, String sourceKey, String destination, String destinationKey,");
+            line(mapper, 2, "String amount) {");
+            line(mapper, 2, rows + ".journal(this::recordTransfers, new " + rows
+                    + ".JournalRow(source, sourceKey, destination, destinationKey, amount));");
+            line(mapper, 1, "}");
+            line(mapper, 1, "void recordTransfers(@Param(\"rows\") java.util.List<" + rows + ".JournalRow> rows);");
+            sql(xml, "insert", "recordTransfers", "", "INSERT INTO " + SpringProjectEmitter.JOURNAL
                     + "\n    (\"SOURCE_ATTRIBUTE\", \"SOURCE_KEY\", \"DESTINATION_ATTRIBUTE\", \"DESTINATION_KEY\", \"AMOUNT\")"
-                    + "\nVALUES\n    (#{source}, #{sourceKey}, #{destination}, #{destinationKey}, #{amount})");
+                    + "\nVALUES\n<foreach collection=\"rows\" item=\"row\" separator=\",\">"
+                    + "\n    (#{row.source}, #{row.sourceKey}, #{row.destination}, #{row.destinationKey}, #{row.amount})"
+                    + "\n</foreach>");
         }
         project.javaFile(pkg, table.mapper(), mapper.append("}\n").toString());
         project.resource(project.mapperDirectory(domain.getName()) + table.mapper() + ".xml", xml.append("</mapper>\n").toString());
+    }
+
+    /**
+     * Mapper defaults over {@code SppTxRows}: in a source transaction each row is locked at most once, a written row is
+     * read again only when needed (without a lock), and the read baseline after a write is deferred.
+     */
+    private void emitRowRegistry(StringBuilder mapper, Table table, String model, List<String> keyNames,
+                                 List<String> plainKeys) throws IOException {
+        project.domainUtility("SppTxRows", false);
+        String rows = project.basePackage() + ".SppTxRows";
+        String params = String.join(", ", plainKeys);
+        String args = String.join(", ", keyNames);
+        String key = rows + ".key(" + args + ")";
+        String name = quote(table.name());
+        for (var need : List.of("Lock:QUANTUM", "Current:ORDINARY", "Fresh:FULL")) {
+            String[] parts = need.split(":");
+            line(mapper, 1, "default " + model + " spp" + parts[0] + "(" + params + ") {");
+            line(mapper, 2, "return " + rows + ".row(" + name + ", " + key + ", " + rows + "." + parts[1]
+                    + ", () -> findForUpdate(" + args + "), () -> findById(" + args + "));");
+            line(mapper, 1, "}");
+        }
+        if (table.hasQuantum()) {
+            line(mapper, 1, "default java.math.BigDecimal sppBalance(" + params + ", String column, java.math.BigDecimal value) {");
+            line(mapper, 2, "return " + rows + ".balance(" + name + ", " + key + ", column, value);");
+            line(mapper, 1, "}");
+            line(mapper, 1, "default int sppMoved(int count, " + params + ", String column, java.math.BigDecimal delta) {");
+            line(mapper, 2, "return " + rows + ".moved(count, " + name + ", " + key + ", column, delta);");
+            line(mapper, 1, "}");
+        }
+        for (var event : List.of("written", "inserted", "deleted")) {
+            line(mapper, 1, "default void spp" + upper(event) + "(" + params + ") {");
+            line(mapper, 2, rows + "." + event + "(" + name + ", " + key + ");");
+            line(mapper, 1, "}");
+        }
+        line(mapper, 1, "default " + model + " sppCopy(" + model + " image) {");
+        line(mapper, 2, "var copy = new " + model + "();");
+        line(mapper, 2, "org.springframework.beans.BeanUtils.copyProperties(image, copy);");
+        line(mapper, 2, "return copy;");
+        line(mapper, 1, "}");
+        if (table.hasRevision()) {
+            line(mapper, 1, "default Object sppWrittenBaseline(boolean defer, String revision, " + params + ") {");
+            line(mapper, 2, "return " + rows + ".writtenBaseline(defer, revision, java.util.Arrays.asList((Object) "
+                    + String.join(", (Object) ", keyNames) + "), () -> sppCurrent(" + args + "),");
+            line(mapper, 4, "(" + model + " image, String written) -> {");
+            line(mapper, 5, "var copy = sppCopy(image);");
+            line(mapper, 5, "copy.setSppRevision(written);");
+            line(mapper, 5, "return copy;");
+            line(mapper, 4, "}, " + model + "::getSppRevision);");
+            line(mapper, 1, "}");
+        }
     }
 
     private List<String> emitRelationshipResults(StringBuilder xml, Table table) throws IOException {
@@ -1502,7 +1564,8 @@ final class SpringDomainEmitter {
             line(java, 2, "if ($sourceRejection.get() != null) throw $sourceRejection.get();");
         String body = execution.toString();
         if (uses(body, "$work")) {
-            line(entry, 2, "var $work = " + (revisions ? "new UnitOfWork()" : "UnitOfWork.withoutRevisions()") + ";");
+            line(entry, 2, "var $work = " + (!revisions ? "UnitOfWork.withoutRevisions()"
+                    : transactionCount(rawStatements) <= 1 ? "UnitOfWork.deferringWriteBaselines()" : "new UnitOfWork()") + ";");
         }
         if (uses(body, "$sourceRejection"))
             line(entry, 2, "var $sourceRejection = new java.util.concurrent.atomic.AtomicReference<BusinessException>();");
@@ -1623,6 +1686,21 @@ final class SpringDomainEmitter {
             if (table == null || !targets.add(table)) return false;
         }
         return true;
+    }
+
+    /**
+     * The source transaction blocks of a scenario, nested ones included. With at most one, every write of the scenario
+     * runs in that transaction, so a baseline remembered after a write is only checked while it still holds the row.
+     */
+    static int transactionCount(List<IServiceBodyStatement> statements) {
+        if (statements == null) return 0;
+        int count = 0;
+        for (var statement : statements) {
+            if (statement instanceof TransactionBlock) count++;
+            if (statement instanceof ServiceBaseBody block) count += transactionCount(block.getSppServiceCallList());
+            if (statement instanceof SppServiceCall call) count += transactionCount(call.getGuardStatements());
+        }
+        return count;
     }
 
     private static boolean needsRevisions(List<IServiceBodyStatement> statements) {
@@ -3351,20 +3429,21 @@ final class SpringDomainEmitter {
             line(java, 3, "$transactions.nested(() -> {");
             rejectPersistenceIf(java, 4, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
             line(java, 3, "});");
+            line(java, 3, mapper + ".sppInserted(" + key + ");");
             // Only our successful insert establishes a new baseline. On a duplicate keep the earlier read.
-            if (table.hasRevision())
-                line(java, 3, "if ($work.tracksRevisions()) $work.remember(" + argument + ", "
-                        + mapper + ".findForUpdate(" + key + "));");
+            if (table.hasRevision()) rememberWritten(java, 3, mapper, argument, key);
             line(java, 2, "} catch (org.springframework.dao.DuplicateKeyException existing) {");
             line(java, 3, "// The savepoint has already recovered the enclosing transaction.");
             line(java, 2, "}");
             return;
         }
-        line(java, 2, "if (" + mapper + ".findForUpdate(" + key + ") == null) {");
+        line(java, 2, "if (" + mapper + ".sppCurrent(" + key + ") == null) {");
         emitInsertRow(java, 3, mapper, argument);
+        line(java, 3, mapper + ".sppInserted(" + key + ");");
         if (!table.ordinary().isEmpty()) {
             line(java, 2, "} else {");
             rejectPersistenceIf(java, 3, mapper + ".update(" + argument + ") != 1", "PERSISTENCE_NOT_FOUND");
+            line(java, 3, mapper + ".sppWritten(" + key + ");");
         }
         line(java, 2, "}");
     }
@@ -3459,22 +3538,31 @@ final class SpringDomainEmitter {
             line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         if ("insert".equals(operation)) {
             emitInsertRow(java, 2, mapper, argument);
+            line(java, 2, mapper + ".sppInserted(" + key + ");");
             if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
-            if (table.hasRevision() && recordInsertRevision)
-                line(java, 2, "if ($work.tracksRevisions()) $work.remember(" + argument + ", "
-                        + mapper + ".findForUpdate(" + key + "));");
+            if (table.hasRevision() && recordInsertRevision) rememberWritten(java, 2, mapper, argument, key);
         } else {
             rejectPersistenceIf(java, 2, mapper + "." + operation + "("
                     + ("delete".equals(operation) ? key : argument) + ") != 1", "PERSISTENCE_NOT_FOUND");
             if ("delete".equals(operation)) {
+                line(java, 2, mapper + ".sppDeleted(" + key + ");");
                 line(java, 2, "$work.forgetBaseline(" + argument + ");");
                 line(java, 2, "$work.forgetIdentity(" + argument + ");");
             } else {
+                line(java, 2, mapper + ".sppWritten(" + key + ");");
                 if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
-                line(java, 2, "if ($work.tracksRevisions()) $work.remember(" + argument + ", "
-                        + mapper + ".findForUpdate(" + key + "));");
+                rememberWritten(java, 2, mapper, argument, key);
             }
         }
+    }
+
+    /**
+     * The read baseline after a write: the image of the written row, read now or, in a scenario with one source
+     * transaction, only if a later write of the participant checks it (SppTxRows.Deferred).
+     */
+    private static void rememberWritten(StringBuilder java, int depth, String mapper, String argument, String key) {
+        line(java, depth, "if ($work.tracksRevisions()) $work.remember(" + argument + ", " + mapper
+                + ".sppWrittenBaseline($work.defersWriteBaselines(), " + argument + ".getSppRevision(), " + key + "));");
     }
 
     private void emitPerformerLinks(StringBuilder java, Table table, String argument, String roleKey) {
@@ -3594,12 +3682,15 @@ final class SpringDomainEmitter {
                                        String mapper, String type, List<String> keys) {
         String expected = "$expected" + queryOrdinal;
         String current = "$current" + queryOrdinal++;
-        line(java, 2, "var " + expected + " = (" + type + ") $work.baseline(" + argument + ");");
+        line(java, 2, "var " + expected + "Baseline = $work.resolvedBaseline(" + argument + ");");
+        line(java, 2, project.basePackage() + ".SppTxRows.rejectGone(" + expected + "Baseline" + (keys.isEmpty() ? "" : ", ")
+                + String.join(", ", keys) + ");");
+        line(java, 2, "var " + expected + " = (" + type + ") " + expected + "Baseline;");
         String sameKey = IntStream.range(0, keys.size()).mapToObj(index ->
                 "Objects.equals(" + getter(expected, table.keys().get(index)) + ", " + keys.get(index) + ")")
                 .collect(Collectors.joining(" && "));
         rejectPersistenceIf(java, 2, expected + " == null || !(" + sameKey + ")", "PERSISTENCE_READ_REVISION_REQUIRED");
-        line(java, 2, "var " + current + " = " + mapper + ".findForUpdate(" + key + ");");
+        line(java, 2, "var " + current + " = " + mapper + ".sppCurrent(" + key + ");");
         rejectPersistenceIf(java, 2, current + " == null", "PERSISTENCE_NOT_FOUND");
         var stale = new ArrayList<String>();
         stale.add("!Objects.equals(" + expected + ".getSppRevision(), " + current + ".getSppRevision())");
@@ -3664,7 +3755,7 @@ final class SpringDomainEmitter {
             keys.add(player.owner().canonicalKey(table, key, getter(argument, player.roleKey(key))));
         String key = String.join(", ", keys);
         if (service.getServiceType() == query) {
-            line(java, 2, "var $row = " + writable + " ? " + mapper + ".findForUpdate(" + key
+            line(java, 2, "var $row = " + writable + " ? " + mapper + ".sppFresh(" + key
                     + ") : " + mapper + ".findById(" + key + ");");
             if (hasProviderFakes() && player.owner().domain != domain) {
                 String target = play.providerDomain() + ".find" + play.providerType();
@@ -3694,10 +3785,14 @@ final class SpringDomainEmitter {
             if (table.ordinary().contains(table.column(fact))) patch.put(fact, role);
         });
         if (patch.isEmpty()) throw unsupported("played role update without ordinary facts on " + play.role());
-        String row = emitOptimisticCheck(java, table, argument, key, mapper, player.type(), keys);
+        String current = emitOptimisticCheck(java, table, argument, key, mapper, player.type(), keys);
+        // The locked image may be shared with other baselines: patch a copy.
+        String row = current + "Patch";
+        line(java, 2, "var " + row + " = " + mapper + ".sppCopy(" + current + ");");
         line(java, 2, "SppParticipants.projectInto(" + argument + ", " + row + ", " + fieldMap(patch) + ");");
         line(java, 2, row + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         rejectPersistenceIf(java, 2, mapper + ".update(" + row + ") != 1", "PERSISTENCE_NOT_FOUND");
+        line(java, 2, mapper + ".sppWritten(" + key + ");");
         line(java, 2, "$work.remember(" + argument + ", " + row + ");");
     }
 
@@ -3732,7 +3827,7 @@ final class SpringDomainEmitter {
     private String emitFind(StringBuilder java, Table table, String argument, String key, String writable,
                             Map<String, String> mappedFields) {
         String row = "$row" + queryOrdinal++;
-        line(java, 2, "var " + row + " = " + writable + " ? " + table.variable() + ".findForUpdate(" + key
+        line(java, 2, "var " + row + " = " + writable + " ? " + table.variable() + ".sppFresh(" + key
                 + ") : " + table.variable() + ".findById(" + key + ");");
         line(java, 2, "if (" + row + " != null) {");
         if (mappedFields == null) {
@@ -3927,7 +4022,7 @@ final class SpringDomainEmitter {
         String key = getter(member, table.key());
         var expressions = SpringExpressions.collectionSettlement(provider);
         line(java, 2, "var $settlement = new " + project.basePackage() + ".SppCollectionSettlement<>($jdbc, "
-                + table.variable() + "::findForUpdate, " + table.model().getName() + "::get" + upper(plan.source())
+                + table.variable() + "::sppFresh, " + table.model().getName() + "::get" + upper(plan.source())
                 + ", " + table.model().getName() + "::get" + upper(plan.destination()) + ");");
         line(java, 2, "if (" + members + " == null) throw BusinessException.executionFailure("
                 + quote("QUANTUM_COLLECTION_REQUIRED") + ");");
@@ -3969,6 +4064,8 @@ final class SpringDomainEmitter {
                 + quote(table.model().getName() + "." + plan.source()) + ", id, "
                 + quote(table.model().getName() + "." + plan.destination()) + ", id, amount));");
         line(java, 2, "for (var " + member + " : " + members + ") {");
+        line(java, 3, table.variable() + ".sppMoved(1, " + key + ", " + quote(source.name()) + ", $settlement.amount(" + key + ").negate());");
+        line(java, 3, table.variable() + ".sppMoved(1, " + key + ", " + quote(destination.name()) + ", $settlement.amount(" + key + "));");
         line(java, 3, "var $row = $settlement.result(" + key + ");");
         line(java, 3, member + ".set" + upper(plan.source()) + "($row.source());");
         line(java, 3, member + ".set" + upper(plan.destination()) + "($row.destination());");
@@ -4197,7 +4294,6 @@ final class SpringDomainEmitter {
                                         String minimum, String maximum, boolean loop) throws CompilationException {
         var endpoint = position.endpoint();
         boolean integer = Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
-        String value = getter("$row", endpoint.column());
         String hydrate = integer ? "$value." + (endpoint.column().type().equals("INTEGER")
                 ? "intValueExact()" : "longValueExact()") : "$value";
         String register = loop ? "includeMember(" + endpoint.receiver() + ", " : "include(";
@@ -4206,11 +4302,12 @@ final class SpringDomainEmitter {
                 + ", new " + type + ".Bounds(" + minimum + ", " + maximum + "),");
         line(java, depth + 1, "() -> {");
         lockBalance(java, depth + 2, endpoint, "$row", true);
-        line(java, depth + 2, "return $row == null ? null : " + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ";");
+        line(java, depth + 2, "return $row == null ? null : " + lockedBalance(endpoint, "$row") + ";");
         line(java, depth + 1, "},");
         for (boolean debit : List.of(true, false))
-            line(java, depth + 1, "($amount, $bounds) -> " + endpoint.mapper() + "." + movement(endpoint.column(), debit)
-                    + "(" + endpoint.key() + ", $amount, $bounds.minimum(), $bounds.maximum()),");
+            line(java, depth + 1, "($amount, $bounds) -> " + endpoint.mapper() + ".sppMoved(" + endpoint.mapper() + "."
+                    + movement(endpoint.column(), debit) + "(" + endpoint.key() + ", $amount, $bounds.minimum(), $bounds.maximum()), "
+                    + endpoint.key() + ", " + quote(endpoint.column().name()) + ", " + (debit ? "$amount.negate()" : "$amount") + "),");
         line(java, depth + 1, "$value -> " + setter(endpoint, hydrate).replaceFirst(";$", "") + ");");
     }
 
@@ -4404,12 +4501,11 @@ final class SpringDomainEmitter {
         line(java, 2, "var $transferAmount = $stagedAmount.setScale(" + scale + ", RoundingMode.UNNECESSARY);");
         String sourceBalance = updatedBalance(source, "$sourceRow", "subtract", integral);
         String destinationBalance = updatedBalance(destination, "$destinationRow", "add", integral);
-        if (integral) {
-            line(java, 2, "var $newSourceBalance = " + sourceBalance + ";");
-            line(java, 2, "var $newDestinationBalance = " + destinationBalance + ";");
-            sourceBalance = "$newSourceBalance";
-            destinationBalance = "$newDestinationBalance";
-        }
+        // Both from the locked balances, before the movements add to them.
+        line(java, 2, "var $newSourceBalance = " + sourceBalance + ";");
+        line(java, 2, "var $newDestinationBalance = " + destinationBalance + ";");
+        sourceBalance = "$newSourceBalance";
+        destinationBalance = "$newDestinationBalance";
         emitMovement(java, source, bounds.getFirst(), true);
         emitMovement(java, destination, bounds.getLast(), false);
         source.owner().transferSources.add(source.table());
@@ -4423,21 +4519,32 @@ final class SpringDomainEmitter {
     }
 
     private static String updatedBalance(Endpoint endpoint, String row, String operation, boolean integral) {
-        String balance = getter(row, endpoint.column());
+        String balance = lockedBalance(endpoint, row);
         if (!integral) return balance + "." + operation + "($transferAmount)";
         String conversion = endpoint.column().type().equals("INTEGER") ? "intValueExact" : "longValueExact";
-        return "BigDecimal.valueOf(" + balance + ")." + operation + "($transferAmount)." + conversion + "()";
+        return balance + "." + operation + "($transferAmount)." + conversion + "()";
     }
 
     private static void lockBalance(StringBuilder java, int depth, Endpoint endpoint, String row, boolean declare)
             throws CompilationException {
-        line(java, depth, (declare ? "var " : "") + row + " = " + endpoint.mapper() + ".findForUpdate(" + endpoint.key() + ");");
+        // Locks the row once per transaction; a row already locked by it is not read again.
+        line(java, depth, (declare ? "var " : "") + row + " = " + endpoint.mapper() + ".sppLock(" + endpoint.key() + ");");
+    }
+
+    /** The balance of a row locked with {@link #lockBalance}, as a BigDecimal: its image plus the movements since. */
+    private static String lockedBalance(Endpoint endpoint, String row) {
+        String value = getter(row, endpoint.column());
+        boolean integer = Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
+        return endpoint.mapper() + ".sppBalance(" + endpoint.key() + ", " + quote(endpoint.column().name()) + ", "
+                + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ")";
     }
 
     private void hydrateBalance(StringBuilder java, Endpoint endpoint, String row, boolean jdbcQuantum) throws CompilationException {
         rejectIf(java, 2, row + " == null", "PERSISTENCE_NOT_FOUND");
         // The native JDBC quantum store exposes its DECIMAL(38,12) read image on rejection.
-        String balance = getter(row, endpoint.column());
+        String balance = lockedBalance(endpoint, row);
+        if (Set.of("INTEGER", "BIGINT").contains(endpoint.column().type()))
+            balance += endpoint.column().type().equals("INTEGER") ? ".intValueExact()" : ".longValueExact()";
         line(java, 2, setter(endpoint, jdbcQuantum ? balance + ".setScale(12, RoundingMode.UNNECESSARY)" : balance));
     }
 
@@ -4478,8 +4585,10 @@ final class SpringDomainEmitter {
 
     private void emitMovement(StringBuilder java, Endpoint endpoint, TransferBounds bounds, boolean debit)
             throws CompilationException {
-        line(java, 2, "if (" + endpoint.mapper() + "." + movement(endpoint.column(), debit) + "(" + endpoint.key()
-                + ", $transferAmount, " + bounds.minimum() + ", " + bounds.maximum() + ") != 1) {");
+        line(java, 2, "if (" + endpoint.mapper() + ".sppMoved(" + endpoint.mapper() + "." + movement(endpoint.column(), debit)
+                + "(" + endpoint.key() + ", $transferAmount, " + bounds.minimum() + ", " + bounds.maximum() + "), "
+                + endpoint.key() + ", " + quote(endpoint.column().name()) + ", "
+                + (debit ? "$transferAmount.negate()" : "$transferAmount") + ") != 1) {");
         line(java, 3, "throw BusinessException.boundRejected();");
         line(java, 2, "}");
     }

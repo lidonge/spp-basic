@@ -33,6 +33,13 @@ public class SourceTransactions {
 
     @Transactional(propagation = Propagation.NESTED)
     public void nested(Runnable block) {
-        block.run();
+        // A savepoint that rolls back undoes the row writes and locks taken since, so the row registry forgets them.
+        var mark = SppTxRows.mark();
+        try {
+            block.run();
+        } catch (RuntimeException | Error failure) {
+            SppTxRows.reset(mark);
+            throw failure;
+        }
     }
 }

@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 /** Participant state shared by the rules and stores in one scenario invocation. */
 public final class UnitOfWork {
     private final boolean trackRevisions;
+    private final boolean deferWriteBaselines;
     private Set<Object> identified;
     private IdentityHashMap<Object, Object> revisions;
     private IdentityHashMap<Object, Map<Class<?>, Object>> views;
@@ -16,11 +17,29 @@ public final class UnitOfWork {
     }
 
     private UnitOfWork(boolean trackRevisions) {
+        this(trackRevisions, false);
+    }
+
+    private UnitOfWork(boolean trackRevisions, boolean deferWriteBaselines) {
         this.trackRevisions = trackRevisions;
+        this.deferWriteBaselines = deferWriteBaselines;
     }
 
     public static UnitOfWork withoutRevisions() {
         return new UnitOfWork(false);
+    }
+
+    /**
+     * For a scenario whose writes all run in one source transaction: the baseline of a row it writes is read only if
+     * a later write of the same participant checks it, while the transaction still holds the row (see
+     * {@link SppTxRows.Deferred}). A scenario with several transactions reads it right after each write.
+     */
+    public static UnitOfWork deferringWriteBaselines() {
+        return new UnitOfWork(true, true);
+    }
+
+    public boolean defersWriteBaselines() {
+        return deferWriteBaselines;
     }
 
     public Set<Object> identities() {
@@ -54,8 +73,19 @@ public final class UnitOfWork {
         revisions().put(participant, revision);
     }
 
+    /** The baseline as remembered; a deferred one is not read (copies keep it deferred). */
     public Object baseline(Object participant) {
         return revisions == null ? null : revisions.get(participant);
+    }
+
+    /** The baseline for a revision check: a deferred baseline is read now and kept. */
+    public Object resolvedBaseline(Object participant) {
+        Object baseline = baseline(participant);
+        if (baseline instanceof SppTxRows.Deferred deferred) {
+            baseline = deferred.resolve();
+            revisions.put(participant, baseline);
+        }
+        return baseline;
     }
 
     public void forgetBaseline(Object participant) {

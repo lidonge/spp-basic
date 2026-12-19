@@ -249,7 +249,10 @@ final class SpringProjectEmitter {
         helper(basePackage, "RestProblems");
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
         if (scalarSettlement) helper(basePackage, "SppScalarSettlement");
-        if (sourceTransactions) helper(basePackage, "SourceTransactions");
+        if (sourceTransactions) {
+            helper(basePackage, "SourceTransactions");
+            domainUtility("SppTxRows", false);
+        }
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
         if (invocationTrace) helper(basePackage, "InvocationTrace");
         if (!messageBundles.isEmpty()) helper(basePackage, "LocalizedReplies");
@@ -262,7 +265,10 @@ final class SpringProjectEmitter {
             for (var emitter : emitters.values()) emitter.emitTestService();
             if (collectionSettlement) testHelper(basePackage, "SppCollectionSettlement");
             if (scalarSettlement) testHelper(basePackage, "SppScalarSettlement");
-            if (sourceTransactions) testHelper(basePackage, "SourceTransactions");
+            if (sourceTransactions) {
+                testHelper(basePackage, "SourceTransactions");
+                domainUtility("SppTxRows", true);
+            }
             if (invocationTrace) testHelper(basePackage, "InvocationTrace");
         }
         report.put("testCount", emitTests(tests, emitters));
@@ -822,7 +828,10 @@ final class SpringProjectEmitter {
     }
 
     void domainUtility(String name, boolean test) throws IOException {
-        if ("UnitOfWork".equals(name)) domainUtility("SppParticipants", test);
+        if ("UnitOfWork".equals(name)) {
+            domainUtility("SppParticipants", test);
+            domainUtility("SppTxRows", test);
+        }
         if ("SppCollections".equals(name)) domainUtility("SppParticipants", test);
         if (test) {
             if (testDomainUtilities.add(name)) testHelper(basePackage, name);

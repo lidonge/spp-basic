@@ -76,7 +76,8 @@ public class SdkGapsNativeTest {
                 "--out", output.toString(), "--package", "ex.gaps", "--group-id", "ex", "--environment", "testing"});
         String store = Files.readString(output.resolve("src/main/java/ex/gaps/gaph/PeerStore.java"));
         assertTrue(store, store.contains("holderMapper.findById("));
-        assertTrue(store, store.contains("holderMapper.findForUpdate("));
+        // The locked read goes through the per-transaction row registry (each row locked at most once).
+        assertTrue(store, store.contains("holderMapper.sppCurrent("));
         assertTrue(store, store.contains("PERSISTENCE_VERSION_CONFLICT"));
         assertTrue(store, store.contains("Map.entry(\"balance\", \"balance\")"));
         assertFalse(store, store.contains("Map.entry(\"tier\""));

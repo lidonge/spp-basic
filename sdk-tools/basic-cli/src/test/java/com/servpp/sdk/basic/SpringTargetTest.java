@@ -54,7 +54,7 @@ public class SpringTargetTest {
             int nested = sources.indexOf("transactions.nested(");
             int duplicate = sources.indexOf("catch (DuplicateKeyException", nested);
             assertTrue(nested >= 0 && duplicate > nested);
-            assertTrue(sources.substring(nested, duplicate).contains("work.remember(bin, binMapper.findForUpdate("));
+            assertTrue(sources.substring(nested, duplicate).contains("binMapper.sppWrittenBaseline("));
             assertTrue(sources.toString().contains("chooseSmall("));
             assertTrue(sources.toString().contains(".stage("));
             assertTrue(sources.toString().contains("SppDates.year("));
@@ -91,7 +91,7 @@ public class SpringTargetTest {
         try (var files = Files.walk(output.resolve("src/main/java"))) {
             var sources = new StringBuilder();
             for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) sources.append(Files.readString(file));
-            assertTrue(sources.toString().contains("findForUpdate(stock.getDepot(), stock.getItem())"));
+            assertTrue(sources.toString().contains("sppLock(stock.getDepot(), stock.getItem())"));
             assertTrue(sources.toString().contains("compositeKey(stock.getDepot(), stock.getItem())"));
         }
     }
@@ -627,8 +627,8 @@ public class SpringTargetTest {
         assertTrue(caller.contains(".moveBalance("));
         String provider = Files.readString(output.resolve("src/main/java/example/client/transfercase/TransfercaseProviders.java"));
         assertTrue(provider.contains("Propagation.MANDATORY"));
-        assertTrue(provider.contains("creditAccountMapper.findForUpdate("));
-        assertTrue(provider.contains("debitAccountMapper.findForUpdate("));
+        assertTrue(provider.contains("creditAccountMapper.sppLock("));
+        assertTrue(provider.contains("debitAccountMapper.sppLock("));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = output.resolve("src/test/java/example/client/CrossDomainTransferTest.java");
             Files.createDirectories(test.getParent());
