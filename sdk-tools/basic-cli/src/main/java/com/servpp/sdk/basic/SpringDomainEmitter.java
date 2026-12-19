@@ -5680,7 +5680,7 @@ final class SpringDomainEmitter {
         } else {
             project.useScenarioResponses();
             java.append('\n');
-            emitResourceEndpoint(java, scenario, declaration, request, header != null, coordinate, localized);
+            emitResourceEndpoint(java, scenario, declaration, request, header != null, coordinate, bindings);
             String ingress = header == null ? "" : ", HttpServletRequest http, HttpServletResponse response";
             String replyType = bindings.isEmpty() ? request : "JsonNode";
             String responseType = project.basePackage() + ".ScenarioResponse<" + replyType + ">";
@@ -5801,21 +5801,25 @@ final class SpringDomainEmitter {
     }
 
     private void emitResourceEndpoint(StringBuilder java, SppScenario scenario, InterfaceDeclarations.Operation override,
-                                      String serviceRequest, boolean hasHeader, boolean coordinates, boolean localized)
+                                      String serviceRequest, boolean hasHeader, boolean coordinates, List<ReplyFormats.Binding> bindings)
             throws CompilationException {
         var endpoint = new ResourceRoutes(domain, model -> {
             var table = tables.get(model);
             return table == null ? null : table.keys().stream().map(Column::property).toList();
         }, project.resourcePaths, this::ruleFieldUse).derive(scenario, override);
-        emitResourceHandler(java, scenario, endpoint, serviceRequest, hasHeader, coordinates, localized, false);
+        var projection = override == null ? List.<InterfaceDeclarations.ResponseEntry>of() : override.response();
+        emitResourceHandler(java, scenario, endpoint, serviceRequest, hasHeader, coordinates, bindings, projection, false);
         if (endpoint.legacyGet() != null)
-            emitResourceHandler(java, scenario, endpoint.legacyGet(), serviceRequest, hasHeader, coordinates, localized, true);
+            emitResourceHandler(java, scenario, endpoint.legacyGet(), serviceRequest, hasHeader, coordinates, bindings, projection, true);
         emitResourceErrors(java);
     }
 
     private void emitResourceHandler(StringBuilder java, SppScenario scenario, ResourceRoutes.Endpoint endpoint,
                                      String serviceRequest, boolean hasHeader, boolean coordinates,
-                                     boolean localized, boolean legacy) throws CompilationException {
+                                     List<ReplyFormats.Binding> bindings, List<InterfaceDeclarations.ResponseEntry> projection,
+                                     boolean legacy) throws CompilationException {
+        boolean localized = !bindings.isEmpty();
+        boolean projected = !projection.isEmpty();
         var participants = scenario.getServiceBody().getSppLocalVarList();
         String scenarioName = scenario.getFuncName();
         String method = endpoint.method();
@@ -5827,11 +5831,11 @@ final class SpringDomainEmitter {
         var response = endpoint.response();
         String prefix = upper(scenarioName);
         String requestType = prefix + "Request";
-        String replyType = prefix + "Response";
+        String replyType = projected ? "JsonNode" : prefix + "Response";
         if (!queryParameters && !input.isEmpty()) emitResourceRecord(java, requestType, input, endpoint.requiredInputs());
         if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
         else {
-            emitResourceRecord(java, replyType, response, null);
+            if (!projected) emitResourceRecord(java, replyType, response, null);
             emitOperation(java, scenario, createsRoot && method.equals("POST") ? 201 : 200, false);
         }
         String mapping = switch (method) {
@@ -5852,8 +5856,9 @@ final class SpringDomainEmitter {
         if (hasHeader && (!localized || coordinates)) {
             args.add("HttpServletRequest http");
             args.add("HttpServletResponse response");
-            if (localized) args.add("@RequestHeader(name = \"Accept-Language\", required = false) String language");
         }
+        if (localized && (projected || hasHeader && coordinates))
+            args.add("@RequestHeader(name = \"Accept-Language\", required = false) String language");
         line(java, 1, "public " + replyType + " " + identifier(scenarioName) + (legacy ? "LegacyGet(" : "Rest(") + String.join(", ", args) + ") {");
         var callArguments = new ArrayList<String>();
         for (var participant : participants) {
@@ -5907,6 +5912,12 @@ final class SpringDomainEmitter {
                 line(java, 3, "throw new BusinessException(failure == null ? \"TRANSACTION_FAILED\" : failure.getCode());");
                 line(java, 2, "}");
             }
+        }
+        if (projected) {
+            emitResponseProjection(java, 2, scenario, projection, bindings);
+            line(java, 2, "return $response;");
+            line(java, 1, "}");
+            return;
         }
         var replyArguments = new ArrayList<String>();
         for (var group : ResourceRoutes.byParticipant(response).entrySet()) {
@@ -6052,6 +6063,11 @@ final class SpringDomainEmitter {
 
     private String localizedReply(SppScenario scenario, String participants, List<ReplyFormats.Binding> bindings)
             throws CompilationException {
+        return renderReply(scenario, "json.valueToTree(" + participants + ")", bindings);
+    }
+
+    private String renderReply(SppScenario scenario, String facts, List<ReplyFormats.Binding> bindings)
+            throws CompilationException {
         var rules = domain.getRuleBlock();
         String fallback = Objects.requireNonNullElse(rules.getDefaultLocale(), "en-US");
         var layout = new ArrayList<String>();
@@ -6063,7 +6079,7 @@ final class SpringDomainEmitter {
                     + (binding.key() == null ? "null" : quote(binding.key())) + ", " + replyFact(scenario, binding.source())
                     + ", java.util.Map.ofEntries(" + String.join(", ", arguments) + "))");
         }
-        return "replies.render(json.valueToTree(" + participants + "), " + quote(domain.getName()) + ", language, "
+        return "replies.render(" + facts + ", " + quote(domain.getName()) + ", language, "
                 + quote(fallback) + ", java.util.List.of("
                 + rules.getSupportedLocales().stream().map(SpringDomainEmitter::quote).collect(Collectors.joining(", "))
                 + "), java.util.List.of(" + String.join(", ", layout) + "))";
@@ -6079,7 +6095,8 @@ final class SpringDomainEmitter {
         int separator = path.indexOf('.');
         String root = separator < 0 ? path : path.substring(0, separator);
         for (var participant : scenario.getServiceBody().getSppLocalVarList()) {
-            if (participant.getName().equalsIgnoreCase(root) || participant.getParticipantWireName().equalsIgnoreCase(root))
+            if (participant.getName().equalsIgnoreCase(root) || participant.getParticipantWireName().equalsIgnoreCase(root)
+                    || participant.getType().getName().equals(root))
                 return jsonPointer(participant.getParticipantWireName() + (separator < 0 ? "" : path.substring(separator)));
         }
         throw unsupported("localized reply participant " + root + " on " + scenario.getFuncName());
@@ -6161,47 +6178,48 @@ final class SpringDomainEmitter {
             line(java, 3, "var $" + variable(parameter.getName()) + " = new " + javaType(parameter) + "();");
         }
         int nextValue = 0;
+        boolean decodesJson = false;
         for (var input : operation.request()) {
             var target = webBinding(name, input.participant(), input.field());
             var type = target.field();
-            if (type.getArrayDimension() != 0 || type.getType() instanceof SppClass model && model.getType() != null)
-                throw unsupported("structured REST field " + input.field() + " on " + name);
             String value = "$value" + nextValue++;
             String source = switch (input.kind()) {
                 case "body" -> "body == null ? null : body.at(" + quote(jsonPointer(input.name())) + ")";
-                case "path", "query" -> "json.getNodeFactory().textNode(" + input.kind() + ".get(" + quote(input.name()) + "))";
-                case "generate" -> "json.getNodeFactory().textNode(java.util.UUID.randomUUID().toString())";
+                case "path", "query" -> input.kind() + ".get(" + quote(input.name()) + ")";
+                case "generate" -> "java.util.UUID.randomUUID().toString()";
                 default -> throw unsupported("REST input source " + input.kind() + " on " + name);
             };
             line(java, 3, "var " + value + " = " + source + ";");
-            line(java, 3, "if (" + value + " != null && !" + value + ".isNull() && !" + value + ".isMissingNode()) {");
-            line(java, 4, "$" + variable(target.participant().getName()) + ".set" + upper(type.getName()) + "(json.treeToValue("
-                    + value + ", " + qualifiedType(type) + ".class));");
+            boolean body = input.kind().equals("body");
+            String present = value + " != null" + (body ? " && !" + value + ".isNull() && !" + value + ".isMissingNode()" : "");
+            line(java, 3, "if (" + present + ") {");
+            String decoded = value;
+            String fieldType = qualifiedType(type);
+            if (body || !fieldType.equals("String")) {
+                decodesJson = true;
+                String node = body ? value : "json.getNodeFactory().textNode(" + value + ")";
+                decoded = "json.readValue(" + node + ".traverse(json), " + fieldType + ".class)";
+                if (body) decoded = switch (fieldType) {
+                    case "String" -> value + ".isTextual() ? " + value + ".textValue() : " + decoded;
+                    case "Boolean" -> value + ".isBoolean() ? Boolean.valueOf(" + value + ".booleanValue()) : " + decoded;
+                    case "Integer" -> value + ".isInt() ? Integer.valueOf(" + value + ".intValue()) : " + decoded;
+                    case "Long" -> value + ".isIntegralNumber() && " + value + ".canConvertToLong() ? Long.valueOf(" + value + ".longValue()) : " + decoded;
+                    case "java.math.BigDecimal" -> value + ".isBigDecimal() ? " + value + ".decimalValue() : " + decoded;
+                    default -> decoded;
+                };
+            }
+            line(java, 4, "$" + variable(target.participant().getName()) + ".set" + upper(type.getName()) + "(" + decoded + ");");
             line(java, 3, "}");
         }
         var arguments = new ArrayList<String>();
         for (var parameter : parameters) arguments.add("$" + variable(parameter.getName()));
         line(java, 3, "var result = service." + name + "(" + String.join(", ", arguments) + ");");
         if (scenarioHooks(scenario)) line(java, 3, "if (result == null) return ResponseEntity.ok().build();");
-        String reply = bindings.isEmpty() ? "json.valueToTree(result)" : localizedReply(scenario, "result", bindings);
         if (operation.response().isEmpty()) {
-            line(java, 3, "return ResponseEntity.ok(" + (bindings.isEmpty() ? "result" : reply) + ");");
+            line(java, 3, "return ResponseEntity.ok(" + (bindings.isEmpty() ? "result" : localizedReply(scenario, "result", bindings)) + ");");
         } else {
-            line(java, 3, "JsonNode facts = " + reply + ";");
-            line(java, 3, "var response = json.createObjectNode();");
-            int outputIndex = 0;
-            for (var output : operation.response()) {
-                var source = webBinding(name, output.participant(), output.field());
-                String value = "$output" + outputIndex++;
-                line(java, 3, "var " + value + " = facts.at(" + quote(jsonPointer(
-                        source.participant().getParticipantWireName() + "." + source.field().getName())) + ");");
-                int lastDot = output.wireName().lastIndexOf('.');
-                String target = lastDot < 0 ? "response"
-                        : "response.withObject(" + quote(jsonPointer(output.wireName().substring(0, lastDot))) + ")";
-                line(java, 3, "if (!" + value + ".isMissingNode() && !" + value + ".isNull())");
-                line(java, 4, target + ".set(" + quote(output.wireName().substring(lastDot + 1)) + ", " + value + ");");
-            }
-            line(java, 3, "return ResponseEntity.ok(response);");
+            emitResponseProjection(java, 3, scenario, operation.response(), bindings);
+            line(java, 3, "return ResponseEntity.ok($response);");
         }
         line(java, 2, "} catch (BusinessException rejected) {");
         var statuses = InterfaceDeclarations.rejectionStatuses(domain);
@@ -6217,12 +6235,105 @@ final class SpringDomainEmitter {
         }
         line(java, 3, "return ResponseEntity.status(status).contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
                 + ".body(" + project.basePackage() + ".RestProblems.rejection(status, code));");
-        line(java, 2, "} catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {");
-        line(java, 3, "return ResponseEntity.badRequest().contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
-                + ".body(malformedRequest());");
+        if (decodesJson) {
+            line(java, 2, "} catch (java.io.IOException invalid) {");
+            line(java, 3, "return ResponseEntity.badRequest().contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
+                    + ".body(malformedRequest());");
+        }
         line(java, 2, "}");
         line(java, 1, "}");
         if (malformedHandler) emitMalformedRequest(java);
+    }
+
+    private void emitResponseProjection(StringBuilder java, int depth, SppScenario scenario,
+                                        List<InterfaceDeclarations.ResponseEntry> outputs,
+                                        List<ReplyFormats.Binding> bindings) throws CompilationException {
+        var selected = new LinkedHashSet<String>();
+        for (var output : outputs) selected.add(replyPath(scenario, output.participant() + "." + output.field()));
+        var formats = new ArrayList<ReplyFormats.Binding>();
+        var facts = new LinkedHashSet<String>();
+        for (var binding : bindings) {
+            if (!selected.contains(replyPath(scenario, binding.target()))) continue;
+            formats.add(binding);
+            facts.add(binding.target());
+            if (binding.source() != null) facts.add(binding.source().path());
+            for (var fact : binding.arguments().values()) facts.add(fact.path());
+        }
+        var rendered = new LinkedHashSet<String>();
+        if (!formats.isEmpty()) {
+            line(java, depth, "var formatFacts = json.createObjectNode();");
+            int index = 0;
+            for (String fact : facts) {
+                String pointer = replyPath(scenario, fact);
+                if (!rendered.add(pointer)) continue;
+                String value = "$fact" + index++;
+                line(java, depth, "var " + value + " = " + replyGetter(scenario, fact) + ";");
+                line(java, depth, "if (" + value + " != null) " + replyOwner("formatFacts", pointer)
+                        + ".set(" + quote(lastSegment(fact, '.')) + ", json.valueToTree(" + value + "));");
+            }
+            line(java, depth, "var formatted = " + renderReply(scenario, "formatFacts", formats) + ";");
+            rendered.clear();
+            for (var format : formats) rendered.add(replyPath(scenario, format.target()));
+        }
+        line(java, depth, "var $response = json.createObjectNode();");
+        int index = 0;
+        for (var output : outputs) {
+            String path = output.participant() + "." + output.field();
+            String pointer = replyPath(scenario, path);
+            boolean formatted = rendered.contains(pointer);
+            String value = "$output" + index++;
+            line(java, depth, "var " + value + " = " + (formatted ? "formatted.at(" + quote(pointer) + ")"
+                    : replyGetter(scenario, path)) + ";");
+            String wireName = output.wireName();
+            String condition = formatted ? "!" + value + ".isMissingNode() && !" + value + ".isNull()" : value + " != null";
+            String target = replyOwner("$response", jsonPointer(wireName));
+            String key = quote(lastSegment(wireName, '.'));
+            if (formatted) {
+                line(java, depth, "if (" + condition + ") " + target + ".set(" + key + ", " + value + ");");
+            } else {
+                String type = qualifiedType(replyAccess(scenario, path).field());
+                String assignment = switch (type) {
+                    case "String", "Integer", "Long", "Boolean" -> ".put(" + key + ", " + value + ")";
+                    default -> ".set(" + key + ", json.valueToTree(" + value + "))";
+                };
+                line(java, depth, "if (" + condition + ") " + target + assignment + ";");
+            }
+        }
+    }
+
+    private record ReplyAccess(String value, SppField field) { }
+
+    private String replyGetter(SppScenario scenario, String path) throws CompilationException {
+        return replyAccess(scenario, path).value();
+    }
+
+    private ReplyAccess replyAccess(SppScenario scenario, String path) throws CompilationException {
+        String[] parts = path.split("\\.");
+        var root = webBinding(scenario.getFuncName(), parts[0], parts[1]);
+        String owner = "result." + root.participant().getParticipantWireName() + "()";
+        var checks = new ArrayList<String>();
+        checks.add(owner + " == null");
+        SppField field = root.field();
+        String value = getter(owner, field.getName());
+        for (int index = 2; index < parts.length; index++) {
+            if (field.getArrayDimension() != 0 || !(field.getType() instanceof SppClass nested)) {
+                throw unsupported("nested REST projection " + path + " on " + scenario.getFuncName());
+            }
+            field = nested.getField(parts[index]);
+            if (field == null) throw unsupported("unknown REST projection " + path + " on " + scenario.getFuncName());
+            checks.add(value + " == null");
+            value = getter(value, field.getName());
+        }
+        return new ReplyAccess(String.join(" || ", checks) + " ? null : " + value, field);
+    }
+
+    private static String replyOwner(String root, String pointer) {
+        int separator = pointer.lastIndexOf('/');
+        return separator == 0 ? root : root + ".withObject(" + quote(pointer.substring(0, separator)) + ")";
+    }
+
+    private static String lastSegment(String path, char separator) {
+        return path.substring(path.lastIndexOf(separator) + 1);
     }
 
     static String jsonPointer(String dotted) {
