@@ -734,35 +734,35 @@ final class SpringDomainEmitter {
             String property = javaName(field.getName());
             String type = javaType(field);
             if (field.getType() instanceof SppEnum || SHARED_VALUE.matcher(type).matches()) {
-                deep.add("out." + property + " = " + property + ";");
+                deep.add("sppOut." + property + " = this." + property + ";");
             } else {
-                deep.add("out." + property + " = (" + type + ") " + project.basePackage()
-                        + ".SppParticipants.copyValue(out." + property + ", " + property + ", copies);");
+                deep.add("sppOut." + property + " = (" + type + ") " + project.basePackage()
+                        + ".SppParticipants.copyValue(sppOut." + property + ", this." + property + ", sppCopies);");
                 cast = true;
             }
         }
-        for (String property : technical) deep.add("out." + property + " = " + property + ";");
+        for (String property : technical) deep.add("sppOut." + property + " = this." + property + ";");
         java.append('\n');
-        line(java, 1, "/** Generated deep copy into {@code target} (reused when of this class), as SppParticipants.hydrateCopy. */");
+        line(java, 1, "/** Generated deep copy into {@code sppTarget} (reused when of this class), as SppParticipants.hydrateCopy. */");
         if (cast) line(java, 1, "@SuppressWarnings(\"unchecked\")");
-        line(java, 1, "public Object sppCopyInto(Object target, java.util.IdentityHashMap<Object, Object> copies) {");
-        line(java, 2, name + " out = target != null && target.getClass() == " + name + ".class ? (" + name + ") target : new "
-                + name + "();");
-        line(java, 2, "copies.put(this, out);");
+        line(java, 1, "public Object sppCopyInto(Object sppTarget, java.util.IdentityHashMap<Object, Object> sppCopies) {");
+        line(java, 2, name + " sppOut = sppTarget != null && sppTarget.getClass() == " + name + ".class ? (" + name
+                + ") sppTarget : new " + name + "();");
+        line(java, 2, "sppCopies.put(this, sppOut);");
         for (String assignment : deep) line(java, 2, assignment);
-        line(java, 2, "return out;");
+        line(java, 2, "return sppOut;");
         line(java, 1, "}");
         java.append('\n');
         line(java, 1, "/** Generated shallow copy of every property, the revision included. */");
         line(java, 1, "public " + name + " sppShallowCopy() {");
-        line(java, 2, "var out = new " + name + "();");
+        line(java, 2, "var sppOut = new " + name + "();");
         for (var field : model.getSppFieldList()) {
             String property = javaName(field.getName());
-            line(java, 2, "out." + property + " = " + property + ";");
+            line(java, 2, "sppOut." + property + " = this." + property + ";");
         }
-        for (String property : technical) line(java, 2, "out." + property + " = " + property + ";");
-        if (table != null && table.hasRevision()) line(java, 2, "out.sppRevision = sppRevision;");
-        line(java, 2, "return out;");
+        for (String property : technical) line(java, 2, "sppOut." + property + " = this." + property + ";");
+        if (table != null && table.hasRevision()) line(java, 2, "sppOut.sppRevision = this.sppRevision;");
+        line(java, 2, "return sppOut;");
         line(java, 1, "}");
     }
 
