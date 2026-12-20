@@ -231,6 +231,22 @@ public class GeneratedReadCacheKeyTest {
         }
     }
 
+    @Test public void springHitsAreSharedAndCommitsEvictTheWrittenKeys() throws Exception {
+        var on = springProject(true);
+        var counter = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterMapper.java")).findFirst().orElseThrow().getValue();
+        assertTrue(counter, counter.contains("SppReadCache.written(\"\\\"COUNTER\\\"\", SppTxRows.key(id))"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            var source = tallySource(true);
+            var output = temporary.newFolder().toPath().resolve("out");
+            Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                    "--environment", "testing", "--out", output.toString()});
+            var test = output.resolve("src/test/java/com/servpp/generated/tally/ReadCacheKeyEvictionSpringTest.java");
+            Files.createDirectories(test.getParent());
+            Files.copy(Path.of("src/test/resources/spring-mybatis/ReadCacheKeyEvictionSpringTest.java"), test);
+            SpringTargetTest.verify(output);
+        }
+    }
+
     @Test public void springServesReadsOfACaffeineTableFromTheSharedCache() throws Exception {
         var off = springProject(false);
         assertTrue(off.keySet().stream().noneMatch(name -> name.endsWith("SppReadCache.java")));
