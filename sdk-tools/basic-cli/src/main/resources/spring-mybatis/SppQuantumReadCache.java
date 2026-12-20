@@ -34,4 +34,8 @@ public final class SppQuantumReadCache {
     public static void written(String table) {
         SppReadCache.written(table);
     }
+
+    public static void written(String table, List<Object> key) {
+        SppReadCache.written(table, key);
+    }
 }

@@ -1684,8 +1684,11 @@ final class SpringDomainEmitter {
         line(mapper, 2, "} else {");
         line(mapper, 3, rows + ".inserted(" + quote(table.name()) + ", " + rows + ".key(" + key + "));");
         line(mapper, 2, "}");
+        // The inserted key (A-591): its absent entry leaves the cache at commit; a key part still unknown drops the table.
         if (readCached.contains(table))
-            line(mapper, 2, project.basePackage() + ".SppReadCache.written(" + quote(table.name()) + ");");
+            line(mapper, 2, project.basePackage() + ".SppReadCache.written(" + quote(table.name()) + ", "
+                    + (raw.isEmpty() ? "(" + known + ") ? " + rows + ".key(" + imageKey + ") : " : "")
+                    + rows + ".key(" + key + "));");
         line(mapper, 2, "return count;");
         line(mapper, 1, "}");
     }
@@ -1800,7 +1803,9 @@ final class SpringDomainEmitter {
             line(mapper, 1, "default void spp" + upper(event) + "(" + params + ") {");
             if (!table.mergeUpdates() || !event.equals("written"))
                 line(mapper, 2, rows + "." + event + "(" + name + ", " + key + ");");
-            if (cached) line(mapper, 2, cacheHelper(table) + ".written(" + name + ");");
+            // The shared cache evicts the written key at commit (A-591); the invocation cache keeps its table scope.
+            if (cached) line(mapper, 2, cacheHelper(table) + ".written(" + name
+                    + (invocationCached.contains(table) ? "" : ", " + key) + ");");
             line(mapper, 1, "}");
         }
         line(mapper, 1, "default " + model + " sppCopy(" + model + " image) {");

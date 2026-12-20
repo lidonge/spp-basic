@@ -88,14 +88,15 @@ class ReadCacheKeyEvictionSpringTest {
 
     @Test void aHitIsTheCachedObjectWithoutACopy() {
         open.open(counter("same"), new Tick());
+        assertNotNull(counters.sppRead("same"));       // a miss returns the loaded row, a copy is stored
         var first = counters.sppRead("same");
-        assertNotNull(first);
         assertSame(first, counters.sppRead("same"), "a read-only hit is the cached object");
     }
 
     @Test void aCommittedWriteEvictsOnlyItsKey() {
         open.open(counter("k1"), new Tick());
         open.open(counter("k2"), new Tick());
+        counters.sppRead("k2");
         var k2 = counters.sppRead("k2");
         long hits = counters.sppRead("k1").getHits();
         int before = selects.count("findById");
@@ -146,6 +147,7 @@ class ReadCacheKeyEvictionSpringTest {
         assertEquals(0L, stale.getHits());
         assertEquals(7L, counters.sppRead("race").getHits(), "the stale row was not stored");
         // A write outside a transaction (autocommit) evicts at once, also during a load.
+        counters.sppWritten("race");
         var again = SppReadCache.read("\"COUNTER\"", SppTxRows.key("race"), () -> {
             var row = counters.findById("race");
             counters.sppWritten("race");
