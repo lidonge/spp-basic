@@ -1418,6 +1418,17 @@ final class SpringDomainEmitter {
                 line(mapper, 1, "}");
             }
             emitLedgerRead(mapper, table, model);
+            // A settlement lock needs the existence and the space ordinals of the row only, no value: the shared
+            // cache of the table when it has one (a table this transaction wrote is read from the database there),
+            // else one select.
+            line(mapper, 1, "default " + model + " sppLocate(" + String.join(", ", plainKeys) + ") {");
+            String select = "sppSelectById(" + String.join(", ", keyNames) + ")";
+            if (rowCached(table))
+                line(mapper, 2, "return " + cacheHelper(table) + ".read(" + quote(table.name()) + ", " + project.basePackage()
+                        + ".SppTxRows.key(" + String.join(", ", keyNames) + "), () -> " + select
+                        + ", this::sppCopyOrdinary, $located -> $located);");
+            else line(mapper, 2, "return " + select + ";");
+            line(mapper, 1, "}");
         }
         line(mapper, 1, "int insert(" + model + " row);");
         line(mapper, 1, "int delete(" + keyParameters + ");");
@@ -4937,10 +4948,17 @@ final class SpringDomainEmitter {
         }
         methods.append('\n');
         line(methods, 1, "/** " + description(method) + ". */");
-        line(methods, 1, "void " + method + "(" + signature(participants) + ") {");
+        String parameters = signature(participants);
+        String arguments = arguments(participants);
+        if (transfer.indexOf("$work.") >= 0) {
+            // Lock functions with an external quantum store reuse the rows the scenario read (A-582, A-576).
+            parameters += (parameters.isEmpty() ? "" : ", ") + project.basePackage() + ".UnitOfWork $work";
+            arguments += (arguments.isEmpty() ? "" : ", ") + "$work";
+        }
+        line(methods, 1, "void " + method + "(" + parameters + ") {");
         methods.append(transfer);
         line(methods, 1, "}");
-        line(java, 2, "$" + lower(owner) + "." + method + "(" + arguments(participants) + ");");
+        line(java, 2, "$" + lower(owner) + "." + method + "(" + arguments + ");");
     }
 
     private void emitTransfer(StringBuilder java, SppScenario scenario, SppServiceCall call) throws CompilationException {
@@ -5271,7 +5289,19 @@ final class SpringDomainEmitter {
             String property = ordinalProperty(endpoint.column());
             String source = "$row";
             if (endpoint.owner().externalMember(endpoint.table())) source = endpoint.receiver();
-            else line(java, depth + 2, "var $row = " + endpoint.mapper() + ".findById(" + endpoint.key() + ");");
+            else if (endpoint.owner().ledgerReads(endpoint.table())) {
+                // The row the scenario read before the transaction (its baseline) carries the ordinals; it is used
+                // only while this transaction has written no row. Otherwise the cache of the table or one select.
+                var table = endpoint.table();
+                var same = new ArrayList<String>();
+                for (int index = 0; index < table.keys().size(); index++)
+                    same.add("java.util.Objects.equals(" + getter("$seen", table.keys().get(index)) + ", "
+                            + getter(endpoint.receiver(), endpoint.keyProperties().get(index)) + ")");
+                line(java, depth + 2, "var $row = " + type + ".unwritten() && $work.isIdentified(" + endpoint.receiver()
+                        + ") && $work.baseline(" + endpoint.receiver() + ") instanceof " + endpoint.owner().pkg + "."
+                        + table.model().getName() + " $seen && " + String.join(" && ", same) + " ? $seen : "
+                        + endpoint.mapper() + ".sppLocate(" + endpoint.key() + ");");
+            } else line(java, depth + 2, "var $row = " + endpoint.mapper() + ".findById(" + endpoint.key() + ");");
             line(java, depth + 2, "return " + source + " == null ? null : " + type + ".position(" + source + ".get"
                     + upper(property) + "(), " + source + ".get" + upper(ORDINAL_GROUP) + "());");
         } else {
