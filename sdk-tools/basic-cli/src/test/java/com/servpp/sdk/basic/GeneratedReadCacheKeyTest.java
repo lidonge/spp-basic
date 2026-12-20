@@ -247,6 +247,28 @@ public class GeneratedReadCacheKeyTest {
         }
     }
 
+    /**
+     * A-594: readCache is a technical service intercepting the query atomic services of the table (entry: key lookup,
+     * a hit returns without running the query; exit: store the result) and the write services at exit (evict the
+     * written keys); mappers keep SQL and the transaction row registry only, no cache code.
+     */
+    @Test public void springReadCacheIsAnInterceptionOfTheQueryAndWriteServices() throws Exception {
+        var on = springProject(true);
+        for (var file : on.entrySet())
+            if (file.getKey().endsWith("Mapper.java"))
+                assertFalse(file.getKey(), file.getValue().matches("(?s).*Spp(Quantum|Invocation)?ReadCache\\..*"));
+        var interception = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterReadCacheInterception.java"))
+                .findFirst().orElseThrow().getValue();
+        assertTrue(interception, interception.contains("SppReadCache.read(") && interception.contains("SppReadCache.readList(")
+                && interception.contains("SppReadCache.written(") && !interception.contains("org.apache.ibatis"));
+        assertTrue(on.values().stream().anyMatch(text -> !text.contains("class CounterReadCacheInterception")
+                && text.contains("CounterReadCacheInterception.findById(")));
+        assertTrue(on.values().stream().anyMatch(text -> text.contains("CounterReadCacheInterception.written(")));
+        assertTrue(on.keySet().stream().noneMatch(name -> name.endsWith("EventReadCacheInterception.java")));
+        var off = springProject(false);
+        assertTrue(off.keySet().stream().noneMatch(name -> name.endsWith("ReadCacheInterception.java")));
+    }
+
     @Test public void springServesReadsOfACaffeineTableFromTheSharedCache() throws Exception {
         var off = springProject(false);
         assertTrue(off.keySet().stream().noneMatch(name -> name.endsWith("SppReadCache.java")));
