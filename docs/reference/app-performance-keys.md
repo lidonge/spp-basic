@@ -188,20 +188,6 @@ same update, and an inserted snapshot is not read back.
 Targets: native (this key); Spring keeps its revision column `SPP_REVISION`; the TypeScript target uses `spp_version`
 and, for `concurrency: snapshot` tables, PostgreSQL's own `xmin`, which every writer advances.
 
-## Lazy JDBC connections (`spp.jdbc.lazy-connection`, Spring)
-
-A generated Spring project wraps each DataSource in Spring's `LazyConnectionDataSourceProxy`
-(`org.springframework.jdbc.datasource`). A transaction then takes a physical connection only when it runs its first
-statement: a transaction that runs no SQL (for example a scenario served entirely from read caches and the quantum
-store) takes no connection and sends no COMMIT. A transaction that runs SQL gets the same connection settings applied
-before that first statement (auto-commit off, isolation, read-only) and commits or rolls back exactly as before,
-including the rollback of a business or bounds rejection. The transaction boundaries, propagation and synchronizations
-are unchanged; only the moment the pool connection is taken moves.
-
-| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
-| --- | --- | --- | --- | --- | --- |
-| `spp.jdbc.lazy-connection` | `true` (default in the generated `application.properties`) or `false` | Every DataSource bean is wrapped (outermost) in `LazyConnectionDataSourceProxy` by the generated `SppLazyConnections`. | Spring target. Not applied to a Seata or XA DataSource. The enterprise topologies with Seata AT/TCC or DTM XA generate `false`: their proxies need the physical connection. The QService edition keeps `true`. | Same statements, results, commits and rollbacks for every transaction that runs SQL; a transaction without SQL has no physical connection, so nothing to commit. `false`: the DataSource as Spring Boot configures it. | **Deployment property, not an APP-file key** (Spring `application.properties`, overridable like any Spring property). |
-
 ## Row caches of APP-mapped tables (`readCache`)
 
 Default (owner decisions A-450, A-213): off. Every read of a row by primary key is one statement, as before. The key is an
