@@ -1551,7 +1551,8 @@ final class SpringDomainEmitter {
     // External quantum stores provision positions through the mapper's insert hook and overlay them on reads.
     // Performer links and flattened nested facts require the regular result map.
     private boolean capturesInsert(Table table) {
-        return !(project.distributedClaimed() && table.hasQuantum())
+        // A claiming extension allocates the ordinals of a row in its insert interceptor, which reads the plain row argument.
+        return !project.distributedClaimed()
                 && table.relationships() == null && table.performer() == null
                 && table.columns().stream().noneMatch(column -> column.property().contains("."));
     }
