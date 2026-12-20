@@ -5381,13 +5381,14 @@ final class SpringDomainEmitter {
             if (endpoint.owner().externalMember(endpoint.table())) source = endpoint.receiver();
             else if (endpoint.owner().ledgerReads(endpoint.table())) {
                 // The row the scenario read before the transaction (its baseline) carries the ordinals; it is used
-                // only while this transaction has written no row. Otherwise the cache of the table or one select.
+                // only while no transaction of the scenario has written a row (F3: an earlier one may have deleted
+                // it). Otherwise the cache of the table or one select.
                 var table = endpoint.table();
                 var same = new ArrayList<String>();
                 for (int index = 0; index < table.keys().size(); index++)
                     same.add("java.util.Objects.equals(" + getter("$seen", table.keys().get(index)) + ", "
                             + getter(endpoint.receiver(), endpoint.keyProperties().get(index)) + ")");
-                line(java, depth + 2, "var $row = " + type + ".unwritten() && $work.isIdentified(" + endpoint.receiver()
+                line(java, depth + 2, "var $row = " + type + ".unwritten($work) && $work.isIdentified(" + endpoint.receiver()
                         + ") && $work.baseline(" + endpoint.receiver() + ") instanceof " + endpoint.owner().pkg + "."
                         + table.model().getName() + " $seen && " + String.join(" && ", same) + " ? $seen : "
                         + endpoint.mapper() + ".sppLocate(" + endpoint.key() + ");");
