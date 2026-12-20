@@ -147,10 +147,10 @@ combines checked scalar ordinary updates and quantum deltas for a locked
 physical row until the next mapper statement or transaction commit. Each
 logical ordinary write still checks its own revision. Each quantum command
 still checks its bounds. Explicit APP MyBatis queries flush pending writes
-before reading. The key applies only to local Spring JDBC. With an external
-quantum store (the QService edition) the quantum columns of an owner table are
-not in the database: the key is ignored for such a table, with a warning at
-generation, and the same S++ compiles as without it.
+before reading. The key applies only to local Spring JDBC: on a distributed
+target (the enterprise and QService editions), and on an owner table whose
+quantum values are in an external quantum store, it is ignored with a warning
+at generation, and the same S++ compiles as without it.
 
 Enable it only after verifying the deployed schema and its consumers.
 Every intermediate value must satisfy the database's type and precision

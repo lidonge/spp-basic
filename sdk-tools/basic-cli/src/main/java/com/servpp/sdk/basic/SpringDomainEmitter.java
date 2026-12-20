@@ -43,7 +43,7 @@ final class SpringDomainEmitter {
     private final Map<SppService, List<RepositoryQuery>> repositoryQueries = new LinkedHashMap<>();
     private final Map<UniqueLookup, String> uniqueLookups = new LinkedHashMap<>();
     private final Set<Table> transferSources = new HashSet<>();
-    private final Set<String> updateMergeTables;
+    private Set<String> updateMergeTables;
     private final Set<Column> encodedText = new HashSet<>();
     private final LinkedHashSet<SppService> atomics = new LinkedHashSet<>();
     private final Set<AppHeader> inputHeaders = new LinkedHashSet<>();
@@ -84,8 +84,12 @@ final class SpringDomainEmitter {
 
     void prepareTables(Set<String> physicalTables) throws CompilationException {
         if (!updateMergeTables.isEmpty()) {
-            if (project.distributedClaimed()) throw unsupported("@updateMerge requires the local Spring JDBC target");
-            project.useUpdateMerge();
+            // An APP key never makes the same S++ fail to compile (F2): a distributed target has no local JDBC merge.
+            if (project.distributedClaimed()) {
+                System.err.println("warning: " + domain.getName() + ": APP @updateMerge is ignored: it applies to the local "
+                        + "Spring JDBC target only");
+                updateMergeTables = Set.of();
+            } else project.useUpdateMerge();
         }
         for (var appTable : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
             project.lower(domain.getName() + " table " + appTable.getName(), () -> {
