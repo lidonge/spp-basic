@@ -1215,6 +1215,13 @@ final class SpringDomainEmitter {
             indexes.add(new Index(sqlIdentifier("idx_" + table.getName() + "_" + suffix), index.isUnique(), indexedColumns));
         }
         boolean mergeUpdates = updateMergeTables.contains(table.getName());
+        // An APP key never makes the same S++ fail to compile: with an external quantum store the quantum columns of an
+        // owner table are not in the database, so @updateMerge has nothing to merge there and is ignored.
+        if (mergeUpdates && project.quantumReadEntry(domain) != null && columns.stream().anyMatch(column -> column.field().isQuantum())) {
+            System.err.println("warning: " + domain.getName() + "." + table.getName() + ": APP @updateMerge is ignored on a table "
+                    + "whose quantum values are in an external quantum store");
+            mergeUpdates = false;
+        }
         var result = new Table(table.getEntity(), sqlIdentifier(table.getName()), columns, keyColumns, indexes,
                 inline, foreignKeys, relationships, mergeUpdates);
         if (mergeUpdates && (inline != null || relationships != null || result.ordinary().stream()
@@ -1876,8 +1883,6 @@ final class SpringDomainEmitter {
      */
     private boolean ledgerReads(Table table) throws CompilationException {
         if (!table.hasQuantum() || project.quantumReadEntry(domain) == null) return false;
-        if (mergeQuantum(table))
-            throw unsupported("merged quantum updates of " + table.name() + " with an external quantum store");
         return true;
     }
 
