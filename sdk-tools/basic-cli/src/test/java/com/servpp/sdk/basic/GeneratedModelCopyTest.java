@@ -17,7 +17,12 @@ public class GeneratedModelCopyTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void copiesAreGeneratedAndEqualTheReflectiveCopy() throws Exception {
-        var source = Path.of("src/test/resources/demo-gaps").toAbsolutePath();
+        // Properties named like the generated copy's parameters and locals (target, copies, out) must still compile.
+        var from = Path.of("src/test/resources/demo-gaps").toAbsolutePath();
+        var source = temporary.newFolder("src").toPath();
+        for (String name : new String[]{"dg.app", "dg.spptest"}) Files.copy(from.resolve(name), source.resolve(name));
+        Files.writeString(source.resolve("model.spp"), Files.readString(from.resolve("model.spp"))
+                .replace("Role Detail short detail { Kind kind;", "Role Detail short detail { Kind kind; Kind target; String copies; int out;"));
         var output = temporary.newFolder().toPath().resolve("out");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString()});
@@ -35,6 +40,9 @@ public class GeneratedModelCopyTest {
         String cart = Files.readString(output.resolve("src/main/java/com/servpp/generated/dg/Cart.java"));
         assertTrue(cart, cart.contains("SppParticipants.Copyable") && cart.contains("public Object sppCopyInto(")
                 && cart.contains("public Cart sppShallowCopy()"));
+        String detail = Files.readString(output.resolve("src/main/java/com/servpp/generated/dg/Detail.java"));
+        assertTrue(detail, detail.contains("sppOut.target = this.target;") && detail.contains("sppOut.copies = this.copies;")
+                && detail.contains("sppOut.out = this.out;"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             // The fixture's scenario tests are native-only (they fail on the Spring target before this change): run the golden test.
             try (var walk = Files.walk(output.resolve("src/test/java"))) {
