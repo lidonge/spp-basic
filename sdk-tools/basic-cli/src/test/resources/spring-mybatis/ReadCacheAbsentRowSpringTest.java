@@ -65,23 +65,28 @@ class ReadCacheAbsentRowSpringTest {
 
     @Test void anAbsentRowIsReadOnceAndAppearsWhenItsInsertCommits() {
         int before = selects.count("findById");
-        assertNull(counters.sppRead("absent"));
-        assertNull(counters.sppRead("absent"));
+        assertNull(read("absent"));
+        assertNull(read("absent"));
         assertEquals(before + 1, selects.count("findById"), "the second read of an absent key hits the cache");
 
         // A rolled-back insert invalidates nothing: the absent entry stays and is still served.
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             counters.insert(counter("absent"));
-            counters.sppInserted("absent");
-            assertNotNull(counters.sppRead("absent"), "the inserting transaction sees its own row");
+            counters.sppInserted("absent"); CounterReadCacheInterception.written("absent");
+            assertNotNull(read("absent"), "the inserting transaction sees its own row");
             status.setRollbackOnly();
         });
         int afterRollback = selects.count("findById");
-        assertNull(counters.sppRead("absent"));
+        assertNull(read("absent"));
         assertEquals(afterRollback, selects.count("findById"));
 
         // A committed insert by this process invalidates the table: the row is visible at once.
         open.open(counter("absent"), new Tick());
-        assertNotNull(counters.sppRead("absent"));
+        assertNotNull(read("absent"));
+    }
+
+    /** The generated unlocked read of a row: the transaction registry around the read-cache interception (A-594). */
+    private Counter read(String id) {
+        return counters.sppRead(id, () -> CounterReadCacheInterception.findById(counters, id));
     }
 }

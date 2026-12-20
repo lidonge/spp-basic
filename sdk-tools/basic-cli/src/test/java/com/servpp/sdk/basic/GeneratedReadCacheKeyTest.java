@@ -188,8 +188,9 @@ public class GeneratedReadCacheKeyTest {
         var output = temporary.newFolder().toPath().resolve("out");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--environment", "testing", "--out", output.toString()});
-        assertTrue(generatedFile(output, "WalletMapper.java").contains("SppInvocationReadCache.read("));
-        assertTrue(generatedFile(output, "SinkMapper.java").contains("SppQuantumReadCache.read("));
+        assertTrue(generatedFile(output, "WalletReadCacheInterception.java").contains("SppInvocationReadCache.read("));
+        assertTrue(generatedFile(output, "SinkReadCacheInterception.java").contains("SppQuantumReadCache.read("));
+        assertFalse(generatedFile(output, "WalletMapper.java").contains("ReadCache."));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             var test = output.resolve("src/test/java/com/servpp/generated/purse/QuantumReadCacheSpringTest.java");
             Files.createDirectories(test.getParent());
@@ -233,7 +234,7 @@ public class GeneratedReadCacheKeyTest {
 
     @Test public void springHitsAreSharedAndCommitsEvictTheWrittenKeys() throws Exception {
         var on = springProject(true);
-        var counter = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterMapper.java")).findFirst().orElseThrow().getValue();
+        var counter = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterReadCacheInterception.java")).findFirst().orElseThrow().getValue();
         assertTrue(counter, counter.contains("SppReadCache.written(\"\\\"COUNTER\\\"\", SppTxRows.key(id))"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             var source = tallySource(true);
@@ -262,7 +263,7 @@ public class GeneratedReadCacheKeyTest {
         assertTrue(interception, interception.contains("SppReadCache.read(") && interception.contains("SppReadCache.readList(")
                 && interception.contains("SppReadCache.written(") && !interception.contains("org.apache.ibatis"));
         assertTrue(on.values().stream().anyMatch(text -> !text.contains("class CounterReadCacheInterception")
-                && text.contains("CounterReadCacheInterception.findById(")));
+                && text.contains("CounterReadCacheInterception.")));
         assertTrue(on.values().stream().anyMatch(text -> text.contains("CounterReadCacheInterception.written(")));
         assertTrue(on.keySet().stream().noneMatch(name -> name.endsWith("EventReadCacheInterception.java")));
         var off = springProject(false);
@@ -277,9 +278,9 @@ public class GeneratedReadCacheKeyTest {
         var on = springProject(true);
         assertTrue(on.keySet().stream().anyMatch(name -> name.endsWith("SppReadCache.java")));
         assertTrue(on.get("pom.xml").contains("<artifactId>caffeine</artifactId>"));
-        var counter = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterMapper.java")).findFirst().orElseThrow().getValue();
+        var counter = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterReadCacheInterception.java")).findFirst().orElseThrow().getValue();
         assertTrue(counter.contains("SppReadCache.read(") && counter.contains("SppReadCache.written("));
-        assertTrue("queries of the table by other keys are served too", counter.contains("Cached("));
+        assertTrue("queries of the table by other keys are served too", counter.contains("SppReadCache.readList("));
         var event = on.entrySet().stream().filter(e -> e.getKey().endsWith("EventMapper.java")).findFirst().orElseThrow().getValue();
         assertFalse(event.contains("SppReadCache"));
     }

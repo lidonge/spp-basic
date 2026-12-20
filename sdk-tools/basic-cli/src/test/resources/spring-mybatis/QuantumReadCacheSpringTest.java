@@ -74,17 +74,17 @@ class QuantumReadCacheSpringTest {
 
     @Test void sharedRowsAndQueryResultsKeepTheirOrdinaryImagesAcrossTransfers() {
         open("shared");
-        assertEquals(0L, sinks.sppRead("shared").getCash());
-        assertEquals(0L, sinks.selectReadSinkCached("shared").getFirst().getCash());
+        assertEquals(0L, readSink("shared").getCash());
+        assertEquals(0L, SinkReadCacheInterception.selectReadSink(sinks, "shared").getFirst().getCash());
 
         // An outside writer provides evidence that the ordinary image was reused.
         db.update("UPDATE \"SINK\" SET \"LABEL\" = 'outside' WHERE \"CODE\" = 'shared'");
         var amount = new Ask(); amount.setAmount(7L);
         spend.spend(wallet("shared"), sink("shared"), amount);
-        var hit = sinks.sppRead("shared");
+        var hit = readSink("shared");
         assertEquals(7L, hit.getCash());
         assertEquals("original", hit.getLabel());
-        var queryHit = sinks.selectReadSinkCached("shared").getFirst();
+        var queryHit = SinkReadCacheInterception.selectReadSink(sinks, "shared").getFirst();
         assertEquals(7L, queryHit.getCash());
         assertEquals("original", queryHit.getLabel());
 
@@ -95,48 +95,57 @@ class QuantumReadCacheSpringTest {
             assertEquals(7L, locked.getCash());
             locked.setLabel("rolled back");
             sinks.update(locked);
-            sinks.sppWritten("shared");
-            assertEquals("rolled back", sinks.sppRead("shared").getLabel());
+            sinks.sppWritten("shared"); SinkReadCacheInterception.written("shared");
+            assertEquals("rolled back", readSink("shared").getLabel());
             status.setRollbackOnly();
         });
-        assertEquals("original", sinks.sppRead("shared").getLabel());
+        assertEquals("original", readSink("shared").getLabel());
         tx.executeWithoutResult(status -> {
             var row = sinks.findForUpdate("shared");
             row.setLabel("committed");
             sinks.update(row);
-            sinks.sppWritten("shared");
+            sinks.sppWritten("shared"); SinkReadCacheInterception.written("shared");
         });
-        assertEquals("committed", sinks.sppRead("shared").getLabel());
-        assertEquals("committed", sinks.selectReadSinkCached("shared").getFirst().getLabel());
-        assertEquals(7L, sinks.sppRead("shared").getCash());
+        assertEquals("committed", readSink("shared").getLabel());
+        assertEquals("committed", SinkReadCacheInterception.selectReadSink(sinks, "shared").getFirst().getLabel());
+        assertEquals(7L, readSink("shared").getCash());
     }
 
     @Test void invocationRowsRefreshQuantumValuesAndDropRolledBackImages() {
         open("invocation");
         try (var scope = SppInvocationReadCache.open()) {
-            assertEquals(50L, wallets.sppRead("invocation").getCash());
+            assertEquals(50L, readWallet("invocation").getCash());
             int reads = selects.count(WalletMapper.class, "findById");
             var amount = new Ask(); amount.setAmount(7L);
             spend.spend(wallet("invocation"), sink("invocation"), amount);
-            assertEquals(43L, wallets.sppRead("invocation").getCash());
+            assertEquals(43L, readWallet("invocation").getCash());
             assertEquals(reads, selects.count(WalletMapper.class, "findById"));
-            assertEquals(43L, wallets.selectReadWalletCached("invocation").getFirst().getCash());
+            assertEquals(43L, WalletReadCacheInterception.selectReadWallet(wallets, "invocation").getFirst().getCash());
 
             assertThrows(IllegalStateException.class, () -> sourceTransactions.required(() -> {
                 throw new IllegalStateException("rollback without a mapper call");
             }));
             assertEquals(reads, selects.count(WalletMapper.class, "findById"));
-            assertEquals(43L, wallets.sppRead("invocation").getCash());
+            assertEquals(43L, readWallet("invocation").getCash());
             assertEquals(reads + 1, selects.count(WalletMapper.class, "findById"));
 
             new TransactionTemplate(transactions).executeWithoutResult(status -> {
                 assertEquals(43L, wallets.findForUpdate("invocation").getCash());
                 wallets.delete("invocation");
-                wallets.sppDeleted("invocation");
-                assertNull(wallets.sppRead("invocation"));
+                wallets.sppDeleted("invocation"); WalletReadCacheInterception.written("invocation");
+                assertNull(readWallet("invocation"));
                 status.setRollbackOnly();
             });
-            assertEquals(43L, wallets.sppRead("invocation").getCash());
+            assertEquals(43L, readWallet("invocation").getCash());
         }
+    }
+
+    /** The generated unlocked reads: the transaction registry around the read-cache interception (A-594). */
+    private Sink readSink(String id) {
+        return sinks.sppRead(id, () -> SinkReadCacheInterception.findById(sinks, id));
+    }
+
+    private Wallet readWallet(String id) {
+        return wallets.sppRead(id, () -> WalletReadCacheInterception.findById(wallets, id));
     }
 }

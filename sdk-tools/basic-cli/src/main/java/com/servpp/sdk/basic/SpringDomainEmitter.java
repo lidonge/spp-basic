@@ -1469,6 +1469,7 @@ final class SpringDomainEmitter {
         if (project.isMultiDomain())
             mapper.append("@org.springframework.stereotype.Component(\"").append(domain.getName()).append('.')
                     .append(table.mapper()).append("\")\n");
+        interception = rowCached(table) ? new StringBuilder() : null;
         mapper.append("public interface ").append(table.mapper()).append(" {\n");
         boolean ledger = ledgerReads(table);
         String byId = ledger ? "sppSelectById" : "findById";
@@ -1488,12 +1489,16 @@ final class SpringDomainEmitter {
             // else one select.
             line(mapper, 1, "default " + model + " sppLocate(" + String.join(", ", plainKeys) + ") {");
             String select = "sppSelectById(" + String.join(", ", keyNames) + ")";
-            if (rowCached(table))
-                line(mapper, 2, "return " + cacheHelper(table) + ".read(" + quote(table.name()) + ", " + project.basePackage()
-                        + ".SppTxRows.key(" + String.join(", ", keyNames) + "), () -> " + select
-                        + ", this::sppCopyOrdinary, $located -> $located);");
-            else line(mapper, 2, "return " + select + ";");
+            line(mapper, 2, "return " + select + ";");
             line(mapper, 1, "}");
+            if (rowCached(table)) {
+                line(interception, 1, "/** Intercepts the lock-free locate of {@code " + table.mapper() + ".sppLocate}: existence and ordinals only. */");
+                line(interception, 1, "public static " + model + " locate(" + table.mapper() + " mapper, " + String.join(", ", plainKeys) + ") {");
+                line(interception, 2, "return " + cacheHelper(table) + ".read(" + quote(table.name()) + ", " + project.basePackage()
+                        + ".SppTxRows.key(" + String.join(", ", keyNames) + "), () -> mapper." + select
+                        + ", mapper::sppCopyOrdinary, $located -> $located);");
+                line(interception, 1, "}");
+            }
         }
         line(mapper, 1, "int insert(" + model + " row);");
         line(mapper, 1, "int delete(" + keyParameters + ");");
@@ -1588,6 +1593,7 @@ final class SpringDomainEmitter {
                     + "\n</foreach>");
         }
         project.javaFile(pkg, table.mapper(), mapper.append("}\n").toString());
+        if (interception != null) emitReadCacheInterception(table);
         project.resource(project.mapperDirectory(domain.getName()) + table.mapper() + ".xml", xml.append("</mapper>\n").toString());
     }
 
@@ -1698,11 +1704,6 @@ final class SpringDomainEmitter {
         line(mapper, 2, "} else {");
         line(mapper, 3, rows + ".inserted(" + quote(table.name()) + ", " + rows + ".key(" + key + "));");
         line(mapper, 2, "}");
-        // The inserted key (A-591): its absent entry leaves the cache at commit; a key part still unknown drops the table.
-        if (readCached.contains(table))
-            line(mapper, 2, project.basePackage() + ".SppReadCache.written(" + quote(table.name()) + ", "
-                    + (raw.isEmpty() ? "(" + known + ") ? " + rows + ".key(" + imageKey + ") : " : "")
-                    + rows + ".key(" + key + "));");
         line(mapper, 2, "return count;");
         line(mapper, 1, "}");
     }
@@ -1799,15 +1800,28 @@ final class SpringDomainEmitter {
         }
         boolean cached = rowCached(table);
         if (cached) {
-            String read = cacheHelper(table) + ".read(" + name + ", " + key + ", () -> findById(" + args + "), ";
-            if (table.hasQuantum()) read += "this::sppCopyOrdinary, row -> sppRefreshQuantum(java.util.List.of(row))"
+            // A-594: the cache intercepts the query atomic service find-by-key (entry: lookup, a hit returns without the
+            // select; exit: the result is stored, absent included); the mapper keeps the transaction row registry only.
+            String read = cacheHelper(table) + ".read(" + name + ", " + key + ", () -> mapper.findById(" + args + "), ";
+            if (table.hasQuantum()) read += "mapper::sppCopyOrdinary, row -> mapper.sppRefreshQuantum(java.util.List.of(row))"
                     + ".stream().findFirst().orElse(null))";
-            else read += "this::sppCopy)";
-            if (mergeQuantum(table)) read = "sppView(" + read + ", " + key + ")";
-            line(mapper, 1, "default " + model + " sppRead(" + params + ") {");
-            if (capturesInsert(table)) read = rows + ".readInserted(" + name + ", " + key + ", () -> " + read + ")";
-            line(mapper, 2, "return " + read + ";");
-            line(mapper, 1, "}");
+            else read += "mapper::sppCopy)";
+            line(interception, 1, "/** Intercepts the query service find " + model + " by key at its entry and exit. */");
+            line(interception, 1, "public static " + model + " findById(" + table.mapper() + " mapper, " + params + ") {");
+            line(interception, 2, "return " + read + ";");
+            line(interception, 1, "}");
+            line(interception, 1, "/** Exit of a write service of the table: the written key leaves the cache at commit (A-591). */");
+            line(interception, 1, "public static void written(" + params + ") {");
+            line(interception, 2, cacheHelper(table) + ".written(" + name + (invocationCached.contains(table) ? "" : ", " + key) + ");");
+            line(interception, 1, "}");
+            if (mergeQuantum(table) || capturesInsert(table)) {
+                String through = "sppQuery.get()";
+                if (mergeQuantum(table)) through = "sppView(" + through + ", " + key + ")";
+                if (capturesInsert(table)) through = rows + ".readInserted(" + name + ", " + key + ", () -> " + through + ")";
+                line(mapper, 1, "default " + model + " sppRead(" + params + ", java.util.function.Supplier<" + model + "> sppQuery) {");
+                line(mapper, 2, "return " + through + ";");
+                line(mapper, 1, "}");
+            }
         } else if (!mergeQuantum(table) && capturesInsert(table)) {
             line(mapper, 1, "default " + model + " sppRead(" + params + ") {");
             line(mapper, 2, "return " + rows + ".readInserted(" + name + ", " + key + ", () -> findById(" + args + "));");
@@ -1817,9 +1831,6 @@ final class SpringDomainEmitter {
             line(mapper, 1, "default void spp" + upper(event) + "(" + params + ") {");
             if (!table.mergeUpdates() || !event.equals("written"))
                 line(mapper, 2, rows + "." + event + "(" + name + ", " + key + ");");
-            // The shared cache evicts the written key at commit (A-591); the invocation cache keeps its table scope.
-            if (cached) line(mapper, 2, cacheHelper(table) + ".written(" + name
-                    + (invocationCached.contains(table) ? "" : ", " + key) + ");");
             line(mapper, 1, "}");
         }
         line(mapper, 1, "default " + model + " sppCopy(" + model + " image) {");
@@ -1873,6 +1884,51 @@ final class SpringDomainEmitter {
 
     private boolean rowCached(Table table) {
         return readCached.contains(table) || invocationCached.contains(table);
+    }
+
+    /** Body of the read-cache interception class of the table whose mapper is being emitted (A-594), else null. */
+    private StringBuilder interception;
+
+    private static String readCacheInterception(String pkg, Table table) {
+        return pkg + "." + table.model().getName() + "ReadCacheInterception";
+    }
+
+    /**
+     * A-594 (A-400, A-473): {@code readCache} on a table expands to the technical service intercepting the table's query
+     * atomic services (entry: key lookup, a hit returns without running the query, an absent row included; exit: the
+     * result is stored) and its write services at exit (the written primary key is evicted at commit, A-591), with the
+     * default Caffeine implementer (SppReadCache / SppQuantumReadCache) or the per-invocation one. Static expansion, no
+     * proxy and no MyBatis plugin; quantum values are never cached.
+     */
+    private void emitReadCacheInterception(Table table) throws IOException {
+        String name = table.model().getName() + "ReadCacheInterception";
+        String kind = invocationCached.contains(table) ? "per invocation" : table.hasQuantum()
+                ? "shared, ordinary columns only (quantum values are read from their store on each hit)" : "shared";
+        project.javaFile(pkg, name, "/**\n * readCache technical service of " + table.name().replace("\"", "")
+                + " (A-594, " + kind + "): intercepts the query atomic\n * services of the table at entry (key lookup; a hit returns"
+                + " without running the query) and exit (stores the\n * result, an absent row included), and its write services at"
+                + " exit (the written key leaves the cache at\n * commit; a cached copy is never written back, A-591).\n */\n"
+                + "public final class " + name + " {\n  private " + name + "() {}\n\n" + interception + "}\n");
+        interception = null;
+    }
+
+    /** The unlocked read of a row by key: through the read-cache interception when the table has one. */
+    private String cachedFind(Table table, String mapper, String key) {
+        if (rowCached(table)) {
+            String find = readCacheInterception(pkg, table) + ".findById(" + mapper + ", " + key + ")";
+            return mergeQuantum(table) || capturesInsert(table) ? mapper + ".sppRead(" + key + ", () -> " + find + ")" : find;
+        }
+        return mapper + (mergeQuantum(table) || capturesInsert(table) ? ".sppRead(" : ".findById(") + key + ")";
+    }
+
+    /** Exit of a write service: the read-cache interception evicts the written key (A-591). */
+    private static void writtenExit(StringBuilder java, int depth, SpringDomainEmitter owner, Table table, String key) {
+        if (owner.rowCached(table)) line(java, depth, readCacheInterception(owner.pkg, table) + ".written(" + key + ");");
+    }
+
+    /** Exit of an insert service: the absent entry of the key leaves the cache (a key part still unknown: the table). */
+    private void insertedExit(StringBuilder java, int depth, Table table, String key) {
+        if (!capturesInsert(table) || readCached.contains(table)) writtenExit(java, depth, this, table, key);
     }
 
     private boolean cachedQuantum(Table table) {
@@ -3272,8 +3328,10 @@ final class SpringDomainEmitter {
         String select = mapper + ".sppHeld(" + lock + ", " + mapper + "." + query.method()
                 + "(" + String.join(", ", args) + "))";
         if (!cachedQuery(query)) return select;
-        String cached = mapper + "." + query.method() + "Cached("
-                + String.join(", ", args.subList(0, args.size() - 1)) + ")";
+        var cachedArgs = new ArrayList<String>(List.of(mapper));
+        cachedArgs.addAll(args.subList(0, args.size() - 1));
+        String cached = readCacheInterception(pkg, query.table()) + "." + query.method() + "(" + String.join(", ", cachedArgs) + ")";
+        if (mergeQuantum(query.table())) cached = mapper + ".sppHeld(false, " + cached + ")";
         if (lock.equals("false")) return cached;
         return cachedQuantum(query.table()) && lock.equals("$writable") ? "(" + lock + " ? " + select + " : " + cached + ")" : select;
     }
@@ -3681,17 +3739,17 @@ final class SpringDomainEmitter {
                     .map(argument -> argument.replaceFirst("^@Param\\(\"[^\"]*\"\\) ", "")).toList();
             var values = IntStream.range(0, declared.size()).mapToObj(index -> "value" + index).toList();
             String model = query.table().model().getName();
-            line(mapper, 1, "default java.util.List<" + model + "> " + query.method() + "Cached(" + String.join(", ", declared) + ") {");
+            line(interception, 1, "/** Intercepts the query service {@code " + query.method() + "} at its entry and exit. */");
+            line(interception, 1, "public static java.util.List<" + model + "> " + query.method() + "(" + query.table().mapper()
+                    + " mapper" + (declared.isEmpty() ? "" : ", ") + String.join(", ", declared) + ") {");
             String read = cacheHelper(query.table()) + ".readList(" + quote(query.table().name()) + ", "
                     + project.basePackage() + ".SppTxRows.key(" + Stream.concat(Stream.of(quote(query.method())), values.stream())
-                            .collect(Collectors.joining(", ")) + "), () -> " + query.method() + "("
+                            .collect(Collectors.joining(", ")) + "), () -> mapper." + query.method() + "("
                     + String.join(", ", values) + (values.isEmpty() ? "" : ", ") + "false), ";
-            if (query.table().hasQuantum()) {
-                read += "this::sppCopyOrdinary, this::sppRefreshQuantum)";
-                if (mergeQuantum(query.table())) read = "sppHeld(false, " + read + ")";
-            } else read += "this::sppCopy)";
-            line(mapper, 2, "return " + read + ";");
-            line(mapper, 1, "}");
+            if (query.table().hasQuantum()) read += "mapper::sppCopyOrdinary, mapper::sppRefreshQuantum)";
+            else read += "mapper::sppCopy)";
+            line(interception, 2, "return " + read + ";");
+            line(interception, 1, "}");
         }
         String where = predicates.isEmpty() ? "" : "\nWHERE " + String.join("\n  AND ", predicates);
         query.table().keys().forEach(key -> ordering.putIfAbsent(key, "r." + key.name()));
@@ -3928,6 +3986,7 @@ final class SpringDomainEmitter {
         line(methods, 2, "}");
         String keys = table.keys().stream().map(column -> getter("row", column)).collect(Collectors.joining(", "));
         line(methods, 2, "for (var row : rows) " + table.variable() + ".sppInserted(" + keys + ");");
+        if (rowCached(table)) line(methods, 2, "for (var row : rows) " + readCacheInterception(pkg, table) + ".written(" + keys + ");");
         line(methods, 1, "}");
         line(methods, 1, "private void " + method + "(" + type + " $participant) {");
         emitCrudRow(methods, service, "true", table, "$participant", false, "insert");
@@ -4240,6 +4299,7 @@ final class SpringDomainEmitter {
             rejectPersistenceIf(java, 4, mapper + insertMethod(table) + "(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
             line(java, 3, "});");
             if (!capturesInsert(table)) line(java, 3, mapper + ".sppInserted(" + key + ");");
+            insertedExit(java, 3, table, key);
             // Only our successful insert establishes a new baseline. On a duplicate keep the earlier read.
             if (table.hasRevision()) rememberWritten(java, 3, mapper, argument, key);
             line(java, 2, "} catch (org.springframework.dao.DuplicateKeyException existing) {");
@@ -4250,10 +4310,12 @@ final class SpringDomainEmitter {
         line(java, 2, "if (" + mapper + ".sppCurrent(" + key + ") == null) {");
         emitInsertRow(java, 3, table, mapper, argument);
         if (!capturesInsert(table)) line(java, 3, mapper + ".sppInserted(" + key + ");");
+        insertedExit(java, 3, table, key);
         if (!table.ordinary().isEmpty()) {
             line(java, 2, "} else {");
             rejectPersistenceIf(java, 3, mapper + ".update(" + argument + ") != 1", "PERSISTENCE_NOT_FOUND");
             line(java, 3, mapper + ".sppWritten(" + key + ");");
+            writtenExit(java, 3, this, table, key);
         }
         line(java, 2, "}");
     }
@@ -4353,6 +4415,7 @@ final class SpringDomainEmitter {
         if ("insert".equals(operation)) {
             emitInsertRow(java, 2, table, mapper, argument);
             if (!capturesInsert(table)) line(java, 2, mapper + ".sppInserted(" + key + ");");
+            insertedExit(java, 2, table, key);
             if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
             if (table.hasRevision() && recordInsertRevision) rememberWritten(java, 2, mapper, argument, key);
         } else {
@@ -4360,10 +4423,12 @@ final class SpringDomainEmitter {
                     + ("delete".equals(operation) ? key : argument) + ") != 1", "PERSISTENCE_NOT_FOUND");
             if ("delete".equals(operation)) {
                 line(java, 2, mapper + ".sppDeleted(" + key + ");");
+                writtenExit(java, 2, this, table, key);
                 line(java, 2, "$work.forgetBaseline(" + argument + ");");
                 line(java, 2, "$work.forgetIdentity(" + argument + ");");
             } else {
                 line(java, 2, mapper + ".sppWritten(" + key + ");");
+                writtenExit(java, 2, this, table, key);
                 if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
                 rememberWritten(java, 2, mapper, argument, key);
             }
@@ -4570,7 +4635,7 @@ final class SpringDomainEmitter {
         String key = String.join(", ", keys);
         if (service.getServiceType() == query) {
             line(java, 2, "var $row = " + writable + " ? " + mapper + ".sppFresh(" + key
-                    + ") : " + mapper + (player.owner().rowCached(table) || mergeQuantum(table) || player.owner().capturesInsert(table) ? ".sppRead(" : ".findById(") + key + ");");
+                    + ") : " + player.owner().cachedFind(table, mapper, key) + ";");
             if (hasProviderFakes() && player.owner().domain != domain) {
                 String target = play.providerDomain() + ".find" + play.providerType();
                 line(java, 2, "var $override = $providerOverrides.getIfAvailable();");
@@ -4608,6 +4673,7 @@ final class SpringDomainEmitter {
         line(java, 2, row + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         rejectPersistenceIf(java, 2, mapper + ".update(" + row + ") != 1", "PERSISTENCE_NOT_FOUND");
         line(java, 2, mapper + ".sppWritten(" + key + ");");
+        writtenExit(java, 2, player.owner(), table, key);
         line(java, 2, "$work.remember(" + argument + ", " + row + ");");
     }
 
@@ -4658,7 +4724,7 @@ final class SpringDomainEmitter {
                             Map<String, String> mappedFields) {
         String row = "$row" + queryOrdinal++;
         line(java, 2, "var " + row + " = " + writable + " ? " + table.variable() + ".sppFresh(" + key
-                + ") : " + table.variable() + (rowCached(table) || mergeQuantum(table) || capturesInsert(table) ? ".sppRead(" : ".findById(") + key + ");");
+                + ") : " + cachedFind(table, table.variable(), key) + ";");
         line(java, 2, "if (" + row + " != null) {");
         if (mappedFields == null) {
             line(java, 3, "SppParticipants.hydrateCopy(" + argument + ", " + row + ");");
@@ -5395,7 +5461,8 @@ final class SpringDomainEmitter {
                 line(java, depth + 2, "var $row = " + type + ".unwritten($work) && $work.isIdentified(" + endpoint.receiver()
                         + ") && $work.baseline(" + endpoint.receiver() + ") instanceof " + endpoint.owner().pkg + "."
                         + table.model().getName() + " $seen && " + String.join(" && ", same) + " ? $seen : "
-                        + endpoint.mapper() + ".sppLocate(" + endpoint.key() + ");");
+                        + (endpoint.owner().rowCached(table) ? readCacheInterception(endpoint.owner().pkg, table) + ".locate("
+                        + endpoint.mapper() + ", " + endpoint.key() + ")" : endpoint.mapper() + ".sppLocate(" + endpoint.key() + ")") + ";");
             } else line(java, depth + 2, "var $row = " + endpoint.mapper() + ".findById(" + endpoint.key() + ");");
             line(java, depth + 2, "return " + source + " == null ? null : " + type + ".position(" + source + ".get"
                     + upper(property) + "());");
