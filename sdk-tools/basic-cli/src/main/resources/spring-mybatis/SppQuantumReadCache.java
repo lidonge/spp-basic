@@ -2,7 +2,11 @@ import java.util.List;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
-/** Shared ordinary row images with quantum facts reloaded on a hit. */
+/**
+ * Shared ordinary row images with quantum facts reloaded on a hit. A table with quantum attributes is never served
+ * by reference (P-7, A-213: quantum values never enter the cache): a hit is a private copy of the ordinary image that
+ * the refresh fills with the current quantum values.
+ */
 public final class SppQuantumReadCache {
     private record Image<T>(T row, boolean cached) { }
 
@@ -15,7 +19,7 @@ public final class SppQuantumReadCache {
             return row == null ? null : new Image<>(row, false);
         }, imageToCopy -> new Image<>(ordinary.apply(imageToCopy.row()), true));
         if (image == null) return null;
-        return image.cached() ? refresh.apply(image.row()) : image.row();
+        return image.cached() ? refresh.apply(ordinary.apply(image.row())) : image.row();
     }
 
     public static <T> List<T> readList(String table, List<Object> key, Supplier<List<T>> load,
@@ -23,8 +27,8 @@ public final class SppQuantumReadCache {
         var images = SppReadCache.readList(table, key,
                 () -> load.get().stream().map(row -> new Image<>(row, false)).toList(),
                 image -> new Image<>(ordinary.apply(image.row()), true));
-        var rows = images.stream().map(Image::row).toList();
-        return !images.isEmpty() && images.getFirst().cached() ? refresh.apply(rows) : rows;
+        if (images.isEmpty() || !images.getFirst().cached()) return images.stream().map(Image::row).toList();
+        return refresh.apply(images.stream().map(image -> ordinary.apply(image.row())).toList());
     }
 
     public static void written(String table) {

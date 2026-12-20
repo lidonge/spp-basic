@@ -87,7 +87,9 @@ public final class SppReadCache {
 
     /**
      * The row by primary key from the cache, or {@code load}ed from the database and stored; {@code null} (no row) is
-     * stored too and returned without calling {@code copy}.
+     * stored too. A hit is the cached object itself, shared by every reader (A-591: no copy for a read): callers only
+     * read it (a participant is filled from it, or a private copy made for a row the scenario changes). What is stored
+     * is {@code copy} of the loaded row, never the loaded object, which MyBatis may hand out again in the same session.
      */
     public static <T> T read(String table, List<Object> key, Supplier<T> load, UnaryOperator<T> copy) {
         var own = current();
@@ -100,7 +102,7 @@ public final class SppReadCache {
                 if (hit.row() == ABSENT) return null;
                 @SuppressWarnings("unchecked")
                 T row = (T) hit.row();
-                return copy.apply(row);
+                return row;
             }
         } catch (RuntimeException failure) {
             LOG.log(System.Logger.Level.WARNING, "read cache unavailable for " + table, failure);
@@ -119,7 +121,7 @@ public final class SppReadCache {
     /**
      * The rows of a query on the table by other than the primary key (a collection read by a key), from the cache or
      * {@code load}ed and stored. The result depends on the table only, so the write-set invalidation of the table covers
-     * it. Every call returns its own copies of the rows.
+     * it. Every call returns its own list; the rows of a hit are the cached objects, shared like a {@link #read} hit.
      */
     public static <T> List<T> readList(String table, List<Object> key, Supplier<List<T>> load, UnaryOperator<T> copy) {
         var own = current();
@@ -131,7 +133,7 @@ public final class SppReadCache {
             if (hit != null && hit.epoch() == epoch) {
                 @SuppressWarnings("unchecked")
                 List<T> rows = (List<T>) hit.row();
-                return copies(rows, copy);
+                return new java.util.ArrayList<>(rows);
             }
         } catch (RuntimeException failure) {
             LOG.log(System.Logger.Level.WARNING, "read cache unavailable for " + table, failure);
@@ -139,7 +141,7 @@ public final class SppReadCache {
         List<T> rows = load.get();
         if (region.epoch.get() == epoch) {
             try {
-                region.queries.put(key, new Entry(epoch, copies(rows, copy)));
+                region.queries.put(key, new Entry(epoch, List.copyOf(copies(rows, copy))));
             } catch (RuntimeException failure) {
                 LOG.log(System.Logger.Level.WARNING, "read cache store failed for " + table, failure);
             }
