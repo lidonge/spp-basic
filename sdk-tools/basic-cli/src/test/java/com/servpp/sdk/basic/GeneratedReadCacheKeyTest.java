@@ -270,6 +270,27 @@ public class GeneratedReadCacheKeyTest {
         assertTrue(off.keySet().stream().noneMatch(name -> name.endsWith("ReadCacheInterception.java")));
     }
 
+    /** A-594 (a): SppMembers' member-row insert and delete are write exits of the member table's read-cache interception. */
+    @Test public void springMemberWritesEvictTheCachedKey() throws Exception {
+        var from = Path.of("src/test/resources/ngr-gaps/members");
+        var source = temporary.newFolder().toPath();
+        for (String name : new String[]{"book.spp", "book.phy", "book.spptest"}) Files.copy(from.resolve(name), source.resolve(name));
+        Files.writeString(source.resolve("book.app"), Files.readString(from.resolve("book.app"))
+                + "tables roles {\n    table SPP_HOLD(Hold) { readCache: caffeine; primarykey(Hold.eventNo); }\n}\n");
+        var output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        String store = generatedFile(output, "AccountStore.java").replaceAll("\\s+", " ");
+        assertTrue(store, store.contains(".insert($m); HoldReadCacheInterception.written(")
+                && store.contains(".delete($m.getEventNo()); HoldReadCacheInterception.written("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            var test = output.resolve("src/test/java/com/servpp/generated/book/MemberReadCacheSpringTest.java");
+            Files.createDirectories(test.getParent());
+            Files.copy(Path.of("src/test/resources/spring-mybatis/MemberReadCacheSpringTest.java"), test);
+            SpringTargetTest.verify(output);
+        }
+    }
+
     @Test public void springServesReadsOfACaffeineTableFromTheSharedCache() throws Exception {
         var off = springProject(false);
         assertTrue(off.keySet().stream().noneMatch(name -> name.endsWith("SppReadCache.java")));
