@@ -1405,8 +1405,20 @@ final class SpringDomainEmitter {
             mapper.append("@org.springframework.stereotype.Component(\"").append(domain.getName()).append('.')
                     .append(table.mapper()).append("\")\n");
         mapper.append("public interface ").append(table.mapper()).append(" {\n");
-        line(mapper, 1, model + " findById(" + keyParameters + ");");
-        line(mapper, 1, model + " findForUpdate(" + keyParameters + ");");
+        boolean ledger = ledgerReads(table);
+        String byId = ledger ? "sppSelectById" : "findById";
+        String forUpdate = ledger ? "sppSelectForUpdate" : "findForUpdate";
+        line(mapper, 1, model + " " + byId + "(" + keyParameters + ");");
+        line(mapper, 1, model + " " + forUpdate + "(" + keyParameters + ");");
+        if (ledger) {
+            for (var read : List.of("findById:sppSelectById", "findForUpdate:sppSelectForUpdate")) {
+                String[] pair = read.split(":");
+                line(mapper, 1, "default " + model + " " + pair[0] + "(" + String.join(", ", plainKeys) + ") {");
+                line(mapper, 2, "return sppQuantum(" + pair[1] + "(" + String.join(", ", keyNames) + "));");
+                line(mapper, 1, "}");
+            }
+            emitLedgerRead(mapper, table, model);
+        }
         line(mapper, 1, "int insert(" + model + " row);");
         line(mapper, 1, "int delete(" + keyParameters + ");");
         emitRowRegistry(mapper, table, model, keyNames, plainKeys);
@@ -1419,7 +1431,7 @@ final class SpringDomainEmitter {
         line(xml, 1, "<resultMap id=\"row\" type=\"" + pkg + "." + model + "\">");
         for (var key : table.keys()) resultColumn(xml, "id", key);
         for (var column : table.columns()) {
-            if (!table.keys().contains(column)) resultColumn(xml, "result", column);
+            if (!table.keys().contains(column) && !(ledger && column.field().isQuantum())) resultColumn(xml, "result", column);
         }
         if (table.hasRevision()) line(xml, 2, "<result property=\"sppRevision\" column=\"SPP_REVISION\"/>");
         for (var ordinal : ordinals(table))
@@ -1428,13 +1440,13 @@ final class SpringDomainEmitter {
             line(xml, 2, "<result property=\"" + inline.property() + "\" column=\""
                     + inline.column().substring(1, inline.column().length() - 1) + "\" typeHandler=\""
                     + pkg + "." + inline.handler() + "\"/>");
-        var selected = new ArrayList<>(names);
+        var selected = new ArrayList<>(ledger ? ledgerReadColumns(table, "") : names);
         if (table.relationships() != null) selected.addAll(emitRelationshipResults(xml, table));
         line(xml, 1, "</resultMap>");
         if (table.relationships() != null) emitRelationshipWrites(mapper, xml, table);
         String selectByKey = "SELECT" + sqlList(selected, "    ") + "\nFROM " + table.name() + "\nWHERE " + where;
-        sql(xml, "select", "findById", " resultMap=\"row\"" + (cachedQuantum(table) ? FRESH_SELECT : ""), selectByKey);
-        sql(xml, "select", "findForUpdate", " resultMap=\"row\"", selectByKey + "\nFOR UPDATE");
+        sql(xml, "select", byId, " resultMap=\"row\"" + (cachedQuantum(table) ? FRESH_SELECT : ""), selectByKey);
+        sql(xml, "select", forUpdate, " resultMap=\"row\"", selectByKey + "\nFOR UPDATE");
         if (cachedQuantum(table)) emitQuantumCacheRead(mapper, xml, table);
         String insert = "INSERT INTO " + table.name() + "\n    " + sqlTuple(names) + "\nVALUES\n    " + sqlTuple(parameters);
         sql(xml, "insert", "insert", "", insert);
@@ -1788,6 +1800,93 @@ final class SpringDomainEmitter {
         return table.hasQuantum() && rowCached(table);
     }
 
+    /**
+     * An external quantum store that reads the values itself (TargetEmitExtension#quantumReadEntry): the rows of a
+     * quantum-owning table are selected without their quantum columns, which the table may keep but which are not the
+     * values (D-1219-qcols-in-pg), and every generated read takes the values from the store through {@code
+     * sppQuantum}. Community output is unchanged.
+     */
+    private boolean ledgerReads(Table table) throws CompilationException {
+        if (!table.hasQuantum() || project.quantumReadEntry(domain) == null) return false;
+        if (mergeQuantum(table))
+            throw unsupported("merged quantum updates of " + table.name() + " with an external quantum store");
+        return true;
+    }
+
+    /** The selected columns of a row read from the store: every column except the quantum ones, prefixed. */
+    private List<String> ledgerReadColumns(Table table, String prefix) throws CompilationException {
+        var columns = new ArrayList<String>();
+        for (var column : table.columns()) if (!column.field().isQuantum()) columns.add(prefix + column.name());
+        if (table.hasRevision()) columns.add(prefix + REVISION_COLUMN);
+        for (var ordinal : ordinals(table)) columns.add(prefix + ordinal.column());
+        if (table.performer() != null) columns.add(prefix + table.performer().column());
+        return columns;
+    }
+
+    /**
+     * {@code sppQuantum}: the values of the quantum fields of rows read without them, in one read of the external
+     * store by the space ordinals and group kept in each row (A-580, A-582). A row without a key is left as read.
+     */
+    private void emitLedgerRead(StringBuilder mapper, Table table, String model) throws CompilationException {
+        var quantum = table.columns().stream().filter(column -> column.field().isQuantum()).toList();
+        String entry = project.basePackage() + "." + project.quantumReadEntry(domain);
+        String key = table.keys().size() == 1 ? getter("$row", table.key())
+                : project.basePackage() + ".SppScalarSettlement.compositeKey(" + table.keys().stream()
+                        .map(column -> getter("$row", column)).collect(Collectors.joining(", ")) + ")";
+        int width = quantum.size();
+        line(mapper, 1, "default java.util.List<" + model + "> sppQuantum(java.util.List<" + model + "> rows) {");
+        line(mapper, 2, "if (rows.isEmpty()) return rows;");
+        line(mapper, 2, "int $size = rows.size() * " + width + ";");
+        line(mapper, 2, "var $attributes = new String[$size];");
+        line(mapper, 2, "var $rows = new Object[$size];");
+        line(mapper, 2, "var $ordinals = new Integer[$size];");
+        line(mapper, 2, "var $groups = new Long[$size];");
+        line(mapper, 2, "for (int $i = 0; $i < rows.size(); $i++) {");
+        line(mapper, 3, "var $row = rows.get($i);");
+        line(mapper, 3, "Object $key = $row == null ? null : " + key + ";");
+        line(mapper, 3, "if ($key == null) continue;");
+        for (int index = 0; index < width; index++) {
+            var column = quantum.get(index);
+            String at = "$i * " + width + " + " + index;
+            line(mapper, 3, "$attributes[" + at + "] = " + quote(model + "." + column.property()) + ";");
+            line(mapper, 3, "$rows[" + at + "] = $key;");
+            line(mapper, 3, "$ordinals[" + at + "] = " + getter("$row", ordinalProperty(column)) + ";");
+            line(mapper, 3, "$groups[" + at + "] = " + getter("$row", ORDINAL_GROUP) + ";");
+        }
+        line(mapper, 2, "}");
+        line(mapper, 2, "var $values = " + entry + "($attributes, $rows, $ordinals, $groups);");
+        line(mapper, 2, "for (int $i = 0; $i < rows.size(); $i++) {");
+        line(mapper, 3, "if ($attributes[$i * " + width + "] == null) continue;");
+        line(mapper, 3, "var $row = rows.get($i);");
+        for (int index = 0; index < width; index++) {
+            var column = quantum.get(index);
+            String value = "$values.get($i * " + width + " + " + index + ")";
+            String converted = switch (column.type()) {
+                case "INTEGER" -> value + " == null ? null : " + value + ".intValueExact()";
+                case "BIGINT" -> value + " == null ? null : " + value + ".longValueExact()";
+                default -> value;
+            };
+            line(mapper, 3, "$row.set" + upper(column.property()) + "(" + converted + ");");
+        }
+        line(mapper, 2, "}");
+        line(mapper, 2, "return rows;");
+        line(mapper, 1, "}");
+        line(mapper, 1, "default " + model + " sppQuantum(" + model + " row) {");
+        line(mapper, 2, "if (row != null) sppQuantum(java.util.List.of(row));");
+        line(mapper, 2, "return row;");
+        line(mapper, 1, "}");
+    }
+
+    /** The generated list select {@code method}: the rows of {@code select} (no quantum columns) with their values. */
+    private static void emitLedgerSelect(StringBuilder mapper, String model, String method, String select,
+                                         List<String> arguments) {
+        var declared = arguments.stream().map(argument -> argument.replaceFirst("^@Param\\(\"[^\"]*\"\\) ", "")).toList();
+        var names = declared.stream().map(argument -> argument.substring(argument.lastIndexOf(' ') + 1)).toList();
+        line(mapper, 1, "default java.util.List<" + model + "> " + method + "(" + String.join(", ", declared) + ") {");
+        line(mapper, 2, "return sppQuantum(" + select + "(" + String.join(", ", names) + "));");
+        line(mapper, 1, "}");
+    }
+
     private String cacheHelper(Table table) {
         String helper;
         if (invocationCached.contains(table)) helper = "SppInvocationReadCache";
@@ -1798,7 +1897,7 @@ final class SpringDomainEmitter {
         return project.basePackage() + "." + helper;
     }
 
-    private void emitQuantumCacheRead(StringBuilder mapper, StringBuilder xml, Table table) throws IOException {
+    private void emitQuantumCacheRead(StringBuilder mapper, StringBuilder xml, Table table) throws IOException, CompilationException {
         if (readCached.contains(table)) project.domainUtility("SppQuantumReadCache", false);
         String model = table.model().getName();
         var quantum = table.columns().stream().filter(column -> column.field().isQuantum()).toList();
@@ -1806,8 +1905,17 @@ final class SpringDomainEmitter {
         line(mapper, 2, "var copy = new " + model + "();");
         line(mapper, 2, "org.springframework.beans.BeanUtils.copyProperties(image, copy, "
                 + quantum.stream().map(column -> quote(column.property())).collect(Collectors.joining(", ")) + ");");
+        // With an external store the image holds no quantum value at all, not even a field default.
+        if (ledgerReads(table)) for (var column : quantum) line(mapper, 2, "copy.set" + upper(column.property()) + "(null);");
         line(mapper, 2, "return copy;");
         line(mapper, 1, "}");
+        if (ledgerReads(table)) {
+            // A hit refreshes the values from the external store by the ordinals in the cached row.
+            line(mapper, 1, "default java.util.List<" + model + "> sppRefreshQuantum(java.util.List<" + model + "> rows) {");
+            line(mapper, 2, "return sppQuantum(rows);");
+            line(mapper, 1, "}");
+            return;
+        }
         line(mapper, 1, "java.util.List<" + model + "> sppReadQuantum(@Param(\"rows\") java.util.List<" + model + "> rows);");
         line(mapper, 1, "default java.util.List<" + model + "> sppRefreshQuantum(java.util.List<" + model + "> rows) {");
         line(mapper, 2, "if (rows.isEmpty()) return rows;");
@@ -2522,9 +2630,13 @@ final class SpringDomainEmitter {
                     : equal);
         }
         arguments.add("@Param(\"lockRows\") boolean lockRows");
-        line(mapper, 1, "java.util.List<" + lookup.table().model().getName() + "> " + method
+        boolean ledger = ledgerReads(lookup.table());
+        String select = ledger ? method + "Rows" : method;
+        line(mapper, 1, "java.util.List<" + lookup.table().model().getName() + "> " + select
                 + "(" + String.join(", ", arguments) + ");");
-        sql(xml, "select", method, " resultMap=\"row\"", "SELECT * FROM " + lookup.table().name()
+        if (ledger) emitLedgerSelect(mapper, lookup.table().model().getName(), method, select, arguments);
+        sql(xml, "select", select, " resultMap=\"row\"", "SELECT " + (ledger
+                ? String.join(", ", ledgerReadColumns(lookup.table(), "")) : "*") + " FROM " + lookup.table().name()
                 + "\nWHERE " + String.join("\n  AND ", predicates)
                 + "\nFETCH FIRST 2 ROWS ONLY\n<if test=\"lockRows\">FOR UPDATE</if>");
     }
@@ -3480,8 +3592,11 @@ final class SpringDomainEmitter {
                     + "</when><otherwise>1 = 0</otherwise></choose>");
         }
         arguments.add("@Param(\"lockRows\") boolean lockRows");
-        line(mapper, 1, "java.util.List<" + query.table().model().getName() + "> " + query.method()
+        boolean ledger = ledgerReads(query.table());
+        String select = ledger ? query.method() + "Rows" : query.method();
+        line(mapper, 1, "java.util.List<" + query.table().model().getName() + "> " + select
                 + "(" + String.join(", ", arguments) + ");");
+        if (ledger) emitLedgerSelect(mapper, query.table().model().getName(), query.method(), select, arguments);
         if (cachedQuery(query)) {
             var declared = arguments.subList(0, arguments.size() - 1).stream()
                     .map(argument -> argument.replaceFirst("^@Param\\(\"[^\"]*\"\\) ", "")).toList();
@@ -3504,7 +3619,8 @@ final class SpringDomainEmitter {
         String order = String.join(", ", ordering.values());
         String limit = query.rule().limit() > 0 ? "\nFETCH FIRST " + query.rule().limit() + " ROWS ONLY" : "";
         String fresh = cachedQuantum(query.table()) ? FRESH_SELECT : "";
-        sql(xml, "select", query.method(), " resultMap=\"row\"" + fresh, "SELECT r.*\nFROM " + query.table().name() + " r"
+        sql(xml, "select", select, " resultMap=\"row\"" + fresh, "SELECT " + (ledger
+                ? String.join(", ", ledgerReadColumns(query.table(), "r.")) : "r.*") + "\nFROM " + query.table().name() + " r"
                 + String.join("", joins.values()) + where + "\nORDER BY " + order + limit
                 + "\n<if test=\"lockRows\">FOR UPDATE</if>");
     }

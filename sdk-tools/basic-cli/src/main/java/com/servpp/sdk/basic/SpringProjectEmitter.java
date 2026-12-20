@@ -110,6 +110,10 @@ final class SpringProjectEmitter {
         return externalQuantumStore(domain) ? claimed.hostedSettlementEntry() : null;
     }
 
+    String quantumReadEntry(com.servpp.lang.models.SppDomain domain) {
+        return externalQuantumStore(domain) ? claimed.quantumReadEntry() : null;
+    }
+
     boolean independentGroups(com.servpp.lang.models.SppDomain domain) {
         return externalQuantumStore(domain) && claimed.supportsIndependentGroups();
     }

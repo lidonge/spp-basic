@@ -237,7 +237,15 @@ of the cache. The native target caches found rows only: a primary-key read of an
 A table that owns quantum fields can cache its ordinary columns, including a technical space ordinal. The quantum
 fields are omitted from the cached image. Every read gets their current values through the configured quantum ledger,
 including on a cache hit. Native hydrates the participant from the ledger after reading the ordinary row. Spring
-refreshes the quantum projection through MyBatis, which applies the deployed quantum read interceptor when configured.
+Community refreshes the quantum columns through MyBatis on a hit. With an external quantum store that reads the values
+itself (an extension that names `TargetEmitExtension.quantumReadEntry`), Spring selects no quantum column of such a
+table at all, by key, for update, in repository and unique selects and on a cache miss; each of these reads and each
+hit takes the values from the store by the space ordinals kept in the row (`sppQuantum`), and the cached image holds no
+quantum value. Such an owner table is cacheable with the same explicit `readCache` key as any table; the cache then
+holds addresses (ordinals), never values, so a stale image cannot give a wrong balance. One window remains across
+processes: an owner row deleted and created again with the same key gets new ordinals, and another process may use its
+cached old ordinals until the time-to-live ends (its transfer would land on the orphaned position). With more than one
+process and owner rows that are deleted and recreated, do not put a per-process `caffeine` cache on the owner table.
 A transfer alone leaves the ordinary cache entries valid. Writes of ordinary state, including committed SAGA row
 restores, follow the table's normal invalidation rules.
 
