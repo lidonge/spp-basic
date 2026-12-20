@@ -42,6 +42,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * default {@code maximumSize=10000,expireAfterWrite=10m}. The cache is per process: a write by another process or by
  * SQL by hand is seen after the time-to-live; in a deployment of several instances an invalidation reaches only the
  * instance that wrote (consistency across instances is not part of this cache, A-591).
+ *
+ * <p>Key precondition: entries are found by Java {@code equals} on the key list built by {@code SppTxRows.key}; only a
+ * {@code BigDecimal} part is normalised (trailing zeros stripped). A reader and a writer must therefore pass the key
+ * parts with the same Java types (a {@code Long} key never equals an {@code Integer} one).
  */
 public final class SppReadCache {
     private static final System.Logger LOG = System.getLogger(SppReadCache.class.getName());

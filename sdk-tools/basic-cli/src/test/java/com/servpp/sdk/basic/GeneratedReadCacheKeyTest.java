@@ -281,8 +281,8 @@ public class GeneratedReadCacheKeyTest {
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--environment", "testing", "--out", output.toString()});
         String store = generatedFile(output, "AccountStore.java").replaceAll("\\s+", " ");
-        assertTrue(store, store.contains(".insert($m); HoldReadCacheInterception.written(")
-                && store.contains(".delete($m.getEventNo()); HoldReadCacheInterception.written("));
+        assertTrue(store, store.contains(".insert(m); HoldReadCacheInterception.written(")
+                && store.contains(".delete(m.getEventNo()); HoldReadCacheInterception.written("));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             var test = output.resolve("src/test/java/com/servpp/generated/book/MemberReadCacheSpringTest.java");
             Files.createDirectories(test.getParent());

@@ -4640,7 +4640,8 @@ final class SpringDomainEmitter {
                 String target = play.providerDomain() + ".find" + play.providerType();
                 line(java, 2, "var $override = $providerOverrides.getIfAvailable();");
                 line(java, 2, "if ($override != null) {");
-                line(java, 3, "var $view = $row == null ? new " + player.type() + "() : $row;");
+                // The fake gets its own copy: $row may be the shared cached object (A-591).
+                line(java, 3, "var $view = $row == null ? new " + player.type() + "() : $row.sppShallowCopy();");
                 for (int i = 0; i < keys.size(); i++)
                     line(java, 3, "if ($row == null) $view.set" + upper(table.keys().get(i).property()) + "(" + keys.get(i) + ");");
                 line(java, 3, "if ($override.invoke(" + quote(domain.getName()) + ", " + quote(target)
@@ -4763,13 +4764,18 @@ final class SpringDomainEmitter {
                         + ").<" + member.model().getName() + ">create(); for (var $item : $items) $bound.insertOrdered($item, "
                         + "$v -> " + getter("$v", layout.order()) + ", " + field.isArrayUnique() + "); return $bound; }";
             }
+            // The member-row writes are write exits of the member table's read-cache interception (A-594 a, A-591).
+            String evict = rowCached(member) ? " " + readCacheInterception(pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
+            String insertEvict = !capturesInsert(member) || readCached.contains(member) ? evict : "";
             String insert = mapper + ".insert($m)";
             if (project.independentGroups(domain)) {
                 var opens = member.columns().stream().filter(c -> c.field().isQuantum())
                         .map(c -> project.basePackage() + ".SppScalarSettlement.open(" + quote(member.model().getName() + "." + c.property())
                                 + ", " + getter("$m", member.key()) + ");").collect(Collectors.joining(" "));
-                insert = "{ " + insert + "; " + opens + " }";
-            }
+                insert = "{ " + insert + "; " + opens + insertEvict + " }";
+            } else if (!insertEvict.isEmpty()) insert = "{ " + insert + ";" + insertEvict + " }";
+            String delete = mapper + ".delete(" + getter("$m", member.key()) + ")";
+            if (!evict.isEmpty()) delete = "{ " + delete + ";" + evict + " }";
             if (memberStore != null) {
                 // Built once per store on first use (its lambdas reach the mapper through the store), bound per read.
                 String shape = "sppMembers" + typeWords(layout.links().toLowerCase(Locale.ROOT)) + member.model().getName();
@@ -4784,7 +4790,7 @@ final class SpringDomainEmitter {
                     line(fields, 2, "if ($shape == null) " + shape + " = $shape = new SppMembers.Shape<>(" + quote(layout.links())
                             + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key()) + ", $m -> "
                             + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), $m -> " + insert
-                            + ", $m -> " + mapper + ".delete(" + getter("$m", member.key()) + "), " + materialize + ");");
+                            + ", $m -> " + delete + ", " + materialize + ");");
                     line(fields, 2, "return $shape;");
                     line(fields, 1, "}");
                 }
@@ -4797,7 +4803,7 @@ final class SpringDomainEmitter {
                     + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
                     + ", " + bookOwner(layout, key, row) + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
                     + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
-                    + "$m -> " + insert + ", $m -> " + mapper + ".delete(" + getter("$m", member.key()) + "), "
+                    + "$m -> " + insert + ", $m -> " + delete + ", "
                     + materialize + "));");
         }
     }
