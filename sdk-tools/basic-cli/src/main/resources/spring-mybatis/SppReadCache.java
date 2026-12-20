@@ -21,6 +21,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * it commits, a transaction does not read a table it has written from the cache (it sees its own writes) and does not
  * fill it. A write outside a transaction invalidates at once. A table that holds quantum facts is never cached.
  *
+ * <p>A read by primary key that finds no row caches that too (absent reference data is the normal case for some
+ * tables); the same write-set invalidation removes it, so a row this process inserts is seen as soon as the insert
+ * commits. A row inserted by another process or by SQL by hand is seen after the time-to-live, like any other write
+ * of another process. Absent keys share the size bound with the rows.
+ *
  * <p>Sizes and time-to-live: the system property {@code caffeine.spec} (Caffeine's {@code CaffeineSpec} syntax),
  * default {@code maximumSize=10000,expireAfterWrite=10m}. The cache is per process: a write by another process or by
  * SQL by hand is seen after the time-to-live.
@@ -30,6 +35,9 @@ public final class SppReadCache {
     private static final ConcurrentHashMap<String, Region> REGIONS = new ConcurrentHashMap<>();
 
     private record Entry(long epoch, Object row) { }
+
+    /** The cached result of a primary-key read that found no row. */
+    private static final Object ABSENT = new Object();
 
     private static final class Region {
         private final AtomicLong epoch = new AtomicLong();
@@ -77,7 +85,10 @@ public final class SppReadCache {
         return (Written) TransactionSynchronizationManager.getResource(Written.class);
     }
 
-    /** The row by primary key from the cache, or {@code load}ed from the database and stored. */
+    /**
+     * The row by primary key from the cache, or {@code load}ed from the database and stored; {@code null} (no row) is
+     * stored too and returned without calling {@code copy}.
+     */
     public static <T> T read(String table, List<Object> key, Supplier<T> load, UnaryOperator<T> copy) {
         var own = current();
         if (own != null && own.tables.contains(table)) return load.get();
@@ -86,6 +97,7 @@ public final class SppReadCache {
         try {
             var hit = region.rows.getIfPresent(key);
             if (hit != null && hit.epoch() == epoch) {
+                if (hit.row() == ABSENT) return null;
                 @SuppressWarnings("unchecked")
                 T row = (T) hit.row();
                 return copy.apply(row);
@@ -94,9 +106,9 @@ public final class SppReadCache {
             LOG.log(System.Logger.Level.WARNING, "read cache unavailable for " + table, failure);
         }
         T row = load.get();
-        if (row != null && region.epoch.get() == epoch) {
+        if (region.epoch.get() == epoch) {
             try {
-                region.rows.put(key, new Entry(epoch, copy.apply(row)));
+                region.rows.put(key, new Entry(epoch, row == null ? ABSENT : copy.apply(row)));
             } catch (RuntimeException failure) {
                 LOG.log(System.Logger.Level.WARNING, "read cache store failed for " + table, failure);
             }

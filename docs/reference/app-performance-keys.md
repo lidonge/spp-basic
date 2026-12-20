@@ -227,6 +227,13 @@ query and bound values, including empty results. Queries with a join or a lock g
 cached for eligible tables with scalar columns and no stored performer links. A query whose predicates or ordering
 use quantum columns reads the database directly.
 
+Spring also caches a primary-key read that finds no row (absent reference data, for example no cover for a resource,
+is a normal case), under the same epoch and write-set invalidation as a row: a row this process inserts is seen as
+soon as the insert commits, a rolled-back insert leaves the absent entry in place. A row inserted by another process
+or by SQL by hand is seen after the time-to-live, like its other writes (before this, an insert by another process was
+seen at once). Absent keys count against the same size bound as rows, so many distinct missing keys can push rows out
+of the cache. The native target caches found rows only: a primary-key read of an absent key goes to the database.
+
 A table that owns quantum fields can cache its ordinary columns, including a technical space ordinal. The quantum
 fields are omitted from the cached image. Every read gets their current values through the configured quantum ledger,
 including on a cache hit. Native hydrates the participant from the ledger after reading the ordinary row. Spring
