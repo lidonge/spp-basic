@@ -60,6 +60,9 @@ final class SpringDomainEmitter {
     private final Set<SppService> loweringRules = Collections.newSetFromMap(new IdentityHashMap<>());
     private SpringDomainEmitter production;
     private final Map<String, StringBuilder> storage = new LinkedHashMap<>();
+    /** The store whose operation is being emitted (its member collection shapes become fields of it), else null. */
+    private String memberStore;
+    private final Set<String> memberShapes = new HashSet<>();
     private final Map<String, StringBuilder> scenarioStages = new LinkedHashMap<>();
     private final Map<String, StringBuilder> settlements = new LinkedHashMap<>();
     private final Map<String, Boolean> storedOperations = new HashMap<>();
@@ -3957,10 +3960,13 @@ final class SpringDomainEmitter {
             var body = new StringBuilder();
             int ordinal = queryOrdinal;
             queryOrdinal = 0;
+            String outerStore = memberStore;
+            memberStore = owner;
             try {
                 emitCrud(body, call, read ? "$writable" : "true", "$participant", recordInsertRevision);
             } finally {
                 queryOrdinal = ordinal;
+                memberStore = outerStore;
             }
             var methods = storage.computeIfAbsent(owner, unused -> new StringBuilder());
             methods.append('\n');
@@ -4688,6 +4694,29 @@ final class SpringDomainEmitter {
                         .map(c -> project.basePackage() + ".SppScalarSettlement.open(" + quote(member.model().getName() + "." + c.property())
                                 + ", " + getter("$m", member.key()) + ");").collect(Collectors.joining(" "));
                 insert = "{ " + insert + "; " + opens + " }";
+            }
+            if (memberStore != null) {
+                // Built once per store on first use (its lambdas reach the mapper through the store), bound per read.
+                String shape = "sppMembers" + typeWords(layout.links().toLowerCase(Locale.ROOT)) + member.model().getName();
+                if (memberShapes.add(memberStore + "." + shape)) {
+                    String type = "SppMembers.Shape<" + member.model().getName() + ">";
+                    var fields = storage.computeIfAbsent(memberStore, unused -> new StringBuilder());
+                    fields.append('\n');
+                    line(fields, 1, "private " + type + " " + shape + ";");
+                    fields.append('\n');
+                    line(fields, 1, "private " + type + " " + shape + "() {");
+                    line(fields, 2, "var $shape = " + shape + ";");
+                    line(fields, 2, "if ($shape == null) " + shape + " = $shape = new SppMembers.Shape<>(" + quote(layout.links())
+                            + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key()) + ", $m -> "
+                            + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), $m -> " + insert
+                            + ", $m -> " + mapper + ".delete(" + getter("$m", member.key()) + "), " + materialize + ");");
+                    line(fields, 2, "return $shape;");
+                    line(fields, 1, "}");
+                }
+                line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
+                        + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), "
+                        + bookOwner(layout, key, row) + "));");
+                continue;
             }
             line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
                     + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())

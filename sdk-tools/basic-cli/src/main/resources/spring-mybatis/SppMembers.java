@@ -7,7 +7,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /** A lazy view of one participant's links. The transaction owns both links and member rows. */
 public final class SppMembers<T> extends AbstractList<T> {
     private final JdbcTemplate jdbc;
-    private final String links, owner;
+    private final String links;
+    /** The owner as given (its key, or the key with its book ordinal); its text form is taken when first needed. */
+    private final Object ownerRef;
+    private String owner;
     private final List<String> references;
     private final Function<T, Object> key, order;
     private final Function<String,T> read;
@@ -16,19 +19,39 @@ public final class SppMembers<T> extends AbstractList<T> {
     private final UnaryOperator<List<T>> materialize;
     private List<T> rows;
 
+    /**
+     * The functions of one member collection of a store: built once with the store (they reach the mappers through
+     * it), so a read only binds them to its owner (D-NGR-NOGENERIC: no per-read construction of the collection's code).
+     */
+    public record Shape<T>(String links, List<String> references, Function<T,Object> key, Function<T,Object> order,
+                           Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
+                           UnaryOperator<List<T>> materialize) { }
+
     public SppMembers(JdbcTemplate jdbc, String links, Object owner, List<String> references, Function<T,Object> key,
                       Function<T,Object> order, Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
                       UnaryOperator<List<T>> materialize) {
+        this(jdbc, new Shape<>(links, references, key, order, read, insert, delete, materialize), owner);
+    }
+
+    public SppMembers(JdbcTemplate jdbc, Shape<T> shape, Object owner) {
+        String links = shape.links();
+        Function<T,Object> key = shape.key(), order = shape.order();
+        UnaryOperator<List<T>> materialize = shape.materialize();
         this.materialize = materialize;
         this.jdbc = jdbc;
         this.links = links;
-        this.owner = Objects.requireNonNull(owner).toString();
-        this.references = references;
+        this.ownerRef = Objects.requireNonNull(owner);
+        this.references = shape.references();
         this.key = key;
         this.order = order;
-        this.read = read;
-        this.insert = insert;
-        this.delete = delete;
+        this.read = shape.read();
+        this.insert = shape.insert();
+        this.delete = shape.delete();
+    }
+
+    private String owner() {
+        if (owner == null) owner = ownerRef.toString();
+        return owner;
     }
 
     private T load(String id) { return loaded.computeIfAbsent(id, read); }
@@ -49,12 +72,12 @@ public final class SppMembers<T> extends AbstractList<T> {
         String id = key.toString();
         if (loaded.containsKey(id)) return loaded.get(id);
         return jdbc.queryForList("SELECT member_key FROM " + links + " WHERE owner_key=? AND member_key=?",
-                String.class, owner, id).isEmpty() ? null : load(id);
+                String.class, owner(), id).isEmpty() ? null : load(id);
     }
 
     private List<T> rows() {
         if (rows == null) rows = materialize.apply(jdbc.queryForList("SELECT member_key FROM " + links
-                + " WHERE owner_key=? ORDER BY sort_key, ordinal", String.class, owner).stream().map(this::load).toList());
+                + " WHERE owner_key=? ORDER BY sort_key, ordinal", String.class, owner()).stream().map(this::load).toList());
         return rows;
     }
 
@@ -90,10 +113,10 @@ public final class SppMembers<T> extends AbstractList<T> {
         String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
         if (add) {
             if (read.apply(id) == null) insert.accept(value);
-            jdbc.update("INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)", owner, id, order.apply(value));
+            jdbc.update("INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)", owner(), id, order.apply(value));
             loaded.put(id, value);
         } else {
-            if (jdbc.update("DELETE FROM " + links + " WHERE owner_key=? AND member_key=?", owner, id) == 0) return;
+            if (jdbc.update("DELETE FROM " + links + " WHERE owner_key=? AND member_key=?", owner(), id) == 0) return;
             if (!removable.test(value)) throw new BusinessException("QUANTUM_REMOVE_NONZERO");
             loaded.remove(id);
         }

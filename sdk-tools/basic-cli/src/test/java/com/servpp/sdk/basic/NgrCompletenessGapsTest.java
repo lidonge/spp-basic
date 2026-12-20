@@ -17,6 +17,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -78,7 +79,7 @@ public class NgrCompletenessGapsTest {
             for (var file : files.filter(f -> f.getFileName().toString().endsWith("Store.java")).toList()) {
                 String store = Files.readString(file);
                 if (!store.contains("new SppMembers<")) continue;
-                assertTrue(store, store.contains("private final SppMembers.Shape<"));
+                assertTrue(store, store.contains("private SppMembers.Shape<"));
                 assertFalse(store, store.replaceAll("\\s+", " ").matches("(?s).*new SppMembers<\\w+>\\([^;]*->.*"));
             }
         }
