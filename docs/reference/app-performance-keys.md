@@ -147,7 +147,10 @@ combines checked scalar ordinary updates and quantum deltas for a locked
 physical row until the next mapper statement or transaction commit. Each
 logical ordinary write still checks its own revision. Each quantum command
 still checks its bounds. Explicit APP MyBatis queries flush pending writes
-before reading. The key applies only to local Spring JDBC.
+before reading. The key applies only to local Spring JDBC. With an external
+quantum store (the QService edition) the quantum columns of an owner table are
+not in the database: the key is ignored for such a table, with a warning at
+generation, and the same S++ compiles as without it.
 
 Enable it only after verifying the deployed schema and its consumers.
 Every intermediate value must satisfy the database's type and precision
@@ -184,6 +187,20 @@ same update, and an inserted snapshot is not read back.
 
 Targets: native (this key); Spring keeps its revision column `SPP_REVISION`; the TypeScript target uses `spp_version`
 and, for `concurrency: snapshot` tables, PostgreSQL's own `xmin`, which every writer advances.
+
+## Lazy JDBC connections (`spp.jdbc.lazy-connection`, Spring)
+
+A generated Spring project wraps each DataSource in Spring's `LazyConnectionDataSourceProxy`
+(`org.springframework.jdbc.datasource`). A transaction then takes a physical connection only when it runs its first
+statement: a transaction that runs no SQL (for example a scenario served entirely from read caches and the quantum
+store) takes no connection and sends no COMMIT. A transaction that runs SQL gets the same connection settings applied
+before that first statement (auto-commit off, isolation, read-only) and commits or rolls back exactly as before,
+including the rollback of a business or bounds rejection. The transaction boundaries, propagation and synchronizations
+are unchanged; only the moment the pool connection is taken moves.
+
+| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `spp.jdbc.lazy-connection` | `true` (default in the generated `application.properties`) or `false` | Every DataSource bean is wrapped (outermost) in `LazyConnectionDataSourceProxy` by the generated `SppLazyConnections`. | Spring target. Not applied to a Seata or XA DataSource. The enterprise topologies with Seata AT/TCC or DTM XA generate `false`: their proxies need the physical connection. The QService edition keeps `true`. | Same statements, results, commits and rollbacks for every transaction that runs SQL; a transaction without SQL has no physical connection, so nothing to commit. `false`: the DataSource as Spring Boot configures it. | **Deployment property, not an APP-file key** (Spring `application.properties`, overridable like any Spring property). |
 
 ## Row caches of APP-mapped tables (`readCache`)
 
@@ -233,6 +250,27 @@ soon as the insert commits, a rolled-back insert leaves the absent entry in plac
 or by SQL by hand is seen after the time-to-live, like its other writes (before this, an insert by another process was
 seen at once). Absent keys count against the same size bound as rows, so many distinct missing keys can push rows out
 of the cache. The native target caches found rows only: a primary-key read of an absent key goes to the database.
+
+**Spring: shared hits, eviction by written key (A-591).** A Spring cache hit is the cached object itself, shared by
+every reader; nothing is copied per read. A participant is filled from it field by field (a generated copy, no bean
+reflection), so a participant a scenario changes is always a private object and the cached row is never changed. A
+table with quantum attributes is the exception: each hit is a private copy of the ordinary image, which the read then
+fills with the current quantum values (quantum values never enter the cache). Nothing is written back into the cache.
+Each insert, update and delete records the primary key it wrote; when the transaction commits (or ends with an unknown
+outcome), exactly those keys leave the cache and the next read of such a key loads the full row; other keys of the
+table stay cached. The table's cached queries by other keys are dropped at every such commit, since any write can change
+a query's result. A write whose key is not known (bulk SQL, or an insert whose generated key the driver did not return)
+drops the whole table, and so does any mix of the two in one transaction. A reader that loaded a row before an
+invalidation never stores it after it: each table counts its invalidations and a reader stores atomically on its key only
+if the count did not change while it loaded. A rollback invalidates nothing. The cache is per process: in a deployment of
+several instances an invalidation reaches only the instance that wrote; consistency across instances (AgreeCache) is not
+part of this key. The native target still invalidates whole tables by epoch; the TypeScript target has no read cache.
+
+**Absent keys across processes (F1).** With the absent-row cache, a row inserted by another process (or by SQL by
+hand) stays absent in this process until the time-to-live ends. For an owner table (for example an account opened by
+another instance) a transfer from this process meanwhile fails with `PERSISTENCE_NOT_FOUND`, though the row exists. Do
+not put a per-process `caffeine` cache on a table whose rows other processes insert and this process must see at once.
+The TypeScript target caches nothing, absent keys included.
 
 A table that owns quantum fields can cache its ordinary columns, including a technical space ordinal. The quantum
 fields are omitted from the cached image. Every read gets their current values through the configured quantum ledger,

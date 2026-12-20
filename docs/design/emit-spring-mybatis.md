@@ -901,5 +901,6 @@ A scalar settlement locks and hydrates its rows once and only stages movements, 
 
 Rows returned by a repository select or a unique lookup with `lockRows` are registered in `SppTxRows` (`sppHeld`), so a later
 read by key reuses the image instead of locking the row again. Tables with `readCache: caffeine` get the helper
-`SppReadCache`: primary-key reads and key-less repository queries are served per process, invalidated by the write set of
-each committed transaction (a new epoch of the table). Output without the key is unchanged.
+`SppReadCache`: primary-key reads and key-less repository queries are served per process. A hit is the cached object
+(A-591); a commit evicts the primary keys it wrote and drops the table's queries (a write of unknown key drops the
+table). Output without the key is unchanged.
