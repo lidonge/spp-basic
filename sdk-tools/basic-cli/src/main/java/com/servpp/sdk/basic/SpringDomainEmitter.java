@@ -652,7 +652,9 @@ final class SpringDomainEmitter {
         java.append("/** ").append(sourceDoc(model, name)).append(" */\n");
         if (model.getDocumentation() != null)
             line(java, 0, "@io.swagger.v3.oas.annotations.media.Schema(description = " + quote(model.getDocumentation()) + ")");
-        java.append("public class ").append(name).append(" {\n");
+        project.domainUtility("SppParticipants", false);
+        java.append("public class ").append(name).append(" implements ").append(project.basePackage())
+                .append(".SppParticipants.Copyable {\n");
         for (var entry : types.entrySet()) {
             var field = entry.getKey();
             String property = javaName(field.getName());
@@ -689,6 +691,7 @@ final class SpringDomainEmitter {
             line(java, 1, "public " + type + " get" + upper(property) + "() { return " + property + "; }");
             line(java, 1, "public void set" + upper(property) + "(" + type + " value) { this." + property + " = value; }");
         }
+        emitModelCopies(java, model, name, table);
         for (var field : model.getSppFieldList()) {
             String property = javaName(field.getName());
             String type = javaType(field);
@@ -702,6 +705,58 @@ final class SpringDomainEmitter {
             line(java, 1, "}");
         }
         project.javaFile(pkg, name, java.append("}\n").toString());
+    }
+
+    private static final java.util.regex.Pattern SHARED_VALUE = java.util.regex.Pattern.compile(
+            "boolean|int|long|double|float|short|byte|char|String|BigDecimal|LocalDate|Boolean|Integer|Long|Double|Float"
+                    + "|Short|Byte|Character|java\\.(lang|math|time)\\.\\w+");
+
+    /**
+     * Generated copies of a model (D-NGR-NOGENERIC, no bean reflection): {@code sppCopyInto} is the deep copy of
+     * {@code SppParticipants.hydrateCopy} (every property but the revision; a value of {@code java.*} or an enum is
+     * shared; lists, arrays and nested models are copied, reusing the target's list and nested object, one copy per
+     * source object), {@code sppShallowCopy} the shallow copy of every property including the revision.
+     */
+    private void emitModelCopies(StringBuilder java, SppClass model, String name, Table table) throws CompilationException {
+        var technical = new ArrayList<String>();
+        if (table != null && table.relationships() != null) technical.add("sppStorageIdentity");
+        if (table != null) for (var ordinal : ordinals(table)) technical.add(ordinal.property());
+        var deep = new ArrayList<String>();
+        boolean cast = false;
+        for (var field : model.getSppFieldList()) {
+            String property = javaName(field.getName());
+            String type = javaType(field);
+            if (field.getType() instanceof SppEnum || SHARED_VALUE.matcher(type).matches()) {
+                deep.add("out." + property + " = " + property + ";");
+            } else {
+                deep.add("out." + property + " = (" + type + ") " + project.basePackage()
+                        + ".SppParticipants.copyValue(out." + property + ", " + property + ", copies);");
+                cast = true;
+            }
+        }
+        for (String property : technical) deep.add("out." + property + " = " + property + ";");
+        java.append('\n');
+        line(java, 1, "/** Generated deep copy into {@code target} (reused when of this class), as SppParticipants.hydrateCopy. */");
+        if (cast) line(java, 1, "@SuppressWarnings(\"unchecked\")");
+        line(java, 1, "public Object sppCopyInto(Object target, java.util.IdentityHashMap<Object, Object> copies) {");
+        line(java, 2, name + " out = target != null && target.getClass() == " + name + ".class ? (" + name + ") target : new "
+                + name + "();");
+        line(java, 2, "copies.put(this, out);");
+        for (String assignment : deep) line(java, 2, assignment);
+        line(java, 2, "return out;");
+        line(java, 1, "}");
+        java.append('\n');
+        line(java, 1, "/** Generated shallow copy of every property, the revision included. */");
+        line(java, 1, "public " + name + " sppShallowCopy() {");
+        line(java, 2, "var out = new " + name + "();");
+        for (var field : model.getSppFieldList()) {
+            String property = javaName(field.getName());
+            line(java, 2, "out." + property + " = " + property + ";");
+        }
+        for (String property : technical) line(java, 2, "out." + property + " = " + property + ";");
+        if (table != null && table.hasRevision()) line(java, 2, "out.sppRevision = sppRevision;");
+        line(java, 2, "return out;");
+        line(java, 1, "}");
     }
 
     private void emitEnum(SppEnum enumeration) throws IOException, CompilationException {
@@ -1749,9 +1804,7 @@ final class SpringDomainEmitter {
             line(mapper, 1, "}");
         }
         line(mapper, 1, "default " + model + " sppCopy(" + model + " image) {");
-        line(mapper, 2, "var copy = new " + model + "();");
-        line(mapper, 2, "org.springframework.beans.BeanUtils.copyProperties(image, copy);");
-        line(mapper, 2, "return copy;");
+        line(mapper, 2, "return image.sppShallowCopy();");
         line(mapper, 1, "}");
         if (table.hasRevision()) {
             line(mapper, 1, "default Object sppWrittenBaseline(boolean defer, String revision, " + params + ") {");
@@ -1907,9 +1960,13 @@ final class SpringDomainEmitter {
         String model = table.model().getName();
         var quantum = table.columns().stream().filter(column -> column.field().isQuantum()).toList();
         line(mapper, 1, "default " + model + " sppCopyOrdinary(" + model + " image) {");
-        line(mapper, 2, "var copy = new " + model + "();");
-        line(mapper, 2, "org.springframework.beans.BeanUtils.copyProperties(image, copy, "
-                + quantum.stream().map(column -> quote(column.property())).collect(Collectors.joining(", ")) + ");");
+        // The quantum properties keep the model's field defaults, as a new model has them.
+        line(mapper, 2, "var copy = image.sppShallowCopy();");
+        if (!ledgerReads(table) && !quantum.isEmpty()) {
+            line(mapper, 2, "var blank = new " + model + "();");
+            for (var column : quantum)
+                line(mapper, 2, "copy.set" + upper(column.property()) + "(blank.get" + upper(column.property()) + "());");
+        }
         // With an external store the image holds no quantum value at all, not even a field default.
         if (ledgerReads(table)) for (var column : quantum) line(mapper, 2, "copy.set" + upper(column.property()) + "(null);");
         line(mapper, 2, "return copy;");

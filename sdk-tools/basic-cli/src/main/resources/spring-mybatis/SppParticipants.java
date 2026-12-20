@@ -15,11 +15,23 @@ public final class SppParticipants {
     private SppParticipants() { }
     public interface OpenEnum { String code(); }
 
+    /** A generated model: its deep copy is generated with it (no bean reflection, D-NGR-NOGENERIC). */
+    public interface Copyable {
+        Object sppCopyInto(Object target, IdentityHashMap<Object, Object> copies);
+    }
+
+    /** The deep copy of one property value; called by the generated {@code sppCopyInto}. */
+    public static Object copyValue(Object target, Object source, IdentityHashMap<Object, Object> copies) {
+        return copy(target, source, copies);
+    }
+
     public static <T> T view(IdentityHashMap<Object, Map<Class<?>, Object>> views, Object participant,
                       Class<T> type, Supplier<T> factory) {
         if (participant == null) throw BusinessException.executionFailure("ROLE_PARTICIPANT_REQUIRED");
-        return type.cast(views.computeIfAbsent(participant, unused -> new HashMap<>())
-                .computeIfAbsent(type, unused -> factory.get()));
+        @SuppressWarnings("unchecked")
+        T view = (T) views.computeIfAbsent(participant, unused -> new HashMap<>())
+                .computeIfAbsent(type, unused -> factory.get());
+        return view;
     }
 
     public static Runnable checkpoint(Set<Object> confirmed, IdentityHashMap<Object, Object> baselines,
@@ -217,26 +229,35 @@ public final class SppParticipants {
         Object seen = copies.get(source);
         if (seen != null) return seen;
         if (source instanceof List<?> list) return copyList(target, list, copies);
+        if (source instanceof Copyable model) return model.sppCopyInto(target, copies);
+        if (source instanceof Object[] array) {
+            Object[] values = array.clone();
+            copies.put(source, values);
+            for (int index = 0; index < values.length; index++) values[index] = copy(null, values[index], copies);
+            return values;
+        }
         Class<?> type = source.getClass();
         if (type.isArray()) {
-            int size = Array.getLength(source);
-            Object values = Array.newInstance(type.getComponentType(), size);
+            Object values = primitiveCopy(source);
             copies.put(source, values);
-            for (int index = 0; index < size; index++)
-                Array.set(values, index, copy(null, Array.get(source, index), copies));
             return values;
         }
         if (type.getName().startsWith("java.")) return source;
-        if (target == null || target.getClass() != type) target = BeanUtils.instantiateClass(type);
-        copies.put(source, target);
-        var in = new BeanWrapperImpl(source);
-        var out = new BeanWrapperImpl(target);
-        for (var property : out.getPropertyDescriptors()) {
-            String name = property.getName();
-            if (!"sppRevision".equals(name) && property.getReadMethod() != null && property.getWriteMethod() != null)
-                out.setPropertyValue(name, copy(out.getPropertyValue(name), in.getPropertyValue(name), copies));
-        }
-        return target;
+        throw new IllegalStateException("no generated copy for " + type.getName());
+    }
+
+    private static Object primitiveCopy(Object array) {
+        return switch (array) {
+            case int[] values -> values.clone();
+            case long[] values -> values.clone();
+            case double[] values -> values.clone();
+            case boolean[] values -> values.clone();
+            case byte[] values -> values.clone();
+            case char[] values -> values.clone();
+            case short[] values -> values.clone();
+            case float[] values -> values.clone();
+            default -> throw new IllegalStateException("not an array: " + array.getClass().getName());
+        };
     }
 
     @SuppressWarnings("unchecked")
