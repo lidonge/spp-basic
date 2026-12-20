@@ -957,13 +957,10 @@ final class SpringDomainEmitter {
 
     /**
      * A technical ordinal column of a row (owner rule 12-19 14:10, A-580). With an external quantum store the space
-     * allocates an ordinal for each position, hold and book when its owner row is created; the row keeps it, next to
-     * the space-group incarnation it was allocated in ({@code SPP_QS_GROUP}, checked on every use), and later commands
-     * and reads address the space by it only. Community storage has none.
+     * allocates an ordinal for each position, hold and book when its owner row is created; the row keeps only the
+     * ordinal (A-592) and later commands and reads address the space by it only. Community storage has none.
      */
     record Ordinal(String property, String column, String type) { }
-
-    private static final String ORDINAL_GROUP = "sppQsGroup";
 
     List<Ordinal> ordinals(Table table) throws CompilationException {
         if (!project.externalQuantumStore(domain)) return List.of();
@@ -986,7 +983,6 @@ final class SpringDomainEmitter {
         }
         if (member) result.add(new Ordinal("sppQh", "\"SPP_QH\"", "INTEGER"));
         result.addAll(books.values());
-        if (!result.isEmpty()) result.add(new Ordinal(ORDINAL_GROUP, "\"SPP_QS_GROUP\"", "BIGINT"));
         return result;
     }
 
@@ -1836,7 +1832,7 @@ final class SpringDomainEmitter {
 
     /**
      * {@code sppQuantum}: the values of the quantum fields of rows read without them, in one read of the external
-     * store by the space ordinals and group kept in each row (A-580, A-582). A row without a key is left as read.
+     * store by the space ordinals kept in each row (A-580, A-582, A-592). A row without a key is left as read.
      */
     private void emitLedgerRead(StringBuilder mapper, Table table, String model) throws CompilationException {
         var quantum = table.columns().stream().filter(column -> column.field().isQuantum()).toList();
@@ -1851,7 +1847,6 @@ final class SpringDomainEmitter {
         line(mapper, 2, "var $attributes = new String[$size];");
         line(mapper, 2, "var $rows = new Object[$size];");
         line(mapper, 2, "var $ordinals = new Integer[$size];");
-        line(mapper, 2, "var $groups = new Long[$size];");
         line(mapper, 2, "for (int $i = 0; $i < rows.size(); $i++) {");
         line(mapper, 3, "var $row = rows.get($i);");
         line(mapper, 3, "Object $key = $row == null ? null : " + key + ";");
@@ -1862,10 +1857,9 @@ final class SpringDomainEmitter {
             line(mapper, 3, "$attributes[" + at + "] = " + quote(model + "." + column.property()) + ";");
             line(mapper, 3, "$rows[" + at + "] = $key;");
             line(mapper, 3, "$ordinals[" + at + "] = " + getter("$row", ordinalProperty(column)) + ";");
-            line(mapper, 3, "$groups[" + at + "] = " + getter("$row", ORDINAL_GROUP) + ";");
         }
         line(mapper, 2, "}");
-        line(mapper, 2, "var $values = " + entry + "($attributes, $rows, $ordinals, $groups);");
+        line(mapper, 2, "var $values = " + entry + "($attributes, $rows, $ordinals);");
         line(mapper, 2, "for (int $i = 0; $i < rows.size(); $i++) {");
         line(mapper, 3, "if ($attributes[$i * " + width + "] == null) continue;");
         line(mapper, 3, "var $row = rows.get($i);");
@@ -4650,7 +4644,7 @@ final class SpringDomainEmitter {
         if (!project.externalQuantumStore(domain)) return key;
         String settlement = project.basePackage() + ".SppScalarSettlement";
         return settlement + ".book(" + key + ", " + row + " == null ? null : " + row + ".get" + upper(bookProperty(layout))
-                + "(), " + row + " == null ? null : " + row + ".get" + upper(ORDINAL_GROUP) + "())";
+                + "())";
     }
 
     private record Endpoint(Table table, Column column, SppParameter argument, List<String> keyProperties, String balanceProperty,
@@ -5303,7 +5297,7 @@ final class SpringDomainEmitter {
                         + endpoint.mapper() + ".sppLocate(" + endpoint.key() + ");");
             } else line(java, depth + 2, "var $row = " + endpoint.mapper() + ".findById(" + endpoint.key() + ");");
             line(java, depth + 2, "return " + source + " == null ? null : " + type + ".position(" + source + ".get"
-                    + upper(property) + "(), " + source + ".get" + upper(ORDINAL_GROUP) + "());");
+                    + upper(property) + "());");
         } else {
             lockBalance(java, depth + 2, endpoint, "$row", true);
             line(java, depth + 2, "return $row == null ? null : " + lockedBalance(endpoint, "$row") + ";");

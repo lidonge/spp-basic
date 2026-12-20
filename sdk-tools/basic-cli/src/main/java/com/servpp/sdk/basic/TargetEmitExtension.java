@@ -50,8 +50,8 @@ public interface TargetEmitExtension {
 
     /**
      * The static method, relative to the base package, that reads the committed values of quantum positions from the
-     * external quantum store: {@code List<BigDecimal> read(String[] attributes, Object[] rows, Integer[] ordinals,
-     * Long[] groups)}, one value per index, {@code null} where the attribute is {@code null}. When the extension names
+     * external quantum store: {@code List<BigDecimal> read(String[] attributes, Object[] rows, Integer[] ordinals)},
+     * one value per index, {@code null} where the attribute is {@code null}. When the extension names
      * one, the Spring reads of a quantum-owning table select no quantum column and every generated read (by key, for
      * update, repository and unique selects, cache hits and misses) takes the values from it; the extension then
      * reads no quantum value from a result set. {@code null} (the default) keeps the full-row selects.
