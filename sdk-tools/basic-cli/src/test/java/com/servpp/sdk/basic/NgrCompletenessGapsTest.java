@@ -73,6 +73,15 @@ public class NgrCompletenessGapsTest {
             for (var file : files.filter(f -> f.toString().endsWith(".java")).toList()) sources.append(Files.readString(file));
             assertTrue(sources.toString().contains("SppMembers.findByKey("));
         }
+        // D-NGR-NOGENERIC (item 4): the functions of a member collection are built once per store, not per read.
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            for (var file : files.filter(f -> f.getFileName().toString().endsWith("Store.java")).toList()) {
+                String store = Files.readString(file);
+                if (!store.contains("new SppMembers<")) continue;
+                assertTrue(store, store.contains("private final SppMembers.Shape<"));
+                assertFalse(store, store.replaceAll("\\s+", " ").matches("(?s).*new SppMembers<\\w+>\\([^;]*->.*"));
+            }
+        }
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
