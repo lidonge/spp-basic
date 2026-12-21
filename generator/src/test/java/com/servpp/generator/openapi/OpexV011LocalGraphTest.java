@@ -27,12 +27,20 @@ public class OpexV011LocalGraphTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void structuredOrderBookUpdatesConserveOnTheLocalJournal() throws Exception {
+        assertEquals(runBook(false), runBook(true));
+    }
+
+    private List<String> runBook(boolean push) throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = Files.createDirectory(root.resolve("source"));
         for (String filename : List.of("opexv11.spp", "opexv11.app", "opexv11.phy"))
             try (var input = getClass().getResourceAsStream("/opex-trading-v011/" + filename)) {
                 Files.copy(input, source.resolve(filename));
             }
+        if (!push) {
+            var app = source.resolve("opexv11.app");
+            Files.write(app, Files.readAllLines(app).stream().filter(line -> !line.startsWith("push group ")).toList());
+        }
         GeneratedDatabaseFixture.run(root, source, "opexv11", Fixture.class, "");
         // Graph transfers use the aggregate emitter. The endpoint guard must precede the zero-amount shortcut.
         String generated = Files.readString(root.resolve("java/generated/opexv11/service/SimpleSettleBooks.java"));
@@ -41,6 +49,8 @@ public class OpexV011LocalGraphTest {
         String log = Files.readString(root.resolve("runtime.log"));
         System.out.println(log);
         assertTrue(log, log.contains("DONE"));
+        return log.lines().filter(line -> line.startsWith("STATE ") || line.startsWith("RUN ")
+                || line.startsWith("MARKET ")).toList();
     }
 
     public static class Fixture {

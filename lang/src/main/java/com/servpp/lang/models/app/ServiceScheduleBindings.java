@@ -36,8 +36,7 @@ public final class ServiceScheduleBindings {
         var rules = domain.getRuleBlock();
         var values = new LinkedHashMap<List<String>, RuleBlock.GroupValue>();
         for (var value : rules.getGroupValues()) {
-            if (rules.getPushGroups().stream().noneMatch(group -> group.name().equals(value.group()))
-                    || !(domain.getSppClass(value.type()) instanceof SppClass type) || type.getType() == null
+            if (!(domain.getSppClass(value.type()) instanceof SppClass type) || type.getType() == null
                     || !(domain.getSppClass(value.owner()) instanceof SppClass owner)
                     || !keys.getOrDefault(value.owner(), List.of()).equals(List.of(value.key()))
                     || owner.getField(value.key()) == null
@@ -46,6 +45,9 @@ public final class ServiceScheduleBindings {
                         + " on " + value.owner() + "." + value.key() + "; expected a unique group value bound to a primary key");
             }
         }
+        var localValues = new LinkedHashMap<>(values);
+        localValues.values().removeIf(value -> rules.getPushGroups().stream()
+                .anyMatch(group -> group.name().equals(value.group())));
         var edges = new LinkedHashMap<SppService, Set<SppService>>();
         for (var schedule : domain.getRuleBlock().getSchedules()) {
             var target = atomic(domain, schedule.service());
@@ -80,7 +82,7 @@ public final class ServiceScheduleBindings {
                 } else {
                     var group = rules.getPushGroups().stream().filter(candidate -> candidate.services().contains(name)
                             && candidate.services().contains(schedule.service())).findFirst().orElse(null);
-                    var arguments = explicit(trigger, target, group, keys, values, errors);
+                    var arguments = explicit(trigger, target, group, keys, group == null ? localValues : values, errors);
                     if (arguments != null) trigger.addScheduleInvocation(new Invocation(target, arguments, true));
                 }
             }
@@ -143,7 +145,20 @@ public final class ServiceScheduleBindings {
         }
         if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass model)
                 || model.getType() == null) return null;
-        if (group != null) {
+        if (group == null) {
+            // A local group value carries its own address. Never choose between ambiguous addresses.
+            Resident match = null;
+            for (var value : values.values()) {
+                if (!value.type().equals(type)) continue;
+                for (int i = 0; i < source.size(); i++) {
+                    var actual = source.get(i);
+                    if (actual.getArrayDimension() != 0 || !actual.getType().getName().equals(value.owner())) continue;
+                    if (match != null) return null;
+                    match = new Resident(value.group(), type, i, value.key());
+                }
+            }
+            if (match != null) return match;
+        } else {
             var value = values.get(List.of(group.name(), type));
             if (value != null) {
                 var owners = source.stream().filter(actual -> actual.getArrayDimension() == 0
