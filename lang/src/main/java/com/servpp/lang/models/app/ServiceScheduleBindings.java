@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /** Resolves APP schedule participants to trigger arguments, group values, or fresh results. */
 public final class ServiceScheduleBindings {
@@ -45,9 +46,11 @@ public final class ServiceScheduleBindings {
                         + " on " + value.owner() + "." + value.key() + "; expected a unique group value bound to a primary key");
             }
         }
-        var localValues = new LinkedHashMap<>(values);
-        localValues.values().removeIf(value -> rules.getPushGroups().stream()
-                .anyMatch(group -> group.name().equals(value.group())));
+        var localValues = new LinkedHashMap<String, List<RuleBlock.GroupValue>>();
+        for (var value : values.values()) {
+            if (rules.getPushGroups().stream().noneMatch(group -> group.name().equals(value.group())))
+                localValues.computeIfAbsent(value.type(), ignored -> new ArrayList<>()).add(value);
+        }
         var edges = new LinkedHashMap<SppService, Set<SppService>>();
         for (var schedule : domain.getRuleBlock().getSchedules()) {
             var target = atomic(domain, schedule.service());
@@ -82,7 +85,7 @@ public final class ServiceScheduleBindings {
                 } else {
                     var group = rules.getPushGroups().stream().filter(candidate -> candidate.services().contains(name)
                             && candidate.services().contains(schedule.service())).findFirst().orElse(null);
-                    var arguments = explicit(trigger, target, group, keys, group == null ? localValues : values, errors);
+                    var arguments = explicit(trigger, target, group, keys, values, localValues, errors);
                     if (arguments != null) trigger.addScheduleInvocation(new Invocation(target, arguments, true));
                 }
             }
@@ -117,18 +120,18 @@ public final class ServiceScheduleBindings {
 
     private static List<Argument> explicit(SppService trigger, SppService target, PushGroup group,
                                            Map<String, List<String>> keys, Map<List<String>, RuleBlock.GroupValue> values,
+                                           Map<String, List<RuleBlock.GroupValue>> localValues,
                                            List<String> errors) {
         var source = trigger.getServiceBody().getSppLocalVarList();
         var bindings = new ArrayList<Argument>();
         for (var participant : target.getServiceBody().getSppLocalVarList()) {
-            var argument = resolve(target, participant, source, group, keys, values);
-            if (argument == null) {
-                errors.add("Schedule " + target.getFuncName() + " after " + trigger.getFuncName()
-                        + " cannot bind participant " + participant.getName() + " (" + participant.getType().getName()
-                        + "); expected (1) trigger participant of the same type and short name, "
-                        + "(2) resident push group instance, or (3) output-only participant");
-                return null;
-            }
+            String type = participant.getType().getName();
+            var argument = resolve(target, participant, source, group, keys,
+                    group == null ? null : values.get(List.of(group.name(), type)),
+                    localValues.getOrDefault(type, List.of()), reason -> errors.add("Schedule " + target.getFuncName()
+                            + " after " + trigger.getFuncName() + " cannot bind participant " + participant.getName()
+                            + " (" + type + ")" + reason));
+            if (argument == null) return null;
             bindings.add(argument);
         }
         return List.copyOf(bindings);
@@ -136,40 +139,49 @@ public final class ServiceScheduleBindings {
 
     private static Argument resolve(SppService target, SppLocalVar participant, List<SppLocalVar> source,
                                     PushGroup group, Map<String, List<String>> keys,
-                                    Map<List<String>, RuleBlock.GroupValue> values) {
+                                    RuleBlock.GroupValue pushedValue, List<RuleBlock.GroupValue> localValues,
+                                    Consumer<String> report) {
         String type = participant.getType().getName();
         for (int i = 0; i < source.size(); i++) {
             var actual = source.get(i);
             if (actual.getType().getName().equals(type) && actual.getName().equals(participant.getName())
                     && actual.getArrayDimension() == participant.getArrayDimension()) return new Trigger(i);
         }
-        if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass model)
-                || model.getType() == null) return null;
-        if (group == null) {
-            // A local group value carries its own address. Never choose between ambiguous addresses.
-            Resident match = null;
-            for (var value : values.values()) {
-                if (!value.type().equals(type)) continue;
-                for (int i = 0; i < source.size(); i++) {
-                    var actual = source.get(i);
-                    if (actual.getArrayDimension() != 0 || !actual.getType().getName().equals(value.owner())) continue;
-                    if (match != null) return null;
-                    match = new Resident(value.group(), type, i, value.key());
+        if (participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass model
+                && model.getType() != null) {
+            if (group == null) {
+                Resident match = null;
+                for (var value : localValues) {
+                    for (int i = 0; i < source.size(); i++) {
+                        var actual = source.get(i);
+                        if (actual.getArrayDimension() != 0 || !actual.getType().getName().equals(value.owner())) continue;
+                        if (match != null) {
+                            report.accept("; ambiguous local group value bindings: " + match.group() + " on "
+                                    + source.get(match.ownerIndex()).getName() + "." + match.key() + " and "
+                                    + value.group() + " on " + actual.getName() + "." + value.key());
+                            return null;
+                        }
+                        match = new Resident(value.group(), type, i, value.key());
+                    }
                 }
-            }
-            if (match != null) return match;
-        } else {
-            var value = values.get(List.of(group.name(), type));
-            if (value != null) {
+                if (match != null) return match;
+            } else if (pushedValue != null) {
                 var owners = source.stream().filter(actual -> actual.getArrayDimension() == 0
-                        && actual.getType().getName().equals(value.owner())).toList();
+                        && actual.getType().getName().equals(pushedValue.owner())).toList();
                 if (owners.size() == 1)
-                    return new Resident(group.name(), type, source.indexOf(owners.getFirst()), value.key());
+                    return new Resident(group.name(), type, source.indexOf(owners.getFirst()), pushedValue.key());
             } else if (keys.containsKey(type) && model.getSppFieldList().stream().anyMatch(SppField::isQuantum)) {
-                return new Resident(group.name(), type, -1, null);
+                if (localValues.isEmpty()) return new Resident(group.name(), type, -1, null);
+                report.accept(" in push group " + group.name() + "; found group value in local groups "
+                        + localValues.stream().map(RuleBlock.GroupValue::group).toList());
+                return null;
             }
+            if (ParticipantFactFlow.isOutputOnly(target, participant.getName())) return new Fresh();
         }
-        return ParticipantFactFlow.isOutputOnly(target, participant.getName()) ? new Fresh() : null;
+        String resident = group == null ? "local group value" : "resident instance in push group " + group.name();
+        report.accept("; expected (1) trigger participant of the same type and short name, (2) "
+                + resident + ", or (3) output-only participant");
+        return null;
     }
 
     private static SppService atomic(SppDomain domain, String name) {

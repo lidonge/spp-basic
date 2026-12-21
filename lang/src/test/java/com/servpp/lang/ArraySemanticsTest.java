@@ -22,6 +22,20 @@ public class ArraySemanticsTest {
             Role Group { Item[] items ordered by key unique; Item[] ignored; int ordinary; }
             """;
 
+    private static final String RESIDENT_MODEL = MODEL + """
+            Role Reserve { String id; quantum decimal(24,0) amount; }
+            quantum update round(Group group, Reserve reserve) {
+                if (reserve.amount == 0) { group.ordinary += 1; }
+            }
+            """;
+
+    private static final String RESIDENT_SCHEDULE = """
+            application arraysApp { deploy arrays; }
+            quantumStore localValues { attribute Reserve.amount; }
+            primary { Group.ordinary; Reserve.id; }
+            schedule round(group, reserve) after record;
+            """;
+
     @Test public void rejectsWhileAndUnboundedForInQuantumUpdate() throws Exception {
         for (String statement : List.of("while (true) { break; }", "for (;;) { break; }"))
             rejects("quantum update work(Group group) { " + statement + " }", "QUANTUM_UNBOUNDED_LOOP");
@@ -145,6 +159,57 @@ public class ArraySemanticsTest {
         assertTrue(record.getScheduleMethods().contains("Reserve.class, null"));
     }
 
+    @Test public void pushedScheduleCannotUseAGroupValueDeclaredOnlyLocally() throws Exception {
+        String model = RESIDENT_MODEL + "quantum update record(Group group) { group.ordinary = 1; }";
+        String app = RESIDENT_SCHEDULE + """
+                group value Local Reserve on Group.ordinary;
+                push group Book services record, round;
+                """;
+        var errors = compile(model, app).validateBusinessCalculations();
+        assertEquals(List.of("Schedule round after record cannot bind participant reserve (Reserve) in push group Book; "
+                + "found group value in local groups [Local]"), errors);
+
+        var domain = compile(model, app + "group value Book Reserve on Group.ordinary;");
+        var valid = domain.validateBusinessCalculations();
+        assertTrue(valid.toString(), valid.isEmpty());
+        var record = (com.servpp.lang.models.SppService) domain.getSppClass("Record");
+        assertTrue(record.getScheduleMethods().contains("\"Book\", "));
+        assertTrue(record.getScheduleMethods().contains("Reserve.class, ((Group) arguments[0]).getOrdinary()"));
+    }
+
+    @Test public void localScheduleRejectsTwoGroupValuesForTheSameType() throws Exception {
+        var errors = compile(RESIDENT_MODEL + "quantum update record(Group group) { group.ordinary = 1; }",
+                RESIDENT_SCHEDULE + """
+                group value First Reserve on Group.ordinary;
+                group value Second Reserve on Group.ordinary;
+                """).validateBusinessCalculations();
+        assertEquals(List.of("Schedule round after record cannot bind participant reserve (Reserve); "
+                + "ambiguous local group value bindings: First on group.ordinary and Second on group.ordinary"), errors);
+    }
+
+    @Test public void localScheduleRejectsTwoTriggerOwnersForOneGroupValue() throws Exception {
+        var errors = compile(RESIDENT_MODEL + "quantum update record(Group group, Group other) { group.ordinary = 1; }",
+                RESIDENT_SCHEDULE + "group value Local Reserve on Group.ordinary;").validateBusinessCalculations();
+        assertEquals(List.of("Schedule round after record cannot bind participant reserve (Reserve); "
+                + "ambiguous local group value bindings: Local on group.ordinary and Local on other.ordinary"), errors);
+    }
+
+    @Test public void scheduleFromPushedTriggerToLocalTargetReportsInvalidPlacement() throws Exception {
+        var domain = compile(MODEL + """
+                Role Reserve { String id; quantum decimal(24,0) amount; }
+                quantum update record(Group group) { group.ordinary = 1; }
+                quantum update round(Reserve reserve) { decimal amount = reserve.amount; }
+                """, RESIDENT_SCHEDULE.replace("round(group, reserve)", "round(reserve)")
+                + "group value Local Reserve on Group.ordinary; push group Book services record;");
+        var errors = domain.validateBusinessCalculations();
+        assertEquals(errors.toString(), 1, errors.size());
+        assertTrue(errors.toString(), errors.getFirst().contains("[PUSH_GROUP_SCHEDULE_HOME]"));
+        assertTrue(errors.toString(), errors.getFirst().contains("scheduled service round and trigger record must execute together"));
+        var record = (com.servpp.lang.models.SppService) domain.getSppClass("Record");
+        assertTrue(record.getScheduleMethods().contains("\"Local\", "));
+        assertTrue(record.getScheduleMethods().contains("Reserve.class, ((Group) arguments[0]).getOrdinary()"));
+    }
+
     @Test public void explicitScheduleCreatesAndPublishesAnOutputOnlyParticipant() throws Exception {
         var domain = compile(MODEL + """
                 Role Report short report { int count; }
@@ -172,7 +237,7 @@ public class ArraySemanticsTest {
                 }
                 """, "schedule round(group, report) after record;").validateBusinessCalculations();
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("participant report")
-                && error.contains("same type and short name") && error.contains("resident push group instance")
+                && error.contains("same type and short name") && error.contains("local group value")
                 && error.contains("output-only participant")));
     }
 
