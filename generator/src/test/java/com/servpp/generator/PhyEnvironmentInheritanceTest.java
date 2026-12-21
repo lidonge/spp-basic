@@ -215,4 +215,24 @@ public class PhyEnvironmentInheritanceTest {
         flat("first", ITEMS);
         assertEquals(expected, generate());
     }
+
+    /** Audit gate P23 (A-573): two PHY resources of one key must not both be accepted silently. */
+
+    @Test public void twoResourcesWithTheSameKeyInOneEnvironmentAreRejected() throws Exception {
+        start("first");
+        flat("first", ITEMS + ITEMS.substring(0, ITEMS.indexOf("backend database")));
+        String error = generationError();
+        assertTrue(error, error.contains("adapter data is declared multiple times"));
+    }
+
+    /** Audit gate P23: the same key in two parents is rejected for a resource key too, not only for the backend. */
+    @Test public void twoParentsDefiningTheSameRepositoryKeyAreRejected() throws Exception {
+        start("first");
+        String repository = items("jdbc:h2:mem:b");
+        write("app.phy", "domain first; phy { shared environment bankA { " + ITEMS.substring(0, ITEMS.indexOf("backend database"))
+                + "} shared environment bankB { " + repository.substring(0, repository.indexOf("backend database")) + "} }");
+        write("first.phy", "domain first; phy { environment develop inherits bankA, bankB { " + ITEMS.substring(ITEMS.indexOf("backend database")) + "} }");
+        String error = generationError();
+        assertTrue(error, error.contains("repository data") && error.contains("bankA") && error.contains("bankB"));
+    }
 }
