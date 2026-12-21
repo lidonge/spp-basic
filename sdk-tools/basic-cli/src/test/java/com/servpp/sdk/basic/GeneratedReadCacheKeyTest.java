@@ -199,6 +199,33 @@ public class GeneratedReadCacheKeyTest {
         }
     }
 
+    /**
+     * Audit gate P20 (A-370, A-576): the version column never constrains a quantum column. Every generated UPDATE that moves
+     * or merges a quantum column is guarded by the row key (and the quantum bounds) only; the retry cap is the APP key
+     * {@code @optimisticRetry} (default 3, see ConcurrentSettleSpringTargetTest).
+     */
+    @Test public void quantumColumnUpdatesCarryNoVersionCondition() throws Exception {
+        var source = quantumSource("readCache: invocation;", "readCache: caffeine;");
+        var output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        int checked = 0;
+        for (String mapper : List.of("WalletMapper.xml", "SinkMapper.xml")) {
+            String xml = generatedFile(output, mapper);
+            var update = java.util.regex.Pattern.compile("<update id=\"([^\"]+)\"[^>]*>(.*?)</update>", java.util.regex.Pattern.DOTALL).matcher(xml);
+            while (update.find()) {
+                String statement = update.group(2);
+                boolean quantum = statement.contains("#{amount}") || statement.contains("#{changes.");
+                if (!quantum) continue;
+                checked++;
+                String where = statement.contains("WHERE") ? statement.substring(statement.indexOf("WHERE")) : "";
+                assertFalse(mapper + " " + update.group(1) + ": " + statement, where.toUpperCase().contains("SPP_REVISION")
+                        || where.toLowerCase().contains("version"));
+            }
+        }
+        assertTrue("no quantum update statement found", checked > 0);
+    }
+
     private static String generatedFile(Path output, String suffix) throws Exception {
         try (var walk = Files.walk(output)) {
             return Files.readString(walk.filter(path -> path.getFileName().toString().endsWith(suffix))
