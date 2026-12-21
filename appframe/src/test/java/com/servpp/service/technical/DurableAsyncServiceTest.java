@@ -121,9 +121,10 @@ public class DurableAsyncServiceTest {
     }
 
     /** Child exits without close or shutdown hooks, on either side of the database commit. */
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         var child = new DurableAsyncServiceTest();
         child.db = args[0];
+        if (args.length > 2) { child.slowDelivery(Integer.parseInt(args[2])); return; }
         var service = boot(row -> {
             if (Boolean.parseBoolean(args[1])) child.insert(row);
             Runtime.getRuntime().halt(37);
@@ -150,6 +151,54 @@ public class DurableAsyncServiceTest {
         assertEquals(1, calls.get());
         try (var reopened = boot(row -> calls.incrementAndGet())) { reopened.awaitIdle(); }
         assertEquals(1, calls.get());
+    }
+
+    /** Child of the kill -9 test: journals {@code total} calls, announces READY, then delivers them slowly until it is killed. */
+    private void slowDelivery(int total) throws Exception {
+        var service = boot(row -> {
+            insert(row);
+            try { Thread.sleep(20); } catch (InterruptedException error) { throw new IllegalStateException(error); }
+        });
+        for (int i = 0; i < total; i++) service.intercept(SERVICE, new Entry("k" + i, "v" + i));
+        System.out.println("READY");
+        System.out.flush();
+        service.awaitIdle();
+    }
+
+    /** Audit gate P19: SIGKILL in the middle of the journal; the restart writes every record exactly once. */
+    @Test public void killNineMidJournalReplaysEachRecordExactlyOnce() throws Exception {
+        int total = 60;
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Dspp.async.dir=" + temp.getRoot(), "-cp", System.getProperty("java.class.path"),
+                getClass().getName(), db, "true", String.valueOf(total)).redirectErrorStream(true).start();
+        try {
+            var out = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream()));
+            String line;
+            do { line = out.readLine(); } while (line != null && !line.equals("READY"));
+            assertEquals("child never journalled the calls", "READY", line);
+            Thread.sleep(1000);
+            process.destroyForcibly(); // SIGKILL: no close, no shutdown hooks
+            assertTrue(process.waitFor(30, TimeUnit.SECONDS));
+            assertEquals(137, process.exitValue());
+        } finally { if (process.isAlive()) process.destroyForcibly(); }
+        int before = count();
+        assertTrue("not killed mid-journal: " + before + " of " + total, before > 0 && before < total);
+        assertTrue(Files.size(file) > 0);
+        var calls = new AtomicInteger();
+        try (var recovered = boot(row -> { calls.incrementAndGet(); insert(row); })) { recovered.awaitIdle(); }
+        assertEquals(total, count());
+        try (var connection = DriverManager.getConnection(db);
+             var rows = connection.createStatement().executeQuery("select count(distinct id) from entries")) {
+            rows.next();
+            assertEquals("each record exactly once", total, rows.getInt(1));
+        }
+        // at-least-once delivery of the unfinished tail (the in-flight record may be redelivered); never a missing or a second row
+        assertTrue(calls.get() >= total - before && calls.get() <= total - before + 1);
+        assertEquals(0, Files.size(file));
+        var again = new AtomicInteger();
+        try (var reopened = boot(row -> again.incrementAndGet())) { reopened.awaitIdle(); }
+        assertEquals(0, again.get());
+        assertEquals(total, count());
     }
 
     @Test public void crashBeforeInsert() throws Exception { crash(false); }
