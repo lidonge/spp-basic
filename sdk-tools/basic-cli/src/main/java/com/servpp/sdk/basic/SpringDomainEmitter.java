@@ -1019,8 +1019,11 @@ final class SpringDomainEmitter {
 
     /**
      * A technical ordinal column of a row (owner rule 12-19 14:10, A-580). With an external quantum store the space
-     * allocates an ordinal for each position, hold and book when its owner row is created; the row keeps only the
-     * ordinal (A-592) and later commands and reads address the space by it only. Community storage has none.
+     * allocates an ordinal for each position when its owner row is created; the row keeps only the ordinal (A-592)
+     * and later commands and reads address the space by it only. Community storage has none. Collection members
+     * (S++ {@code Hold[] holds}) are ordinary rows with their own position ordinals; the collection itself (member
+     * rows and links tables) stays in the database (A-585: a book is a business structure, the store holds only
+     * positions).
      */
     record Ordinal(String property, String column, String type) { }
 
@@ -1030,21 +1033,6 @@ final class SpringDomainEmitter {
         for (var column : table.columns())
             if (column.field().isQuantum()) result.add(new Ordinal(ordinalProperty(column),
                     "\"SPP_Q_" + unquoted(column.name()) + "\"", "INTEGER"));
-        String name = unquoted(table.name()).toUpperCase(Locale.ROOT);
-        var books = new TreeMap<String, Ordinal>();
-        boolean member = false;
-        for (var storage : memberStorages()) {
-            if (storage.element().getName().equals(table.model().getName())) member = true;
-            if (!storage.links().equals(("SPP_" + name + "_" + storage.array().getName()).toUpperCase(Locale.ROOT)))
-                continue;
-            var book = new Ordinal(bookProperty(storage), "\"SPP_QB_" + storage.array().getName().toUpperCase(Locale.ROOT)
-                    + "\"", "INTEGER");
-            var previous = books.put(book.column(), book);
-            if (previous != null && !previous.equals(book))
-                throw unsupported("two hold books named " + storage.array().getName() + " on " + table.name());
-        }
-        if (member) result.add(new Ordinal("sppQh", "\"SPP_QH\"", "INTEGER"));
-        result.addAll(books.values());
         return result;
     }
 
@@ -1054,30 +1042,8 @@ final class SpringDomainEmitter {
         return "sppQ" + upper(column.property());
     }
 
-    static String bookProperty(MemberStorage storage) {
-        return "sppQb" + upper(storage.array().getName());
-    }
-
-    /** Every stored hold book of the project: an owner table may hold books of roles played in other domains. */
-    private List<MemberStorage> memberStorages() {
-        var found = new LinkedHashSet<MemberStorage>();
-        for (var other : domain.getProject().getSppDomainMap().values()) {
-            for (var unit : other.getMapsOfClass().values())
-                if (unit instanceof SppClass type && !(unit instanceof SppService))
-                    for (var field : type.getSppFieldList())
-                        if (field.memberStorage() != null) found.add(field.memberStorage());
-            found.addAll(MemberStorage.played(other));
-        }
-        return List.copyOf(found);
-    }
-
     private static String unquoted(String name) {
         return name.startsWith("\"") && name.endsWith("\"") ? name.substring(1, name.length() - 1) : name;
-    }
-
-    /** Whether rows of this table are hold members kept in the external quantum store (no database row). */
-    private boolean externalMember(Table table) throws CompilationException {
-        return ordinals(table).stream().anyMatch(ordinal -> ordinal.property().equals("sppQh"));
     }
 
     Table table(AppTable table) throws CompilationException {
@@ -4655,7 +4621,7 @@ final class SpringDomainEmitter {
             line(java, 3, "$work.identify(" + argument + ");");
             line(java, 2, "} else $work.forgetIdentity(" + argument + ");");
             if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", $row);");
-            emitMembers(java, (SppClass) domain.getSppClass(play.role()), argument, key, "$row");
+            emitMembers(java, (SppClass) domain.getSppClass(play.role()), argument, key);
             return;
         }
         if (!"update".equals(service.getPersistenceOperation()) || !writable.equals("true")
@@ -4738,11 +4704,11 @@ final class SpringDomainEmitter {
         line(java, 2, "} else {");
         line(java, 3, "$work.forgetIdentity(" + argument + ");");
         line(java, 2, "}");
-        emitMembers(java, table.model(), argument, key, row);
+        emitMembers(java, table.model(), argument, key);
         return row;
     }
 
-    private void emitMembers(StringBuilder java, SppClass owner, String argument, String key, String row) {
+    private void emitMembers(StringBuilder java, SppClass owner, String argument, String key) {
         for (var field : owner.getSppFieldList()) {
             var layout = field.memberStorage();
             if (layout == null) continue;
@@ -4767,13 +4733,10 @@ final class SpringDomainEmitter {
             // The member-row writes are write exits of the member table's read-cache interception (A-594 a, A-591).
             String evict = rowCached(member) ? " " + readCacheInterception(pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
             String insertEvict = !capturesInsert(member) || readCached.contains(member) ? evict : "";
+            // With an external quantum store the member row's positions are allocated by the store's insert hook, as
+            // for every quantum-owning row (A-580); the collection itself stays in these tables (A-585).
             String insert = mapper + ".insert($m)";
-            if (project.independentGroups(domain)) {
-                var opens = member.columns().stream().filter(c -> c.field().isQuantum())
-                        .map(c -> project.basePackage() + ".SppScalarSettlement.open(" + quote(member.model().getName() + "." + c.property())
-                                + ", " + getter("$m", member.key()) + ");").collect(Collectors.joining(" "));
-                insert = "{ " + insert + "; " + opens + insertEvict + " }";
-            } else if (!insertEvict.isEmpty()) insert = "{ " + insert + ";" + insertEvict + " }";
+            if (!insertEvict.isEmpty()) insert = "{ " + insert + ";" + insertEvict + " }";
             String delete = mapper + ".delete(" + getter("$m", member.key()) + ")";
             if (!evict.isEmpty()) delete = "{ " + delete + ";" + evict + " }";
             if (memberStore != null) {
@@ -4795,28 +4758,16 @@ final class SpringDomainEmitter {
                     line(fields, 1, "}");
                 }
                 line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
-                        + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), "
-                        + bookOwner(layout, key, row) + "));");
+                        + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + "));");
                 continue;
             }
             line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
                     + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
-                    + ", " + bookOwner(layout, key, row) + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
+                    + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
                     + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
                     + "$m -> " + insert + ", $m -> " + delete + ", "
                     + materialize + "));");
         }
-    }
-
-    /**
-     * The owner of a hold book. With an external quantum store the book ordinal comes from the owner row (A-580): an
-     * owner without a row holds no book (ledger-core principle 5, no lazy creation).
-     */
-    private String bookOwner(MemberStorage layout, String key, String row) {
-        if (!project.externalQuantumStore(domain)) return key;
-        String settlement = project.basePackage() + ".SppScalarSettlement";
-        return settlement + ".book(" + key + ", " + row + " == null ? null : " + row + ".get" + upper(bookProperty(layout))
-                + "())";
     }
 
     private record Endpoint(Table table, Column column, SppParameter argument, List<String> keyProperties, String balanceProperty,
@@ -5451,11 +5402,10 @@ final class SpringDomainEmitter {
         if (project.externalQuantumStore(domain)) {
             // An external quantum store holds the balance and orders the movements: the row only has to exist, so it
             // is read without a lock and not registered in SppTxRows.
-            // The row carries the space ordinal of the position (A-580); a hold member carries its own (no row).
+            // The row carries the space ordinal of the position (A-580); a collection member is a row like any other.
             String property = ordinalProperty(endpoint.column());
             String source = "$row";
-            if (endpoint.owner().externalMember(endpoint.table())) source = endpoint.receiver();
-            else if (endpoint.owner().ledgerReads(endpoint.table())) {
+            if (endpoint.owner().ledgerReads(endpoint.table())) {
                 // The row the scenario read before the transaction (its baseline) carries the ordinals; it is used
                 // only while no transaction of the scenario has written a row (F3: an earlier one may have deleted
                 // it). Otherwise the cache of the table or one select.
