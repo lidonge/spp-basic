@@ -7,7 +7,7 @@ import java.util.Map;
 public record RolePlay(String role, String providerDomain, String providerType, Map<String, String> fields,
                        Map<String, Map<String, List<String>>> codeTables) {
     public RolePlay {
-        codeTables = Map.copyOf(codeTables);
+        codeTables = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(codeTables));
         fields = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(fields));
     }
 }

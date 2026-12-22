@@ -350,7 +350,7 @@ public class SppService extends SppClass{
     public Map<String, List<QuantumEndpoint>> quantumEndpoints = Map.of();
 
     void setQuantumEndpoints(Map<String, List<QuantumEndpoint>> endpoints) {
-        quantumEndpoints = Map.copyOf(endpoints);
+        quantumEndpoints = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(endpoints));
         quantumServiceAttributes = new ArrayList<>();
     }
 

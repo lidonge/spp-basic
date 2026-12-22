@@ -34,7 +34,7 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
             if (take != null) {
                 Map<String, String> fields = new LinkedHashMap<>();
                 take.valueFields().forEach((target, origin) -> fields.put(target.getName(), origin.getName()));
-                return new SharedPlayerBinding(from, Map.copyOf(fields), false, take.needsValueProjector() ? take : null);
+                return new SharedPlayerBinding(from, Collections.unmodifiableMap(fields), false, take.needsValueProjector() ? take : null);
             }
         }
         var source = view(domain, from);

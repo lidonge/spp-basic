@@ -257,7 +257,7 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
                 logSppError(ctx, "Duplicate technical service config " + name + "." + key);
         }
         var implementation = new com.servpp.lang.models.app.TechnicalServices.Implementation(
-                normalizeConfigValue(ctx.phyTechnicalImplementation().StringLiteral().getText()), java.util.Map.copyOf(config));
+                normalizeConfigValue(ctx.phyTechnicalImplementation().StringLiteral().getText()), java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(config)));
         if (getCurrentRuleBlock().getTechnicalServices().implementations().putIfAbsent(name, implementation) != null)
             logSppError(ctx, "Duplicate technical implementation " + name);
     }
@@ -499,7 +499,7 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
                     table.computeIfAbsent(member, ignored -> new java.util.ArrayList<>()).addAll(codes);
                 }
                 table.replaceAll((member, codes) -> java.util.List.copyOf(codes));
-                tables.put(source, java.util.Map.copyOf(table));
+                tables.put(source, java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(table)));
             }
             if (fields.putIfAbsent(source, target) != null || !targets.add(target))
                 logSppError(field, "Duplicate APP play field mapping " + source + " = " + target);
