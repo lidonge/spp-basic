@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Platform sink libraries (APP {@code pushdown C to P}, {@code push group G}, {@code hosted.*} keys) are technical
+ * Platform sink libraries (APP {@code push group G}, {@code hosted.*} keys) are technical
  * bindings of the QService hosted lane. They do not promise to work under every PHY (owner, S-1205-4): a central
  * quantum store ({@code UNIFIED_STORE}) or TCC settlement commits quanta outside the hosted lane, so a sink bound
  * there would silently take a different path. This check makes that configuration a compile-time error that names
@@ -65,11 +65,6 @@ public final class SinkPhyChecks {
         var rules = domain.getRuleBlock();
         var sinks = new LinkedHashMap<String, Sink>();
         Object first = null;
-        for (var declaration : rules.getPushdowns()) {
-            sinks.putIfAbsent("pushdown " + declaration.calculate() + " to " + declaration.pool(),
-                    new Sink(declaration, List.of(declaration.calculate())));
-            if (first == null) first = declaration;
-        }
         for (PushGroup group : rules.getPushGroups()) {
             sinks.putIfAbsent("push group " + group.name(), new Sink(group, group.services()));
             if (first == null) first = group;

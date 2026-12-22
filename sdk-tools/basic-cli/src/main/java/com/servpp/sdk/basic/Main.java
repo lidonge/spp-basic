@@ -69,8 +69,6 @@ public final class Main {
             info.put("usage", "spp test [--unit|--functional] [--file FILE] [--name NAME] [--java-frames]"
                     + " | spp run [--verbose] [--source DIR] [--verifier FILE] [--package NAME] [--profile NAME] [--environment NAME]"
                     + " | spp trace diff A B | spp-basic explain CODE | i18n extract --locale TAG [--source DIR]"
-                    + " | calc deploy --url URL [--token-file FILE] [--insecure]"
-                    + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
                     + " | fix (--code CODE|--all-safe)"
                     + " | build --target spring-mybatis|ts|ts-nest --out DIR [--group-id NAME] [--tests DIR]"
                     + " | spp-basic check [--stage scenarios|model|flow|full] [--verbose] [--format json|text] [--source DIR]"

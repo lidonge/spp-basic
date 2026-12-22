@@ -173,7 +173,7 @@ needs one. Business S++ and APP/PHY sources compile unchanged.
 | [HostedPushRuntime](appframe/src/main/java/com/servpp/service/extension/HostedPushRuntime.java) | Runs an APP push group in a hosted QService release; Basic runs the generated body locally. |
 | [QuantumStoreCapability](lang/src/main/java/com/servpp/lang/spi/QuantumStoreCapability.java) | Compile-time facts of a closed quantum store adapter: cross-domain system, coordinator identity, static checks and readiness labels. APP `@reserved` stays open syntax. |
 | [GeneratorArtifactHook](generator/src/main/java/com/servpp/generator/extension/GeneratorArtifactHook.java) | Generation inside each domain (for example TCC phase code), DDL columns of such stores, and artefacts after generation. |
-| [CliExtension](sdk-tools/basic-cli/src/main/java/com/servpp/sdk/basic/CliExtension.java) | Extra command-line commands (`calc deploy`, `prefab deploy`). |
+| [CliExtension](sdk-tools/basic-cli/src/main/java/com/servpp/sdk/basic/CliExtension.java) | Extra command-line commands supplied by a closed module. |
 
 A provider must keep LOCAL semantics unchanged when its feature is not
 selected, and needs its own commit, rollback and recovery evidence for the

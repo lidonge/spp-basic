@@ -16,7 +16,7 @@ one class. `SppService`/`SppDomain` keep only the mustache hook getters, as one-
 
 | Slice | Class | Owns (current mustache hooks / generator areas) |
 |---|---|---|
-| S1 quantum | `QuantumEmit` | `quantumConservationImports`, `quantumConservationParticipantMethod`, `quantumServiceMetadataInterface/Method`, `quantumExecutionRequirementStatement`, `hostedPush*`, `pushdownBudgetStatement`, `pushdownTransferCompletion`, quantum attribute/group collection, quantum bounds expression, direct quantum method |
+| S1 quantum | `QuantumEmit` | `quantumConservationImports`, `quantumConservationParticipantMethod`, `quantumServiceMetadataInterface/Method`, `quantumExecutionRequirementStatement`, `hostedPush*`, `pushdownTransferCompletion`, quantum attribute/group collection, quantum bounds expression, direct quantum method |
 | S2 tx/scenario | `TxEmit` | `scenarioBodyJava` (block executor, transaction groups, try/conditional, scheduling order), `straightScenarioMembers`, `straightCalculateMethod`, `transactionModeName`, `transactionResourceIdLiteral`, scenario/direct paths |
 | S3 repository | `RepoEmit` | `persistenceInterface`, `persistenceRuleMethods`, `persistencePreparationStatement`, `persistenceCompletionStatement`, `defaultPersistenceStatement`, `defaultQueryResponseStatement`, `objectSnapshot*`, repository hydration rules, `businessNumberAssignmentStatement`; generator `StraightTableGenerator`, `DDLGenerator` table helpers |
 | S4 roles/accessors | `RoleEmit` | `localServiceBindingStatement`, `localDelegateMetadata*`, `roleHydrationStatement`, `roleBindingCompletionStatement`, `playCodeTables`, `arrayRetirement*`, `calculationMetadata*`, `calculationAssignmentsMethod`, `SppRoleMapper` emission |

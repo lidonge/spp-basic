@@ -155,7 +155,7 @@ public final class BusinessCalculationValidator {
                     && !(statement instanceof CalculationControl) && !(statement instanceof CalculationRule)
                     && !(statement instanceof QuantumTransferStatement)
                     && (!(statement instanceof RequireStatement constraint)
-                        || !constraint.isQuantumConstraint() && !service.hasPushdownDeclaration())) {
+                        || !constraint.isQuantumConstraint())) {
                 error("Quantum service bodies declare quantum attribute updates and check(expression) constraints."); continue;
             }
             if (statement instanceof RequireStatement constraint && constraint.isQuantumConstraint() && !service.isDeclaredQuantumService())
@@ -164,8 +164,7 @@ public final class BusinessCalculationValidator {
             else if (statement instanceof CalculationServiceCall call) { validateCall(call); }
             else if (statement instanceof CalculationControl control) { control(control); }
             else if (statement instanceof RequireStatement require) {
-                if (service.getServiceType() != IConstance.ServiceType.check && !service.isDeclaredQuantumService()
-                        && !service.hasPushdownDeclaration())
+                if (service.getServiceType() != IConstance.ServiceType.check && !service.isDeclaredQuantumService())
                     error("Business validation belongs in an atomic check explicitly called by a scenario; calculate cannot require.");
                 bool(require.getCondition());
                 if (require.getRejectionCode() != null && !enumCode(require.getRejectionCode())) {
@@ -1160,7 +1159,7 @@ public final class BusinessCalculationValidator {
      * by a later update or upsert; they are refused too until steps 2-3 wire them.
      */
     private void checkStoredOwnerWrite(CalculationReference target, IOperationExpression assignment, boolean assignedFromItself) {
-        if (!(target.field instanceof SppField field) || service.hasPushdownDeclaration()
+        if (!(target.field instanceof SppField field)
                 || service.getDeclaringDomain() == null) return;
         var domain = service.getDeclaringDomain();
         boolean borrowed = MemberStorage.borrowsStoredCollection(domain, field);

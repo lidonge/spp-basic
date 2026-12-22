@@ -5,8 +5,8 @@ import com.servpp.lang.models.SppDomain;
 /**
  * Emits {@code <Domain>Prefabs}: each verified prefab function of a domain as a typed static method compiled from its
  * body (no runtime evaluation of the artifact text). {@code name(...)} is the plain value; {@code name$checked(...)} is
- * the value a checked (pushdown) context reads, with the calculate overflow rule. The canonical text stays a deploy
- * payload ({@code prefabs/<name>.prefab}) for QService only.
+ * the value with the calculate overflow rule, kept in the generated class although the retired APP pushdown form was its
+ * only caller. The canonical text is written as {@code prefabs/<name>.prefab}.
  */
 public final class PrefabEmit {
     private PrefabEmit() { }

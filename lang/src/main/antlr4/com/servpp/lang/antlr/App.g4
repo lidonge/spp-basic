@@ -41,7 +41,6 @@ ruleBlock
     | formHeader
     | replyTemplate
     | replyFormat
-    | pushdown
     | pushGroup
     | pushGroupValue
     | arrayBinding
@@ -108,11 +107,6 @@ schedule
 
 scheduleParticipant
     : {getCurrentToken().getText().matches("\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*")}? .
-    ;
-
-pushdown
-    : {"pushdown".equals(getCurrentToken().getText())}? Identifier calculate=Identifier
-      'to' pool=Identifier ';'
     ;
 
 annotatableRule

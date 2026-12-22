@@ -17,7 +17,6 @@ import com.servpp.lang.models.app.NumericBinding;
 public final class NumericJavaRenderer {
     private static final String NUMBERS = "com.servpp.service.numeric.ExactNumbers";
     private static final String MATH = "com.servpp.service.runtime.BusinessChecks";
-    private static final String CHECKED = "com.servpp.calc.CalcNumbers";
     private final SppService service;
     private int temporary;
 
@@ -39,16 +38,7 @@ public final class NumericJavaRenderer {
 
     public String statement(IJavaStatement statement) {
         String rendered = renderStatement(statement);
-        if (checked() && !(statement instanceof CalculationControl control
-                && (control.kind == CalculationControl.Kind.BLOCK || control.kind == CalculationControl.Kind.EMPTY)))
-            rendered = "$sppBudget.step();\n" + rendered;
         return SppSourcePosition.wrap(service.sourceOf(statement), rendered);
-    }
-
-    private boolean checked() { return service.getPushdownReadLimit() > 0; }
-
-    private String bounded(String value) {
-        return checked() ? CHECKED + ".bounded(" + value + ")" : value;
     }
 
     private String decision(IJavaStatement statement, IExpression expression) {
@@ -88,8 +78,6 @@ public final class NumericJavaRenderer {
             try { rendered = condition(require.getCondition()); } finally { runningReads = false; }
             String result = SppSourcePosition.condition(service.sourceOf(require), rendered,
                     require.isQuantumConstraint() ? "check" : "require", require.sourceText);
-            if (checked()) return "if (!(" + result + ")) { com.servpp.service.transaction.SourceTransactionBoundary.rejectCurrent("
-                    + require.renderMessage(this::expression) + "); }";
             if (service.isDeclaredQuantumService()) return "com.servpp.service.transaction.QuantumConstraintProvider.check("
                     + result + ", " + require.getMessage() + ");";
             return "if (!(" + result + ")) { com.servpp.service.runtime.BusinessChecks.fail("
@@ -215,19 +203,7 @@ public final class NumericJavaRenderer {
     private String transfer(QuantumTransferStatement transfer) {
         if (!com.servpp.lang.emit.native_.QuantumEmit.straight(service))
             throw new IllegalStateException("QUANTUM_UPDATE_SHAPE_UNSUPPORTED: " + service.getFuncName());
-        return checked() ? straightCheckedTransfer(transfer) : straightTransfer(transfer);
-    }
-
-    /** NGR S1: a pushdown transfer staged on the two positions its endpoints select, applied once after the body. */
-    private String straightCheckedTransfer(QuantumTransferStatement transfer) {
-        String source = referenceName(transfer.source()), destination = referenceName(transfer.destination());
-        int[] from = NumericBinding.dimensions(resolve(transfer.source()).getDeclaredNumericSpecification());
-        int[] to = NumericBinding.dimensions(resolve(transfer.destination()).getDeclaredNumericSpecification());
-        return "{\n" + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.source(), source)
-                + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.destination(), destination)
-                + "$q.stageLeg($sppBudget, " + decimal(transfer.amount()) + ", "
-                + com.servpp.lang.emit.native_.QuantumEmit.position(service, source) + ", " + from[0] + ", " + from[1] + ", "
-                + com.servpp.lang.emit.native_.QuantumEmit.position(service, destination) + ", " + to[0] + ", " + to[1] + ");\n}";
+        return straightTransfer(transfer);
     }
 
 
@@ -427,14 +403,6 @@ public final class NumericJavaRenderer {
             }
         }
         String source = expression(control.condition);
-        if (checked()) {
-            String collection = temporary("$sppPool");
-            return "var " + collection + " = " + COLLECTIONS + ".iterable(" + source + ");\n"
-                    + "$sppBudget.pool(" + collection + ", com.servpp.service.runtime.ParticipantCollections.length("
-                    + collection + "), " + service.getPushdownReadLimit() + ");\n"
-                    + "for (var " + element + " : new java.util.ArrayList<>(" + collection + ")) {\n"
-                    + localType(control.local) + " " + local + " = " + value + ";\n" + body + "}";
-        }
         source = COLLECTIONS + ".iterable(" + source + ")"; // an unset array is empty
         return "for (var " + element + " : " + source + ") {\n"
                 + localType(control.local) + " " + local + " = " + value + ";\n"
@@ -730,7 +698,7 @@ public final class NumericJavaRenderer {
                 boolean compoundAssignment = compound != null && !compound.isBlank();
                 String value = adapter != null ? adapted(right, adapter)
                         : compoundAssignment ? operand(right) : decimal(right);
-                String direct = adapter == null && !checked() ? directDivision(right, target, assignment) : null;
+                String direct = adapter == null ? directDivision(right, target, assignment) : null;
                 if (direct != null) value = direct;
                 if (containsTextNumber(right) && integralType(target)) {
                     // #text into an integer target: a fractional value is not a number of that type.
@@ -984,7 +952,7 @@ public final class NumericJavaRenderer {
             }
             if (field.getNumericAdapter() == null && "java.math.BigDecimal".equals(field.getJavaType()) && value.endsWith(")")) {
                 String decimal = NUMBERS + ".decimal(" + value + ")";
-                return checked() ? checkedStorage(decimal, field) : decimal;
+                return decimal;
             }
         }
         return decimal(expression);
@@ -1004,11 +972,11 @@ public final class NumericJavaRenderer {
             if (snap != null) return "(" + snap + ")";
             String decimal = "java.math.BigDecimal".equals(field.getJavaType())
                     ? "(" + value + ")" : NUMBERS + ".decimal(" + value + ")";
-            return checked() ? checkedStorage(decimal, field) : decimal;
+            return decimal;
         }
         if (expression instanceof Literal literal) {
             String value = "\"" + normalizeLiteral(literal.getValue()) + "\"";
-            return checked() ? CHECKED + ".literal(" + value + ")" : "new java.math.BigDecimal(" + value + ")";
+            return "new java.math.BigDecimal(" + value + ")";
         }
         if (expression instanceof ConditionalExpression conditional) {
             return "(" + condition(conditional.getCondition()) + " ? " + decimal(conditional.getWhenTrue())
@@ -1028,8 +996,7 @@ public final class NumericJavaRenderer {
     }
 
     private String arithmetic(String operator, String left, String right) {
-        if ("^".equals(operator)) return MATH + ".power(" + checked() + ", " + left + ", " + right + ")";
-        if (checked()) return CHECKED + ".binary(\"" + operator + "\", " + left + ", " + right + ")";
+        if ("^".equals(operator)) return MATH + ".power(false, " + left + ", " + right + ")";
         if ("/".equals(operator)) return NUMBERS + ".divide(" + left + ", " + right + ")";
         String method = arithmeticMethod(operator);
         return "(" + left + ")." + method + "(" + right + ")";
@@ -1071,12 +1038,6 @@ public final class NumericJavaRenderer {
                 + ", " + adapterCall(sourceAdapter == null ? "com.servpp.service.numeric.DecimalNumericAdapter" : sourceAdapter) + ")";
     }
 
-    private String checkedStorage(String value, SppLocalVar field) {
-        int[] declaration = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
-        if (declaration == null) return bounded(value);
-        return CHECKED + ".checkedStorage(" + value + ", " + declaration[0] + ", " + declaration[1] + ")";
-    }
-
     /** A quotient assigned straight to a declared-rounding target is divided once, at the target scale, never rounded twice. */
     private String directDivision(IExpression source, SppLocalVar target, IAssignOperation assignment) {
         String compound = assignment.getAssocOperation();
@@ -1097,10 +1058,6 @@ public final class NumericJavaRenderer {
     }
 
     private String assignmentValue(String value, String adapter, SppLocalVar target) {
-        if (checked()) {
-            if ("long".equals(target.getJavaType())) return CHECKED + ".longExact(" + value + ")";
-            return convert(checkedStorage(value, target), target.getJavaType());
-        }
         var declaredMode = target.getDeclaredRoundingMode();
         String mode = "java.math.RoundingMode." + (declaredMode == null ? "DOWN" : declaredMode.name());
         Integer declaredScale = target.getDeclaredNumericScale();
@@ -1229,15 +1186,15 @@ public final class NumericJavaRenderer {
             return adapter == null ? decimal(function.substitute()) : adapted(function.substitute(), adapter);
         if (com.servpp.amount.DecimalMath.arity(name) >= 0) {
             String arguments = args.stream().map(argument -> ", " + decimal(argument)).collect(java.util.stream.Collectors.joining());
-            String value = MATH + ".numericProperty(" + checked() + ", \"" + name + "\"" + arguments + ")";
+            String value = MATH + ".numericProperty(false, \"" + name + "\"" + arguments + ")";
             return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
         }
         var domain = service.getDeclaringDomain();
         var prefab = domain == null ? null : domain.findPrefab(name);
         if (prefab != null && prefab.artifact() != null) {
             String parameters = args.stream().map(this::decimal).collect(java.util.stream.Collectors.joining(", "));
-            String value = com.servpp.lang.emit.native_.PrefabEmit.call(domain, service.getBasePackage(), name, checked(), parameters);
-            return adapter == null ? bounded(value) : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
+            String value = com.servpp.lang.emit.native_.PrefabEmit.call(domain, service.getBasePackage(), name, false, parameters);
+            return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
         }
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER)) {
             String value = TEXT + ".number(" + expression(args.get(0)) + ")";
@@ -1262,15 +1219,6 @@ public final class NumericJavaRenderer {
         String places = args.size() == 1 ? "0" : "(" + decimal(args.get(1)) + ").intValueExact()";
         IExpression input = args.get(0);
         while (input instanceof IOperationExpression brackets && brackets.getOperation().getOperator().equals("(")) { input = brackets.getRight(); }
-        if (checked()) {
-            String digits = args.size() == 1 ? "java.math.BigDecimal.ZERO" : decimal(args.get(1));
-            String rounding = ", " + digits + ", java.math.RoundingMode." + mode + ")";
-            if (args.size() == 2 && input instanceof IOperationExpression division && division.getOperation().getOperator().equals("/")) {
-                return CHECKED + ".divideRounded(" + render.apply(division.getLeft()) + ", "
-                        + render.apply(division.getRight()) + rounding;
-            }
-            return CHECKED + ".round(" + value + rounding;
-        }
         if (input instanceof IOperationExpression division && division.getOperation().getOperator().equals("/")) {
             return call + ".divideRounded(" + render.apply(division.getLeft()) + ", " + render.apply(division.getRight())
                     + ", " + places + ", java.math.RoundingMode." + mode + ")";

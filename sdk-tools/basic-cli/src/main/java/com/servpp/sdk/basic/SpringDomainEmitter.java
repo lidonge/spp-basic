@@ -509,8 +509,8 @@ final class SpringDomainEmitter {
         reportIf(!project.distributedClaimed() && !rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
         reportIf(rules.getSchedules().stream().anyMatch(s -> s.triggers().isEmpty()
                         || s.triggers().stream().anyMatch(t -> !(domain.getSppClass(upper(t)) instanceof SppService trigger)
-                        || !trigger.isDeclaredQuantumService())) || !rules.getPushdowns().isEmpty() || (!rules.getPushGroups().isEmpty() && project.hostedSettlementEntry(domain) == null),
-                "APP schedules, push groups, or pushdown");
+                        || !trigger.isDeclaredQuantumService())) || (!rules.getPushGroups().isEmpty() && project.hostedSettlementEntry(domain) == null),
+                "APP schedules or push groups");
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
                 .map(environments -> environments.get(rules.getDeploymentEnvironment()))
                 .filter(Objects::nonNull).map(e -> Objects.toString(e.getTransactionMode(), ""))

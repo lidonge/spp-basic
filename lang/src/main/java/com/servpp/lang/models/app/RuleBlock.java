@@ -176,8 +176,6 @@ public class RuleBlock {
     public com.servpp.lang.models.SppSourcePosition getStrictPushdown() { return strictPushdown; }
     public void setStrictPushdown(com.servpp.lang.models.SppSourcePosition position) { strictPushdown = position; }
 
-    private final List<com.servpp.lang.models.PushdownCompiler.Declaration> pushdowns = new ArrayList<>();
-    public List<com.servpp.lang.models.PushdownCompiler.Declaration> getPushdowns() { return pushdowns; }
 
     private final Map<String, AppSerialRule> serialRules = new java.util.LinkedHashMap<>();
     public Map<String, AppSerialRule> getSerialRules() { return serialRules; }
