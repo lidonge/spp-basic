@@ -12,17 +12,42 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * A stale entry fails the test. Emitted only into projects that use readCache; a test that never filled the cache audits nothing.
  */
 public class SppCacheAudit implements AfterTestExecutionCallback {
-    private static final java.util.concurrent.atomic.AtomicLong ENTRIES = new java.util.concurrent.atomic.AtomicLong();
+    /** What one audit pass saw: the cache entries compared and the entries that differ from the database. */
+    public record Result(long entries, List<String> problems) { }
 
-    @Override public void afterTestExecution(ExtensionContext context) {
+    /** Totals over the whole test run, printed once when the run ends (gate report line). */
+    private static final class Totals implements ExtensionContext.Store.CloseableResource {
+        final java.util.concurrent.atomic.AtomicLong entries = new java.util.concurrent.atomic.AtomicLong();
+        final java.util.concurrent.atomic.AtomicLong problems = new java.util.concurrent.atomic.AtomicLong();
+
+        @Override public void close() {
+            System.out.println("CACHE-AUDIT entries=" + entries.get() + " problems=" + problems.get());
+        }
+    }
+
+    /** Loads every current entry of the read cache again (call outside a transaction) and compares it with the cached value. */
+    public static Result run() {
         var problems = new ArrayList<String>();
+        var entries = new java.util.concurrent.atomic.AtomicLong();
         SppReadCache.audit((table, key, cached, expected) -> {
-            ENTRIES.incrementAndGet();
+            entries.incrementAndGet();
             try { compare(table + " " + key, cached, expected, 0); } catch (AssertionError e) { problems.add(e.getMessage()); } catch (Exception e) { problems.add(table + " " + key + ": " + e); }
         });
-        if (System.getProperty("spp.cacheAudit.report") != null)
-            System.out.println("CACHE-AUDIT entries=" + ENTRIES.get() + " problems=" + problems.size());
-        if (!problems.isEmpty()) throw new AssertionError("read cache audit after " + context.getDisplayName() + ": " + problems);
+        return new Result(entries.get(), problems);
+    }
+
+    @Override public void afterTestExecution(ExtensionContext context) {
+        var result = run();
+        var totals = context.getRoot().getStore(ExtensionContext.Namespace.create(SppCacheAudit.class))
+                .getOrComputeIfAbsent(Totals.class, key -> new Totals(), Totals.class);
+        totals.entries.addAndGet(result.entries());
+        totals.problems.addAndGet(result.problems().size());
+        failIfAny(result, context.getDisplayName());
+    }
+
+    /** A stale entry fails the test: the message names the table and the primary key of every entry that differs. */
+    public static void failIfAny(Result result, String where) {
+        if (!result.problems().isEmpty()) throw new AssertionError("read cache audit after " + where + ": " + result.problems());
     }
 
     private static void compare(String where, Object cached, Object expected, int depth) throws Exception {

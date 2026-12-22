@@ -329,9 +329,6 @@ public class GeneratedReadCacheKeyTest {
         assertTrue("readCache: the cache-vs-database audit is a test-scope helper",
                 on.keySet().stream().anyMatch(name -> name.startsWith("src/test/") && name.endsWith("SppCacheAudit.java"))
                 && on.keySet().stream().noneMatch(name -> name.startsWith("src/main/") && name.endsWith("SppCacheAudit.java")));
-        assertTrue("every generated test class runs the audit", on.entrySet().stream()
-                .filter(e -> e.getKey().startsWith("src/test/") && e.getValue().contains("@SpringBootTest"))
-                .allMatch(e -> e.getValue().contains("SppCacheAudit.class")));
         assertTrue(on.keySet().stream().anyMatch(name -> name.endsWith("SppReadCache.java")));
         assertTrue(on.get("pom.xml").contains("<artifactId>caffeine</artifactId>"));
         var counter = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterReadCacheInterception.java")).findFirst().orElseThrow().getValue();
@@ -339,5 +336,31 @@ public class GeneratedReadCacheKeyTest {
         assertTrue("queries of the table by other keys are served too", counter.contains("SppReadCache.readList("));
         var event = on.entrySet().stream().filter(e -> e.getKey().endsWith("EventMapper.java")).findFirst().orElseThrow().getValue();
         assertFalse(event.contains("SppReadCache"));
+    }
+
+    /** Gate G1 (A-607): a fixture with a caffeine table and a .spptest that reads it, built with --tests so generated test classes exist. */
+    @Test public void generatedTestClassesRunTheCacheAuditAndTheAuditCatchesAStaleEntry() throws Exception {
+        var source = Path.of("src/test/resources/cache-audit").toAbsolutePath();
+        var output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--tests", source.toString(), "--environment", "testing", "--out", output.toString()});
+        var generated = new ArrayList<String>();
+        try (var walk = Files.walk(output.resolve("src/test/java"))) {
+            for (Path file : walk.filter(f -> f.getFileName().toString().endsWith("Test.java")).toList())
+                if (Files.readString(file).contains("@SpringBootTest")) generated.add(Files.readString(file));
+        }
+        assertFalse("the fixture generates test classes (a vacuous allMatch proves nothing)", generated.isEmpty());
+        assertTrue("every generated test class runs the audit", generated.stream().allMatch(text -> text.contains("SppCacheAudit.class")));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            var test = output.resolve("src/test/java/com/servpp/generated/tally/CacheAuditProofSpringTest.java");
+            Files.copy(Path.of("src/test/resources/spring-mybatis/CacheAuditProofSpringTest.java"), test);
+            SpringTargetTest.verify(output);
+            String log = Files.readString(output.resolve("verify.log"));
+            var line = java.util.regex.Pattern.compile("CACHE-AUDIT entries=(\\d+) problems=(\\d+)").matcher(log);
+            assertTrue("the gate report records the audit line", line.find());
+            assertTrue("the audit saw cache entries (not idle)", Long.parseLong(line.group(1)) > 0);
+            assertEquals("no stale entry in the generated tests", "0", line.group(2));
+            assertTrue("the generated spptest class ran", log.contains("CacheAuditProofSpringTest") && log.contains("TallyAKeyedSettlement"));
+        }
     }
 }
