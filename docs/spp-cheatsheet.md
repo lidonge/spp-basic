@@ -210,7 +210,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 
 - Repeating `given Entity key { ... }` in one native test replaces the earlier quantum value for that key, including an explicit zero, on the local journal. Against a quantum service (central) a repeat with the same value does nothing and a different value is `QUANTUM_FIXTURE_REPLACEMENT_UNSUPPORTED: <attribute>/<key>`.
 - `number(Role.field, "P")` goes on the service that appends the member (`x.coll += m`), not on the implicit update `updateX`, which appends none (`APP_MEMBER_NUMBER`).
-- A stored collection member (default `SPP_<ROLE>` table) is identified by its key alone: two different members with the same key under different owners is `MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS`; the same member attached to several owners, or moved with `to.c += m; from.c -= m;`, is fine.
+- A stored collection member (default `SPP_<ROLE>` table) is identified by its key alone: two different members with the same key under different owners is `MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS`.
 
 - `domain d; application app;` then `test "name" scenario s { request { x = { f = 1 } } expect accepted; }`. A plain domain test requests scenarios of its own domain only.
 - **Journey across domains**: when the application deploys several domains, one test may `request other.scenario { .. }` for any domain of that deployment; cross-domain
