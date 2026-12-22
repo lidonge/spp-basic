@@ -1,0 +1,8 @@
+domain a;
+application twoApp;
+test "an enum converts by code when constant names differ" scenario showPocket {
+    given Pocket "P" { account = "P"; kind = "F" }
+    request b.showPayer { ask = { account = "P" } }
+    expect accepted;
+    expect reply.payer.kind == "F";
+}

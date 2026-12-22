@@ -1,0 +1,6 @@
+domain b;
+Entity Tag { String name; }
+Role Payer { String account; Tag tag; Tag[] tags; }
+Contract Ask { String account; }
+take Ask as Payer { String account = account; }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }

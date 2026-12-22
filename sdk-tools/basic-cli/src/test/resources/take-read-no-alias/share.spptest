@@ -1,0 +1,28 @@
+domain share;
+application shareApp;
+
+test "a later find does not leak into a taken copy" scenario twice {
+    given Box "b1" { code = "b1"; tags = [{ name = "n1" }]; marks = ["m1"] }
+    given Box "b2" { code = "b2"; tags = [{ name = "n2" }]; marks = ["m2"] }
+    request { key = { code = "b1" }; key2 = { code = "b2" } }
+    expect accepted;
+    expect reply.src.tags[0].name == "n2";
+    expect reply.dup.tags[0].name == "n1";
+    expect reply.src.marks[0] == "m2";
+    expect reply.dup.marks[0] == "m1";
+}
+
+test "a taken copy of a stored participant is written as its own row" scenario store {
+    given Box "b1" { code = "b1"; tags = [{ name = "n1" }]; marks = ["m1"] }
+    request { key = { code = "b1" } }
+    expect accepted;
+    expect reply.crate.tags[0].name == "packed";
+    expect reply.src.tags[0].name == "n1";
+    request look { lookup = { code = "b1" } }
+    expect accepted;
+    expect reply.crate.tags[0].name == "packed";
+    expect reply.crate.marks[0] == "m1";
+    request again { key = { code = "b1" } }
+    expect accepted;
+    expect reply.src.tags[0].name == "n1";
+}

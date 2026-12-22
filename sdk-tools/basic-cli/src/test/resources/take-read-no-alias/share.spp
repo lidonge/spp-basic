@@ -1,0 +1,22 @@
+domain share;
+Entity Tag { String name; }
+Entity Box { String code; Tag[] tags; String[] marks; }
+Entity Crate { String code; Tag[] tags; String[] marks; }
+Role Src short src { String code; Tag[] tags; String[] marks; }
+Role Dup short dup { String code; Tag[] tags; String[] marks; }
+Contract Plan { String code; }
+Contract Key { String code; }
+Contract Key2 { String code; }
+Contract Lookup { String code; }
+take Key as Src { mapsame; }
+take Key2 as Src { mapsame; }
+take Src as Dup { mapsame; }
+take Src as Crate { mapsame; }
+take Lookup as Crate { mapsame; }
+Scenario plant(Box, Plan) { transaction { insertBox; } }
+atomic calculate mirror(Src, Dup) { dup = src; }
+atomic calculate pack(Src, Crate) { crate = src; for (Tag t : crate.tags) { t.name = "packed"; } }
+readonly Scenario twice(Key, Key2, Src, Dup) { findSrc by key; mirror; findSrc by key2; }
+Scenario store(Key, Src, Crate) { findSrc by key; pack; transaction { insertCrate; } }
+readonly Scenario look(Lookup, Crate) { findCrate by lookup; }
+readonly Scenario again(Key, Src) { findSrc by key; }

@@ -4655,7 +4655,9 @@ final class SpringDomainEmitter {
      * that is not an immutable value (a model, an array, a list) is deep copied, never shared: on the read side the
      * source may be the shared cached row (A-591), on the write-back side the target is a patch of the locked image.
      * Read side: {@code hydrateCopy(role value, row value)}, as in emitFind; write-back: {@code hydrateCopy(null, value)}.
-     * Converted facts (enum from String) and cross-domain facts (two classes of one name) keep the bean projection.
+     * On the read side a cross-domain model, list or enum fact (two classes of one name) is converted by the provider
+     * JSON binding into the role's class ({@link #sameNamedModel}), so the role accepts and rejects what native does (A-618).
+     * Converted facts (enum from String, numeric adapters) keep the bean projection; write-back never crosses domains (A-377b).
      */
     private void emitPlayerFacts(StringBuilder java, int depth, String source, SppClass from, String target, SppClass to,
                                  Map<String, String> mapping, boolean sameDomain, boolean writeBack) throws CompilationException {
@@ -4671,6 +4673,13 @@ final class SpringDomainEmitter {
                 if (origin.getArrayDimension() != 0 || !(origin.getType() instanceof SppEnum))
                     value = "SppParticipants.hydrateCopy(" + (writeBack ? "null" : getter(target, fact.getName())) + ", " + value + ")";
                 line(java, depth, target + ".set" + upper(fact.getName()) + "(" + value + ");");
+            } else if (!writeBack && origin != null && fact != null && sameNamedModel(origin, fact, sameDomain)) {
+                // A-618: as native LocalDomainServices.copyFacts and emitProviderCopy, through the provider JSON binding.
+                if (fact.getArrayDimension() == 0 && fact.getType() instanceof SppEnum)
+                    line(java, depth, target + ".set" + upper(fact.getName()) + "($providerJson.convertValue("
+                            + getter(source, origin.getName()) + ", " + pkg + "." + identifier(fact.getType().getName()) + ".class));");
+                else line(java, depth, "SppParticipants.copyBoundFact($providerJson, " + source + ", " + target + ", "
+                        + quote(fact.getName()) + ", " + quote(origin.getName()) + ");");
             } else conversions.put(entry.getKey(), entry.getValue());
         }
         if (!conversions.isEmpty())
@@ -4684,6 +4693,20 @@ final class SpringDomainEmitter {
         if (origin.getType().getType() == null && fact.getType().getType() == null)
             return origin.getType().getName().equals(fact.getType().getName());
         return sameDomain && origin.getType() == fact.getType();
+    }
+
+    /**
+     * A cross-domain model or enum fact read into the role's own type of the same name, with the same array dimension:
+     * two Java classes, so it is converted by the provider JSON binding (decided here, at compile time).
+     */
+    private static boolean sameNamedModel(SppField origin, SppField fact, boolean sameDomain) {
+        if (sameDomain || origin.getArrayDimension() != fact.getArrayDimension()
+                || origin.getNumericAdapter() != null || fact.getNumericAdapter() != null) return false;
+        if (origin.getType() instanceof SppEnum && fact.getType() instanceof SppEnum
+                || origin.getType() instanceof SppClass from && from.getType() != null
+                && fact.getType() instanceof SppClass to && to.getType() != null)
+            return origin.getType().getName().equals(fact.getType().getName());
+        return false;
     }
 
     static String fieldMap(Map<String, String> mapping) {

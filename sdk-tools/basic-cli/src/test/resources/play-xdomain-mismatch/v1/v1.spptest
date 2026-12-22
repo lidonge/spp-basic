@@ -1,0 +1,11 @@
+domain a;
+application twoApp;
+// The provider's type has a fact the consumer's type of the same name lacks: native rejects the read.
+test "a provider fact the consumer type lacks rejects the read" scenario showPocket {
+    given Pocket "P" { account = "P"; tag = { name = "n"; color = "red" }; tags = [{ name = "t0"; color = "blue" }] }
+    request showPocket { open = { account = "P" } }
+    expect accepted;
+    expect reply.pocket.tag.color == "red";
+    request b.showPayer { ask = { account = "P" } }
+    expect rejected;
+}

@@ -52,7 +52,8 @@ public class NgrCompletenessGapsTest {
         assertTrue(find, find.contains("$sppBindItem($m,"));
         assertEquals("ok", build("projected-members", "spring-mybatis"));
         String code = springSources("projected-members");
-        assertTrue(code.contains(".setLabels(sppTakeSource.getLabels())"));
+        // A take copies a list fact by value, as native ParticipantCopies.copyFacts does (pftake).
+        assertTrue(code.replaceAll("\\s+", "").contains(".setLabels(SppParticipants.hydrateCopy(null,sppTakeSource.getLabels()))"));
         assertTrue(code.contains(".setRank(sppTakeSource.getRank())"));
         assertTrue(code.contains("participant.setFree(row.getFree())"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects"))

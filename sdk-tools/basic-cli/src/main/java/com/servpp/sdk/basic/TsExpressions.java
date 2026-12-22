@@ -553,7 +553,12 @@ final class TsExpressions {
                     || to.getArrayDimension() != from.getArrayDimension()
                     || !to.getType().getName().equals(from.getType().getName()))
                 throw unsupported("converted take projection fact " + entry.getKey());
-            properties.add(quote(entry.getKey()) + ": $source." + from.getName());
+            String fact = "$source." + from.getName();
+            // A take copies an array, list or model fact by value, as native ParticipantCopies.copyFacts does.
+            // A shared player binding (take == null) is left as it is.
+            if (take != null && (to.getArrayDimension() != 0 || to.getType() instanceof SppClass model && model.getType() != null))
+                fact = "copyFacts(" + fact + ")";
+            properties.add(quote(entry.getKey()) + ": " + fact);
         }
         String initializer = partial ? "{ " + String.join(", ", properties) + " } as Partial<model." + target.getName() + ">"
                 : "Object.assign(model.read" + target.getName() + "({}), { " + String.join(", ", properties) + " })";

@@ -1,0 +1,6 @@
+domain b;
+Enum Kind { SIMPLE: "P", BREAKABLE: "F" }
+Role Payer { String account; Kind kind; }
+Contract Ask { String account; }
+take Ask as Payer { String account = account; }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }

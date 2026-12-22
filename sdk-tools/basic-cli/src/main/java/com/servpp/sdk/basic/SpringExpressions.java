@@ -141,8 +141,12 @@ final class SpringExpressions {
             var to = entry.getKey();
             var from = entry.getValue();
             if (SpringDomainEmitter.javaType(to).equals(SpringDomainEmitter.javaType(from))) {
-                body.append("$sppTakeTarget.set").append(upper(to.getName())).append("($sppTakeSource.get")
-                        .append(upper(from.getName())).append("()); ");
+                String value = "$sppTakeSource.get" + upper(from.getName()) + "()";
+                // As native SppRoleMapper.getValueMappings (ParticipantCopies.copyFacts): an array, a list or a
+                // model fact is copied by value, so the taken copy and its source never share it.
+                if (to.getArrayDimension() != 0 || to.getType() instanceof SppClass model && model.getType() != null)
+                    value = "SppParticipants.hydrateCopy(null, " + value + ")";
+                body.append("$sppTakeTarget.set").append(upper(to.getName())).append("(").append(value).append("); ");
             } else conversions.put(to.getName(), from.getName());
         }
         String call = "SppParticipants.projectValue(" + source + ", " + target;

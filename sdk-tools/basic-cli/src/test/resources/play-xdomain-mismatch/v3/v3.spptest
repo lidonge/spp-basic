@@ -1,0 +1,13 @@
+domain a;
+application twoApp;
+test "a number fact reads into a text fact of the same name" scenario showPocket {
+    given Pocket "P" { account = "P"; tag = { name = "n"; size = 7 }; tags = [{ name = "t0"; size = 8 }] }
+    request showPocket { open = { account = "P" } }
+    expect accepted;
+    expect reply.pocket.tag.name == "n";
+    request b.showPayer { ask = { account = "P" } }
+    expect accepted;
+    expect reply.payer.tag.name == "n";
+    expect reply.payer.tags[0].name == "t0";
+    expect reply.payer.tag.size == "7";
+}

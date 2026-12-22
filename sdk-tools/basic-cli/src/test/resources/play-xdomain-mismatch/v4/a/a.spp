@@ -1,0 +1,7 @@
+domain a;
+Enum Kind { PLAIN: "P", FRAGILE: "F" }
+Entity Pocket { String account; Kind kind; }
+Contract Open { String account; }
+take Open as Pocket { String account = account; }
+Scenario openPocket(Open, Pocket) { transaction { insertPocket; } }
+readonly Scenario showPocket(Open, Pocket) { findPocket by open; }
