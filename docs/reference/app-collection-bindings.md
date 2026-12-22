@@ -37,6 +37,14 @@ index continues to serve keyed reads. For example, equal expiry times retain ins
 bind Schedule.queue implementation "spp.lib.LinkedOrderedQueue" { };
 ```
 
+An edition can keep bound stored collections resident (`TargetEmitExtension#residentBoundCollections`, A-614;
+Community and the plain Spring target return `false`, so their output is unchanged). A resident array keeps each
+owner's members in an instance of the bound class inside the application process. The edition's own durable
+log records each change, and the members are rebuilt from that log at start. No member row or link row is written.
+Residency follows the binding alone: an unbound array stays in its tables. The member key is the identity, and a
+duplicate key fails like the database insert does. Removing an absent member is silent, as it is with rows. Reads
+return deep copies, so a scenario never changes a shared member.
+
 ## System library (`spp.lib`, module calc-engine)
 
 | Class | Use | Parameters |

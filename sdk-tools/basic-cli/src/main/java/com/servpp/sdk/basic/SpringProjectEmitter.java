@@ -114,6 +114,54 @@ final class SpringProjectEmitter {
         return externalQuantumStore(domain) ? claimed.quantumReadEntry() : null;
     }
 
+    /** Bound collections of this domain are resident (TargetEmitExtension#residentBoundCollections). */
+    boolean residentBoundCollections(com.servpp.lang.models.SppDomain domain) {
+        return externalQuantumStore(domain) && claimed.residentBoundCollections();
+    }
+
+    /** One resident book of SppBooks: its field, member type, construction and the beans the construction uses. */
+    private record ResidentBook(String field, String links, String type, String construction, Map<String, String> beans) { }
+
+    private final Map<String, ResidentBook> residentBooks = new TreeMap<>();
+
+    /** Registers a resident book (once per bound collection); returns its SppBooks field. */
+    String residentBook(String field, String links, String type, String construction, Map<String, String> beans) {
+        residentBooks.putIfAbsent(links, new ResidentBook(field, links, type, construction, beans));
+        try {
+            domainUtility("SppParticipants", false);
+            domainUtility("SppMembers", false);
+        } catch (IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
+        return residentBooks.get(links).field();
+    }
+
+    /** SppBooks: the typed holder of the resident books, built once from the replayed member images. */
+    private void emitResidentBooks() throws IOException {
+        if (residentBooks.isEmpty()) return;
+        var beans = new TreeMap<String, String>();
+        residentBooks.values().forEach(book -> beans.putAll(book.beans()));
+        var java = new StringBuilder();
+        java.append("/**\n * Generated: the resident member collections of this application (A-614), one typed book per collection\n")
+                .append(" * bound in APP. Built once at startup from the member images of the intent log, before any scenario runs.\n */\n");
+        java.append("@org.springframework.stereotype.Component\npublic final class SppBooks {\n");
+        for (var book : residentBooks.values())
+            java.append("    public final SppMembers.Book<").append(book.type()).append("> ").append(book.field()).append(";\n");
+        java.append("\n    public SppBooks(SppMembers.Books books");
+        beans.forEach((name, type) -> java.append(", ").append(type).append(' ').append(name));
+        java.append(") {\n");
+        for (var book : residentBooks.values())
+            java.append("        ").append(book.field()).append(" = ").append(book.construction()).append(";\n");
+        java.append("        for (var member : books.replayed()) {\n            switch (member.array()) {\n");
+        for (var book : residentBooks.values())
+            java.append("                case \"").append(book.links()).append("\" -> ")
+                    .append(book.field()).append(".restore(member);\n");
+        java.append("                default -> throw new IllegalStateException(\"SPP_BOOK_UNKNOWN: the intent log holds members of \"\n")
+                .append("                        + member.array() + \", which is not a resident collection of this application\");\n");
+        java.append("            }\n        }\n    }\n}\n");
+        javaFile(basePackage, "SppBooks", java.toString());
+    }
+
     boolean independentGroups(com.servpp.lang.models.SppDomain domain) {
         return externalQuantumStore(domain) && claimed.supportsIndependentGroups();
     }
@@ -285,6 +333,7 @@ final class SpringProjectEmitter {
             helper(basePackage, "RequestCoordinator");
         }
         if (!schema.isEmpty()) resource("schema.sql", schema.toString());
+        emitResidentBooks();
         emitBusinessErrors();
         if (webCallContext) helper(basePackage, "WebCallContext");
         if (scenarioResponses) helper(basePackage, "ScenarioResponse");

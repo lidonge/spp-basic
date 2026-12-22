@@ -45,6 +45,15 @@ public interface TargetEmitExtension {
     /** The settlement helper accepts an independent group and provisions member positions at insertion. */
     default boolean supportsIndependentGroups() { return false; }
 
+    /**
+     * Collections bound in APP ({@code bind Owner.field implementation "..."}) are resident in the application
+     * process: the extension's {@code SppMembers} provides {@code SppMembers.Book} and the {@code SppMembers.Books}
+     * component, and the Spring emitter generates the typed holder {@code SppBooks} (one book per bound collection,
+     * its key, order, copy, quantum fields and positions as generated code) instead of member and links SQL for those
+     * collections. {@code false} (the default) keeps the Community storage, a binding only shaping reads.
+     */
+    default boolean residentBoundCollections() { return false; }
+
     /** Entry point accepting the explicit APP group name and a generated Runnable settlement. */
     default String hostedSettlementEntry() { return null; }
 
