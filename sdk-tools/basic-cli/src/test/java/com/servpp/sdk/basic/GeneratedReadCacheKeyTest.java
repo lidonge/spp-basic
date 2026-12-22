@@ -323,7 +323,15 @@ public class GeneratedReadCacheKeyTest {
         assertTrue(off.keySet().stream().noneMatch(name -> name.endsWith("SppReadCache.java")));
         assertFalse(off.get("pom.xml").contains("caffeine"));
         assertTrue(off.values().stream().noneMatch(text -> text.contains("SppReadCache")));
+        assertTrue("no readCache table: no audit", off.keySet().stream().noneMatch(name -> name.endsWith("SppCacheAudit.java"))
+                && off.values().stream().noneMatch(text -> text.contains("SppCacheAudit")));
         var on = springProject(true);
+        assertTrue("readCache: the cache-vs-database audit is a test-scope helper",
+                on.keySet().stream().anyMatch(name -> name.startsWith("src/test/") && name.endsWith("SppCacheAudit.java"))
+                && on.keySet().stream().noneMatch(name -> name.startsWith("src/main/") && name.endsWith("SppCacheAudit.java")));
+        assertTrue("every generated test class runs the audit", on.entrySet().stream()
+                .filter(e -> e.getKey().startsWith("src/test/") && e.getValue().contains("@SpringBootTest"))
+                .allMatch(e -> e.getValue().contains("SppCacheAudit.class")));
         assertTrue(on.keySet().stream().anyMatch(name -> name.endsWith("SppReadCache.java")));
         assertTrue(on.get("pom.xml").contains("<artifactId>caffeine</artifactId>"));
         var counter = on.entrySet().stream().filter(e -> e.getKey().endsWith("CounterReadCacheInterception.java")).findFirst().orElseThrow().getValue();
