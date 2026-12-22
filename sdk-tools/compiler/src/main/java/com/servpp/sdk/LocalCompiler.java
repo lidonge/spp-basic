@@ -30,8 +30,10 @@ public final class LocalCompiler {
         catch(java.net.URISyntaxException invalid){throw new IOException("Cannot locate the compiler worker.",invalid);}
         var command = new ArrayList<>(List.of(javaExecutable));
         command.addAll(jvmOptions);
-        for (String key : List.of("spp.lint.maxParticipants", "spp.lint.maxCalculateStatements", "spp.lint.maxNesting",
-                "spp.rule.CALC_BEFORE_QUANTUM", "spp.rule.QUANTUM_AMOUNT_READS_POSITION")) {
+        // Lint limits and every rule level (-Dspp.rule.<RULE>=warning|error) must reach the worker that compiles.
+        var forwarded = new java.util.TreeSet<String>(List.of("spp.lint.maxParticipants", "spp.lint.maxCalculateStatements", "spp.lint.maxNesting"));
+        for (String key : System.getProperties().stringPropertyNames()) if (key.startsWith("spp.rule.")) forwarded.add(key);
+        for (String key : forwarded) {
             String value = System.getProperty(key);
             if (value != null) command.add("-D" + key + "=" + value);
         }
