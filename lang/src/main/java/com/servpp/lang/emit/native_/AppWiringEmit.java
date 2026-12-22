@@ -358,7 +358,10 @@ public final class AppWiringEmit {
         out.append("        server.start();\n        try { startup(); server.markReady(); } catch (Exception | Error failure) { server.close(); throw failure; }\n");
         out.append("        return server;\n    }\n\n");
         var proceeding = order.stream().filter(node -> com.servpp.lang.models.app.TechnicalServices.canProceed(node.service)).toList();
-        boolean wiredMain = !txFields.isEmpty() || (remoteQuantum || !proceeding.isEmpty()) && transactionSource != null;
+        // The process entry wires the local runtime (the documented host wiring) whenever a service takes runtime
+        // resources (APP repository/persist rules, RepoEmit.wiringInterface), not only for coordinators and technical proceed.
+        boolean takesResources = order.stream().anyMatch(Node::wired);
+        boolean wiredMain = !txFields.isEmpty() || (remoteQuantum || !proceeding.isEmpty() || takesResources) && transactionSource != null;
         if (!remoteQuantum && txFields.isEmpty() && proceeding.isEmpty()) out.append("    @Override public void close() { }\n\n");
         else {
             out.append("    @Override public void close() {\n");
@@ -368,11 +371,11 @@ public final class AppWiringEmit {
                 out.append("        if (").append(field.name()).append(" != null) ").append(field.name()).append(".close();\n");
             if (remoteQuantum) out.append("        if (quantumStore != null) quantumStore.close();\n");
             out.append("    }\n\n");
-            if (wiredMain) out.append("    public static com.servpp.service.test.GeneratedApp createRuntime() {\n")
-                    .append("        return com.servpp.service.test.GeneratedApp.boot(\n")
-                    .append("                new DataSources().").append(transactionSource)
-                    .append(", new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());\n    }\n\n");
         }
+        if (wiredMain) out.append("    public static com.servpp.service.test.GeneratedApp createRuntime() {\n")
+                .append("        return com.servpp.service.test.GeneratedApp.boot(\n")
+                .append("                new DataSources().").append(transactionSource)
+                .append(", new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());\n    }\n\n");
         out.append("    private static String prop(String key, String fallback) { return com.servpp.service.runtime.PhyValue.prop(key, fallback); }\n\n");
         out.append("    public static void main(String[] args) throws Exception {\n");
         out.append("        // Send split HTTP response writes without waiting for a TCP acknowledgement.\n");

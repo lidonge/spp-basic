@@ -325,6 +325,13 @@ proxy or a browser UI. A host must install the generated deployment and runtime,
 supply its selected database/resource adapters, and expose the APP-declared
 entry points. Dependencies on Spring APIs alone do not start a server.
 
+The generated `<App>Application.main` is a ready process entry for the native target. When any service of the
+application takes runtime resources (APP `repository`/`persist` rules), or the application declares a transaction
+coordinator or a technical service that proceeds, `main` performs this same host wiring itself: it boots the local
+runtime on the PHY datasource of the application's transaction resource (`createRuntime()`), constructs the
+application on it (`local(...)`), installs it and serves the typed routes. No hand-written host class is needed for
+such an application. An application that takes no runtime resources is served unwired.
+
 For a concrete local Java host/test, follow the complete
 [custom-services example](../samples/custom-services/README.md). Its
 [`BasicPersistenceTest`](../samples/custom-services/src/test/java/example/technical/BasicPersistenceTest.java)
