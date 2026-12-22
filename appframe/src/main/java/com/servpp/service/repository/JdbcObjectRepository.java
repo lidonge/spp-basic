@@ -61,6 +61,15 @@ public class JdbcObjectRepository implements ObjectRepository {
         storedFacts.useQuantum(quantumFacts.attributes());
     }
 
+    /**
+     * The committed value of a quantum fact of one stored object, read from the ledger this repository hydrates from
+     * (the local journal, or a quantum service), for test expectations; empty when {@code property} is not a quantum
+     * fact of {@code type} or the position was never opened.
+     */
+    public java.util.Optional<java.math.BigDecimal> currentQuantumFact(String type, String objectId, String property) {
+        return quantumFacts == null ? java.util.Optional.empty() : quantumFacts.current(type, objectId, property);
+    }
+
     /** Replay durable technical opening tasks after restart or a transient ledger outage. */
     public void recoverQuantumOpenings() { if (quantumFacts != null) quantumFacts.recoverOpenings(); }
 

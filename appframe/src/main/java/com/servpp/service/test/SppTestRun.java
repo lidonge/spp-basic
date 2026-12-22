@@ -694,14 +694,13 @@ public final class SppTestRun implements AutoCloseable {
                 "stored keys: " + snapshots.stream().map(s -> s.objectId()).toList());
         if (matches > 1 && key == null) throw fail("expect " + entity + "." + firstPath, "one stored " + entity + "; name its key",
                 matches + " stored");
-        // quantum attributes live in the ledger, not in the snapshot
+        // quantum attributes live in the ledger (local journal or quantum service), not in the snapshot
         String top = firstPath.split("\\.")[0];
-        for (QuantumAttributeValue value : app.journal().findCurrentValues()) {
-            if (value.attributeId().equalsIgnoreCase(canonicalType(entity) + "." + top) && objectId.equals(value.objectId())) {
-                ObjectNode copy = ((ObjectNode) chosen).deepCopy();
-                copy.put(top, value.currentValue());
-                return copy;
-            }
+        var committed = ((JdbcObjectRepository) app.repository()).currentQuantumFact(canonicalType(entity), objectId, top);
+        if (committed.isPresent()) {
+            ObjectNode copy = ((ObjectNode) chosen).deepCopy();
+            copy.put(top, committed.get());
+            return copy;
         }
         return chosen;
     }
