@@ -1,0 +1,11 @@
+domain shelf;
+Entity Owner { String code; String name; }
+Entity Doc { String code; String title; Owner owner; }
+Role Page { String code; Owner owner; }
+Contract Plan { String code; }
+Contract Key { String code; }
+take Key as Page { mapsame; }
+Scenario plant(Doc, Plan) { transaction { insertDoc; } }
+atomic calculate shout(Page) { page.owner.name = "CHANGED"; }
+Scenario touch(Key, Page) { findPage by key; shout; }
+readonly Scenario peek(Key, Page) { findPage by key; }
