@@ -135,53 +135,112 @@ public record MemberStorage(SppField array, SppClass element, String key, String
                 .anyMatch(field -> field.memberStorage() != null && field.getType().getName().equals(type.getName()));
     }
 
+    /** How a participant collection is stored: owner table, owner and member keys, the member's own table if declared. */
+    private record Layout(AppTable owner, String ownerKey, String key, AppTable table, SppClass element) { }
+
+    /**
+     * Resolves the stored layout of one participant collection. {@code peers} are the collections that may supply the
+     * member key by {@code ordered by ... unique}. Reports to {@code errors} when it is non-null; has no side effects.
+     */
+    private static Layout resolve(SppDomain domain, SppField array, Collection<SppField> peers, List<String> errors) {
+        var rules = domain.getRuleBlock();
+        var owner = domain.resolveAppTable(array.getParent().getName());
+        if (!(array.getType() instanceof SppClass element)) return null;
+        String ownerKey = null;
+        if (owner == null) {
+            var plays = rules.getRolePlays().stream().filter(p -> p.role().equals(array.getParent().getName())).toList();
+            if (plays.size() != 1) return null;
+            var play = plays.getFirst();
+            var provider = domain.getProject().getDomain(play.providerDomain());
+            if (provider == null || (owner = provider.resolveAppTable(play.providerType())) == null) return null;
+            if (owner.getPrimaryKeys().size() == 1) {
+                String key = owner.getPrimaryKeys().getFirst().getObjectPath();
+                var mapped = play.fields().entrySet().stream().filter(e -> key.equals(e.getValue())).toList();
+                if (mapped.size() != 1 || play.codeTables().containsKey(mapped.getFirst().getKey())) {
+                    if (errors != null) errors.add("Stored collection requires one directly mapped owner key: " + play.role());
+                    return null;
+                }
+                ownerKey = mapped.getFirst().getKey();
+            }
+        }
+        var table = domain.resolveAppTable(element.getName());
+        var keys = rules.getPrimaryKeys().getKeys().stream().filter(k -> k.getOwnerTypeName().equals(element.getName()))
+                .map(SppFieldReference::getObjectPath).toList();
+        String key = keys.size() == 1 ? keys.getFirst() : peers.stream()
+                .filter(f -> f.getType() == element && f.isArrayUnique() && f.getArrayOrderKey() != null)
+                .map(SppField::getArrayOrderKey).findFirst().orElse(null);
+        if (table != null && table.getPrimaryKeys().size() == 1) key = table.getPrimaryKeys().getFirst().getObjectPath();
+        if (key == null && element.getSppFieldList().stream().noneMatch(SppField::isQuantum)) return null;
+        if (owner.getPrimaryKeys().size() != 1 || key == null || element.getField(key) == null
+                || table != null && table.getPrimaryKeys().size() != 1) {
+            if (errors != null) errors.add("Stored collection " + array.getParent().getName() + "." + array.getName()
+                    + " needs a single owner and member key (primary or ordered by ... unique).");
+            return null;
+        }
+        if (ownerKey == null) ownerKey = owner.getPrimaryKeys().getFirst().getObjectPath();
+        return new Layout(owner, ownerKey, key, table, element);
+    }
+
+    private static List<SppField> participantCollections(SppDomain domain) {
+        return domain.getMapsOfClass().values().stream().filter(u -> u instanceof SppClass && !(u instanceof SppService))
+                .flatMap(u -> ((SppClass) u).getSppFieldList().stream()).filter(SppField::isParticipantCollection).toList();
+    }
+
+    /**
+     * True when this participant collection is a stored member collection of its owner type, whether or not any
+     * service appends to it (so a write through a variable that no generated wiring reaches cannot slip through).
+     */
+    public static boolean storable(SppDomain domain, SppField array) {
+        if (array == null || array.getParent() == null || !array.isParticipantCollection()
+                || array.getParent().getType() == com.servpp.lang.general.IConstance.CompilationUnitType.contract) return false;
+        return array.memberStorage() != null || resolve(domain, array, participantCollections(domain), null) != null;
+    }
+
+    /**
+     * True when this Role collection takes its members from a stored collection of the player (takeall, mapsame or an
+     * explicit mapping, through any chain of takes) without storage of its own: a collection inherited by takeall is
+     * always the player's (A-620); one the Role declares itself is borrowed only when the Role cannot resolve a layout for
+     * it (no APP table, no default projection table, no APP play).
+     */
+    public static boolean borrowsStoredCollection(SppDomain domain, SppField field) {
+        return borrows(domain, field, new HashSet<>());
+    }
+
+    private static boolean borrows(SppDomain domain, SppField field, Set<SppField> seen) {
+        if (field == null || field.getParent() == null || !field.isParticipantCollection() || !seen.add(field)) return false;
+        if (!field.isInheritedThroughTakeAll() && storable(domain, field)) return false;
+        return domain.getMapsOfClass().values().stream().filter(SppRoleMapper.class::isInstance).map(SppRoleMapper.class::cast)
+                .filter(mapper -> mapper.getRole() == field.getParent() && !mapper.isAppPlay())
+                .flatMap(mapper -> origins(mapper, field).stream()).anyMatch(source -> source != field
+                        && (storable(domain, source) || borrows(domain, source, seen)));
+    }
+
+    /** The same-named source collections of every player of a take (a take may have several players). */
+    private static List<SppField> origins(SppRoleMapper mapper, SppField target) {
+        String name = mapper.getField(target.getName()) instanceof SppRoleField renamed ? renamed.getEntityName()
+                : mapper.isMapSame() || mapper.isTakeAll() ? target.getName() : null;
+        if (name == null) return List.of();
+        return mapper.getEntities().stream().map(player -> player.getField(name)).filter(SppField.class::isInstance)
+                .map(SppField.class::cast).filter(origin -> origin.getType().getName().equals(target.getType().getName())
+                        && origin.getArrayDimension() == target.getArrayDimension()).toList();
+    }
+
     static void prepare(SppDomain domain, List<String> errors) {
         var rules = domain.getRuleBlock();
         var fields = mutatedFields(domain);
         for (var array : fields) {
-            var owner = domain.resolveAppTable(array.getParent().getName());
-            if (!(array.getType() instanceof SppClass element)) continue;
-            String ownerKey = null;
-            if (owner == null) {
-                var plays = rules.getRolePlays().stream().filter(p -> p.role().equals(array.getParent().getName())).toList();
-                if (plays.size() != 1) continue;
-                var play = plays.getFirst();
-                var provider = domain.getProject().getDomain(play.providerDomain());
-                if (provider == null || (owner = provider.resolveAppTable(play.providerType())) == null) continue;
-                if (owner.getPrimaryKeys().size() == 1) {
-                    String key = owner.getPrimaryKeys().getFirst().getObjectPath();
-                    var mapped = play.fields().entrySet().stream().filter(e -> key.equals(e.getValue())).toList();
-                    if (mapped.size() != 1 || play.codeTables().containsKey(mapped.getFirst().getKey())) {
-                        errors.add("Stored collection requires one directly mapped owner key: " + play.role());
-                        continue;
-                    }
-                    ownerKey = mapped.getFirst().getKey();
-                }
-            }
-            var table = domain.resolveAppTable(element.getName());
-            var keys = rules.getPrimaryKeys().getKeys().stream().filter(k -> k.getOwnerTypeName().equals(element.getName()))
-                    .map(SppFieldReference::getObjectPath).toList();
-            String key = keys.size() == 1 ? keys.getFirst() : fields.stream()
-                    .filter(f -> f.getType() == element && f.isArrayUnique() && f.getArrayOrderKey() != null)
-                    .map(SppField::getArrayOrderKey).findFirst().orElse(null);
-            if (table != null && table.getPrimaryKeys().size() == 1) key = table.getPrimaryKeys().getFirst().getObjectPath();
-            if (key == null && element.getSppFieldList().stream().noneMatch(SppField::isQuantum)) continue;
-            if (owner.getPrimaryKeys().size() != 1 || key == null || element.getField(key) == null
-                    || table != null && table.getPrimaryKeys().size() != 1) {
-                errors.add("Stored collection " + array.getParent().getName() + "." + array.getName()
-                        + " needs a single owner and member key (primary or ordered by ... unique).");
-                continue;
-            }
-            if (table == null) {
-                addTable(domain, element, key, "SPP_" + element.getName().toUpperCase(Locale.ROOT),
+            var layout = resolve(domain, array, fields, errors);
+            if (layout == null) continue;
+            var element = layout.element();
+            if (layout.table() == null) {
+                addTable(domain, element, layout.key(), "SPP_" + element.getName().toUpperCase(Locale.ROOT),
                         AppTables.Category.roles, errors);
                 // Take-all copies become facts of the new member; the source need not survive.
                 for (var field : element.getSppFieldList())
                     if (field.isInheritedThroughTakeAll() && !field.isQuantum()) field.setSnapshotStorageFact(true);
             }
-            String links = ("SPP_" + owner.getName() + "_" + array.getName()).toUpperCase(Locale.ROOT);
-            if (ownerKey == null) ownerKey = owner.getPrimaryKeys().getFirst().getObjectPath();
-            array.setMemberStorage(new MemberStorage(array, element, key, ownerKey, links));
+            String links = ("SPP_" + layout.owner().getName() + "_" + array.getName()).toUpperCase(Locale.ROOT);
+            array.setMemberStorage(new MemberStorage(array, element, layout.key(), layout.ownerKey(), links));
         }
     }
 }
