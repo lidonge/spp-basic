@@ -1,0 +1,16 @@
+domain nb;
+// number() on the implicit update of the collection owner (bank core: number(Block.blockNo, ...) updateBlockBook)
+Entity Book { String account; Block[] blocks ordered by blockNo unique; }
+Role Block { business("Block number") String blockNo; long amount; }
+Contract Ask { String account; long amount; }
+take Ask as Book { String account = account; }
+atomic calculate attach(Book, Ask) {
+    Block b = new Block();
+    b.amount = ask.amount;
+    book.blocks += b;
+}
+Scenario addBlock(Ask, Book) {
+    findBook by ask;
+    transaction { attach; }
+}
+readonly Scenario showBook(Ask, Book) { findBook by ask; }

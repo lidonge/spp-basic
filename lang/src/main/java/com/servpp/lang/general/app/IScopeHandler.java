@@ -541,6 +541,12 @@ public interface IScopeHandler extends IApplicationHandler {
                     queryError(ctx, "APP_MEMBER_NUMBER", "Expected a business string of the inserted member and an alphanumeric prefix.");
                 return true;
             }
+            // An implicit CRUD service has no statements, so it appends no member; the number belongs to the appender.
+            if (service.getExpressions() == null && getSppDomian().getSppClass(key.getObjectType()) instanceof SppClass) {
+                queryError(ctx, "APP_MEMBER_NUMBER", "number(" + key.objectPath() + ") belongs on the service that appends the member (x.f += m); "
+                        + service.getFuncName() + " appends none.");
+                return true;
+            }
             return false;
         });
         item.getBusinessNumbers().replaceAll(number ->

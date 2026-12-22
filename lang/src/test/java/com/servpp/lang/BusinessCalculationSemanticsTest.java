@@ -303,6 +303,34 @@ public class BusinessCalculationSemanticsTest {
         assertTrue(((SppService) domain.getSppClass("Decide")).getJavaStatements().get(0).getJavaStatement().contains("\"1\""));
     }
 
+    @Test public void numberOnAnImplicitUpdateIsADiagnosticNotANullPointer() throws Exception {
+        var project = new SppProject();
+        Path spp = Files.createTempFile("spp-number", ".spp");
+        Files.writeString(spp, """
+                domain nb;
+                Entity Book { String account; Block[] blocks ordered by blockNo unique; }
+                Role Block { String blockNo; long amount; }
+                Contract Ask { String account; long amount; }
+                take Ask as Book { String account = account; }
+                atomic calculate attach(Book, Ask) { Block b = new Block(); b.amount = ask.amount; book.blocks += b; }
+                Scenario addBlock(Ask, Book) { findBook by ask; transaction { attach; updateBook; } }
+                """);
+        new SppCompiler(spp.toFile(), project).compile();
+        Path app = Files.createTempFile("spp-number", ".app");
+        Files.writeString(app, """
+                domain nb;
+                application nbApp { environment testing { deploy nb; transactions { mode: LOCAL; resource: nbDb; } } }
+                transactions { default at resource nbDb; }
+                tables entities { table BOOK(Book) { primarykey(Book.account); } }
+                scope { local { number(Block.blockNo, "B") updateBook; addBlock; } }
+                """);
+        var errors = new java.util.ArrayList<String>();
+        try (var observed = com.servpp.lang.lint.CompilerDiagnostics.observeErrors(d -> errors.add(d.toString() + d.message()))) {
+            new AppCompiler(app.toFile(), project).compile();
+        }
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains("APP_MEMBER_NUMBER")));
+    }
+
     @Test public void inheritedRoleFieldsResolveBeforeValidation() throws Exception {
         SppDomain domain = compile("""
                 domain rules;

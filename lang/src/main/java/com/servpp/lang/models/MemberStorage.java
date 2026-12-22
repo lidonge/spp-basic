@@ -26,6 +26,8 @@ public record MemberStorage(SppField array, SppClass element, String key, String
 
     public static List<SppField> mutations(SppService service, boolean additionsOnly) {
         var fields = new LinkedHashSet<SppField>();
+        // Implicit CRUD services have no expressions; they append no members themselves.
+        if (service.getExpressions() == null) return List.of();
         for (var expr : service.getExpressions()) {
             if (!(expr.getOperation() instanceof IAssignOperation op)
                     || !("+".equals(op.getAssocOperation()) || !additionsOnly && "-".equals(op.getAssocOperation()))
