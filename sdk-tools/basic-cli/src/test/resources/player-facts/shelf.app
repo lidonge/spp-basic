@@ -5,5 +5,5 @@ tables entities {
     table DOC(Doc) { readCache: caffeine; primarykey(Doc.code); foreignkey(Doc.owner) references Owner; }
 }
 transactions { default at resource fxDb; }
-play Page by shelf.Doc { code = code; owner = owner; }
-scope { local { plant; touch; peek; } }
+play Page by shelf.Doc { code = code; title = title; owner = owner; kind = kind; }
+scope { local { plant; touch; rename; peek; } }

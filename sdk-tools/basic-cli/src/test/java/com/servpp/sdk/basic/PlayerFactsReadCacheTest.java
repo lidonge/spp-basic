@@ -6,26 +6,55 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
 /**
- * A role played by a readCache row (emitPlayerFacts): non-scalar facts are projected by reference
- * (SppParticipants.projectInto), so a role that changes a nested object in place changes the cached row.
- * The generated Spring test fails until non-scalar facts go through the generated deep copy.
+ * Played facts (emitPlayerFacts) of a same-domain role: a fact of one Java class that is a model, an array or a list is
+ * deep copied, never shared. Read side: the source may be the shared readCache row (A-591), on a hit and on a miss;
+ * write-back side: the target is a patch of the locked image, so the copy is always new ({@code hydrateCopy(null, …)}).
+ * A same-domain enum fact is set as is; converted and cross-domain facts keep the bean projection.
  */
 public class PlayerFactsReadCacheTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
-    @Test public void aRoleWritingAPlayedNestedObjectInPlaceLeavesTheCachedRowUnchanged() throws Exception {
-        var source = Path.of("src/test/resources/player-facts").toAbsolutePath();
-        var output = temporary.getRoot().toPath().resolve("player-facts");
+    private Path build(String fixture) throws Exception {
+        var source = Path.of("src/test/resources", fixture).toAbsolutePath();
+        var output = temporary.getRoot().toPath().resolve(fixture);
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--environment", "testing", "--out", output.toString()});
-        var generated = Files.readString(output.resolve("src/main/java/com/servpp/generated/shelf/PageStore.java"));
-        org.junit.Assert.assertTrue(generated, generated.contains("DocReadCacheInterception.findById"));
-        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
-            var test = output.resolve("src/test/java/com/servpp/generated/shelf/PlayerFactsSpringTest.java");
-            Files.createDirectories(test.getParent());
-            Files.copy(Path.of("src/test/resources/spring-mybatis/PlayerFactsSpringTest.java"), test);
-            SpringTargetTest.verify(output);
-        }
+        return output;
+    }
+
+    private static String compact(Path file) throws Exception {
+        return Files.readString(file).replaceAll("\\s+", "");
+    }
+
+    private static void verify(Path output, String domain, String test) throws Exception {
+        if (!Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) return;
+        var target = output.resolve("src/test/java/com/servpp/generated/" + domain + "/" + test + ".java");
+        Files.createDirectories(target.getParent());
+        Files.copy(Path.of("src/test/resources/spring-mybatis/" + test + ".java"), target);
+        SpringTargetTest.verify(output);
+    }
+
+    @Test public void aRoleWritingAPlayedNestedObjectInPlaceLeavesTheCachedRowUnchanged() throws Exception {
+        var output = build("player-facts");
+        var store = compact(output.resolve("src/main/java/com/servpp/generated/shelf/PageStore.java"));
+        assertTrue(store, store.contains("DocReadCacheInterception.findById"));
+        assertTrue(store, store.contains("participant.setOwner(SppParticipants.hydrateCopy(participant.getOwner(),row.getOwner()));"));
+        assertTrue(store, store.contains("participant.setKind(row.getKind());"));
+        assertFalse(store, store.contains("projectInto("));
+        verify(output, "shelf", "PlayerFactsSpringTest");
+    }
+
+    @Test public void aPlayedRoleUpdateCopiesNestedFactsAndItsBaselineIsNotSharedWithTheRole() throws Exception {
+        var output = build("player-facts-snapshot");
+        var store = compact(output.resolve("src/main/java/com/servpp/generated/crate/LidStore.java"));
+        assertTrue(store, store.contains("participant.setTag(SppParticipants.hydrateCopy(participant.getTag(),row.getTag()));"));
+        assertTrue(store, store.contains("participant.setMarks(SppParticipants.hydrateCopy(participant.getMarks(),row.getMarks()));"));
+        assertTrue(store, store.contains("current0Patch.setMarks(SppParticipants.hydrateCopy(null,participant.getMarks()));"));
+        assertFalse(store, store.contains("projectInto("));
+        verify(output, "crate", "PlayerFactsSnapshotSpringTest");
     }
 }

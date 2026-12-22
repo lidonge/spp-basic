@@ -4617,7 +4617,8 @@ final class SpringDomainEmitter {
                 line(java, 2, "}");
             }
             line(java, 2, "if ($row != null) {");
-            emitPlayerFacts(java, 3, "$row", table.model(), argument, (SppClass) domain.getSppClass(play.role()), play.fields());
+            emitPlayerFacts(java, 3, "$row", table.model(), argument, (SppClass) domain.getSppClass(play.role()), play.fields(),
+                    player.owner().domain == domain, false);
             line(java, 3, "$work.identify(" + argument + ");");
             line(java, 2, "} else $work.forgetIdentity(" + argument + ");");
             if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", $row);");
@@ -4636,7 +4637,8 @@ final class SpringDomainEmitter {
         // The locked image may be shared with other baselines: patch a copy.
         String row = current + "Patch";
         line(java, 2, "var " + row + " = " + mapper + ".sppCopy(" + current + ");");
-        emitPlayerFacts(java, 2, argument, (SppClass) domain.getSppClass(play.role()), row, table.model(), patch);
+        emitPlayerFacts(java, 2, argument, (SppClass) domain.getSppClass(play.role()), row, table.model(), patch,
+                player.owner().domain == domain, true);
         line(java, 2, row + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         rejectPersistenceIf(java, 2, mapper + ".update(" + row + ") != 1", "PERSISTENCE_NOT_FOUND");
         line(java, 2, mapper + ".sppWritten(" + key + ");");
@@ -4644,8 +4646,16 @@ final class SpringDomainEmitter {
         line(java, 2, "$work.remember(" + argument + ", " + row + ");");
     }
 
-    private void emitPlayerFacts(StringBuilder java, int depth, String source, SppClass from,
-                                 String target, SppClass to, Map<String, String> mapping) throws CompilationException {
+    /**
+     * Copies played facts between a player row and a role participant. {@code sameDomain}: the role and the player are
+     * in one domain, so a model or enum fact names one generated Java class on both sides. A fact of the same Java class
+     * that is not an immutable value (a model, an array, a list) is deep copied, never shared: on the read side the
+     * source may be the shared cached row (A-591), on the write-back side the target is a patch of the locked image.
+     * Read side: {@code hydrateCopy(role value, row value)}, as in emitFind; write-back: {@code hydrateCopy(null, value)}.
+     * Converted facts (enum from String) and cross-domain facts (two classes of one name) keep the bean projection.
+     */
+    private void emitPlayerFacts(StringBuilder java, int depth, String source, SppClass from, String target, SppClass to,
+                                 Map<String, String> mapping, boolean sameDomain, boolean writeBack) throws CompilationException {
         var conversions = new LinkedHashMap<String, String>();
         for (var entry : mapping.entrySet()) {
             var origin = from.getField(entry.getValue());
@@ -4653,10 +4663,24 @@ final class SpringDomainEmitter {
             if (origin != null && fact != null && origin.getType().getType() == null && fact.getType().getType() == null
                     && origin.getArrayDimension() == 0 && javaType(origin).equals(javaType(fact))) {
                 line(java, depth, target + ".set" + upper(fact.getName()) + "(" + getter(source, origin.getName()) + ");");
+            } else if (origin != null && fact != null && sameJavaClass(origin, fact, sameDomain)) {
+                String value = getter(source, origin.getName());
+                if (origin.getArrayDimension() != 0 || !(origin.getType() instanceof SppEnum))
+                    value = "SppParticipants.hydrateCopy(" + (writeBack ? "null" : getter(target, fact.getName())) + ", " + value + ")";
+                line(java, depth, target + ".set" + upper(fact.getName()) + "(" + value + ");");
             } else conversions.put(entry.getKey(), entry.getValue());
         }
         if (!conversions.isEmpty())
             line(java, depth, "SppParticipants.projectInto(" + source + ", " + target + ", " + fieldMap(conversions) + ");");
+    }
+
+    /** A built-in type, or one model/enum class of the role domain, with the same array dimension on both sides. */
+    private static boolean sameJavaClass(SppField origin, SppField fact, boolean sameDomain) {
+        if (origin.getArrayDimension() != fact.getArrayDimension()
+                || origin.getNumericAdapter() != null || fact.getNumericAdapter() != null) return false;
+        if (origin.getType().getType() == null && fact.getType().getType() == null)
+            return origin.getType().getName().equals(fact.getType().getName());
+        return sameDomain && origin.getType() == fact.getType();
     }
 
     static String fieldMap(Map<String, String> mapping) {

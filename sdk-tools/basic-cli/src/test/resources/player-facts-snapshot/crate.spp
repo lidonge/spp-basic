@@ -1,0 +1,12 @@
+domain crate;
+Enum Kind { PLAIN: "P", FRAGILE: "F" }
+Entity Tag { String name; }
+Entity Box { String code; String label; Tag tag; String[] marks; String kindText; }
+Role Lid { String code; String label; Tag tag; String[] marks; Kind kind; }
+Contract Plan { String code; }
+Contract Key { String code; }
+take Key as Lid { mapsame; }
+Scenario plant(Box, Plan) { transaction { insertBox; } }
+atomic calculate scribble(Lid) { lid.label = "L2"; lid.tag.name = "X"; }
+Scenario mark(Key, Lid) { transaction { findLid by key; scribble; updateLid; } }
+readonly Scenario peek(Key, Lid) { findLid by key; }
