@@ -241,6 +241,11 @@ public class NgrCompletenessGapsTest {
         assertEquals(2, runNativeSuite(fixture("member-owner-keys-single"), fixture("member-owner-keys-single").resolve("nb.spptest")));
     }
 
+    /** A member that is its own entity, read by its own find, is the stored row, not a new object colliding on the key. */
+    @Test public void aStoredEntityMemberFoundByItsOwnFindIsNotACollision() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture("member-entity-share"), fixture("member-entity-share").resolve("nb.spptest")));
+    }
+
     @Test public void checkedLocalBlockRollsBackWritesWhenABoundCheckFails() throws Throwable {
         assertEquals(4, runNativeSuite(fixture("checked-local"), fixture("checked-local").resolve("desk.spptest")));
     }

@@ -59,6 +59,13 @@ public final class JdbcMembers<T> extends AbstractList<T> {
 
     @SuppressWarnings("unchecked")
     private T load(Connection connection, String id) {
+        T member = loadMember(connection, id);
+        ReadIdentityCache.memberRead(member);
+        return member;
+    }
+
+    @SuppressWarnings("unchecked")
+    private T loadMember(Connection connection, String id) {
         return loaded.computeIfAbsent(id, k -> (T) identities.computeIfAbsent(List.of(store, table.name(), k), ignored -> {
             var value = (T) table.create();
             table.populate(table.rowsByKey(connection, List.of(k), false).getFirst(), value);
@@ -200,7 +207,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 com.servpp.service.ngr.QuantumCall.provision(value);
                 for (String attribute : attributes)
                     if (!QuantumGraph.opened(value, attribute, id)) store.insertInitialValue(attribute, id, BigDecimal.ZERO);
-            } else if (add && identities.get(List.of(store, table.name(), id)) != value) rejectOtherOwner(connection, id);
+            } else if (add && !readFromStorage(id, value)) rejectOtherOwner(connection, id);
             String sql = add ? "INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)"
                     : "DELETE FROM " + links + " WHERE owner_key=? AND member_key=?";
             try (var write = connection.prepareStatement(sql)) {
@@ -226,10 +233,21 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     }
 
     /**
-     * The default member table identifies a row by its member key alone, so two different members must not share a
-     * key. The same member object attached to a second owner is allowed (the identity cache holds that very instance,
-     * so it costs no query); another object whose key is already linked to a different owner of this collection would
-     * be read and written through both owners.
+     * Whether {@code value} is the member already stored under {@code id}: the instance the identity cache holds for the
+     * key, an object a repository read or write produced (it has a baseline, which a rollback restores), or a member this
+     * invocation read through a link. Only another, new object carrying the key is a collision.
+     */
+    private boolean readFromStorage(String id, T value) {
+        return identities.get(List.of(store, table.name(), id)) == value
+                || RepositoryParticipantSnapshots.isStored(value) || ReadIdentityCache.wasMemberRead(value);
+    }
+
+    /**
+     * The default member table identifies a row by its member key alone, so a new member must not take the key of a
+     * stored member that another owner of this collection holds: it would be read and written through both owners.
+     * A member read from storage is never refused (see {@link #readFromStorage}); that evidence lives in the
+     * invocation scope ({@code ReadIdentityCache.execute}, always open in a generated service), so a caller outside
+     * one has no evidence and a stored member it holds is treated as new.
      */
     private void rejectOtherOwner(Connection connection, String id) throws SQLException {
         try (var statement = connection.prepareStatement("SELECT owner_key FROM " + links + " WHERE member_key=? AND owner_key<>?")) {

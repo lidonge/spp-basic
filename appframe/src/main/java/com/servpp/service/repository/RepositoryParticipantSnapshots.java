@@ -18,6 +18,9 @@ public final class RepositoryParticipantSnapshots {
     /** Whether the current invocation has any repository or storage identity evidence. */
     public static boolean hasMetadata() { return !CURRENT.get().isEmpty(); }
 
+    /** Whether the participant was read from, or written to, a repository in this invocation (it has a baseline). */
+    public static boolean isStored(Object participant) { return participant != null && CURRENT.get().containsKey(participant); }
+
     private static void put(Object participant, Object baseline) {
         CURRENT.get().put(participant, baseline);
         sync(participant);

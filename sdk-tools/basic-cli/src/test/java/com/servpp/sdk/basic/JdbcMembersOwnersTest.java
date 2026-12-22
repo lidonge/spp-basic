@@ -118,6 +118,32 @@ public class JdbcMembersOwnersTest {
         });
     }
 
+    @Test public void aMemberReadBeforeAnUnrelatedRollbackCanStillBeMoved() {
+        inTransaction(none -> attach(owner("A"), block("4")));
+        ReadIdentityCache.execute(() -> {
+            Object[] held = new Object[1];
+            try {
+                JdbcTransactionScope.execute(ds, connection -> {
+                    held[0] = owner("A").findByKey("4");
+                    attach(owner("C"), block("5"));
+                    throw new java.sql.SQLException("unrelated failure");
+                });
+            } catch (java.sql.SQLException expected) { /* the rollback clears the identity table */ }
+            try {
+                JdbcTransactionScope.execute(ds, connection -> {
+                    attach(owner("B"), held[0]);
+                    detach(owner("A"), held[0]);
+                    return null;
+                });
+            } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+        });
+        inTransaction(none -> {
+            assertEquals(0, owner("A").size());
+            assertEquals(1, owner("B").size());
+            assertEquals(0, owner("C").size());
+        });
+    }
+
     @Test public void aDifferentMemberWithAKeyAttachedUnderAnotherOwnerIsRefused() {
         inTransaction(none -> attach(owner("A"), block("3")));
         var seen = new String[1];
