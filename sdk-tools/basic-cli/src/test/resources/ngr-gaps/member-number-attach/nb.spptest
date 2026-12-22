@@ -1,0 +1,10 @@
+domain nb;
+application nbApp;
+test "number on the calculate that appends" scenario addBlock {
+    given Book "A" { account = "A" }
+    request { ask = { account = "A"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "A" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].blockNo != null;
+}

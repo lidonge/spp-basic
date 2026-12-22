@@ -203,6 +203,15 @@ public class NgrCompletenessGapsTest {
         assertEquals(6, runNativeSuite(input, input.resolve("book.spptest")));
     }
 
+    /** A number() on an implicit CRUD update is a diagnostic, not a compiler crash; on the appending service it works. */
+    @Test public void numberOnAnImplicitUpdateIsADiagnosticNotACrash() throws Throwable {
+        var output = temporary.getRoot().toPath().resolve("implicit-number");
+        var failure = assertThrows(Exception.class, () -> Main.run(new String[]{"generate", "--source",
+                fixture("member-number-implicit").toString(), "--output", output.toString(), "--environment", "testing"}));
+        assertFalse(failure.toString(), failure instanceof NullPointerException);
+        assertEquals(1, runNativeSuite(fixture("member-number-attach"), fixture("member-number-attach").resolve("nb.spptest")));
+    }
+
     @Test public void checkedLocalBlockRollsBackWritesWhenABoundCheckFails() throws Throwable {
         assertEquals(4, runNativeSuite(fixture("checked-local"), fixture("checked-local").resolve("desk.spptest")));
     }
