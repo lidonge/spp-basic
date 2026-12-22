@@ -403,6 +403,7 @@ final class SpringDomainEmitter {
         dependencies.put("$invocationTrace", project.basePackage() + ".InvocationTrace");
         dependencies.put("$transactions", project.basePackage() + ".SourceTransactions");
         dependencies.put("$jdbc", "org.springframework.jdbc.core.JdbcTemplate");
+        if (project.residentBoundCollections(domain)) dependencies.put("$books", project.basePackage() + ".SppBooks");
         dependencies.put("$querySession", "org.mybatis.spring.SqlSessionTemplate");
         dependencies.put("$providerJson", "com.fasterxml.jackson.databind.ObjectMapper");
         dependencies.put("$providerOverrides", "org.springframework.beans.factory.ObjectProvider<"
@@ -1021,9 +1022,11 @@ final class SpringDomainEmitter {
      * A technical ordinal column of a row (owner rule 12-19 14:10, A-580). With an external quantum store the space
      * allocates an ordinal for each position when its owner row is created; the row keeps only the ordinal (A-592)
      * and later commands and reads address the space by it only. Community storage has none. Collection members
-     * (S++ {@code Hold[] holds}) are ordinary rows with their own position ordinals; the collection itself (member
-     * rows and links tables) stays in the database (A-585: a book is a business structure, the store holds only
-     * positions).
+     * (S++ {@code Hold[] holds}) carry their own position ordinals; the collection itself (member rows and links
+     * tables) stays in the database (A-585: a book is a business structure, the store holds only positions), unless
+     * the APP binds the array to a collection class and the edition keeps bound collections resident (A-614,
+     * TargetEmitExtension#residentBoundCollections): then the member images, ordinals included, live in the bound
+     * class in this process and the intent log, and no member row is written.
      */
     record Ordinal(String property, String column, String type) { }
 
@@ -4747,6 +4750,15 @@ final class SpringDomainEmitter {
                 default -> "$id";
             };
             var binding = domain.boundCollection(field);
+            if (binding != null && project.residentBoundCollections(domain)) {
+                // Resident (A-614): the bound class holds the owner's members in this process; no member or links SQL.
+                String book = project.residentBook(lower(typeWords(layout.links().toLowerCase(Locale.ROOT))), layout.links(),
+                        pkg + "." + member.model().getName(), residentBook(member, layout, field, binding.descriptor()),
+                        residentBeans(member));
+                line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName()) + "($books." + book
+                        + ".members(" + key + "));");
+                continue;
+            }
             String materialize = "java.util.function.UnaryOperator.identity()";
             if (binding != null) {
                 project.useBoundMembers();
@@ -4758,7 +4770,8 @@ final class SpringDomainEmitter {
             String evict = rowCached(member) ? " " + readCacheInterception(pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
             String insertEvict = !capturesInsert(member) || readCached.contains(member) ? evict : "";
             // With an external quantum store the member row's positions are allocated by the store's insert hook, as
-            // for every quantum-owning row (A-580); the collection itself stays in these tables (A-585).
+            // for every quantum-owning row (A-580); the collection itself stays in these tables (A-585) unless it is
+            // resident (above, A-614).
             String insert = mapper + ".insert($m)";
             if (!insertEvict.isEmpty()) insert = "{ " + insert + ";" + insertEvict + " }";
             String delete = mapper + ".delete(" + getter("$m", member.key()) + ")";
@@ -4792,6 +4805,51 @@ final class SpringDomainEmitter {
                     + "$m -> " + insert + ", $m -> " + delete + ", "
                     + materialize + "));");
         }
+    }
+
+    /**
+     * The construction of a resident book (generated SppBooks): member key and order, unique, deep copy, the reset of
+     * its quantum fields (the book keeps no value), the allocation of its positions when it is placed (A-580) and the
+     * read of its quantum values by ordinal when a scenario reads it (as a database read does, D-1219-qcols-in-pg).
+     */
+    private String residentBook(Table member, MemberStorage layout, SppField field, String descriptor) {
+        String type = pkg + "." + member.model().getName();
+        var quantum = member.columns().stream().filter(column -> column.field().isQuantum()).toList();
+        var strip = new StringBuilder();
+        var open = new StringBuilder();
+        for (var column : quantum) {
+            String property = upper(column.property());
+            strip.append(" m.set").append(property).append("(d.get").append(property).append("());");
+            String ordinal = "SppQ" + property; // as ordinals(table) named it for the member table
+            open.append(" m.set").append(ordinal).append("(SppMembers.open(")
+                    .append(quote(member.model().getName() + "." + column.property())).append(", ")
+                    .append(getter("m", member.key().property())).append(", m.get").append(ordinal).append("()));");
+        }
+        boolean hydrate = !quantum.isEmpty() && project.quantumReadEntry(domain) != null;
+        return "new SppMembers.Book<>(books, " + quote(layout.links()) + ", " + quote(descriptor) + ", " + type + ".class, "
+                + "m -> " + getter("m", member.key().property()) + ", m -> " + getter("m", layout.order()) + ", "
+                + field.isArrayUnique() + ", m -> SppParticipants.hydrateCopy(null, m), "
+                + (quantum.isEmpty() ? "m -> { }" : "m -> { var d = new " + type + "();" + strip + " }") + ", "
+                + (quantum.isEmpty() ? "m -> { }" : "m -> {" + open + " }") + ", "
+                + (hydrate ? "m -> " + member.variable() + ".sppQuantum(m)" : "m -> m") + ")";
+    }
+
+    /**
+     * Whether the rows of {@code table} are members of a resident book (A-614): an array of this domain holding them is
+     * bound to a collection class. Their positions are then located from the member itself, which carries its
+     * ordinals, never from a row of the table.
+     */
+    private boolean residentMember(Table table) {
+        if (!project.residentBoundCollections(domain)) return false;
+        return Stream.concat(tables.values().stream().flatMap(owner -> owner.model().getSppFieldList().stream())
+                        .map(SppField::memberStorage), MemberStorage.played(domain).stream())
+                .anyMatch(layout -> layout != null && layout.element() == table.model()
+                        && domain.boundCollection(layout.array()) != null);
+    }
+
+    private Map<String, String> residentBeans(Table member) {
+        boolean hydrate = member.hasQuantum() && project.quantumReadEntry(domain) != null;
+        return hydrate ? Map.of(member.variable(), pkg + "." + member.mapper()) : Map.of();
     }
 
     private record Endpoint(Table table, Column column, SppParameter argument, List<String> keyProperties, String balanceProperty,
@@ -5429,7 +5487,11 @@ final class SpringDomainEmitter {
             // The row carries the space ordinal of the position (A-580); a collection member is a row like any other.
             String property = ordinalProperty(endpoint.column());
             String source = "$row";
-            if (endpoint.owner().ledgerReads(endpoint.table())) {
+            if (endpoint.owner().residentMember(endpoint.table())) {
+                // A member of a resident book (A-614): the member the scenario holds came from the book or was placed
+                // in it by this transaction, and carries the ordinals of its positions (A-580); there is no row.
+                source = endpoint.receiver();
+            } else if (endpoint.owner().ledgerReads(endpoint.table())) {
                 // The row the scenario read before the transaction (its baseline) carries the ordinals; it is used
                 // only while no transaction of the scenario has written a row (F3: an earlier one may have deleted
                 // it). Otherwise the cache of the table or one select.
