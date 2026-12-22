@@ -34,7 +34,7 @@ public record RepositoryHydrationRule(String objectType,
         }
         keyTargets = keyTargets == null ? List.of() : List.copyOf(keyTargets);
         sourceHint = sourceHint == null || sourceHint.isBlank() ? null : sourceHint;
-        keyRewrites = Map.copyOf(keyRewrites);
+        keyRewrites = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(keyRewrites));
     }
 
     public RepositoryHydrationRule(String objectType, List<KeyTarget> keyTargets,
