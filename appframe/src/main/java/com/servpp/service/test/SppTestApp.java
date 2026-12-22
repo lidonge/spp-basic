@@ -46,7 +46,7 @@ public final class SppTestApp implements AutoCloseable {
         try {
             this.application = index.bootLocal(selected, runtime);
             runtime.install(this.application);
-            journal().observeTest();
+            observeTest();
             if (!this.application.domains().contains(domain))
                 throw new IllegalArgumentException("Domain " + domain + " is not deployed in application " + selected);
         } catch (RuntimeException | Error failure) {
@@ -61,10 +61,36 @@ public final class SppTestApp implements AutoCloseable {
         return runtime.getGeneratedServiceRuntime().getRepository();
     }
 
+    /** Tells the evidence source a test begins; a central source that exposes none has nothing to tell. */
+    private void observeTest() {
+        var adapter = runtime.getPhysicalRuntime().getQuantumAccessAdapter();
+        if (adapter instanceof QuantumTestEvidence || isLocalJournal(adapter)) journal().observeTest();
+    }
+
     QuantumTestEvidence journal() {
-        if (runtime.getPhysicalRuntime().getQuantumAccessAdapter() instanceof QuantumTestEvidence external) return external;
-        runtime.install();
-        return runtime.getPhysicalRuntime().getQuantumJournalStore();
+        var adapter = runtime.getPhysicalRuntime().getQuantumAccessAdapter();
+        if (!(adapter instanceof QuantumTestEvidence)) runtime.install();
+        return evidenceFor(adapter, () -> runtime.getPhysicalRuntime().getQuantumJournalStore());
+    }
+
+    private static boolean isLocalJournal(com.servpp.service.transaction.QuantumAccessAdapter adapter) {
+        return adapter instanceof com.servpp.service.transaction.SettlementQuantumAccessAdapter settlement
+                && settlement.getService() instanceof com.servpp.service.transaction.JournalQuantumSettlement
+                || adapter instanceof com.servpp.service.extension.MissingQuantumStoreAdapter;
+    }
+
+    /**
+     * The quantum movements and balances a test is checked against. A local journal adapter settles in the
+     * local journal; an adapter that exposes evidence reports its own. Any other (a quantum service) leaves the
+     * local journal empty, so reading it would let conservation and transfer expectations pass without evidence.
+     */
+    static QuantumTestEvidence evidenceFor(com.servpp.service.transaction.QuantumAccessAdapter adapter,
+                                           java.util.function.Supplier<? extends QuantumTestEvidence> local) {
+        if (adapter instanceof QuantumTestEvidence external) return external;
+        if (isLocalJournal(adapter)) return local.get();
+        throw new IllegalStateException("QUANTUM_TEST_EVIDENCE_UNAVAILABLE: this test runs with quantum access adapter "
+                + adapter.getClass().getName() + ", which settles outside the local journal and exposes no test evidence"
+                + " (QuantumTestEvidence); transfer, journal and conservation expectations cannot be checked in central mode");
     }
 
     public static SppTestApp start(String domain, String application, String urlProperty) {
