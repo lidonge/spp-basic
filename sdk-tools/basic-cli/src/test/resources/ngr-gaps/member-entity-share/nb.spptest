@@ -1,0 +1,13 @@
+domain nb;
+application nbApp;
+test "a stored member that is its own entity, found by its own find, is linked to a second owner" scenario addBlock {
+    given Book "A" { account = "A" }
+    given Book "B" { account = "B" }
+    request { ask = { account = "A"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request shareBlock { ask = { account = "B"; blockNo = "1" } }
+    expect accepted;
+    request showBook { ask = { account = "B" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 5;
+}

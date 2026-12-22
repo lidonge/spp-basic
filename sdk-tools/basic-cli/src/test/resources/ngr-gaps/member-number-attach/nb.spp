@@ -1,5 +1,5 @@
 domain nb;
-// number() on the implicit update of the collection owner (bank core: number(Block.blockNo, ...) updateBlockBook)
+// number() on the calculate that appends the member (the accepted placement; the implicit update is the member-number-implicit case)
 Entity Book { String account; Block[] blocks ordered by blockNo unique; }
 Role Block { business("Block number") String blockNo; long amount; }
 Contract Ask { String account; long amount; }

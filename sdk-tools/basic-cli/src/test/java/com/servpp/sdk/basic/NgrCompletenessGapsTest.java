@@ -224,10 +224,27 @@ public class NgrCompletenessGapsTest {
     /** A number() on an implicit CRUD update is a diagnostic, not a compiler crash; on the appending service it works. */
     @Test public void numberOnAnImplicitUpdateIsADiagnosticNotACrash() throws Throwable {
         var output = temporary.getRoot().toPath().resolve("implicit-number");
-        var failure = assertThrows(Exception.class, () -> Main.run(new String[]{"generate", "--source",
-                fixture("member-number-implicit").toString(), "--output", output.toString(), "--environment", "testing"}));
-        assertFalse(failure.toString(), failure instanceof NullPointerException);
+        // The diagnostics go to the compiler worker's stderr: run the CLI as a process and read them.
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                System.getProperty("java.class.path"), "com.servpp.sdk.basic.Main", "generate", "--source",
+                fixture("member-number-implicit").toString(), "--output", output.toString(), "--environment", "testing")
+                .redirectErrorStream(true).start();
+        String message = new String(process.getInputStream().readAllBytes());
+        assertTrue(message, process.waitFor() != 0);
+        assertTrue(message, message.contains("APP_MEMBER_NUMBER"));
+        assertFalse(message, message.contains("NullPointerException"));
         assertEquals(1, runNativeSuite(fixture("member-number-attach"), fixture("member-number-attach").resolve("nb.spptest")));
+    }
+
+    /** The default member table identifies a row by its key alone: reuse under another owner is refused, never aliased. */
+    @Test public void aMemberKeyAttachedUnderAnotherOwnerIsAnExplicitError() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-owner-keys"), fixture("member-owner-keys").resolve("book.spptest")));
+        assertEquals(2, runNativeSuite(fixture("member-owner-keys-single"), fixture("member-owner-keys-single").resolve("nb.spptest")));
+    }
+
+    /** A member that is its own entity, read by its own find, is the stored row, not a new object colliding on the key. */
+    @Test public void aStoredEntityMemberFoundByItsOwnFindIsNotACollision() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture("member-entity-share"), fixture("member-entity-share").resolve("nb.spptest")));
     }
 
     @Test public void checkedLocalBlockRollsBackWritesWhenABoundCheckFails() throws Throwable {

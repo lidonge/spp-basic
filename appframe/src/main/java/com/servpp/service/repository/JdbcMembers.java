@@ -63,6 +63,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             var value = (T) table.create();
             table.populate(table.rowsByKey(connection, List.of(k), false).getFirst(), value);
             hydrate.accept(value, store.findCurrentValues(attributes, k));
+            ReadIdentityCache.memberRead(value);
             return value;
         }));
     }
@@ -200,7 +201,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 com.servpp.service.ngr.QuantumCall.provision(value);
                 for (String attribute : attributes)
                     if (!QuantumGraph.opened(value, attribute, id)) store.insertInitialValue(attribute, id, BigDecimal.ZERO);
-            }
+            } else if (add && !readFromStorage(id, value)) rejectOtherOwner(connection, id);
             String sql = add ? "INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)"
                     : "DELETE FROM " + links + " WHERE owner_key=? AND member_key=?";
             try (var write = connection.prepareStatement(sql)) {
@@ -223,6 +224,34 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             } else rows = null;
             tx.onRollback(() -> { identities.clear(); loaded.clear(); rows = null; });
         } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
+    }
+
+    /**
+     * Whether {@code value} is the member already stored under {@code id}: the instance the identity cache holds for the
+     * key, an object a repository read or insert produced (it has a token-bearing baseline, which a rollback restores; a skipped
+     * insert or a find miss does not), or a member this invocation built from a storage row. Only another, new object carrying the key is a collision.
+     */
+    private boolean readFromStorage(String id, T value) {
+        return identities.get(List.of(store, table.name(), id)) == value
+                || RepositoryParticipantSnapshots.isStored(value) || ReadIdentityCache.wasMemberRead(value);
+    }
+
+    /**
+     * The default member table identifies a row by its member key alone, so a new member must not take the key of a
+     * stored member that another owner of this collection holds: it would be read and written through both owners.
+     * A member read from storage is never refused (see {@link #readFromStorage}); that evidence lives in the
+     * invocation scope ({@code ReadIdentityCache.execute}, always open in a generated service), so a caller outside
+     * one has no evidence and a stored member it holds is treated as new.
+     */
+    private void rejectOtherOwner(Connection connection, String id) throws SQLException {
+        try (var statement = connection.prepareStatement("SELECT owner_key FROM " + links + " WHERE member_key=? AND owner_key<>?")) {
+            statement.setString(1, id);
+            statement.setString(2, owner);
+            try (var attached = statement.executeQuery()) {
+                if (attached.next()) throw new IllegalStateException("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS: " + links
+                        + " key " + id + " is already attached to owner " + attached.getString(1) + ", cannot attach it to owner " + owner);
+            }
+        }
     }
 
     private void deleteUnreferenced(Connection connection, String id, T value) {

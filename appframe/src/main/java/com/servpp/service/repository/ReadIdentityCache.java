@@ -29,6 +29,7 @@ public final class ReadIdentityCache {
         Map<String, Map<List<?>, TableOps.Row>> tables;
         Map<Connection, Map<String, Map<List<?>, TableOps.Row>>> inserted;
         Map<List<?>, Object> members;
+        Map<Object, Boolean> readMembers;
     }
 
     /** All paths to a member in the same participant graph must refer to one instance. */
@@ -39,6 +40,23 @@ public final class ReadIdentityCache {
             if (scope.members == null) scope.members = new java.util.concurrent.ConcurrentHashMap<>();
             return scope.members;
         }
+    }
+
+    /** Records a member object this invocation read from storage; a rollback does not forget it (the row was read before). */
+    static void memberRead(Object member) {
+        var scope = CURRENT.get();
+        if (scope == null) return;
+        synchronized (scope) {
+            if (scope.readMembers == null) scope.readMembers = new IdentityHashMap<>();
+            scope.readMembers.put(member, Boolean.TRUE);
+        }
+    }
+
+    /** Whether {@code member} was read from storage in this invocation (false outside an invocation scope). */
+    static boolean wasMemberRead(Object member) {
+        var scope = CURRENT.get();
+        if (scope == null) return false;
+        synchronized (scope) { return scope.readMembers != null && scope.readMembers.containsKey(member); }
     }
 
     private ReadIdentityCache() { }
