@@ -1,0 +1,19 @@
+domain pair;
+Entity Tag { String name; }
+Contract Left short left { String code; Tag[] lefts; }
+Contract Right short right { String code; Tag[] rights; }
+Role Pair short pair { String code; Tag[] lefts; Tag[] rights; }
+take Left as Pair { mapsame; }
+take Right as Pair { mapsame; }
+atomic calculate join(Left, Right, Pair) {
+    pair = left;
+    pair = right;
+    for (Tag t : pair.lefts) { t.name = "L"; }
+    for (Tag t : pair.rights) { t.name = "R"; }
+}
+atomic calculate half(Left, Pair) {
+    pair = left;
+    for (Tag t : pair.lefts) { t.name = "L"; }
+}
+readonly Scenario both(Left, Right, Pair) { join; }
+readonly Scenario one(Left, Pair) { half; }

@@ -1,0 +1,24 @@
+domain share;
+Enum Kind { PLAIN: "P", FRAGILE: "F" }
+Entity Tag { String name; }
+Contract Src short src { String code; Tag stamp; Tag[] tags; String[] marks; Kind[] kinds; }
+Contract Dup short dup { String code; Tag stamp; Tag[] tags; String[] marks; Kind[] kinds; }
+Contract Seen short seen { String stamp; String tag; long marks; long kinds; }
+take Src as Dup { mapsame; }
+atomic calculate fork(Src, Dup) {
+    dup = src;
+    dup.stamp.name = "X";
+    for (Tag t : dup.tags) { t.name = "Y"; }
+    dup.marks += "Z";
+    dup.kinds += Kind.PLAIN;
+}
+atomic calculate spare(Src, Seen) {
+    Dup copy = src;
+    copy.stamp.name = "L";
+    for (Tag t : copy.tags) { t.name = "L"; }
+    seen.stamp = copy.stamp.name;
+    seen.tag = copy.tags[0].name;
+}
+atomic calculate count(Src, Seen) { seen.marks = src.marks.length; seen.kinds = src.kinds.length; }
+readonly Scenario run(Src, Dup, Seen) { fork; count; }
+readonly Scenario keep(Src, Seen) { spare; }

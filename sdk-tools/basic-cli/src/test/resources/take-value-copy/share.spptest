@@ -1,0 +1,25 @@
+domain share;
+application shareApp;
+
+test "take into an existing target copies nested facts by value" scenario run {
+    request { src = { code = "s"; stamp = { name = "n" }; tags = [{ name = "t0" }]; marks = ["m0"]; kinds = ["F"] } }
+    expect accepted;
+    expect reply.dup.stamp.name == "X";
+    expect reply.src.stamp.name == "n";
+    expect reply.dup.tags[0].name == "Y";
+    expect reply.src.tags[0].name == "t0";
+    expect reply.dup.marks[1] == "Z";
+    expect reply.seen.marks == 1;
+    expect reply.dup.marks[0] == "m0";
+    expect reply.dup.kinds[1] == "P";
+    expect reply.seen.kinds == 1;
+}
+
+test "take into a new local target copies nested facts by value" scenario keep {
+    request { src = { code = "s"; stamp = { name = "n" }; tags = [{ name = "t0" }]; marks = ["m0"]; kinds = ["F"] } }
+    expect accepted;
+    expect reply.seen.stamp == "L";
+    expect reply.seen.tag == "L";
+    expect reply.src.stamp.name == "n";
+    expect reply.src.tags[0].name == "t0";
+}

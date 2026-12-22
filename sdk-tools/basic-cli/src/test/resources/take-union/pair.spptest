@@ -1,0 +1,18 @@
+domain pair;
+application pairApp;
+
+test "two takes into one role each copy their nested list" scenario both {
+    request { left = { code = "c"; lefts = [{ name = "l0" }] }; right = { code = "c"; rights = [{ name = "r0" }] } }
+    expect accepted;
+    expect reply.pair.lefts[0].name == "L";
+    expect reply.pair.rights[0].name == "R";
+    expect reply.left.lefts[0].name == "l0";
+    expect reply.right.rights[0].name == "r0";
+}
+
+test "one of the two takes alone copies its nested list" scenario one {
+    request { left = { code = "c"; lefts = [{ name = "l0" }] } }
+    expect accepted;
+    expect reply.pair.lefts[0].name == "L";
+    expect reply.left.lefts[0].name == "l0";
+}

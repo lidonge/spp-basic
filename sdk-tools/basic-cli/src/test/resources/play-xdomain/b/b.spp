@@ -1,0 +1,18 @@
+domain b;
+Enum Kind { PLAIN: "P", FRAGILE: "F" }
+Entity Tag { String name; Date day; decimal(18,2) amount; }
+Role Block { String blockNo; long blocked; }
+Role Payer { String account; Tag tag; Tag[] tags; Kind kind; Block[] blocks; }
+Contract Ask { String account; }
+Contract Answer short answer { long amount; String before; String after; }
+take Ask as Payer { String account = account; }
+atomic calculate peek(Payer, Answer) { answer.amount = payer.blocks[blockNo == "B1"].first.blocked; }
+atomic calculate scrub(Payer, Answer) {
+    answer.before = payer.tag.name;
+    payer.tag.name = "CHANGED";
+    for (Tag t : payer.tags) { t.name = "CHANGED"; }
+}
+atomic calculate recheck(Payer, Answer) { answer.after = payer.tags[0].name; }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }
+readonly Scenario peekPayer(Ask, Payer, Answer) { findPayer by ask; peek; }
+readonly Scenario scrubPayer(Ask, Payer, Answer) { findPayer by ask; scrub; findPayer by ask; recheck; }

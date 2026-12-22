@@ -1,0 +1,8 @@
+domain a;
+application twoApp;
+// The consumer's enum of the same name has no constant for the stored code: native rejects the read.
+test "a code the consumer enum lacks rejects the read" scenario showPocket {
+    given Pocket "P" { account = "P"; kind = "F" }
+    request b.showPayer { ask = { account = "P" } }
+    expect rejected;
+}
