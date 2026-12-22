@@ -31,9 +31,22 @@ public interface QuantumFactLedger {
     /** Opens a quantum at its initial value. */
     void insertInitialValue(String attributeId, String objectId, BigDecimal initialValue);
 
-    /** Replace a native test fixture's value under the currently enlisted resource transaction. */
+    /**
+     * Gives a native test fixture its quantum value, using only the ledger operations above. Open when absent, no
+     * effect when the committed value is already equal, {@code QUANTUM_FIXTURE_REPLACEMENT_UNSUPPORTED} when it
+     * differs: a quantum service can only move value by transfers, so a fixture never rewrites a committed value.
+     * Only a test fixture context may conjure a value this way. Every ledger inherits this unless it overrides it,
+     * including the distributed TCC ledger ({@code TccQuantumFactLedger}), which therefore opens fixture quantums
+     * instead of failing.
+     */
     default void replaceFixtureValue(String attributeId, String objectId, BigDecimal value) {
-        throw new UnsupportedOperationException("QUANTUM_FIXTURE_REPLACEMENT_UNSUPPORTED");
+        if (!com.servpp.service.runtime.TestFixtureContext.isActive())
+            throw new IllegalStateException("TEST_FIXTURE_CONTEXT_REQUIRED");
+        Optional<BigDecimal> existing = findCurrentValue(attributeId, objectId);
+        if (existing.isEmpty()) initializeValueIfAbsent(attributeId, objectId, value);
+        else if (existing.get().compareTo(value) != 0)
+            throw new UnsupportedOperationException("QUANTUM_FIXTURE_REPLACEMENT_UNSUPPORTED: " + attributeId + "/" + objectId
+                    + " already holds " + existing.get().toPlainString() + ", fixture expects " + value.toPlainString());
     }
 
     /** The database this ledger lives in, or null for a ledger that is not a database of this process. */
