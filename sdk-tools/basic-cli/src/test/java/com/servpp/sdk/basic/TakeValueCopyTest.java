@@ -68,18 +68,18 @@ public class TakeValueCopyTest {
         var output = spring("take-value-copy");
         var rules = compact(output.resolve("src/main/java/com/servpp/generated/share/BusinessRules.java"));
         for (String fact : List.of("Stamp", "Tags", "Marks", "Kinds"))
-            assertTrue(fact + ": " + rules, rules.contains("$sppTakeTarget.set" + fact
-                    + "(SppParticipants.hydrateCopy(null,$sppTakeSource.get" + fact + "()));"));
-        assertTrue(rules, rules.contains("$sppTakeTarget.setCode($sppTakeSource.getCode());"));
-        assertFalse(rules, rules.contains("$sppTakeTarget.setTags($sppTakeSource.getTags());"));
+            assertTrue(fact + ": " + rules, rules.contains("sppTakeTarget.set" + fact
+                    + "(SppParticipants.hydrateCopy(null,sppTakeSource.get" + fact + "()));"));
+        assertTrue(rules, rules.contains("sppTakeTarget.setCode(sppTakeSource.getCode());"));
+        assertFalse(rules, rules.contains("sppTakeTarget.setTags(sppTakeSource.getTags());"));
         verifySpring(output);
     }
 
     @Test public void springFindDoesNotLeakIntoATakenCopy() throws Exception {
         var output = spring("take-read-no-alias");
         var rules = compact(output.resolve("src/main/java/com/servpp/generated/share/BusinessRules.java"));
-        assertTrue(rules, rules.contains("$sppTakeTarget.setTags(SppParticipants.hydrateCopy(null,$sppTakeSource.getTags()));"));
-        assertTrue(rules, rules.contains("$sppTakeTarget.setMarks(SppParticipants.hydrateCopy(null,$sppTakeSource.getMarks()));"));
+        assertTrue(rules, rules.contains("sppTakeTarget.setTags(SppParticipants.hydrateCopy(null,sppTakeSource.getTags()));"));
+        assertTrue(rules, rules.contains("sppTakeTarget.setMarks(SppParticipants.hydrateCopy(null,sppTakeSource.getMarks()));"));
         verifySpring(output);
     }
 

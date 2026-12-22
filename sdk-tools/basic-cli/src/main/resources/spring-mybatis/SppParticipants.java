@@ -211,11 +211,17 @@ public final class SppParticipants {
     }
 
     public static void copyBoundFact(com.fasterxml.jackson.databind.ObjectMapper json, Object source, Object target, String fact) {
+        copyBoundFact(json, source, target, fact, fact);
+    }
+
+    /** As above, reading the source's {@code origin} fact: a played role may name a fact differently from its player. */
+    public static void copyBoundFact(com.fasterxml.jackson.databind.ObjectMapper json, Object source, Object target,
+                                     String fact, String origin) {
         var from = new BeanWrapperImpl(source);
         var to = new BeanWrapperImpl(target);
         var type = to.getPropertyTypeDescriptor(fact);
         var javaType = json.getTypeFactory().constructType(type.getResolvableType().getType());
-        Object value = json.convertValue(from.getPropertyValue(fact), javaType);
+        Object value = json.convertValue(from.getPropertyValue(origin), javaType);
         to.setPropertyValue(fact, hydrateCopy(to.getPropertyValue(fact), value));
     }
 

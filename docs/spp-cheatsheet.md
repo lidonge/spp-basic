@@ -215,6 +215,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - **Journey across domains**: when the application deploys several domains, one test may `request other.scenario { .. }` for any domain of that deployment; cross-domain
   calls then run for real (a `fake other.query returns { .. }` still wins for the call it names), and `expect Entity "key".field == v` reads entities of any domain.
   A domain not deployed in the test's application is refused (`is outside the test domain`).
+- A `take` copies array, list and model facts by value on every target (native, Spring, TypeScript): changing the copy, in place or with `+=`, never changes its source, and a later find of the source never changes the copy. Scalars and single enums are plain values.
 - A played role (`play R by Entity { .. }`) takes codes only for the enum fields it maps; unmapped uncoded enums of the player stay with the player.
 - A same-domain played role may use the built-in `update<Role>` (insert and delete stay refused): the mapped facts are written back to the player's own row in the same transaction, other player facts are kept. Errors: the play must map the player's primary key; a scenario may not also update or delete that player (two writes to one row). Mapped enums need codes. Spring and TypeScript support APP role plays within a local application.
 

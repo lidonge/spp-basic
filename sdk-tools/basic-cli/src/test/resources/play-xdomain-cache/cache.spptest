@@ -1,0 +1,21 @@
+domain a;
+application twoApp;
+
+test "changing a played nested fact leaves the cached player row unchanged" scenario showPocket {
+    given Pocket "P" { account = "P"; tag = { name = "n"; day = "2026-12-22"; amount = 12.50 }; kind = "F" }
+    request showPocket { open = { account = "P" } }
+    expect accepted;
+    request b.scrubPayer { ask = { account = "P" } }
+    expect accepted;
+    expect reply.answer.before == "n";
+    expect reply.answer.after == "n";
+    expect reply.payer.tag.name == "n";
+    expect reply.payer.tag.amount == 12.50;
+    expect reply.payer.kind == "F";
+    request b.scrubPayer { ask = { account = "P" } }
+    expect accepted;
+    expect reply.answer.before == "n";
+    request showPocket { open = { account = "P" } }
+    expect accepted;
+    expect reply.pocket.tag.name == "n";
+}

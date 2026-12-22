@@ -19,7 +19,8 @@ import static org.junit.Assert.assertTrue;
  * {@code emitProviderCopy} does) and copies it into the role, as native {@code LocalDomainServices.copyFacts} does.
  * Native is the reference (A-618): when the two types differ, Spring accepts and rejects exactly what native does
  * (play-xdomain-mismatch v1..v5). The conversion stays in the Store after the row is read, so a cached row is never
- * changed (A-591). Cross-domain write-back stays rejected by the compiler (A-377b).
+ * changed (A-591; Spring and ts-nest: the native runner needs appframe-cache for readCache, which this module's tests
+ * do not have). Cross-domain write-back stays rejected by the compiler (A-377b).
  */
 public class PlayCrossDomainTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -28,16 +29,8 @@ public class PlayCrossDomainTest {
 
     private static String compact(Path file) throws Exception { return Files.readString(file).replaceAll("\\s+", ""); }
 
-    /** The fixture with POCKET read through readCache, on a database of its own. */
-    private Path cached() throws Exception {
-        var source = temporary.newFolder("play-xdomain-cache").toPath();
-        copyTree(fixture("play-xdomain"), source);
-        var app = source.resolve("a/a.app");
-        Files.writeString(app, Files.readString(app).replace("table POCKET(Pocket) {", "table POCKET(Pocket) { readCache: caffeine;"));
-        var phy = source.resolve("a/a.phy");
-        Files.writeString(phy, Files.readString(phy).replace("jdbc:h2:mem:playxd;", "jdbc:h2:mem:playxdcache;"));
-        return source;
-    }
+    /** POCKET read through readCache: caffeine (a table with a revision and only flattened facts is row-cached). */
+    private static Path cached() { return fixture("play-xdomain-cache"); }
 
     private static void copyTree(Path from, Path to) throws Exception {
         try (var files = Files.walk(from)) {
@@ -75,26 +68,23 @@ public class PlayCrossDomainTest {
         assertEquals(3, nativeSuite(fixture("play-xdomain"), "play.spptest"));
     }
 
-    @Test public void nativeReadsThroughTheProviderReadCache() throws Throwable {
-        assertEquals(3, nativeSuite(cached(), "play.spptest"));
-    }
-
     @Test public void springConvertsPlayedFactsOfAnotherDomain() throws Exception {
         var output = spring(fixture("play-xdomain"), "play-xdomain");
         var store = compact(output.resolve("src/main/java/com/servpp/generated/b/PayerStore.java"));
         assertFalse(store, store.contains("projectInto("));
-        assertTrue(store, store.contains("participant.setAccount($row.getAccount());"));
+        assertTrue(store, store.contains("participant.setAccount(row.getAccount());"));
         for (String fact : List.of("tag", "tags", "blocks"))
-            assertTrue(fact + ": " + store, store.contains("SppParticipants.copyBoundFact($providerJson,$row,participant,\""
+            assertTrue(fact + ": " + store, store.contains("SppParticipants.copyBoundFact(providerJson,row,participant,\""
                     + fact + "\",\"" + fact + "\");"));
-        assertTrue(store, store.contains("participant.setKind($providerJson.convertValue($row.getKind(),com.servpp.generated.b.Kind.class));"));
+        assertTrue(store, store.contains("participant.setKind(providerJson.convertValue(row.getKind(),Kind.class));"));
         verifySpring(output);
     }
 
     @Test public void springReadsThroughTheProviderReadCacheWithoutChangingTheCachedRow() throws Exception {
         var output = spring(cached(), "play-xdomain-cache");
         var store = compact(output.resolve("src/main/java/com/servpp/generated/b/PayerStore.java"));
-        assertTrue(store, store.contains("SppParticipants.copyBoundFact($providerJson,$row,participant,\"tags\",\"tags\");"));
+        assertTrue(store, store.contains("PocketReadCacheInterception.findById("));
+        assertTrue(store, store.contains("SppParticipants.copyBoundFact(providerJson,row,participant,\"tag\",\"tag\");"));
         assertFalse(store, store.contains("projectInto("));
         verifySpring(output);
     }
@@ -115,9 +105,30 @@ public class PlayCrossDomainTest {
             assertEquals("v" + variant, 1, nativeSuite(fixture("play-xdomain-mismatch/v" + variant), "v" + variant + ".spptest"));
     }
 
-    @Test public void springMismatchedTypesBehaveAsNative() throws Exception {
-        for (int variant = 1; variant <= 5; variant++)
+    @Test public void springMismatchedTypesThatNativeAcceptsAreAccepted() throws Exception {
+        for (int variant : new int[]{2, 3, 4})
             verifySpring(spring(fixture("play-xdomain-mismatch/v" + variant), "mismatch-v" + variant));
+    }
+
+    /** Native rejects v1 and v5 (the request ends with the conversion error). Spring fails the same read with the same
+     *  conversion error and returns no role; it is not a business rejection code, so these run as plain Spring tests. */
+    @Test public void springMismatchedTypesThatNativeRejectsFailTheRead() throws Exception {
+        for (var variant : List.of(List.of("1", "PlayXdomainExtraFactSpringTest"), List.of("5", "PlayXdomainMissingCodeSpringTest"))) {
+            var output = temporary.getRoot().toPath().resolve("mismatch-v" + variant.get(0) + "-spring");
+            // Without its .spptest (a source folder's suites are emitted too): the hand-written test replaces it.
+            var source = temporary.newFolder("mismatch-v" + variant.get(0)).toPath();
+            copyTree(fixture("play-xdomain-mismatch/v" + variant.get(0)), source);
+            Files.delete(source.resolve("v" + variant.get(0) + ".spptest"));
+            Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                    "--environment", "testing", "--out", output.toString()});
+            var store = compact(output.resolve("src/main/java/com/servpp/generated/b/PayerStore.java"));
+            assertFalse(store, store.contains("projectInto("));
+            if (!Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) continue;
+            var test = output.resolve("src/test/java/com/servpp/generated/b/" + variant.get(1) + ".java");
+            Files.createDirectories(test.getParent());
+            Files.copy(Path.of("src/test/resources/spring-mybatis/" + variant.get(1) + ".java"), test);
+            SpringTargetTest.verify(output);
+        }
     }
 
     /** v1 and v5 are known-divergent on ts-nest (task ts-xdomain-play): it passes the provider's facts through unchecked. */
