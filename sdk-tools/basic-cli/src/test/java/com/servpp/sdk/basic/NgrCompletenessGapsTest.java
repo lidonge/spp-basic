@@ -223,9 +223,15 @@ public class NgrCompletenessGapsTest {
     /** A number() on an implicit CRUD update is a diagnostic, not a compiler crash; on the appending service it works. */
     @Test public void numberOnAnImplicitUpdateIsADiagnosticNotACrash() throws Throwable {
         var output = temporary.getRoot().toPath().resolve("implicit-number");
-        var failure = assertThrows(Exception.class, () -> Main.run(new String[]{"generate", "--source",
-                fixture("member-number-implicit").toString(), "--output", output.toString(), "--environment", "testing"}));
-        assertFalse(failure.toString(), failure instanceof NullPointerException);
+        // The diagnostics go to the compiler worker's stderr: run the CLI as a process and read them.
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                System.getProperty("java.class.path"), "com.servpp.sdk.basic.Main", "generate", "--source",
+                fixture("member-number-implicit").toString(), "--output", output.toString(), "--environment", "testing")
+                .redirectErrorStream(true).start();
+        String message = new String(process.getInputStream().readAllBytes());
+        assertTrue(message, process.waitFor() != 0);
+        assertTrue(message, message.contains("APP_MEMBER_NUMBER"));
+        assertFalse(message, message.contains("NullPointerException"));
         assertEquals(1, runNativeSuite(fixture("member-number-attach"), fixture("member-number-attach").resolve("nb.spptest")));
     }
 
