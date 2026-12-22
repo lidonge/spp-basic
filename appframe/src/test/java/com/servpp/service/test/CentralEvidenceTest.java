@@ -26,10 +26,9 @@ public class CentralEvidenceTest {
                 "jdbc:h2:mem:central_evidence_" + UUID.randomUUID().toString().replace('-', '_') + ";DB_CLOSE_DELAY=-1", null, null));
     }
 
-    @Test public void centralModeHasNoLocalEvidenceAndSaysSo() {
+    @Test public void adapterOutsideTheLocalJournalHasNoEvidence() {
         var store = localStore();
-        var failure = assertThrows(IllegalStateException.class, () -> SppTestApp.evidenceFor(new CentralAdapter(), () -> store));
-        assertTrue(failure.getMessage(), failure.getMessage().startsWith("QUANTUM_TEST_EVIDENCE_UNAVAILABLE"));
+        assertNull(SppTestApp.evidenceFor(new CentralAdapter(), () -> store));
     }
 
     @Test public void localJournalAdapterUsesTheLocalJournal() {

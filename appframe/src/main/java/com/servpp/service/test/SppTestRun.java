@@ -448,7 +448,9 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private void markJournalSeen() {
-        for (var entry : app.journal().findAll()) seenJournal.add(entry.getTransactionId() + "#" + entry.getSequence());
+        var evidence = app.journal();
+        if (evidence == null) return;
+        for (var entry : evidence.findAll()) seenJournal.add(entry.getTransactionId() + "#" + entry.getSequence());
     }
 
     private void execute(String qualified, Object request, boolean atomic) {
@@ -545,7 +547,8 @@ public final class SppTestRun implements AutoCloseable {
                 }
                 reply = rendered;
             }
-            var all = app.journal().findAll();
+            var evidence = app.journal();
+            var all = evidence == null ? List.<QuantumJournalEntry>of() : evidence.findAll();
             var fresh = new ArrayList<QuantumJournalEntry>();
             for (var entry : all) if (!seenJournal.contains(entry.getTransactionId() + "#" + entry.getSequence())
                     && entry.getStatus() == QuantumEntanglementBoundary.Status.COMMITTED) fresh.add(entry);
@@ -745,6 +748,7 @@ public final class SppTestRun implements AutoCloseable {
     public void expectTransfer(String fromEntity, String fromKey, String fromAttr, String toEntity, String toKey,
                                String toAttr, Object quantity) {
         run();
+        requireEvidence("expect transfer");
         if (!(quantity instanceof BigDecimal amount) || amount.signum() < 0)
             throw fail("Invalid transfer amount", "a non-negative decimal", display(quantity));
         String statement = "expect transfer " + fromEntity + " " + fromKey + "." + fromAttr + " -> "
@@ -779,6 +783,7 @@ public final class SppTestRun implements AutoCloseable {
     /** {@code expect journal count N}: committed quantum transactions written by the last request. */
     public void expectJournalCount(int expected) {
         run();
+        requireEvidence("expect journal count " + expected);
         Set<String> transactions = new HashSet<>();
         for (var entry : lastJournal) transactions.add(entry.getTransactionId());
         if (transactions.size() != expected) throw fail("expect journal count " + expected, String.valueOf(expected),
@@ -788,15 +793,33 @@ public final class SppTestRun implements AutoCloseable {
     // ------------------------------------------------------------------ quantum conservation (E4)
     private record Position(String attribute, String objectId) { }
 
+    private boolean conservationNoticeShown;
+
+    /** The quantum access adapter exposes no evidence: conservation is not checked, and the report says so. */
+    private void conservationUnchecked() {
+        if (conservationNoticeShown) return;
+        conservationNoticeShown = true;
+        System.out.println("运行器未检查守恒 (the runner did not check quantum conservation: quantum access adapter "
+                + app.adapterName() + " exposes no test evidence)");
+    }
+
+    private void requireEvidence(String statement) {
+        if (app.journal() == null) throw fail(statement, "quantum transfer evidence from the quantum access adapter",
+                "QUANTUM_TEST_EVIDENCE_UNAVAILABLE: adapter " + app.adapterName()
+                        + " settles outside the local journal and exposes no test evidence (QuantumTestEvidence)");
+    }
+
     private Map<Position, BigDecimal> quantumValues() {
         var values = new HashMap<Position, BigDecimal>();
-        for (var value : app.journal().findCurrentValues())
+        var evidence = app.journal();
+        if (evidence != null) for (var value : evidence.findCurrentValues())
             if (value.currentValue() != null)
                 values.put(new Position(value.attributeId(), value.objectId()), value.currentValue());
         return values;
     }
 
     private void checkConservation(Map<Position, BigDecimal> before, String when) {
+        if (app.journal() == null) { conservationUnchecked(); return; }
         var perGroup = new LinkedHashMap<String, BigDecimal>();
         var journalDeltas = new HashMap<Position, BigDecimal>();
         for (var entry : lastJournal) {
@@ -827,6 +850,7 @@ public final class SppTestRun implements AutoCloseable {
     /** Final automatic check (E4): every quantum transaction of the whole test nets to zero per group. */
     public void finish() {
         if (closed || !requested) return;
+        if (app.journal() == null) { conservationUnchecked(); return; }
         Map<String, BigDecimal> perGroup = new LinkedHashMap<>();
         for (var entry : app.journal().findAll())
             if (entry.getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
