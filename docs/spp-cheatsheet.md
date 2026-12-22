@@ -35,7 +35,7 @@ A domain = `.spp` (business) + `.app` (technical mapping) + `.phy` (facilities).
 | Keyed read | `findAccount by Req;` `findX by A, B.field = CONST;` `findAccount by Account.code = "X";` `unique findAccount by Req else Rej.BAD;` |
 
 Parameters are **types only**: `f(Account, Req)`; the body uses the short name (default lowerCamel type name; arrays add `s`).
-`f(Account a)`, `key Account a` and `f(Account, Account)` are compile errors: model the second participant as a Role (`take Account as Dest;`).
+`f(Account a)`, `key Account a` and `f(Account, Account)` are compile errors: model the second participant as a Role (`take Account as Dest;`). A stored member collection (a collection of members kept in their own table, e.g. `Hold[] holds` of an entity) is written only through a parameter that is its owner: changing it through an array element, a local, a loop variable, a longer path (`selection.account.holds`) or a Role that took it by `takeall`, or by `mapsame` without a table of its own, is not supported yet (`STORED_COLLECTION_OWNER_UNSUPPORTED`, tracked as multiowner-members; writes that a later update stored are refused too until it is wired); on the owner parameter use `+=` / `-=` (`account.holds = account.holds + h` is refused too). So `to.holds += h; from.holds -= h;` between two owners of one type is not expressible yet.
 A scenario that updates needs a `Contract` participant. A scenario cannot loop. Service and type names that differ only in the case of the
 first letter clash (`view` vs `View`).
 
@@ -251,7 +251,7 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | `account.cash += 5;` / `= 5;` | `a.cash -> b.cash : 5;` |
 | scenario calls scenario; check/update calls a service | one scenario composes atomics; only calculate calls calculate |
 | query in a loop; loop or `while` in a scenario | array query in the scenario, loop in a calculate |
-| `f(Account a)`, `f(Account, Account)` | `f(Account)`; second one = second Role |
+| `f(Account a)`, `f(Account, Account)` | `f(Account)`; second one = second Role. Writing a stored collection through that Role (`takeall`, or `mapsame` without a table of its own) or an array element is not supported yet (`STORED_COLLECTION_OWNER_UNSUPPORTED`). |
 | `require(c, "text")` | `require(c, Rej.CODE)` |
 | `pick xs by k = v`, `pick first/last ..` | `xs[k == v].one` `.first` `.last` |
 | `TypeName.field` (`Account.balance`) for a participant | the short name: `account.balance` (`SPP_LEGACY_SYNTAX`) |

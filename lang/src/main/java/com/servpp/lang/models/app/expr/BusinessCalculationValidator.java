@@ -209,11 +209,13 @@ public final class BusinessCalculationValidator {
                     if ("+".equals(compound) || "-".equals(compound)) {
                         validateArrayElement(target, assignment.getRight(), right);
                         checkIterationMutation(target);
+                        checkStoredOwnerWrite(target, assignment, false);
                         continue;
                     }
                     if (assignment.getRight() instanceof OperationExpression change && change.collectionDimension == 1
                             && change.getLeft() != null && Set.of("+", "-").contains(change.getOperation().getOperator())) {
                         checkIterationMutation(target);
+                        checkStoredOwnerWrite(target, assignment, true);
                         if (target.field instanceof SppField field && "+".equals(change.getOperation().getOperator()))
                             change.collectionPolicy = field;
                     }
@@ -1149,6 +1151,34 @@ public final class BusinessCalculationValidator {
         if (kind != fieldKind(elementType) || kind == Kind.OBJECT
                 && (element.getReturnType() == null || !element.getReturnType().getName().equals(array.getReturnType().getName())))
             error("Array modification requires an element of type " + array.getReturnType().getName() + ".");
+    }
+
+    /**
+     * A stored member collection is wired only on a service parameter that is its owner (multiowner-members step 1, A-580).
+     * A change through an array element, a local, a loop variable or a longer path, or to a Role collection that takes the
+     * player's stored collection, is not supported yet and is refused here for every target. Some of these writes were stored
+     * by a later update or upsert; they are refused too until steps 2-3 wire them.
+     */
+    private void checkStoredOwnerWrite(CalculationReference target, IOperationExpression assignment, boolean assignedFromItself) {
+        if (!(target.field instanceof SppField field) || service.hasPushdownDeclaration()
+                || service.getDeclaringDomain() == null) return;
+        var domain = service.getDeclaringDomain();
+        boolean borrowed = MemberStorage.borrowsStoredCollection(domain, field);
+        if (!borrowed && !MemberStorage.storable(domain, field)) return;
+        var root = target.root;
+        boolean parameterOwner = !target.local && root != null && root.getArrayDimension() == 0
+                && root.getType() == field.getParent() && target.getValue().chars().filter(c -> c == '.').count() == 1;
+        // c = c + h on the owner parameter replaces the wired collection by a plain list when the layout is open.
+        if (!borrowed && parameterOwner && !(assignedFromItself && field.memberStorage() != null)) return;
+        String location = assignment instanceof AssignExpression source && source.sourceLocation != null ? source.sourceLocation : "";
+        String what = field.getParent().getName() + "." + field.getName();
+        if (!borrowed && parameterOwner) {
+            rule("STORED_COLLECTION_OWNER_UNSUPPORTED", location, what + " is a stored collection; assigning it from itself (c = c + h) replaces the stored members by a plain list and is not supported yet. Use c += h or c -= h on the owner parameter. Run spp-basic explain STORED_COLLECTION_OWNER_UNSUPPORTED.");
+            return;
+        }
+        rule("STORED_COLLECTION_OWNER_UNSUPPORTED", location, borrowed
+                ? what + " takes its members from the played participant's stored collection and has no storage of its own; changing it is not supported yet. Write the collection of the played participant instead."
+                : what + " is a stored collection; changing it through an array element, a local, a loop variable or a longer path is not supported yet (writes that relied on a later update or upsert are refused too). Change it through a service parameter that is its owner. Run spp-basic explain STORED_COLLECTION_OWNER_UNSUPPORTED.");
     }
 
     private void checkIterationMutation(CalculationReference target) {
