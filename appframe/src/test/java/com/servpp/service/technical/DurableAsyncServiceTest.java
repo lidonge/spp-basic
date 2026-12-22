@@ -155,13 +155,23 @@ public class DurableAsyncServiceTest {
 
     /** Child of the kill -9 test: journals {@code total} calls, announces READY, then delivers them slowly until it is killed. */
     private void slowDelivery(int total) throws Exception {
+        var journalled = new CountDownLatch(1);
+        var delivered = new AtomicInteger();
         var service = boot(row -> {
             insert(row);
-            try { Thread.sleep(20); } catch (InterruptedException error) { throw new IllegalStateException(error); }
+            if (delivered.incrementAndGet() == total / 6) { // deterministic mid-journal point: block here until killed
+                try {
+                    journalled.await();
+                    System.out.println("MID");
+                    System.out.flush();
+                    new CountDownLatch(1).await();
+                } catch (InterruptedException error) { throw new IllegalStateException(error); }
+            }
         });
         for (int i = 0; i < total; i++) service.intercept(SERVICE, new Entry("k" + i, "v" + i));
         System.out.println("READY");
         System.out.flush();
+        journalled.countDown();
         service.awaitIdle();
     }
 
@@ -174,15 +184,14 @@ public class DurableAsyncServiceTest {
         try {
             var out = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream()));
             String line;
-            do { line = out.readLine(); } while (line != null && !line.equals("READY"));
-            assertEquals("child never journalled the calls", "READY", line);
-            Thread.sleep(1000);
+            do { line = out.readLine(); } while (line != null && !line.equals("MID"));
+            assertEquals("child never reached the mid-journal point", "MID", line);
             process.destroyForcibly(); // SIGKILL: no close, no shutdown hooks
             assertTrue(process.waitFor(30, TimeUnit.SECONDS));
             assertEquals(137, process.exitValue());
         } finally { if (process.isAlive()) process.destroyForcibly(); }
         int before = count();
-        assertTrue("not killed mid-journal: " + before + " of " + total, before > 0 && before < total);
+        assertTrue("not killed mid-journal: " + before + " of " + total, before == total / 6);
         assertTrue(Files.size(file) > 0);
         var calls = new AtomicInteger();
         try (var recovered = boot(row -> { calls.incrementAndGet(); insert(row); })) { recovered.awaitIdle(); }
