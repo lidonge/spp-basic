@@ -43,24 +43,6 @@ import com.servpp.lang.models.SppService.*;
 public final class QuantumEmit {
     private QuantumEmit() { }
 
-    public static String getPushdownBudgetStatement(SppService self) {
-        if (self.pushdownReadLimit == 0)
-            return "";
-        var budget = "com.servpp.calc.CalcBudget";
-        var java = new StringBuilder("        var $sppBudget = new " + budget + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);");
-        for (var parameter : self.serviceBody.getSppLocalVarList()) {
-            if (parameter.getArrayDimension() != 0 || !(parameter.getType() instanceof SppClass contract) || contract.getType() != IConstance.CompilationUnitType.contract)
-                continue;
-            for (var field : contract.getSppFieldList()) {
-                var size = com.servpp.lang.models.app.NumericBinding.dimensions(field.getDeclaredNumericSpecification());
-                if (field.getArrayDimension() != 0 || size == null)
-                    continue;
-                java.append("\n        if (").append(parameter.getName()).append(" != null) ").append("com.servpp.calc.CalcNumbers.checkedStorage(").append(NameUtil.getNameCall(parameter.getName() + "." + field.getName())).append(", ").append(size[0]).append(", ").append(size[1]).append(");");
-            }
-        }
-        return java.toString();
-    }
-
     public static String getPushdownTransferCompletion(SppService self) {
         return straight(self) ? epilogue(self) : "";
     }
@@ -279,7 +261,6 @@ public final class QuantumEmit {
         if (!s.isDeclaredQuantumService() || !s.hasBusinessImplementation() || s.getDeclaredJavaStatements() == null) return null;
         if (s.usesQuantumParticipantGraph()) return new Plan(List.of(), true, true, java.util.Set.of(), true, true);
         boolean aggregate = s.usesBoundTransferEndpoints();
-        if (checked(s) && !aggregate) return null;
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(s);
         List<QuantumTransferStatement> transfers = new ArrayList<>();
         collectTransfers(s.getDeclaredJavaStatements(), transfers);
@@ -343,9 +324,6 @@ public final class QuantumEmit {
         arguments.forEach((group, indices) -> { if (indices.size() > 1 || ids.get(group).size() == 1) whole.add(group); });
         return new Plan(positions, dynamic, aggregate, whole, false, !transfers.isEmpty());
     }
-
-    /** A pushdown (checked) quantum update: transfers are staged and applied once, from the lock-time balances. */
-    private static boolean checked(SppService s) { return s.getPushdownReadLimit() > 0; }
 
     private static SppClass classAt(SppClass cls, String path) {
         SppClass current = cls;
@@ -668,7 +646,6 @@ public final class QuantumEmit {
         if (plan == null) return "";
         StringBuilder java = new StringBuilder();
         // Lexical locals live only in the generated body. Check the final values before booking.
-        if (plan.dynamic() && checked(s)) java.append("        $q.applyStaged();\n");
         if (s.declaredBusinessStatements != null) {
             var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(s);
             for (var statement : s.declaredBusinessStatements)

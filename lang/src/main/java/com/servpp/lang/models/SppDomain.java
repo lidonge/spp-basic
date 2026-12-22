@@ -354,9 +354,6 @@ public class SppDomain {
         return warnings;
     }
 
-    private Map<String, PushdownCompiler.Artifacts> pushdownArtifacts = Map.of();
-    public Map<String, PushdownCompiler.Artifacts> getPushdownArtifacts() { return pushdownArtifacts; }
-
     public List<String> validateAppDeclarations() {
         return validateDeclarations(true);
     }
@@ -437,7 +434,6 @@ public class SppDomain {
         errors.addAll(validateCurrentSnapshotContexts());
         errors.addAll(validateEnabledStrictAppDeclarations());
         errors.addAll(SinkPhyChecks.validate(this));
-        pushdownArtifacts = PushdownCompiler.compile(this, errors);
         return errors;
     }
 
@@ -1521,7 +1517,7 @@ public class SppDomain {
                 errors.add("Unsupported PHY repository adapter " + adapter.getAdapterName()
                         + " on repository " + adapter.getName()
                         + "; supported repository adapters are objectSnapshot, objectRepository,"
-                        + " jdbcObjectRepository, jdbc-object-repository and qservicePool.");
+                        + " jdbcObjectRepository and jdbc-object-repository.");
             } else if ("objectSnapshot".equals(adapter.getAdapterName())) {
                 validateOptionalRepositoryConfig(adapter, errors, "datasourceUrl");
                 validateOptionalRepositoryConfig(adapter, errors, "driverClassName");
@@ -3378,8 +3374,7 @@ public class SppDomain {
     private boolean isSupportedRepositoryAdapter(String adapterName) {
         return "objectSnapshot".equals(adapterName)
                 || "objectRepository".equals(adapterName)
-                || isJdbcObjectRepositoryAdapter(adapterName)
-                || PushdownCompiler.HOSTED_ADAPTER.equals(adapterName);
+                || isJdbcObjectRepositoryAdapter(adapterName);
     }
 
     private boolean isJdbcObjectRepositoryAdapter(String adapterName) {

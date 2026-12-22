@@ -54,8 +54,9 @@ traces beside each `cases` directory.
 
 - In a Basic checkout at `1ef7aff` run the Maven command below with
   `-Dtest=OpexLocalRuntimeTest -Dopex.replay.cases=<reference>/cases`. The test
-  produces `traces/*.oqe.trace`. Repeat on this branch with the migration case
-  directory to check the v0.9 migration.
+  produces `traces/*.oqe.trace`. Repeat at `034fcd40` with the migration case
+  directory to check the v0.9 migration (the test and its fixture were removed
+  together with the APP `pushdown` form).
 - On this branch use
   `-Dtest=OpexV011RuntimeTest -Dopex.v011.cases=<v011>/cases`. The test produces
   `v011-traces/*.jsonl`. The default run also checks IOC quantity caps,

@@ -294,8 +294,8 @@ final class TsNestEmitter {
             throw unsupported("APP transaction mode " + deployment);
         if (!rules.getDomainRoutes().isEmpty() || !rules.getAppRemoteAdapters().isEmpty())
             throw unsupported("APP remote bindings");
-        if (!rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty())
-            throw unsupported("APP schedules, push groups, or pushdown");
+        if (!rules.getSchedules().isEmpty() || !rules.getPushGroups().isEmpty())
+            throw unsupported("APP schedules or push groups");
         if (!rules.getForms().isEmpty()) throw unsupported("APP record forms");
         for (var play : rules.getRolePlays()) {
             var player = domain.getProject().getDomain(play.providerDomain());

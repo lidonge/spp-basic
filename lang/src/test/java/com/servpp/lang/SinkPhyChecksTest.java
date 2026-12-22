@@ -31,7 +31,7 @@ public class SinkPhyChecksTest {
         local.getRuleBlock().selectDeployment("develop", "LOCAL", null, null);
         assertEquals(List.of(), SinkPhyChecks.validate(local));
 
-        var hosted = compile(GROUP + "pushdown measure to pool; hosted.reports.chunkRing = true; " + QSERVICE);
+        var hosted = compile(GROUP + "hosted.reports.chunkRing = true; " + QSERVICE);
         hosted.getRuleBlock().selectDeployment("prod", "SAGA", "UNIFIED_SERVICE", "values");
         assertEquals(List.of(), SinkPhyChecks.validate(hosted));
 
@@ -60,11 +60,11 @@ public class SinkPhyChecksTest {
     }
 
     @Test public void rejectsEverySinkKeyUnderTccQuantumSystem() throws Exception {
-        var domain = compile(GROUP + "pushdown measure to pool; hosted.reports.chunkRing = true; " + JDBC);
+        var domain = compile(GROUP + "hosted.reports.chunkRing = true; " + JDBC);
         domain.getRuleBlock().selectDeployment("prod", "SAGA", "TCC", "values");
         var errors = SinkPhyChecks.validate(domain);
-        assertEquals(errors.toString(), 3, errors.size());
-        for (String key : List.of("APP `pushdown measure to pool`", "APP `push group Book`", "APP `hosted.reports.chunkRing`"))
+        assertEquals(errors.toString(), 2, errors.size());
+        for (String key : List.of("APP `push group Book`", "APP `hosted.reports.chunkRing`"))
             assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains(key) && e.contains("quantum system TCC")));
     }
 

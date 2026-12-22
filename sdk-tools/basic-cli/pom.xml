@@ -5,11 +5,6 @@
   <artifactId>spp-basic-cli</artifactId><name>S++ basic command line</name>
   <dependencies>
     <dependency><groupId>com.google.googlejavaformat</groupId><artifactId>google-java-format</artifactId><version>1.28.0</version></dependency>
-        <dependency>
-            <groupId>com.servpp</groupId>
-            <artifactId>pushdown-check</artifactId>
-            <version>${project.version}</version>
-        </dependency>
     <dependency><groupId>com.servpp</groupId><artifactId>spp-compiler</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>com.servpp</groupId><artifactId>appframe</artifactId><version>${project.version}</version><classifier>testing</classifier><scope>test</scope></dependency>
     <dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version><scope>test</scope></dependency>

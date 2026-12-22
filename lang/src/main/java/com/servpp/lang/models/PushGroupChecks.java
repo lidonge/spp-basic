@@ -82,8 +82,7 @@ final class PushGroupChecks {
             facts.scan(service);
             facts.structures.forEach(type -> usage.computeIfAbsent(type, ignored -> new LinkedHashSet<>()).add(name));
             mutable.addAll(facts.mutable);
-            if (!owners.containsKey(name) && rules.getPushdowns().stream().noneMatch(value -> value.calculate().equals(name))
-                    && facts.quantumControl()) {
+            if (!owners.containsKey(name) && facts.quantumControl()) {
                 report(errors, location(domain, service), strict, "PUSH_GROUP_QUANTUM_CONTROL",
                         name + " uses a quantum value to select control flow. Declare a push group for this service.");
             }

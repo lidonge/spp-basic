@@ -12,7 +12,6 @@
         <module>generator-api</module>
         <module>amount-expr</module>
         <module>calc-engine</module>
-        <module>pushdown-check</module>
         <module>appframe</module>
         <module>appframe-serial-cosid</module>
         <module>appframe-cache</module>

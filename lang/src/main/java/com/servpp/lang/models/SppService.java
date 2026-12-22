@@ -177,12 +177,11 @@ public class SppService extends SppClass{
     /** Uses statically bound positions, including durable rows awaiting an APP insert. */
     public boolean usesBoundTransferEndpoints() {
         return declaredQuantumService && !transferPaths.isEmpty()
-                && (hasPushdownDeclaration()
-                    || allTransferEndpointsBound && (
+                && allTransferEndpointsBound && (
                         constructedTransferLocals.values().stream().anyMatch(local ->
                                 local.getType().getType() == IConstance.CompilationUnitType.entity)
                         || transferParameters.keySet().stream().anyMatch(endpoint ->
-                                endpoint.getValue().indexOf('.') != endpoint.getValue().lastIndexOf('.'))));
+                                endpoint.getValue().indexOf('.') != endpoint.getValue().lastIndexOf('.')));
     }
 
     private boolean allTransferEndpointsBound;
@@ -505,15 +504,6 @@ public class SppService extends SppClass{
 
     public List<IJavaStatement> getJavaStatements() { return getPhysicalJavaStatements(); }
 
-    public int pushdownReadLimit;
-    public boolean hasPushdownDeclaration() {
-        return declaringDomain != null
-                && declaringDomain.getRuleBlock().getPushdowns().stream()
-                        .anyMatch(declaration -> declaration.calculate().equals(getFuncName()));
-    }
-    public int getPushdownReadLimit() { return pushdownReadLimit; }
-    public void setPushdownReadLimit(int limit) { pushdownReadLimit = limit; }
-
     public String getArrayRetirementScopeStart() {
         return RoleEmit.getArrayRetirementScopeStart(this);
     }
@@ -524,10 +514,6 @@ public class SppService extends SppClass{
 
     public String getArrayRetirementStatement() {
         return RoleEmit.getArrayRetirementStatement(this);
-    }
-
-    public String getPushdownBudgetStatement() {
-        return QuantumEmit.getPushdownBudgetStatement(this);
     }
 
     public String getPushdownTransferCompletion() {

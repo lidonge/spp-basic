@@ -123,7 +123,7 @@ closed module **spp-distributed** at run time:
 | `domainRoute` / `domainRpcToken`: domains of one application in several processes (`/spp/atomic`, `/spp/deployment`) | spp-distributed (multi-process runtime) |
 | PHY backend `coordinator dtm` (distributed SAGA over DTM), TCC quantum settlement | spp-distributed (transaction engines) |
 | PHY quantum store `adapter quantumService` (remote QService, `UNIFIED_SERVICE`) | spp-distributed (QService client) |
-| APP `push` groups hosted in QService, `calc deploy` / `prefab deploy` | spp-distributed (QService tools) |
+| APP `push` groups hosted in QService | spp-distributed (QService tools) |
 | PHY backend `adapter seata` | spp-distributed (parked Seata integration) |
 
 Without the module these features fail with a clear message ending in

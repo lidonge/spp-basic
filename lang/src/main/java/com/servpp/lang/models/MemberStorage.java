@@ -48,7 +48,7 @@ public record MemberStorage(SppField array, SppClass element, String key, String
     private static Set<SppField> mutatedFields(SppDomain domain) {
         var fields = new LinkedHashSet<SppField>();
         for (var unit : domain.getMapsOfClass().values())
-            if (unit instanceof SppService service && service.hasBusinessImplementation() && !service.hasPushdownDeclaration())
+            if (unit instanceof SppService service && service.hasBusinessImplementation())
                 fields.addAll(mutations(service, false));
         // Read-only models may pass a selected member to an update through a scalar field.
         var aliases = new HashSet<SppClass>();

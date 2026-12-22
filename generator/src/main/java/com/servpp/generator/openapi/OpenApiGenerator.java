@@ -445,8 +445,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
     }
 
     /**
-     * The verified prefab artifacts of the domain: {@code prefabs/<name>.prefab} (the canonical text, the file
-     * {@code spp-basic prefab deploy} posts to QService) and the typed {@code <Domain>Prefabs} class
+     * The verified prefab artifacts of the domain: {@code prefabs/<name>.prefab} (the canonical text) and the typed
+     * {@code <Domain>Prefabs} class
      * with one compiled method per prefab (the text is never evaluated at run time). Nothing is written for a domain without prefabs.
      */
     public void createPrefabArtifacts(SppDomain domain, File genRoot, String basePackage) throws IOException {
@@ -457,32 +457,6 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             java.nio.file.Files.writeString(catalogFile(resources, "prefabs/" + artifact.name() + ".prefab").toPath(),
                     artifact.canonicalText(), java.nio.charset.StandardCharsets.UTF_8);
         writeCatalogClass(genRoot, domain, "Prefabs", com.servpp.lang.emit.native_.PrefabEmit.source(domain, basePackage));
-    }
-
-    public void createCalculateArtifacts(SppDomain domain, File genRoot) throws IOException {
-        var artifacts = domain.getPushdownArtifacts();
-        if (artifacts.isEmpty()) return;
-        File resources = new File(genRoot.getParent(), "resources");
-        var calculations = new java.util.Properties();
-        var pools = new java.util.Properties();
-        for (var entry : artifacts.entrySet()) {
-            var artifact = entry.getValue();
-            var calculation = com.servpp.calc.CanonicalJson.encode(artifact.calculation());
-            var pool = com.servpp.calc.CanonicalJson.encode(artifact.pool());
-            String hash = com.servpp.calc.CanonicalJson.hash(pool);
-            String poolName = (String) artifact.pool().get("name");
-            Object previous = pools.setProperty(poolName, hash);
-            if (previous != null && !previous.equals(hash)) throw new IOException("Conflicting schemas for pool " + poolName);
-            calculations.setProperty(entry.getKey(), com.servpp.calc.CanonicalJson.hash(calculation));
-            java.nio.file.Files.write(catalogFile(resources, "calcs/" + entry.getKey() + ".calc").toPath(), calculation);
-            if (previous == null) java.nio.file.Files.write(catalogFile(resources, "pools/" + poolName + ".pool").toPath(), pool);
-        }
-        try (var output = new FileOutputStream(catalogFile(resources, "calcs.properties"))) {
-            com.servpp.generator.GeneratorUtil.storeStable(calculations, output, "Generated SPP calculate hashes");
-        }
-        try (var output = new FileOutputStream(catalogFile(resources, "pools.properties"))) {
-            com.servpp.generator.GeneratorUtil.storeStable(pools, output, "Generated SPP pool hashes");
-        }
     }
 
     public void createPushGroupProjection(SppDomain domain, File genRoot) throws IOException {

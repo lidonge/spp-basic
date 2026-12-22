@@ -297,8 +297,26 @@ public class OpexV011RuntimeTest {
         return source;
     }
 
+    static Path writeBidSweep(Path root) throws Exception {
+        Path cases = Files.createDirectory(root.resolve("cases"));
+        Files.writeString(cases.resolve("index.txt"), "bid-sweep\n");
+        Files.writeString(cases.resolve("bid-sweep.json"), """
+                {
+                  "pairs": [{"pair": "BTC_USDT"}],
+                  "users": {"alice": {"balances": {"BTC": "3", "USDT": "400"}}},
+                  "commands": [
+                    {"op":"new","ref":"low","user":"alice","side":"BID","qty":"1","price":"100"},
+                    {"op":"new","ref":"first","user":"alice","side":"BID","qty":"1","price":"110"},
+                    {"op":"new","ref":"second","user":"alice","side":"BID","qty":"1","price":"110"},
+                    {"op":"new","ref":"sell","user":"alice","side":"ASK","qty":"2.5","price":"100","tif":"IOC"}
+                  ]
+                }
+                """);
+        return cases;
+    }
+
     private static Path writeCases(Path root) throws Exception {
-        Path cases = OpexLocalRuntimeTest.writeBidSweep(root);
+        Path cases = writeBidSweep(root);
         Files.writeString(cases.resolve("index.txt"), "bid-sweep\nconstraints\nmarket-sell-floor\n");
         Files.writeString(cases.resolve("constraints.json"), """
                 {

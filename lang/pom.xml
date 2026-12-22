@@ -19,12 +19,12 @@
     <dependencies>
         <dependency>
             <groupId>com.servpp</groupId>
-            <artifactId>pushdown-check</artifactId>
+            <artifactId>amount-expr</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.servpp</groupId>
-            <artifactId>amount-expr</artifactId>
+            <artifactId>calc-engine</artifactId>
             <version>${project.version}</version>
         </dependency>
         <!-- https://mvnrepository.com/artifact/org.slf4j/slf4j-api -->

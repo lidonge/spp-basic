@@ -651,7 +651,6 @@ public class GeneratorUtil {
         openApiGenerator.createServicesProperties(javaGenRoot);
         openApiGenerator.createCatalogClasses(sppDomain, javaGenRoot, basePackage);
         openApiGenerator.createPrefabArtifacts(sppDomain, javaGenRoot, basePackage);
-        openApiGenerator.createCalculateArtifacts(sppDomain, javaGenRoot);
         openApiGenerator.createPushGroupProjection(sppDomain, javaGenRoot);
         openApiGenerator.createPhysicalRuntimeProperties(sppDomain, javaGenRoot,
                 physicalProfile, physicalSourceFileNames);
