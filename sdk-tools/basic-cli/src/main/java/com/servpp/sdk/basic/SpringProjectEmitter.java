@@ -316,6 +316,7 @@ final class SpringProjectEmitter {
             }
             if (invocationTrace) testHelper(basePackage, "InvocationTrace");
         }
+        if (readCache) testHelper(basePackage, "SppCacheAudit");
         report.put("testCount", emitTests(tests, emitters));
         // The row helper depends on the query calls emitted across all domains and test services.
         if (domainUtilities.contains("SppTxRows")) helper(basePackage, "SppTxRows");

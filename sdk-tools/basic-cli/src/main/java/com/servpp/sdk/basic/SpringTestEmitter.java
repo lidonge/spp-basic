@@ -275,6 +275,7 @@ final class SpringTestEmitter {
             var java = new StringBuilder(imports);
             line(java, 0, "@SpringBootTest(classes = {" + configuration + "}, properties = {\"spp.web-startup.enabled=false\", \"spp.web.envelope-enabled=true\"})");
             line(java, 0, "@AutoConfigureMockMvc");
+            if (project.usesReadCache()) line(java, 0, "@org.junit.jupiter.api.extension.ExtendWith(" + project.basePackage() + ".SppCacheAudit.class)");
             line(java, 0, "@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)");
             line(java, 0, "class " + testClass.getKey() + " extends " + fixtureClass + " {");
             java.append(testClass.getValue()).append("}\n");
