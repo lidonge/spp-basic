@@ -33,6 +33,12 @@ final class QuantumRepositoryFacts {
     /** The quantum facts by business type, which ordinary stored images leave to the ledger. */
     Map<String, Set<String>> attributes() { return attributes; }
 
+    /** The committed value of one quantum fact from the ledger reads use; empty when the type has no such fact or it was never opened. */
+    Optional<BigDecimal> current(String type, String id, String property) {
+        if (!attributes.getOrDefault(type, Set.of()).contains(property)) return Optional.empty();
+        return ledger.findCurrentValue(type + "." + property, id);
+    }
+
     void initialize(String type, String id, Object value) {
         for (String property : attributes.getOrDefault(type, Set.of())) {
             if (com.servpp.service.transaction.CreatedQuantumPositions.initialize(ledger, type + "." + property, id, value))
