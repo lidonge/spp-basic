@@ -748,11 +748,11 @@ public final class SppTestRun implements AutoCloseable {
     public void expectTransfer(String fromEntity, String fromKey, String fromAttr, String toEntity, String toKey,
                                String toAttr, Object quantity) {
         run();
-        requireEvidence("expect transfer");
         if (!(quantity instanceof BigDecimal amount) || amount.signum() < 0)
             throw fail("Invalid transfer amount", "a non-negative decimal", display(quantity));
         String statement = "expect transfer " + fromEntity + " " + fromKey + "." + fromAttr + " -> "
                 + toEntity + " " + toKey + "." + toAttr + " : " + amount.toPlainString();
+        requireEvidence(statement);
         record Settlement(String transaction, String group) { }
         var debits = new HashSet<Settlement>();
         var credits = new HashSet<Settlement>();
@@ -850,15 +850,18 @@ public final class SppTestRun implements AutoCloseable {
     /** Final automatic check (E4): every quantum transaction of the whole test nets to zero per group. */
     public void finish() {
         if (closed || !requested) return;
-        if (app.journal() == null) { conservationUnchecked(); return; }
-        Map<String, BigDecimal> perGroup = new LinkedHashMap<>();
-        for (var entry : app.journal().findAll())
-            if (entry.getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
-                    && !baselineJournal.contains(entry.getTransactionId() + "#" + entry.getSequence()))
-                perGroup.merge(entry.getTransactionId() + " group " + entry.getGroupId(), entry.getDeltaValue(), BigDecimal::add);
-        for (var net : perGroup.entrySet())
-            if (net.getValue().signum() != 0) throw fail("quantum conservation violated at the end of the test",
-                    "net 0 in " + net.getKey(), "net " + net.getValue().toPlainString());
+        var evidence = app.journal();
+        if (evidence == null) conservationUnchecked();
+        else {
+            Map<String, BigDecimal> perGroup = new LinkedHashMap<>();
+            for (var entry : evidence.findAll())
+                if (entry.getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
+                        && !baselineJournal.contains(entry.getTransactionId() + "#" + entry.getSequence()))
+                    perGroup.merge(entry.getTransactionId() + " group " + entry.getGroupId(), entry.getDeltaValue(), BigDecimal::add);
+            for (var net : perGroup.entrySet())
+                if (net.getValue().signum() != 0) throw fail("quantum conservation violated at the end of the test",
+                        "net 0 in " + net.getKey(), "net " + net.getValue().toPlainString());
+        }
         traceBaseline.save(requestTraces);
     }
 
