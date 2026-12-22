@@ -59,6 +59,23 @@ public class NgrCompletenessGapsTest {
             verify(temporary.getRoot().toPath().resolve("projected-members-spring-mybatis"));
     }
 
+    /**
+     * Another domain's play of an Entity with a collection: without the element type in the consumer domain the collection
+     * stays with the owner and the generated project compiles; with a consumer Block of the same name it is inherited and
+     * read as before (review cases E1, E2 and E5).
+     */
+    @Test public void otherDomainPlayOfACollection() throws Throwable {
+        var owner = fixture("play-collection-owner");
+        assertEquals(1, runNativeSuite(owner, owner.resolve("a/owner.spptest")));
+        String model = "src/main/java/com/servpp/generated/b/model/Payer.java";
+        var skipped = Files.readString(temporary.getRoot().toPath().resolve("generated-play-collection-owner").resolve(model));
+        assertFalse(skipped, skipped.contains("Block"));
+        var declared = fixture("play-collection");
+        assertEquals(1, runNativeSuite(declared, declared.resolve("a/a.spptest")));
+        var inherited = Files.readString(temporary.getRoot().toPath().resolve("generated-play-collection").resolve(model));
+        assertTrue(inherited, inherited.contains("List<@Valid Block> blocks"));
+    }
+
     @Test public void storedMembersAndBoundsNative() throws Throwable {
         assertEquals(6, runNativeSuite(fixture("members"), fixture("members").resolve("book.spptest")));
     }

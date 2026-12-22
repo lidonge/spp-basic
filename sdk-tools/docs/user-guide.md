@@ -879,6 +879,12 @@ For a role with its own APP table, a binding of ordinary fields uses a local
 SPP `Reference` to declare the provider facts. The consumer keeps its own
 table and quantum storage. Petstore uses this form for Buyer and Merchant.
 
+A field-less role inherits the provider type's facts. The generated consumer model names a collection's element
+type (`Member[] items`) in the consumer domain, so a collection whose element type the consumer domain does not declare
+stays with the provider domain: it is not inherited, mapping it in the `play` is the error
+`PLAY_COLLECTION_FIELD_UNSUPPORTED`, and the consumer reads it through a service of the provider domain. A play inside
+one domain is unchanged.
+
 A scalar consumer enum with declared wire codes can bind to a provider
 `String(n)`. For example, given `Enum ProviderOutcome { NOT_FOUND:"E1214","OLD", SUCCESS:"", UNRECOGNIZED:other }`,
 map the fields directly in the consumer APP:

@@ -118,6 +118,11 @@ public class SppClass extends SppCompilationUnit implements INamedObject {
         return null;
     }
 
+    private final java.util.Map<String, String> ownerCollections = new java.util.LinkedHashMap<>();
+    /** Collection facts of the player that stay with the owner domain (name to "domain.Type"), not inherited by a played role. */
+    public String ownerCollection(String name) { return ownerCollections.get(name); }
+    public void addOwnerCollection(String name, String owner) { ownerCollections.put(name, owner); }
+
     private boolean roleFieldsFromTake;
     /** True while a fieldless role's facts are provisionally those of its first take, before APP names a player. */
     public boolean isRoleFieldsFromTake() { return roleFieldsFromTake; }

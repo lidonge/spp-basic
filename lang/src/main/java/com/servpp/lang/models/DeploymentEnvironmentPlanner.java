@@ -10,6 +10,16 @@ public final class DeploymentEnvironmentPlanner {
     private DeploymentEnvironmentPlanner() { }
     /** A fieldless role uses the provider's facts, including explicit key renames. */
     public static RolePlay inheritPlayFields(SppDomain domain, RolePlay play) {
+        return inheritPlayFields(domain, play, message -> { });
+    }
+
+    /**
+     * A field-less role takes the player's collection fields like any other fact, except across domains when the consumer
+     * domain has no type of the element's name: the generated consumer model could not name the element, so such a
+     * collection stays with the owner domain. It is not inherited, and mapping it explicitly is reported through
+     * {@code errors}. Within one domain, or when the consumer declares the element type, nothing changes.
+     */
+    public static RolePlay inheritPlayFields(SppDomain domain, RolePlay play, java.util.function.Consumer<String> errors) {
         var owner = domain.getProject() == null ? null : domain.getProject().getDomain(play.providerDomain());
         if (owner == null || !(owner.getSppClass(play.providerType()) instanceof SppClass player)
                 || !(domain.getSppClass(play.role()) instanceof SppClass role) || player == role) return play;
@@ -24,7 +34,23 @@ public final class DeploymentEnvironmentPlanner {
                 for (var field : take.getSppFieldList())
                     if (field instanceof SppRoleField mapping) renames.put(mapping.getEntityName(), mapping.getName());
         var mappings = new java.util.LinkedHashMap<>(play.fields());
+        boolean crossDomain = !play.providerDomain().equals(domain.getName());
+        for (var mapping : play.fields().entrySet()) {
+            var mapped = player.getField(mapping.getValue());
+            if (mapped != null && crossDomain && elementTypeMissing(domain, mapped)) {
+                errors.accept("PLAY_COLLECTION_FIELD_UNSUPPORTED: play " + play.role() + " by " + play.providerDomain() + "."
+                        + play.providerType() + " maps collection field " + mapping.getValue() + " of " + mapped.getType().getName()
+                        + ", a type domain " + domain.getName() + " does not declare; access the collection through a service of domain "
+                        + play.providerDomain());
+                mappings.remove(mapping.getKey());
+            }
+        }
         for (var field : player.getSppFieldList()) {
+            // The consumer model names the element type in its own domain: without that type the collection stays with the owner.
+            if (crossDomain && elementTypeMissing(domain, field)) {
+                role.addOwnerCollection(field.getName(), play.providerDomain() + "." + play.providerType());
+                continue;
+            }
             // An uncoded enum can only enter a role with a code table: unmapped, it stays with the player.
             if (field.getType() instanceof SppEnum enumeration && enumeration.needsPlayCodeTable()
                     && !renames.containsKey(field.getName()) && !play.codeTables().containsKey(field.getName())) continue;
@@ -38,6 +64,10 @@ public final class DeploymentEnvironmentPlanner {
         domain.inheritTakeRoleFacts(role);
         return new RolePlay(play.role(), play.providerDomain(), play.providerType(),
                 mappings, play.codeTables());
+    }
+
+    private static boolean elementTypeMissing(SppDomain consumer, SppField field) {
+        return field.isParticipantCollection() && !(consumer.getSppClass(field.getType().getName()) instanceof SppClass);
     }
 
     public static List<String> prepare(SppProject project) {

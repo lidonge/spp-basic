@@ -507,7 +507,7 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         var play = new com.servpp.lang.models.app.RolePlay(
                 ctx.role.getText(), ctx.providerDomain.getText(), ctx.providerType.getText(), fields, tables);
         getCurrentRuleBlock().getRolePlays().add(
-                com.servpp.lang.models.DeploymentEnvironmentPlanner.inheritPlayFields(getSppDomian(), play));
+                com.servpp.lang.models.DeploymentEnvironmentPlanner.inheritPlayFields(getSppDomian(), play, message -> logSppError(ctx, message)));
     }
     @Override public void enterPlayCodeEntry(AppParser.PlayCodeEntryContext ctx) { }
     @Override public void exitPlayCodeEntry(AppParser.PlayCodeEntryContext ctx) { }

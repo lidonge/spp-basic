@@ -1,0 +1,13 @@
+domain b;
+// consumer domain: plays the owner's Entity through a Role (declares its own Block, so blocks is inherited)
+Role Payer;
+Contract Ask { String account; }
+take Ask as Payer { String account = account; }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }
+Entity Note { String code; }
+take Ask as Note { String code = account; }
+Scenario writeNote(Ask, Note) { transaction { insertNote; } }
+Role Block { String blockNo; long blocked; }
+Role Reply { long amount; }
+atomic calculate peek(Payer, Ask, Reply) { reply.amount = payer.blocks[blockNo == "B1"].first.blocked; }
+readonly Scenario peekPayer(Ask, Payer, Reply) { findPayer by ask; peek; }

@@ -1,0 +1,9 @@
+domain b;
+// consumer domain: plays the owner's Entity through a Role (declares no Block, so blocks stays with domain a)
+Role Payer;
+Contract Ask { String account; }
+take Ask as Payer { String account = account; }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }
+Entity Note { String code; }
+take Ask as Note { String code = account; }
+Scenario writeNote(Ask, Note) { transaction { insertNote; } }
