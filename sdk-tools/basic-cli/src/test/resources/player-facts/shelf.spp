@@ -1,0 +1,14 @@
+domain shelf;
+Enum Kind { PLAIN: "P", FRAGILE: "F" }
+Entity Owner { String code; String name; }
+Entity Doc { String code; String title; Owner owner; Kind kind; String memo; }
+Role Page { String code; String title; Owner owner; Kind kind; }
+Contract Plan { String code; }
+Contract Key { String code; }
+take Key as Page { mapsame; }
+Scenario plant(Doc, Plan) { transaction { insertDoc; } }
+atomic calculate shout(Page) { page.owner.name = "CHANGED"; }
+atomic calculate retitle(Page) { page.title = "T2"; page.owner.name = "CHANGED"; }
+Scenario touch(Key, Page) { findPage by key; shout; }
+Scenario rename(Key, Page) { transaction { findPage by key; retitle; updatePage; } }
+readonly Scenario peek(Key, Page) { findPage by key; }
