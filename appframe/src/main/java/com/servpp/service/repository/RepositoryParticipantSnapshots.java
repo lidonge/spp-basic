@@ -18,8 +18,15 @@ public final class RepositoryParticipantSnapshots {
     /** Whether the current invocation has any repository or storage identity evidence. */
     public static boolean hasMetadata() { return !CURRENT.get().isEmpty(); }
 
-    /** Whether the participant was read from, or written to, a repository in this invocation (it has a baseline). */
-    public static boolean isStored(Object participant) { return participant != null && CURRENT.get().containsKey(participant); }
+    /**
+     * Whether the participant carries a real storage baseline: a revision with a token, which only a repository read or
+     * insert gives. A skipped insert (the row already existed) and a transient identity (a find that missed) have no token
+     * and are not stored.
+     */
+    static boolean isStored(Object participant) {
+        return participant != null && CURRENT.get().get(participant) instanceof Baseline data
+                && data.revisions().values().stream().anyMatch(revision -> revision.token() != null);
+    }
 
     private static void put(Object participant, Object baseline) {
         CURRENT.get().put(participant, baseline);

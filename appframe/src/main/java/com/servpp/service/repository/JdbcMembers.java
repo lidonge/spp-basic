@@ -59,17 +59,11 @@ public final class JdbcMembers<T> extends AbstractList<T> {
 
     @SuppressWarnings("unchecked")
     private T load(Connection connection, String id) {
-        T member = loadMember(connection, id);
-        ReadIdentityCache.memberRead(member);
-        return member;
-    }
-
-    @SuppressWarnings("unchecked")
-    private T loadMember(Connection connection, String id) {
         return loaded.computeIfAbsent(id, k -> (T) identities.computeIfAbsent(List.of(store, table.name(), k), ignored -> {
             var value = (T) table.create();
             table.populate(table.rowsByKey(connection, List.of(k), false).getFirst(), value);
             hydrate.accept(value, store.findCurrentValues(attributes, k));
+            ReadIdentityCache.memberRead(value);
             return value;
         }));
     }
@@ -234,8 +228,8 @@ public final class JdbcMembers<T> extends AbstractList<T> {
 
     /**
      * Whether {@code value} is the member already stored under {@code id}: the instance the identity cache holds for the
-     * key, an object a repository read or write produced (it has a baseline, which a rollback restores), or a member this
-     * invocation read through a link. Only another, new object carrying the key is a collision.
+     * key, an object a repository read or insert produced (it has a token-bearing baseline, which a rollback restores; a skipped
+     * insert or a find miss does not), or a member this invocation built from a storage row. Only another, new object carrying the key is a collision.
      */
     private boolean readFromStorage(String id, T value) {
         return identities.get(List.of(store, table.name(), id)) == value

@@ -157,4 +157,57 @@ public class JdbcMembersOwnersTest {
             assertEquals(0, owner("B").size());
         });
     }
+
+    private void refused(java.util.function.Consumer<Void> work) {
+        var seen = new String[1];
+        assertThrows(IllegalStateException.class, () -> inTransaction(none -> {
+            try { work.accept(none); }
+            catch (IllegalStateException refused) { seen[0] = refused.getMessage(); throw refused; }
+        }));
+        assertTrue(seen[0], seen[0].startsWith("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS"));
+    }
+
+    @Test public void aNewMemberWhoseInsertWasSkippedBecauseTheKeyExistsIsRefused() {
+        inTransaction(none -> attach(owner("A"), block("6")));
+        var repository = new com.servpp.service.repository.JdbcObjectRepository(
+                new com.servpp.service.repository.JdbcObjectSnapshotStore(ds, Object::toString), new com.fasterxml.jackson.databind.ObjectMapper())
+                .useTables(List.of(blockTable));
+        refused(none -> {
+            Object duplicate = block("6");
+            com.servpp.service.transaction.DeclaredTransactionContext.execute(com.servpp.service.transaction.TransactionMode.LOCAL,
+                    () -> repository.insertIfAbsent(blockTable.businessType(), "6", duplicate));
+            attach(owner("B"), duplicate);
+        });
+    }
+
+    @Test public void aNewMemberAfterAFindMissWithATransientIdentityIsRefused() {
+        inTransaction(none -> attach(owner("A"), block("7")));
+        refused(none -> {
+            Object created = block("7");
+            com.servpp.service.repository.RepositoryParticipantSnapshots.prepareTransientIdentity(created, blockTable.businessType());
+            attach(owner("B"), created);
+        });
+    }
+
+    @Test public void aMemberAddedAndReadBackThenRolledBackIsNewAgainWhenAnotherObjectTakesItsKey() {
+        ReadIdentityCache.execute(() -> {
+            Object[] added = new Object[1];
+            try {
+                JdbcTransactionScope.execute(ds, connection -> {
+                    added[0] = block("8");
+                    attach(owner("C"), added[0]);
+                    assertEquals(added[0], owner("C").findByKey("8"));
+                    throw new java.sql.SQLException("rolled back");
+                });
+            } catch (java.sql.SQLException expected) { /* the add and the read-back are undone */ }
+            try {
+                JdbcTransactionScope.execute(ds, connection -> { attach(owner("A"), block("8")); return null; });
+            } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+            var failure = assertThrows(IllegalStateException.class, () -> {
+                try { JdbcTransactionScope.execute(ds, connection -> { attach(owner("B"), added[0]); return null; }); }
+                catch (java.sql.SQLException e) { throw new IllegalStateException(e); }
+            });
+            assertTrue(failure.getMessage(), failure.getMessage().startsWith("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS"));
+        });
+    }
 }
