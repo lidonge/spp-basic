@@ -109,4 +109,38 @@ public class QuantumParticipantSnapshotTest {
         assertEquals(0,BigDecimal.TEN.compareTo(loaded.attempts.get(0).balance));
         assertEquals(0,new BigDecimal("99").compareTo(loaded.current.balance));
     }
+
+    /** A test expectation reads a quantum fact from the ledger the repository reads from, not from the local journal. */
+    @Test public void currentQuantumFactComesFromTheRepositoryLedger() throws Exception {
+        var mapping = new Properties();
+        mapping.setProperty("tables", "ACCOUNTS");
+        mapping.setProperty("table.ACCOUNTS.businessType", "Account");
+        mapping.setProperty("table.ACCOUNTS.primaryKeys", "code");
+        mapping.setProperty("table.ACCOUNTS.columns", "code");
+        mapping.setProperty("table.ACCOUNTS.column.code.type", "VARCHAR");
+        var source = new DriverManagerJdbcDataSource("org.h2.Driver",
+                "jdbc:h2:mem:remote_ledger_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null);
+        var remote = new Remote(source);
+        var store = new JdbcObjectSnapshotStore(source, ParticipantSnapshotJson::encode);
+        var repository = new TestRepository(store, new ObjectMapper())
+                .useAppDdlCatalog(AppDdlCatalog.fromProperties(mapping));
+        repository.useQuantumFacts(remote, List.of("Account.balance"));
+        assertEquals(0, BigDecimal.TEN.compareTo(repository.currentQuantumFact("Account", "A", "balance").orElseThrow()));
+        assertTrue(repository.currentQuantumFact("Account", "Z", "balance").isEmpty());
+        assertTrue(repository.currentQuantumFact("Account", "A", "code").isEmpty());
+        assertTrue(repository.currentQuantumFact("Other", "A", "balance").isEmpty());
+    }
+
+    /** A ledger that is not this process journal: only the point read exists, as on a quantum service. */
+    private static final class Remote implements com.servpp.service.transaction.QuantumFactLedger {
+        private final javax.sql.DataSource source;
+        Remote(javax.sql.DataSource source) { this.source = source; }
+        @Override public Optional<BigDecimal> findCurrentValue(String attributeId, String objectId) {
+            return attributeId.equals("Account.balance") && objectId.equals("A") ? Optional.of(BigDecimal.TEN) : Optional.empty();
+        }
+        @Override public void initializeZeroValueIfAbsent(String attributeId, String objectId) { throw new UnsupportedOperationException(); }
+        @Override public void initializeValueIfAbsent(String attributeId, String objectId, BigDecimal v) { throw new UnsupportedOperationException(); }
+        @Override public void insertInitialValue(String attributeId, String objectId, BigDecimal v) { throw new UnsupportedOperationException(); }
+        @Override public javax.sql.DataSource getDataSource() { return null; }
+    }
 }
