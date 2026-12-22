@@ -1,0 +1,31 @@
+domain book;
+application bookApp;
+test "A member key already attached under another owner is an explicit error, not an alias" scenario openHold {
+    given Account "A" { code = "A"; free = 10 }
+    given Account "B" { code = "B"; free = 10 }
+    given Schedule "Q" { code = "Q" }
+    request { request = { code = "A"; eventNo = "1"; amount = 2; until = 30 } }
+    expect accepted;
+    request { request = { code = "B"; eventNo = "1"; amount = 3; until = 30 } }
+    expect rejected;
+    request inspectBook { request = { code = "A" } }
+    expect reply.account.holds.size == 1;
+    expect reply.account.holds[0].reserved == 2;
+    request inspectBook { request = { code = "B" } }
+    expect reply.account.holds.size == 0;
+    expect Account "B".free == 10;
+}
+test "Distinct keys under two owners do not interfere" scenario openHold {
+    given Account "A" { code = "A"; free = 10 }
+    given Account "B" { code = "B"; free = 10 }
+    given Schedule "Q" { code = "Q" }
+    request { request = { code = "A"; eventNo = "A1"; amount = 2; until = 30 } }
+    expect accepted;
+    request { request = { code = "B"; eventNo = "B1"; amount = 3; until = 30 } }
+    expect accepted;
+    request inspectBook { request = { code = "B" } }
+    expect reply.account.holds.size == 1;
+    expect reply.account.holds[0].reserved == 3;
+    request inspectBook { request = { code = "A" } }
+    expect reply.account.holds[0].reserved == 2;
+}

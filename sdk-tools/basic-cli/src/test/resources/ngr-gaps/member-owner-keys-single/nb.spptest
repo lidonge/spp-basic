@@ -1,0 +1,25 @@
+domain nb;
+application nbApp;
+test "A block key is unique across owners: the second owner gets an explicit error" scenario addBlock {
+    given Book "A" { account = "A" }
+    given Book "B" { account = "B" }
+    request { ask = { account = "A"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "B"; blockNo = "1"; amount = 7 } }
+    expect rejected;
+    request showBook { ask = { account = "A" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 5;
+    request showBook { ask = { account = "B" } }
+    expect reply.book.blocks.size == 0;
+}
+test "Different keys under two owners are independent" scenario addBlock {
+    given Book "A" { account = "A" }
+    given Book "B" { account = "B" }
+    request { ask = { account = "A"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "B"; blockNo = "2"; amount = 7 } }
+    expect accepted;
+    request showBook { ask = { account = "B" } }
+    expect reply.book.blocks[0].amount == 7;
+}

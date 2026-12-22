@@ -26,7 +26,7 @@ and member. Removing the final link retires the row at commit. A rollback restor
 An APP table overrides the member table name and key. Without one the default is `SPP_<ROLE>`, keyed by
 the declared primary key or a unique ordering field. For a built-in CRUD owner of members with quantum
 positions, a declared primary key or a single unambiguous scalar `id`, `code`, `…Id` or `…Code` also allows the
-owner table to default to the upper-case entity name. The local layout currently needs single-column keys.
+owner table to default to the upper-case entity name. The local layout currently needs single-column keys. The default member table identifies a row by that key alone, so two different members must not share a key: attaching a member whose key is already linked under another owner of the collection, when it is not the same member (the object already stored under that key), fails with `MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS` (collection and key in the message) and never reads or writes the other owner's member. The same member may be attached to several owners, and moving it with `to.holds += h; from.holds -= h;` works. Use `number(...)` or a key that includes the owner when owners can repeat a key.
 Use `number(Hold.eventNo, "EV") place;` in local scope to allocate a missing string key at insertion.
 The same member in the response carries the assigned number. Existing numbers are preserved.
 

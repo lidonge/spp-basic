@@ -229,6 +229,12 @@ public class NgrCompletenessGapsTest {
         assertEquals(1, runNativeSuite(fixture("member-number-attach"), fixture("member-number-attach").resolve("nb.spptest")));
     }
 
+    /** The default member table identifies a row by its key alone: reuse under another owner is refused, never aliased. */
+    @Test public void aMemberKeyAttachedUnderAnotherOwnerIsAnExplicitError() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-owner-keys"), fixture("member-owner-keys").resolve("book.spptest")));
+        assertEquals(2, runNativeSuite(fixture("member-owner-keys-single"), fixture("member-owner-keys-single").resolve("nb.spptest")));
+    }
+
     @Test public void checkedLocalBlockRollsBackWritesWhenABoundCheckFails() throws Throwable {
         assertEquals(4, runNativeSuite(fixture("checked-local"), fixture("checked-local").resolve("desk.spptest")));
     }

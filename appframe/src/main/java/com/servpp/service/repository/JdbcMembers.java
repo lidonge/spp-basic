@@ -200,7 +200,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 com.servpp.service.ngr.QuantumCall.provision(value);
                 for (String attribute : attributes)
                     if (!QuantumGraph.opened(value, attribute, id)) store.insertInitialValue(attribute, id, BigDecimal.ZERO);
-            }
+            } else if (add && identities.get(List.of(store, table.name(), id)) != value) rejectOtherOwner(connection, id);
             String sql = add ? "INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)"
                     : "DELETE FROM " + links + " WHERE owner_key=? AND member_key=?";
             try (var write = connection.prepareStatement(sql)) {
@@ -223,6 +223,23 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             } else rows = null;
             tx.onRollback(() -> { identities.clear(); loaded.clear(); rows = null; });
         } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
+    }
+
+    /**
+     * The default member table identifies a row by its member key alone, so two different members must not share a
+     * key. The same member object attached to a second owner is allowed (the identity cache holds that very instance,
+     * so it costs no query); another object whose key is already linked to a different owner of this collection would
+     * be read and written through both owners.
+     */
+    private void rejectOtherOwner(Connection connection, String id) throws SQLException {
+        try (var statement = connection.prepareStatement("SELECT owner_key FROM " + links + " WHERE member_key=? AND owner_key<>?")) {
+            statement.setString(1, id);
+            statement.setString(2, owner);
+            try (var attached = statement.executeQuery()) {
+                if (attached.next()) throw new IllegalStateException("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS: " + links
+                        + " key " + id + " is already attached to owner " + attached.getString(1) + ", cannot attach it to owner " + owner);
+            }
+        }
     }
 
     private void deleteUnreferenced(Connection connection, String id, T value) {
