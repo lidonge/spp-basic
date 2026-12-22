@@ -1,0 +1,11 @@
+domain a;
+application twoApp;
+test "consumer without the element type reads the scalars" scenario putBlock {
+    given Pocket "P" { account = "P"; balance = 10 }
+    request putBlock { put = { account = "P"; blockNo = "B1"; amount = 3 } }
+    expect accepted;
+    request showPocket { open = { account = "P" } }
+    expect reply.pocket.blocks[0].blockNo == "B1";
+    request b.showPayer { ask = { account = "P" } }
+    expect reply.payer.balance == 7;
+}

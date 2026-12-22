@@ -422,6 +422,17 @@ public final class BusinessCalculationValidator {
             function.getArguments().forEach(arg -> collectConstraintReferences(arg,result));
     }
 
+    /** A role played from another domain does not carry a collection whose element type this domain lacks: say where it lives. */
+    private String ownerCollectionHint(String path) {
+        String[] parts = path.split("\\.");
+        if (parts.length < 2 || !(service.getLocalVar(parts[0]) instanceof SppLocalVar root)
+                || !(root.getType() instanceof SppClass type)) return "";
+        String name = parts[1].replaceAll("\\[.*", "");
+        String owner = type.ownerCollection(name);
+        return owner == null ? "" : " (PLAY_COLLECTION_FIELD_UNSUPPORTED: " + name + " is a collection of " + owner
+                + " whose element type this domain does not declare; access it through a service of that domain)";
+    }
+
     private SppLocalVar lookupLocal(String path) {
         String root = path.split("\\.")[0];
         for (var scope : scopes) { if (scope.containsKey(root)) { return scope.get(root); } }
@@ -752,7 +763,10 @@ public final class BusinessCalculationValidator {
                 if (ref.dateMember != null) dateOnly("." + ref.dateMember);
                 if (ref.root == null) { ref.root = service.getLocalVar(reference.getValue().split("\\.")[0]); }
             }
-            if (field == null || field.getType() == null) { error("Undefined participant attribute " + reference.getValue()); return Kind.UNKNOWN; }
+            if (field == null || field.getType() == null) {
+                error("Undefined participant attribute " + reference.getValue() + ownerCollectionHint(reference.getValue()));
+                return Kind.UNKNOWN;
+            }
             reference.setReturnType(field.getType());
             return fieldKind(field);
         }

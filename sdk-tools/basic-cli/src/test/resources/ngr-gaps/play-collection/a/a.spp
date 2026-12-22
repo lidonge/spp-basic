@@ -1,0 +1,12 @@
+domain a;
+// owner domain: an Entity whose collection field holds Role members
+Entity Pocket { String account; quantum long balance; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; quantum long blocked; }
+Contract Open { String account; }
+take Open as Pocket { String account = account; }
+Scenario openPocket(Open, Pocket) { transaction { insertPocket; } }
+readonly Scenario showPocket(Open, Pocket) { findPocket by open; }
+Contract Put { String account; String blockNo; long amount; }
+take Put as Pocket { String account = account; }
+quantum update place(Pocket, Put) { Block h = new Block(); h.blockNo = put.blockNo; pocket.blocks += h; pocket.balance -> h.blocked : put.amount; }
+Scenario putBlock(Pocket, Put) { findPocket by put; transaction { place bounds { pocket.balance: [0, null]; }; } }
