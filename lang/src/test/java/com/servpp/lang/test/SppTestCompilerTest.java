@@ -81,4 +81,92 @@ public class SppTestCompilerTest {
                 """));
         assertTrue(setup.getMessage(), setup.getMessage().startsWith("bad.spptest:3:"));
     }
+
+    @Test public void givenArrayCompilesToListOfObjects() {
+        var suite = SppTestCompiler.compile("bands.spptest", """
+                domain banking;
+                unit test "Band lookup" for checkBands {
+                    cases (rate) { (1.35) }
+                    given agreementBands [ { code = "A"; rate = rate }, { code = "B"; rate = 1.50 } ];
+                    given accrual { startDate = "2026-01-01" };
+                    expect accepted;
+                }
+                """);
+        String java = suite.javaSource();
+        assertTrue(java, java.contains("t.at(4).givenParticipant(\"agreementBands\", list(obj(\"code\", \"A\", \"rate\", "
+                + "new java.math.BigDecimal(\"1.35\")), obj(\"code\", \"B\", \"rate\", new java.math.BigDecimal(\"1.50\"))))"));
+        assertTrue(java, java.contains("givenParticipant(\"accrual\", obj("));
+    }
+
+    @Test public void givenEmptyArrayAndTrailingCommaCompile() {
+        var suite = SppTestCompiler.compile("bands.spptest", """
+                domain banking;
+                unit test "Empty" for checkBands {
+                    given agreementBands [];
+                    given otherBands [ { code = "A" }, ];
+                    expect accepted;
+                }
+                """);
+        String java = suite.javaSource();
+        assertTrue(java, java.contains("givenParticipant(\"agreementBands\", list())"));
+        assertTrue(java, java.contains("givenParticipant(\"otherBands\", list(obj(\"code\", \"A\")))"));
+    }
+
+    @Test public void givenArrayWithKeyIsRejected() {
+        var failure = assertThrows(IllegalArgumentException.class, () -> SppTestCompiler.compile("bad.spptest", """
+                domain banking;
+                unit test "Keyed" for checkBands {
+                    given agreementBands "K" [ { code = "A" } ];
+                    expect accepted;
+                }
+                """));
+        assertTrue(failure.getMessage(), failure.getMessage().startsWith("bad.spptest:3:"));
+    }
+
+    @Test public void functionalGivenArrayIsRejected() {
+        var failure = assertThrows(IllegalArgumentException.class, () -> SppTestCompiler.compile("bad.spptest", """
+                domain banking;
+                test "Functional" scenario withdraw {
+                    given Account "A1" [ { balance = 1 } ];
+                    request { }
+                    expect accepted;
+                }
+                """));
+        assertTrue(failure.getMessage(), failure.getMessage().startsWith("bad.spptest:3:"));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("Functional given takes one object per key"));
+    }
+
+    @Test public void givenArrayHoldsOnlyObjects() {
+        var failure = assertThrows(IllegalArgumentException.class, () -> SppTestCompiler.compile("bad.spptest", """
+                domain banking;
+                unit test "Scalars" for checkBands {
+                    given agreementBands [ 1, 2 ];
+                    expect accepted;
+                }
+                """));
+        assertTrue(failure.getMessage(), failure.getMessage().startsWith("bad.spptest:3:"));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("holds objects"));
+    }
+
+    @Test public void repeatedGivenOfAnArrayIsRejectedAndNotMerged() {
+        var failure = assertThrows(IllegalArgumentException.class, () -> SppTestCompiler.compile("bad.spptest", """
+                domain banking;
+                unit test "Twice" for checkBands {
+                    given agreementBands [ { code = "A" } ];
+                    given agreementBands [ { code = "B" } ];
+                    expect accepted;
+                }
+                """));
+        assertTrue(failure.getMessage(), failure.getMessage().startsWith("bad.spptest:4:"));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("repeated given agreementBands"));
+        // An object given of the same name still merges field by field, as before.
+        SppTestCompiler.compile("ok.spptest", """
+                domain banking;
+                unit test "Merged" for checkBands {
+                    given accrual { a = 1 };
+                    given accrual { b = 2 };
+                    expect accepted;
+                }
+                """);
+    }
 }

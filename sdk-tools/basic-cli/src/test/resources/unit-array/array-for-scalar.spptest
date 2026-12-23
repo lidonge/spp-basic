@@ -1,0 +1,7 @@
+domain bands;
+application bandsDemo;
+
+unit test "An array for a scalar participant is refused" for sumBands {
+    given quote [ { total = 1 } ];
+    expect accepted;
+}

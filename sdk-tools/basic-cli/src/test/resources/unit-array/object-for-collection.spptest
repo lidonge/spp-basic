@@ -1,0 +1,7 @@
+domain bands;
+application bandsDemo;
+
+unit test "An object for a collection participant is refused" for sumBands {
+    given bands { code = "A"; rate = 1.35 };
+    expect accepted;
+}

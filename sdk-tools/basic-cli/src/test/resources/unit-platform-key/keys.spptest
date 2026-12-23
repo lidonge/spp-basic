@@ -1,0 +1,27 @@
+domain shop;
+application shopDemo;
+
+unit test "A quantum update needs no technical key in the test" for pay {
+    given buyer { membershipNumber = "B1" };
+    given merchant { };
+    given payment { amount = 5 };
+    expect accepted;
+    expect transfer Buyer "B1".wallet -> Merchant "T1".cash : 5;
+    expect journal count 1;
+}
+
+unit test "Two keyed participants get different keys" for settle {
+    given merchant { };
+    given partner { };
+    given payment { amount = 7 };
+    expect accepted;
+    expect transfer Merchant "T1".cash -> Partner "2".cash : 7;
+}
+
+unit test "The next test starts again at one and sees nothing of the one before" for pay {
+    given buyer { membershipNumber = "B1" };
+    given payment { amount = 3 };
+    expect accepted;
+    expect transfer Buyer "B1".wallet -> Merchant "T1".cash : 3;
+    expect journal count 1;
+}

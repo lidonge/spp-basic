@@ -1,0 +1,12 @@
+domain bands;
+
+Role Band { String code; decimal(10,2) rate; }
+Contract Quote { decimal(10,2) total; long count; String firstCode; }
+
+atomic calculate sumBands(Band[], Quote) {
+    for (Band b : bands) {
+        if (quote.count == 0) { quote.firstCode = b.code; }
+        quote.total += b.rate;
+        quote.count += 1;
+    }
+}

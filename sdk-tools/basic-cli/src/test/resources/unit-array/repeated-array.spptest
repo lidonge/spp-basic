@@ -1,0 +1,9 @@
+domain bands;
+application bandsDemo;
+
+fixture first { given bands [ { code = "A"; rate = 1 } ]; }
+unit test "A repeated array given is an error, not a merge" for sumBands {
+    use first;
+    given bands [ { code = "B"; rate = 2 } ];
+    expect accepted;
+}

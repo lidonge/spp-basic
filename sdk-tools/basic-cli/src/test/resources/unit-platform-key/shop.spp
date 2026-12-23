@@ -1,0 +1,14 @@
+domain shop;
+
+Role Buyer { String membershipNumber; quantum long wallet; }
+Role Merchant { String tradingName; quantum long cash; }
+Role Partner { String partnerName; quantum long cash; }
+Contract Payment { long amount; }
+
+quantum update pay(Buyer, Merchant, Payment) {
+    buyer.wallet -> merchant.cash : payment.amount;
+}
+
+quantum update settle(Merchant, Partner, Payment) {
+    merchant.cash -> partner.cash : payment.amount;
+}

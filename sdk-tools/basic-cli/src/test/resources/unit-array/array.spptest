@@ -1,0 +1,23 @@
+domain bands;
+application bandsDemo;
+
+unit test "A given array reaches the service in order" for sumBands {
+    given bands [ { code = "A"; rate = 1.35 }, { code = "B"; rate = 1.50 } ];
+    given quote { };
+    expect accepted;
+    expect quote.count == 2;
+    expect quote.total == 2.85;
+    expect quote.firstCode == "A";
+}
+
+unit test "An empty array is an empty collection" for sumBands {
+    given bands [];
+    expect accepted;
+    expect quote.count == 0;
+}
+
+unit test "Case values reach the array elements, a trailing comma is allowed" for sumBands {
+    cases (first, second, total) { (1.00, 2.00, 3.00); (0.10, 0.20, 0.30) }
+    given bands [ { code = "X"; rate = first }, { code = "Y"; rate = second }, ];
+    expect quote.total == total;
+}
