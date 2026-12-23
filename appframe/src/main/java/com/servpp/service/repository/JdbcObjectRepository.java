@@ -75,7 +75,11 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     /** The stored image of a participant, decided by the generated tables (no catalog). */
     private Object ordinary(Object value) {
-        return storedFacts.of(value);
+        Object facts = storedFacts.of(value);
+        // Stored whole (not projected to columns and keys), a participant is a tree: one that refers back to itself is
+        // refused inside the transaction.
+        if (facts == value) com.servpp.service.ngr.ModelFacts.requireAcyclic(value);
+        return facts;
     }
 
     private Boolean referencing;
@@ -99,7 +103,10 @@ public class JdbcObjectRepository implements ObjectRepository {
         this.store = store;
         this.objectMapper = objectMapper;
         this.tables = new java.util.LinkedHashMap<>();
-        this.storedFacts = new StoredFacts(tables::get, fact -> objectMapper.convertValue(fact, Object.class), this::referencing);
+        this.storedFacts = new StoredFacts(tables::get, fact -> {
+            com.servpp.service.ngr.ModelFacts.requireAcyclic(fact);
+            return objectMapper.convertValue(fact, Object.class);
+        }, this::referencing);
         this.root = this;
         this.bound = null;
         this.route = ReadRoute.DEFAULT;

@@ -627,7 +627,10 @@ public final class NumericJavaRenderer {
             }
             if (function.getName().equals("sameFacts")) { return factsComparison(function); }
             if (function.getName().equals("copy")) {
-                return "com.servpp.service.runtime.ParticipantCopies.copy(" + expression(function.getArguments().get(0)) + ")";
+                IExpression copied = function.getArguments().get(0);
+                // One identity map per copy wherever the value can hold one participant twice, as Spring and ts-nest.
+                return "com.servpp.service.runtime.ParticipantCopies." + (copiesShared(copied) ? "copyShared(" : "copy(")
+                        + expression(copied) + ")";
             }
             if (TEXT_VALUES.contains(function.getName())) return textValue(function);
             if (DATE_VALUES.contains(function.getName())) return dateValue(function);
@@ -1358,6 +1361,22 @@ public final class NumericJavaRenderer {
         return value instanceof Reference reference && (reference.getValue().contains(".") || entranceCollection(reference))
                 && resolve(reference) != null && resolve(reference).getArrayDimension() == 1;
     }
+    /**
+     * Whether the value a {@code .copy} copies can refer to one participant twice: a collection, or a participant with
+     * participant facts. Leaf participants keep the plain copy.
+     */
+    private boolean copiesShared(IExpression value) {
+        if (value instanceof Reference reference) {
+            SppLocalVar target = resolve(reference);
+            if (target != null) {
+                if (target.getArrayDimension() > 0) return true;
+                if (target.getType() instanceof SppClass type) return type.holdsParticipants();
+            }
+        }
+        if (modelCollection(value) || rootArray(value)) return true;
+        return !(value.getReturnType() instanceof SppClass type) || type.holdsParticipants();
+    }
+
     private boolean rootArray(IExpression value) {
         if (value instanceof ParticipantConstruction construction) { return construction.isCollection(); }
         if (value instanceof CalculationFunction function && function.getName().equals("copy")) {

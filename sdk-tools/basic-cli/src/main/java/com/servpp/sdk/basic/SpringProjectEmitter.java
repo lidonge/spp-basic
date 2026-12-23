@@ -239,6 +239,7 @@ final class SpringProjectEmitter {
 
     // Collection mode exercises the real lowering paths but never publishes output.
     void emit(SppProject project, Path tests, Map<String, Object> report) throws IOException, CompilationException {
+        referenceCycles = com.servpp.generator.openapi.OpenApiGenerator.referenceCycles(project.getSppDomainMap().values());
         var domains = new TreeMap<>(project.getSppDomainMap());
         resourcePaths.preferDeclared(domains.values());
         findUnitServices(tests);
@@ -339,6 +340,9 @@ final class SpringProjectEmitter {
         if (scenarioResponses) helper(basePackage, "ScenarioResponse");
         helper(basePackage, "RestProblems");
         helper(basePackage, "InfrastructureFailures");
+        // Replies cut a reference cycle where it closes and a stored participant with one is refused; only where a
+        // model can form such a cycle.
+        if (referenceCycles()) helper(basePackage, "SppReferenceCycles");
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
         if (scalarSettlement) helper(basePackage, "SppScalarSettlement");
         if (sourceTransactions) {
@@ -1000,6 +1004,13 @@ final class SpringProjectEmitter {
             testJavaFile(pkg, name, helperBody(pkg, name));
     }
 
+    private boolean referenceCycles;
+
+    /** Whether a model of the project lies on a reference cycle of its participant facts (see SppClass.onReferenceCycle). */
+    boolean referenceCycles() {
+        return referenceCycles;
+    }
+
     private String helperBody(String pkg, String name) throws IOException {
         try (var template = SpringProjectEmitter.class.getResourceAsStream("/spring-mybatis/" + name + ".java")) {
             if (template == null) throw new IOException("Missing Spring target template " + name);
@@ -1010,6 +1021,11 @@ final class SpringProjectEmitter {
             if ("SourceTransactions".equals(name) && invocationReadCache)
                 body = body.replaceAll("(?m)^( +)block\\.run\\(\\);$",
                         "$1SppInvocationReadCache.trackTransaction();\n$1block.run();");
+            if ("JsonColumnHandler".equals(name) && referenceCycles()) {
+                // A stored participant is a tree: one that refers back to itself is refused inside the transaction.
+                body = body.replace("            statement.setString(index, JSON.writeValueAsString(value));",
+                        "            SppReferenceCycles.requireAcyclic(value);\n            statement.setString(index, JSON.writeValueAsString(value));");
+            }
             if ("JsonColumnHandler".equals(name)) {
                 String registrations = storageIdentities.stream()
                         .map(model -> "        json.addMixIn(" + model + ".class, StorageIdentity.class);")

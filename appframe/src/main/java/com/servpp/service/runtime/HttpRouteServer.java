@@ -44,7 +44,8 @@ public final class HttpRouteServer implements AutoCloseable {
 
     public HttpRouteServer(Map<String, Route> routes, ObjectMapper mapper, InetSocketAddress address) throws IOException {
         this.routes = Map.copyOf(routes);
-        this.mapper = mapper;
+        // Replies cut a reference cycle where it closes (CycleCut); payload replies use a copy of this mapper.
+        this.mapper = com.servpp.service.ngr.CycleCut.on(mapper);
         server = HttpServer.create(address, 0);
         server.setExecutor(executor);
         // An Error from anywhere in a request (binding, the service, a failure answer, the reply) is answered 500 and the
@@ -113,6 +114,10 @@ public final class HttpRouteServer implements AutoCloseable {
             if (!checked.passed()) response.put("error", checked.code());
             json(exchange, checked.passed() ? 200 : 400, response);
         } catch (Exception failure) {
+            if (referenceCycle(failure)) {
+                json(exchange, 500, Map.of("error", com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE));
+                return;
+            }
             Throwable cause = failure;
             while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
             String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
@@ -209,13 +214,14 @@ public final class HttpRouteServer implements AutoCloseable {
                 // a data or programming error on the server: the reason stays in the log, the same request will not
                 // succeed by being sent again
                 LOG.log(System.Logger.Level.ERROR, "Web request " + requestPath + " reply could not be written", unwritable);
-                problem(exchange, 500, "INTERNAL_ERROR");
+                problem(exchange, 500, referenceCycle(unwritable) ? com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE : "INTERNAL_ERROR");
                 return true;
             } catch (RuntimeException failure) {
                 switch (FailureClassification.classify(failure)) {
                     case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
                     case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
-                    default -> problem(exchange, 500, "INTERNAL_ERROR");
+                    default -> problem(exchange, 500, referenceCycle(failure)
+                            ? com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE : "INTERNAL_ERROR");
                 }
                 return true;
             }
@@ -302,5 +308,14 @@ public final class HttpRouteServer implements AutoCloseable {
         exchange.getResponseHeaders().set("Content-Type", contentType);
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.sendResponseHeaders(status, data.length); exchange.getResponseBody().write(data); exchange.close();
+    }
+
+    /** A stored participant whose facts refer back to it was refused inside the transaction: one code, status 500. */
+    private static boolean referenceCycle(Throwable failure) {
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable current = failure; current != null && seen.add(current); current = current.getCause())
+            if (current instanceof IllegalStateException
+                    && com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE.equals(current.getMessage())) return true;
+        return false;
     }
 }

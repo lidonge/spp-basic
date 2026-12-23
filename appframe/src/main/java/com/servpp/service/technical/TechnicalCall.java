@@ -15,8 +15,9 @@ import java.util.*;
 
 /** Invocation control and read-only participant facts; never exposes mutable business objects. */
 public final class TechnicalCall {
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
-            .registerModule(SppDateTimeJson.outputModule());
+    /** Views of the facts for a technical service: a reference cycle is cut where it closes, as in a reply. */
+    private static final ObjectMapper JSON = com.servpp.service.ngr.CycleCut.on(new ObjectMapper().findAndRegisterModules()
+            .registerModule(SppDateTimeJson.outputModule()));
     private final Object[] arguments;
     private final ScenarioCommitEvidence.Scope evidence;
     private List<Participant> participants;
@@ -68,6 +69,7 @@ public final class TechnicalCall {
     byte[] snapshotArgument(ObjectMapper mapper) throws java.io.IOException {
         requireBefore();
         if (arguments.length != 1 || arguments[0] == null) throw new IllegalStateException("ONE_ARGUMENT_REQUIRED");
+        com.servpp.service.ngr.ModelFacts.requireAcyclic(arguments[0]);
         return mapper.writeValueAsBytes(arguments[0]);
     }
     public boolean replayed() { return completed; }

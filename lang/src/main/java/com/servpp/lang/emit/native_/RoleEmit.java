@@ -363,8 +363,20 @@ public final class RoleEmit {
 
     /** The pojo template of the native target with the typed model access block (see class comment). */
     public static String modelAccessTemplate(String pojo) {
+        return modelAccessTemplate(pojo, false);
+    }
+
+    /**
+     * As above; {@code referenceCycles}: some model of the project lies on a reference cycle of its participant facts
+     * ({@code SppClass.onReferenceCycle}). Only then does the template carry the branch that gives such a model an
+     * identity-preserving copy, and the marker by which a model that can reach such a cycle has its cycles cut in a
+     * reply or refused in storage ({@code SppModel.ReachesCycle}); a project without one gets the template unchanged.
+     */
+    public static String modelAccessTemplate(String pojo, boolean referenceCycles) {
         if (!pojo.contains(IMPLEMENTS_OLD)) throw new IllegalStateException("MODEL_TEMPLATE_UNEXPECTED: class declaration");
-        pojo = pojo.replace(IMPLEMENTS_OLD, IMPLEMENTS_NEW);
+        pojo = pojo.replace(IMPLEMENTS_OLD, referenceCycles ? IMPLEMENTS_NEW.replace("SppModel{{", "SppModel"
+                + "{{#vendorExtensions.x-spp-reaches-cycle}}, com.servpp.service.ngr.SppModel.ReachesCycle"
+                + "{{/vendorExtensions.x-spp-reaches-cycle}}{{") : IMPLEMENTS_NEW);
         int end = pojo.lastIndexOf('}');
         if (end < 0) throw new IllegalStateException("MODEL_TEMPLATE_UNEXPECTED: no class end");
         String block = """
@@ -481,13 +493,19 @@ public final class RoleEmit {
 
   @Override
   public {{classname}} sppCopy() {
-    {{classname}} copy = new {{classname}}();
+@CYCLE_START@    {{classname}} copy = new {{classname}}();
     {{#allVars}}
     copy.@SETTER@(com.servpp.service.ngr.ModelFacts.copy(@GETTER@()));
     {{/allVars}}
     return copy;
-  }
-""".replace("@GETTER@", GETTER).replace("@SETTER@", SETTER).replace("@NULLABLE@", NULLABLE);
+@CYCLE_END@  }
+""".replace("@CYCLE_START@", referenceCycles ? """
+    {{#vendorExtensions.x-spp-reference-cycle}}
+    return com.servpp.service.ngr.ModelFacts.copyGraph(this);
+    {{/vendorExtensions.x-spp-reference-cycle}}
+    {{^vendorExtensions.x-spp-reference-cycle}}
+""" : "").replace("@CYCLE_END@", referenceCycles ? "    {{/vendorExtensions.x-spp-reference-cycle}}\n" : "")
+                .replace("@GETTER@", GETTER).replace("@SETTER@", SETTER).replace("@NULLABLE@", NULLABLE);
         return pojo.substring(0, end) + block + pojo.substring(end);
     }
 

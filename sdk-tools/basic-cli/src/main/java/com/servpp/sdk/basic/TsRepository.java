@@ -262,6 +262,8 @@ final class TsRepository {
 
                     """);
             body.insert(0, instantImport(domain, "../"));
+            if (table.columns().stream().anyMatch(column -> snapshot(column) && reachesCycle(column)))
+                body.insert(body.indexOf("import type { Database }"), "import { requireAcyclic } from '../cycles';\n");
             emitTable(body, table);
             project.write("src/" + file + ".ts", body.toString());
             barrel.append("export * from './").append(file).append("';\n");
@@ -585,6 +587,12 @@ final class TsRepository {
     }
 
     /** A stored participant snapshot, or a stored array of scalar facts: both live in one TEXT column as JSON. */
+    /** A stored column whose model can reach a reference cycle: refused inside the transaction when it holds one. */
+    private static boolean reachesCycle(Column column) {
+        return column.field().getType() instanceof SppClass model && model.getType() != null
+                && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(model);
+    }
+
     private static boolean snapshot(Column column) {
         return "TEXT".equals(column.type()) && (column.field().getType() instanceof SppClass model && model.getType() != null
                 || column.field().isStoredArray());
@@ -639,6 +647,8 @@ final class TsRepository {
         String value = fact("value", column.property());
         if (column.field().isQuantum()) return encodeValue(table, column, "(" + value + " ?? decimal('0'))", false);
         if (required) value = "required(" + value + ")";
+        // A stored participant is a tree: one whose facts refer back to an object on their path is refused.
+        if (snapshot(column) && reachesCycle(column)) value = "requireAcyclic(" + value + ")";
         return encodeValue(table, column, value, !required);
     }
 }

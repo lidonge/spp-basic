@@ -680,8 +680,10 @@ final class SpringDomainEmitter {
         if (model.getDocumentation() != null)
             line(java, 0, "@io.swagger.v3.oas.annotations.media.Schema(description = " + quote(model.getDocumentation()) + ")");
         project.domainUtility("SppParticipants", false);
+        boolean checked = project.referenceCycles() && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(model);
         java.append("public class ").append(name).append(" implements ").append(project.basePackage())
-                .append(".SppParticipants.Copyable {\n");
+                .append(".SppParticipants.Copyable")
+                .append(checked ? ", " + project.basePackage() + ".SppReferenceCycles.Checked" : "").append(" {\n");
         for (var entry : types.entrySet()) {
             var field = entry.getKey();
             String property = javaName(field.getName());
@@ -737,6 +739,7 @@ final class SpringDomainEmitter {
             line(java, 1, "public void set" + upper(property) + "(" + type + " value) { this." + property + " = value; }");
         }
         emitModelCopies(java, model, name, table);
+        if (checked) emitCycleCheck(java, model);
         for (var field : model.getSppFieldList()) {
             String property = javaName(field.getName());
             String type = javaType(field);
@@ -802,6 +805,27 @@ final class SpringDomainEmitter {
         for (String property : technical) line(java, 2, "sppOut." + property + " = this." + property + ";");
         if (table != null && table.hasRevision()) line(java, 2, "sppOut.sppRevision = this.sppRevision;");
         line(java, 2, "return sppOut;");
+        line(java, 1, "}");
+    }
+
+    /**
+     * The generated reference-cycle check of a model from which a cycle can be reached (SppReferenceCycles.Checked),
+     * used before the model is stored: refuses the model when it is already on the current path, else walks the facts
+     * that can reach a cycle. A reply needs no generated code: the serializer cuts the cycle for Checked classes.
+     */
+
+    private void emitCycleCheck(StringBuilder java, SppClass model) throws CompilationException {
+        String cycles = project.basePackage() + ".SppReferenceCycles";
+        java.append('\n');
+        line(java, 1, "/** Generated reference-cycle check: the facts from which a reference cycle can be reached. */");
+        line(java, 1, "@Override");
+        line(java, 1, "public void sppAcyclic(java.util.Set<Object> sppPath) {");
+        line(java, 2, "if (!sppPath.add(this)) throw new " + cycles + ".Refused();");
+        for (var field : model.getSppFieldList())
+            if (field.getType() instanceof SppClass next && next.getType() != null
+                    && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(next))
+                line(java, 2, cycles + ".walk(this." + javaName(field.getName()) + ", sppPath);");
+        line(java, 2, "sppPath.remove(this);");
         line(java, 1, "}");
     }
 
@@ -6669,10 +6693,12 @@ final class SpringDomainEmitter {
         String requestType = prefix + "Request";
         String replyType = projected ? "JsonNode" : prefix + "Response";
         if (!queryParameters && !input.isEmpty())
-            requestType = emitResourceRecord(java, requestType, input, endpoint.requiredInputs(), endpoint.pathSources(), records);
+            requestType = emitResourceRecord(java, requestType, input, endpoint.requiredInputs(), endpoint.pathSources(),
+                    records, participant -> null);
         if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
         else {
-            if (!projected) replyType = emitResourceRecord(java, replyType, response, null, Set.of(), records);
+            if (!projected) replyType = emitResourceRecord(java, replyType, response, null, Set.of(), records,
+                    this::standsFor);
             emitOperation(java, scenario, createsRoot && method.equals("POST") ? 201 : 200, false);
         }
         String mapping = switch (method) {
@@ -6777,7 +6803,8 @@ final class SpringDomainEmitter {
             if (facts.getFirst().field() != null) {
                 value = "new " + replyType + upper(role) + "(" + facts.stream()
                         .map(fact -> getter("result." + role + "()", fact.field().getName()))
-                        .collect(Collectors.joining(", ")) + ")";
+                        .collect(Collectors.joining(", "))
+                        + (standsFor(group.getKey()) == null ? "" : ", result." + role + "()") + ")";
             }
             replyArguments.add(value);
         }
@@ -6865,9 +6892,21 @@ final class SpringDomainEmitter {
     }
 
     // Emit context-specific record shapes so the same model can have different required facts per route.
+    /**
+     * The interface a reply record of the participant implements when the participant can reach a reference cycle
+     * (SppReferenceCycles.StandsFor): the record lists the participant's facts, and the reply cut must see the
+     * participant itself on the output path. Null for every other participant.
+     */
+    private String standsFor(SppParameter participant) {
+        return project.referenceCycles() && participant.getType() instanceof SppClass model && model.getType() != null
+                && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(model)
+                ? project.basePackage() + ".SppReferenceCycles.StandsFor" : null;
+    }
+
     // {@code records} holds the record names already used in the controller; the final name is returned.
     private String emitResourceRecord(StringBuilder java, String name, List<RestFact> projection,
-                                      Set<String> requiredInputs, Set<String> excluded, Set<String> records)
+                                      Set<String> requiredInputs, Set<String> excluded, Set<String> records,
+                                      java.util.function.Function<SppParameter, String> standsFor)
             throws CompilationException {
         name = recordName(records, name);
         boolean request = requiredInputs != null;
@@ -6886,7 +6925,11 @@ final class SpringDomainEmitter {
                     members.add(schema(field, request ? fact.required() : !field.isNullableNumeric())
                             + instantJson(memberType) + memberType + " " + identifier(field.getName()));
                 }
-                line(java, 1, "public record " + type + "(" + String.join(", ", members) + ") {}");
+                String stands = standsFor.apply(group.getKey());
+                if (stands != null) members.add("@com.fasterxml.jackson.annotation.JsonIgnore "
+                        + "@io.swagger.v3.oas.annotations.media.Schema(hidden = true) Object sppStandsFor");
+                line(java, 1, "public record " + type + "(" + String.join(", ", members) + ")"
+                        + (stands == null ? "" : " implements " + stands) + " {}");
             } else if (request) {
                 type = requestType(java, name + upper(role), group.getKey(),
                         facts.getFirst().sourcePath(), requiredInputs, excluded, records, new HashSet<>());

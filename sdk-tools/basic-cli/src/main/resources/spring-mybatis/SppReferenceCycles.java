@@ -1,0 +1,176 @@
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.JsonStreamContext;
+import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.Module;
+import com.fasterxml.jackson.databind.SerializationConfig;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.fasterxml.jackson.databind.ser.BeanPropertyWriter;
+import com.fasterxml.jackson.databind.ser.BeanSerializerModifier;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/**
+ * Generated only when a model of the project lies on a reference cycle of its participant facts.
+ * While a scenario runs, {@code a.peer = b; b.peer = a} is allowed. A reply cuts the cycle where it
+ * closes, as on the native target: written depth first, a fact whose value is an object already on
+ * the current output path is left out (an element or map value that is such an object is left out
+ * of its collection); an object reached twice on different paths is written in full both times.
+ * The cut is a serializer change for the generated models from which a cycle can be reached
+ * ({@link Checked}), registered with the application's JSON mapper; no other class changes. A
+ * stored participant is a tree, and cutting would lose facts: one that refers back to an object on
+ * its own path is refused with {@code PARTICIPANT_REFERENCE_CYCLE} (status 500) inside the
+ * transaction, through the generated walk of each such model.
+ */
+@RestControllerAdvice
+public class SppReferenceCycles {
+  public static final String CODE = "PARTICIPANT_REFERENCE_CYCLE";
+
+  /** The refusal of a stored participant; never a business rejection. */
+  public static final class Refused extends IllegalStateException {
+    public Refused() {
+      super(CODE);
+    }
+  }
+
+  /**
+   * A generated model from which a reference cycle can be reached: walks its facts that can reach
+   * one.
+   */
+  public interface Checked {
+    void sppAcyclic(Set<Object> path);
+  }
+
+  /**
+   * A generated reply record that lists the facts of one participant: the cut treats it as that
+   * participant on the output path.
+   */
+  public interface StandsFor {
+    Object sppStandsFor();
+  }
+
+  /** The reply cut, added to the application's JSON mapper. */
+  @Bean
+  public static Module sppReferenceCycleCut() {
+    return new SimpleModule("spp-reference-cycle-cut").setSerializerModifier(new Cut());
+  }
+
+  /**
+   * The envelope routes ({@code /api/...}) answer {@code {"error": code}}, resource routes a
+   * problem detail.
+   */
+  @ExceptionHandler(Refused.class)
+  public ResponseEntity<Object> refused(HttpServletRequest request) {
+    if (request.getRequestURI().startsWith("/api/"))
+      return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", CODE));
+    var problem = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, CODE);
+    problem.setTitle("Participant not stored");
+    problem.setProperty("code", CODE);
+    return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
+  }
+
+  /**
+   * Throws {@link Refused} when a value (a model, or a list or array of them) refers back along one
+   * path.
+   */
+  public static void requireAcyclic(Object... values) {
+    for (Object value : values) walk(value, null);
+  }
+
+  /** Walks one value on the current path; a new path for each model reached from the top. */
+  public static void walk(Object value, Set<Object> path) {
+    if (value instanceof Checked model) {
+      model.sppAcyclic(path == null ? Collections.newSetFromMap(new IdentityHashMap<>()) : path);
+    } else if (value instanceof Collection<?> items) {
+      for (Object item : items) walk(item, path);
+    } else if (value instanceof Object[] items) {
+      for (Object item : items) walk(item, path);
+    }
+  }
+
+  private static final class Cut extends BeanSerializerModifier {
+    @Override
+    public List<BeanPropertyWriter> changeProperties(
+        SerializationConfig config, BeanDescription description, List<BeanPropertyWriter> properties) {
+      if (!Checked.class.isAssignableFrom(description.getBeanClass())) return properties;
+      var cut = new ArrayList<BeanPropertyWriter>(properties.size());
+      for (var property : properties)
+        cut.add(property instanceof CutProperty ? property : new CutProperty(property));
+      return cut;
+    }
+  }
+
+  private static final class CutProperty extends BeanPropertyWriter {
+    CutProperty(BeanPropertyWriter base) {
+      super(base);
+    }
+
+    @Override
+    public void serializeAsField(Object bean, JsonGenerator generator, SerializerProvider provider)
+        throws Exception {
+      Object value = get(bean);
+      if (value != null) {
+        if (onPath(generator, value)) return;
+        Object kept = withoutAncestors(generator, value);
+        if (kept != value) {
+          generator.writeFieldName(_name);
+          provider.defaultSerializeValue(kept, generator);
+          return;
+        }
+      }
+      super.serializeAsField(bean, generator, provider);
+    }
+  }
+
+  private static boolean onPath(JsonGenerator generator, Object value) {
+    for (JsonStreamContext context = generator.getOutputContext();
+        context != null;
+        context = context.getParent()) {
+      Object written = context.getCurrentValue();
+      if (written == value || written instanceof StandsFor record && record.sppStandsFor() == value)
+        return true;
+    }
+    return false;
+  }
+
+  private static Object withoutAncestors(JsonGenerator generator, Object value) {
+    if (value instanceof Collection<?> items) {
+      if (items.stream().noneMatch(item -> item != null && onPath(generator, item))) return value;
+      var kept = new ArrayList<Object>(items.size());
+      for (Object item : items) if (item == null || !onPath(generator, item)) kept.add(item);
+      return kept;
+    }
+    if (value instanceof Map<?, ?> map) {
+      if (map.values().stream().noneMatch(item -> item != null && onPath(generator, item)))
+        return value;
+      var kept = new LinkedHashMap<Object, Object>();
+      map.forEach(
+          (key, item) -> {
+            if (item == null || !onPath(generator, item)) kept.put(key, item);
+          });
+      return kept;
+    }
+    if (value instanceof Object[] items) {
+      Object[] kept =
+          Arrays.stream(items)
+              .filter(item -> item == null || !onPath(generator, item))
+              .toArray(length -> Arrays.copyOf(items, length));
+      return kept.length == items.length ? value : kept;
+    }
+    return value;
+  }
+}

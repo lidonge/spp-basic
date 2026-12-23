@@ -133,6 +133,7 @@ public class GeneratedServiceRuntime {
     }
 
     private static String toJson(ObjectMapper objectMapper, Object value) {
+        com.servpp.service.ngr.ModelFacts.requireAcyclic(value);
         try {
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException e) {

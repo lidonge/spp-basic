@@ -15,6 +15,30 @@ public final class ParticipantCopies {
         return copy(value, true);
     }
 
+    /**
+     * The {@code .copy} of a value that can hold one participant twice (a collection, or a participant with participant
+     * facts): one identity map for the whole copy, so an object referred to twice is copied once and a cycle stays the
+     * same cycle, as on the other targets. Confirmation and tracked metadata travel as in {@link #copy}.
+     */
+    @SuppressWarnings("unchecked")
+    public static <T> T copyShared(T value) {
+        if (value == null || value.getClass() == Object.class) { return value; }
+        T result = com.servpp.service.ngr.ModelFacts.copyShared(value);
+        if (hasExecutionMetadata()) {
+            if (value instanceof List<?> sources && result instanceof List<?> copies) {
+                for (int i = 0; i < Math.min(sources.size(), copies.size()); i++) restoreIdentity(sources.get(i), copies.get(i));
+            } else {
+                restoreIdentity(value, result);
+            }
+            copyMetadata(value, result, new java.util.IdentityHashMap<>(64));
+        }
+        return result;
+    }
+
+    private static void restoreIdentity(Object source, Object copy) {
+        if (source != null && copy != null) ParticipantIdentity.restore(copy, ParticipantIdentity.snapshot(source));
+    }
+
     /** Value projections detach nested facts while leaving storage identity with their owning participant. */
     public static <T> T copyFacts(T value) {
         return copy(value, false);

@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
 /** Value helpers called by the generated {@code <Domain>Replies} classes: data handling only, no catalog and no decisions. */
 public final class ReplyRendering {
     /** A DateTime fact is projected as its canonical text YYYY-MM-DDTHH:MM:SS.SSSZ, never as epoch seconds. */
-    private static final ObjectMapper JSON = DecimalJson.configure(new ObjectMapper().findAndRegisterModules())
-            .registerModule(com.servpp.service.runtime.SppDateTimeJson.module());
+    private static final ObjectMapper JSON = com.servpp.service.ngr.CycleCut.on(
+            DecimalJson.configure(new ObjectMapper().findAndRegisterModules())
+                    .registerModule(com.servpp.service.runtime.SppDateTimeJson.module()));
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z_][a-zA-Z_0-9]*)}");
 
     private ReplyRendering() { }
