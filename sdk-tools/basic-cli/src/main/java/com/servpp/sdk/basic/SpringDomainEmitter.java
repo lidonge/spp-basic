@@ -6392,16 +6392,17 @@ final class SpringDomainEmitter {
             return table == null ? null : table.keys().stream().map(Column::property).toList();
         }, project.resourcePaths, this::ruleFieldUse).derive(scenario, override);
         var projection = override == null ? List.<InterfaceDeclarations.ResponseEntry>of() : override.response();
-        emitResourceHandler(java, scenario, endpoint, serviceRequest, hasHeader, coordinates, bindings, projection, false);
+        var records = new HashSet<String>();
+        emitResourceHandler(java, scenario, endpoint, serviceRequest, hasHeader, coordinates, bindings, projection, false, records);
         if (endpoint.legacyGet() != null)
-            emitResourceHandler(java, scenario, endpoint.legacyGet(), serviceRequest, hasHeader, coordinates, bindings, projection, true);
+            emitResourceHandler(java, scenario, endpoint.legacyGet(), serviceRequest, hasHeader, coordinates, bindings, projection, true, records);
         emitResourceErrors(java);
     }
 
     private void emitResourceHandler(StringBuilder java, SppScenario scenario, ResourceRoutes.Endpoint endpoint,
                                      String serviceRequest, boolean hasHeader, boolean coordinates,
                                      List<ReplyFormats.Binding> bindings, List<InterfaceDeclarations.ResponseEntry> projection,
-                                     boolean legacy) throws CompilationException {
+                                     boolean legacy, Set<String> records) throws CompilationException {
         boolean localized = !bindings.isEmpty();
         boolean projected = !projection.isEmpty();
         var participants = scenario.getServiceBody().getSppLocalVarList();
@@ -6417,10 +6418,10 @@ final class SpringDomainEmitter {
         String requestType = prefix + "Request";
         String replyType = projected ? "JsonNode" : prefix + "Response";
         if (!queryParameters && !input.isEmpty())
-            emitResourceRecord(java, requestType, input, endpoint.requiredInputs(), endpoint.pathSources());
+            requestType = emitResourceRecord(java, requestType, input, endpoint.requiredInputs(), endpoint.pathSources(), records);
         if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
         else {
-            if (!projected) emitResourceRecord(java, replyType, response, null, Set.of());
+            if (!projected) replyType = emitResourceRecord(java, replyType, response, null, Set.of(), records);
             emitOperation(java, scenario, createsRoot && method.equals("POST") ? 201 : 200, false);
         }
         String mapping = switch (method) {
@@ -6601,8 +6602,11 @@ final class SpringDomainEmitter {
     }
 
     // Emit context-specific record shapes so the same model can have different required facts per route.
-    private static void emitResourceRecord(StringBuilder java, String name, List<RestFact> projection,
-                                           Set<String> requiredInputs, Set<String> excluded) throws CompilationException {
+    // {@code records} holds the record names already used in the controller; the final name is returned.
+    private static String emitResourceRecord(StringBuilder java, String name, List<RestFact> projection,
+                                             Set<String> requiredInputs, Set<String> excluded, Set<String> records)
+            throws CompilationException {
+        name = recordName(records, name);
         boolean request = requiredInputs != null;
         var components = new ArrayList<String>();
         for (var group : ResourceRoutes.byParticipant(projection).entrySet()) {
@@ -6610,36 +6614,47 @@ final class SpringDomainEmitter {
             var facts = group.getValue();
             String type = facts.getFirst().type();
             if (facts.getFirst().field() != null) {
-                type = name + upper(role);
+                type = recordName(records, name + upper(role));
                 var members = new ArrayList<String>();
                 for (var fact : facts) {
                     var field = fact.field();
                     String memberType = request ? requestType(java, type + upper(field.getName()), field,
-                            fact.sourcePath(), requiredInputs, excluded, new HashSet<>()) : fact.type();
+                            fact.sourcePath(), requiredInputs, excluded, records, new HashSet<>()) : fact.type();
                     members.add(schema(field, request ? fact.required() : !field.isNullableNumeric())
                             + memberType + " " + identifier(field.getName()));
                 }
                 line(java, 1, "public record " + type + "(" + String.join(", ", members) + ") {}");
             } else if (request) {
                 type = requestType(java, name + upper(role), group.getKey(),
-                        facts.getFirst().sourcePath(), requiredInputs, excluded, new HashSet<>());
+                        facts.getFirst().sourcePath(), requiredInputs, excluded, records, new HashSet<>());
             }
             components.add(schema(null, !request || facts.stream().anyMatch(RestFact::required)) + type + " " + role);
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
+        return name;
+    }
+
+    /** A record name not yet used in the controller: the field cart.lines and the participant cartLines both want
+     *  ...CartLines, so the later one gets a number. */
+    private static String recordName(Set<String> records, String wanted) {
+        String name = wanted;
+        for (int suffix = 2; !records.add(name); suffix++) name = wanted + suffix;
+        return name;
     }
 
     /** {@code excluded}: facts the path supplies (cart.buyer.membershipNumber); they are not request members. */
     private static String requestType(StringBuilder java, String name, SppParameter parameter, String path,
-                                      Set<String> inputs, Set<String> excluded, Set<SppClass> ancestors) throws CompilationException {
+                                      Set<String> inputs, Set<String> excluded, Set<String> records,
+                                      Set<SppClass> ancestors) throws CompilationException {
         if (!(parameter.getType() instanceof SppClass model) || model.getType() == null || !ancestors.add(model))
             return qualifiedType(parameter);
+        name = recordName(records, name);
         var members = new ArrayList<String>();
         for (var field : model.getSppFieldList()) {
             if (field.isSyntheticRolePerformer()) continue;
             String memberPath = path + "." + field.getName();
             if (excluded.contains(memberPath)) continue;
-            String type = requestType(java, name + upper(field.getName()), field, memberPath, inputs, excluded, ancestors);
+            String type = requestType(java, name + upper(field.getName()), field, memberPath, inputs, excluded, records, ancestors);
             String wireName = field.getName();
             String property = javaName(wireName);
             boolean renamed = !wireName.equals(property) || Set.of("clone", "finalize", "getClass", "hashCode",
