@@ -139,4 +139,77 @@ public class LinkedOrderedQueueFindByKeyTest {
         // One full pass to build an index is allowed; then a few key reads per lookup.
         assertTrue("key reads: " + reads.get(), reads.get() <= size + 4L * lookups);
     }
+    /** A member whose key a test may change (what generated code does between a remove and an add). */
+    static final class Mutable {
+        String key;
+        Mutable(String key) { this.key = key; }
+        @Override public String toString() { return key; }
+    }
+
+    static final Function<Mutable, Object> MUTABLE_KEY = member -> member.key;
+
+    private static LinkedOrderedQueue<Mutable> mutables(Mutable... members) {
+        var queue = new LinkedOrderedQueue<Mutable>();
+        for (var member : members) queue.insertOrdered(member, MUTABLE_KEY, true);
+        return queue;
+    }
+
+    /** Remove, assign, add back in place: the member is found by its new key only, and nothing reports a changed key. */
+    @Test public void removeAssignAddBackIsFoundByTheNewKeyOnly() {
+        var a = new Mutable("A"); var b = new Mutable("B");
+        var queue = mutables(a, b);
+        queue.removeIdentity(a);
+        a.key = "C";
+        queue.insertOrdered(a, MUTABLE_KEY, true);
+        assertSame(a, queue.findByKey("C", MUTABLE_KEY));
+        assertNull(queue.findByKey("A", MUTABLE_KEY));
+        assertSame(b, queue.findByKey("B", MUTABLE_KEY));
+    }
+
+    /**
+     * The path the runtime takes without a checkpoint: each change works on a copy. The copy the member left and the copy
+     * it was added back to answer by their own keys; neither reports a changed key.
+     */
+    @Test public void removeAssignAddBackThroughCopiesReportsNothing() {
+        var a = new Mutable("A"); var b = new Mutable("B");
+        var original = mutables(a, b);
+        var removed = (LinkedOrderedQueue<Mutable>) original.copy();
+        removed.removeIdentity(a);
+        a.key = "C";
+        var added = (LinkedOrderedQueue<Mutable>) removed.copy();
+        added.insertOrdered(a, MUTABLE_KEY, true);
+        assertSame(a, added.findByKey("C", MUTABLE_KEY));
+        assertNull(added.findByKey("A", MUTABLE_KEY));
+        assertNull(removed.findByKey("A", MUTABLE_KEY));
+        assertNull(removed.findByKey("C", MUTABLE_KEY));
+        assertSame(b, removed.findByKey("B", MUTABLE_KEY));
+        assertEquals(java.util.List.of(b, a), new java.util.ArrayList<>(added));
+    }
+
+    /** The same inside a checkpoint, committed: the new key answers. */
+    @Test public void removeAssignAddBackInsideACheckpointReportsNothing() {
+        var a = new Mutable("A"); var b = new Mutable("B");
+        var queue = mutables(a, b);
+        var checkpoint = queue.checkpoint();
+        queue.removeIdentity(a);
+        a.key = "C";
+        queue.insertOrdered(a, MUTABLE_KEY, true);
+        checkpoint.finish(true);
+        assertSame(a, queue.findByKey("C", MUTABLE_KEY));
+        assertNull(queue.findByKey("A", MUTABLE_KEY));
+    }
+
+    /**
+     * A key changed while the member is in the queue (an instance the compiler cannot see, e.g. the member of a second
+     * collection): a lookup by the old key fails loudly; a lookup by the new key misses (partial detection).
+     */
+    @Test public void aKeyChangedInPlaceFailsALookupByTheOldKey() {
+        var a = new Mutable("A"); var b = new Mutable("B");
+        var queue = mutables(a, b);
+        a.key = "C";
+        var failure = assertThrows(IllegalStateException.class, () -> queue.findByKey("A", MUTABLE_KEY));
+        assertEquals("ORDER_KEY_CHANGED", failure.getMessage());
+        assertNull(queue.findByKey("C", MUTABLE_KEY));
+        assertSame(b, queue.findByKey("B", MUTABLE_KEY));
+    }
 }

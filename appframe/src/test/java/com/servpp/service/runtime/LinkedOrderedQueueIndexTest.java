@@ -192,7 +192,7 @@ public class LinkedOrderedQueueIndexTest {
         cp.finish(true);
         var d = new Item("5", 9);
         q.insertOrdered(d, KEY, false);
-        assertEquals(0, lookupCalls(q, new BigDecimal("5"), d));
+        assertEquals(1, lookupCalls(q, new BigDecimal("5"), d));
     }
 
     @Test public void indexReturnsAfterQueueEmptiesAndIsStickyUntilThen() {
@@ -205,14 +205,15 @@ public class LinkedOrderedQueueIndexTest {
         q.removeIdentity(a);
         var b = new Item("5", 3);
         q.insertOrdered(b, KEY, false);
-        assertEquals("index again after empty", 0, lookupCalls(q, new BigDecimal("5"), b));
+        assertEquals("index again after empty", 1, lookupCalls(q, new BigDecimal("5"), b));
     }
 
-    @Test public void indexPathAnswersWithoutCallingKeyOf() {
+    /** An index hit reads one key (the matched member's, to check it was not changed); a miss reads none. */
+    @Test public void indexPathReadsOnlyTheMatchedKey() {
         var q = new LinkedOrderedQueue<Item>();
         for (int i = 0; i < 10_000; i++) q.insertOrdered(new Item(Integer.toString(i), i), KEY, true);
-        assertEquals(0, lookupCalls(q, new BigDecimal(9_999), q.get(9_999)));
-        assertEquals(0, lookupCalls(q, new BigDecimal("5000.000"), q.get(5_000)));
+        assertEquals(1, lookupCalls(q, new BigDecimal(9_999), q.get(9_999)));
+        assertEquals(1, lookupCalls(q, new BigDecimal("5000.000"), q.get(5_000)));
         assertEquals(0, lookupCalls(q, new BigDecimal(20_000), null));
     }
 
@@ -237,7 +238,8 @@ public class LinkedOrderedQueueIndexTest {
             }
             for (int k = 0; k < 30; k++) {
                 var key = new BigDecimal(k);
-                assertEquals("round " + round + " key " + k + " must use the index", 0, lookupCalls(q, key, scan(q, Integer.toString(k))));
+                var expected = scan(q, Integer.toString(k));
+                assertEquals("round " + round + " key " + k + " must use the index", expected == null ? 0 : 1, lookupCalls(q, key, expected));
             }
         }
     }

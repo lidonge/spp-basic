@@ -14,6 +14,11 @@ import java.util.function.Function;
  * whose key compares equal, duplicates allowed unless {@code unique}. Whenever the index cannot answer exactly
  * (a member added without a key (sticky until the queue is empty), a key type whose equals differs from compareTo, mixed key classes, a null key)
  * lookup falls back to the original scan.
+ *
+ * <p>The index relies on the language rule that an element's order key is not assigned while the element is a member
+ * (remove it, assign, add it back). A hit reads the member's current key once: if it no longer equals the key the
+ * member was indexed under, the lookup fails with {@code ORDER_KEY_CHANGED}. This detects a changed key only when it is
+ * looked up by its old key; a lookup by the new key misses.
  */
 public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppCollection<E> {
     private static final class Node<T> {
@@ -162,7 +167,13 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
             Object normalized = normalize(key);
             if (normalized != null && (byKey.isEmpty() || normalized.getClass() == keyClass)) {
                 var node = byKey.get(normalized);
-                return node == null ? null : node.value;
+                if (node == null) return null;
+                // The language fixes an element's order key while it is a member; an instance the compiler could not
+                // see (the same element in another collection) can still be rekeyed. Partial detection: a lookup by
+                // the old key fails loudly, a lookup by the new key misses.
+                if (!normalized.equals(normalize(keyOf.apply(node.value))))
+                    throw new IllegalStateException("ORDER_KEY_CHANGED");
+                return node.value;
             }
         }
         for (E value : this) if (AbstractJournaledCollection.compare(keyOf.apply(value), key) == 0) return value;
