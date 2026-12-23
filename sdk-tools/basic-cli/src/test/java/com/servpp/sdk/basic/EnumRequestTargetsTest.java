@@ -28,7 +28,7 @@ public class EnumRequestTargetsTest {
 
     private Path source(String datasource, String driver) throws Exception {
         Path source = temporary.newFolder().toPath();
-        for (String name : List.of("kinds.spp", "kinds.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
+        for (String name : List.of("kinds.spp", "kinds.app", "kinds.spptest")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
         Files.writeString(source.resolve("kinds.phy"), """
                 domain kinds;
                 phy { environment testing {

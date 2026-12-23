@@ -1,0 +1,6 @@
+domain kinds;
+application kindsApp;
+test "A known enum code runs the scenario" scenario plain {
+    request { item = { code = "x"; count = 1 } }
+    expect accepted;
+}
