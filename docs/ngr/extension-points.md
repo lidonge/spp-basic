@@ -242,7 +242,7 @@ snapshot payload" check (needs APP queryService reference-only mode).
 * `HttpRouteServer.Route` carries the generated `ReplyPresenter`. `ReplyPresentation` is now only a registry that
   `<Domain>Interface.register()` fills; hosts that do not use `<App>Application` (the S8 test facade) must call
   `<Domain>Interface.register()` and `<Domain>Prefabs.install()` of the domains they run.
-* `push-groups.json` and `prefabs/*.prefab` are generated resources; no runtime code reads them.
+* `push-groups.json` is a generated resource; no runtime code reads it.
 
 ## 9. S6 design: saga log in emitted code (implement when S2's `LocalTx` scenario structure lands)
 

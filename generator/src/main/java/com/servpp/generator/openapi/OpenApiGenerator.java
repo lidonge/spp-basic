@@ -461,17 +461,12 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
     }
 
     /**
-     * The verified prefab artifacts of the domain: {@code prefabs/<name>.prefab} (the canonical text) and the typed
-     * {@code <Domain>Prefabs} class
-     * with one compiled method per prefab (the text is never evaluated at run time). Nothing is written for a domain without prefabs.
+     * The verified prefab artifacts of the domain as the typed {@code <Domain>Prefabs} class with one compiled method
+     * per prefab (the text is never evaluated at run time). Nothing is written for a domain without prefabs.
      */
     public void createPrefabArtifacts(SppDomain domain, File genRoot, String basePackage) throws IOException {
         var artifacts = domain.getPrefabArtifacts();
         if (artifacts.isEmpty()) return;
-        File resources = new File(genRoot.getParent(), "resources");
-        for (var artifact : artifacts)
-            java.nio.file.Files.writeString(catalogFile(resources, "prefabs/" + artifact.name() + ".prefab").toPath(),
-                    artifact.canonicalText(), java.nio.charset.StandardCharsets.UTF_8);
         writeCatalogClass(genRoot, domain, "Prefabs", com.servpp.lang.emit.native_.PrefabEmit.source(domain, basePackage));
     }
 

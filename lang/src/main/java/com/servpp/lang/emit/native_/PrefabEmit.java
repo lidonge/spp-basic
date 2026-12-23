@@ -4,7 +4,7 @@ import com.servpp.lang.models.SppDomain;
 
 /**
  * Emits {@code <Domain>Prefabs}: each verified prefab function of a domain as a typed static method compiled from its
- * body (no runtime evaluation of the artifact text). The canonical text is written as {@code prefabs/<name>.prefab}.
+ * body (no runtime evaluation of the artifact text).
  */
 public final class PrefabEmit {
     private PrefabEmit() { }

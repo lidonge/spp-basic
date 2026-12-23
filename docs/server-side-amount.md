@@ -193,11 +193,11 @@ Arithmetic is exact decimal; there are no loops in v1 (a bounded `for` over a fi
 extension). The compiler lowers a call to `name#hash(...)` in the wire form, even when the amount reads no balance
 (the store evaluates every prefab call).
 
-**Artifact** (`<name>.prefab`): canonical text `spp-prefab/1 \n name \n version \n params \n canonical body`, content
+**Artifact**: canonical text `spp-prefab/1 \n name \n version \n params \n canonical body`, content
 hash = SHA-256 of that text (64 hex digits). Versions coexist; a call names one by hash.
 
-The generator writes the verified artifacts as `META-INF/spp/[domains/<domain>/]prefabs/<name>.prefab` (canonical
-text) and `prefabs.properties` (`prefab.N.name/hash/text`). The hash covers name, version, parameter names and body;
+The generator no longer writes the artifact as a resource (no `prefabs/<name>.prefab`, no `prefabs.properties`): each
+prefab is compiled into a typed method of the generated `<Domain>Prefabs` class. The hash covers name, version, parameter names and body;
 the declared types are checked by the compiler but are not part of the artifact (the wire carries no types), and the
 declared result scale is not enforced at run time (the store scale rule applies: round explicitly).
 
