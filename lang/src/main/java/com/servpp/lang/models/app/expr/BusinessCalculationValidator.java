@@ -2179,6 +2179,19 @@ public final class BusinessCalculationValidator {
     private void orderKeyAssigned(String location, String fact, String receiver, OrderKey key) {
         boolean several = key.names().size() > 1;
         String subject = key.alias() == null ? fact : key.alias() + ", which";
+        if (receiver.contains("[]")) {
+            // An element of a collection written in place has no name: no remove and add back reaches it.
+            String root = receiver.split("[.\\[]", 2)[0];
+            var parameter = resolve(root);
+            String local = parameter == null || parameter.getType() == null ? "a local"
+                    : parameter.getType().getName() + (parameter.getArrayDimension() == 1 ? "[]" : "") + " next = ...;";
+            rule("ORDER_KEY_ASSIGNED", location, subject + " orders " + String.join(", ", key.names())
+                    + ", and assigning " + root + " as a whole writes into the elements of " + receiver.replace("[]", "")
+                    + ", which may be in " + (several ? "those collections" : "that collection")
+                    + ". An element written in place has no name, so no remove (xs -= m) and add back (xs += m) reaches it."
+                    + " Assign the value to a local instead (" + local + "). Run spp-basic explain ORDER_KEY_ASSIGNED.");
+            return;
+        }
         rule("ORDER_KEY_ASSIGNED", location, subject + " orders " + String.join(", ", key.names())
                 + ", so it cannot be assigned while the element may be in " + (several ? "those collections" : "that collection")
                 + ". Remove it first (xs -= " + receiver + (several ? " from each of them" : "") + "), assign the key, then add it back (xs += "

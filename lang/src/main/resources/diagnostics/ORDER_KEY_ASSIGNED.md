@@ -21,7 +21,8 @@ Assigning a whole participant parameter through a take (`item = ticket;`) writes
 expression, into the existing object, including the participants it holds and the elements of its collections.
 Replacing a whole collection parameter (`rows = board.src;`) writes the new elements' facts into the existing elements,
 by position. If any fact written this way is an order key, the same rule applies; an element of a collection has no
-name to remove, so those assignments are always an error.
+name to remove, so those assignments are always an error: assign the value to a local instead
+(`Row[] next = board.src;`).
 
 Known limitation: a participant fact assigned through a path (`holder.item = other;`) is not checked. This is how a
 selected member is kept for later services (select it into a fact, then transfer or remove it through that fact).

@@ -366,6 +366,11 @@ public class OrderKeyAssignmentTest {
                 """;
         rejects(model, "atomic calculate refill(Board, Row[]) { for (Row x : rows) { board.queue += x; } rows = board.src; }", "");
         rejects(model, "atomic calculate refill(Board, Row[]) { rows = board.src; }", "");
+        var errors = errors(model, "atomic calculate refill(Board, Row[]) { rows = board.src; }", "");
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("Row[] next = ...;")));
+        // The suggested form: the new elements in a local, the parameter's elements left as they are.
+        accepts(model, "atomic calculate refill(Board, Row[]) { for (Row x : rows) { board.queue += x; } Row[] next = board.src;"
+                + " for (Row y : next) { board.queue += y; } }", "");
         // A type with no order key is not checked.
         accepts(model, "atomic calculate relabel(Board, Tag[]) { tags = board.labels; }", "");
     }
