@@ -1,0 +1,76 @@
+package com.servpp.generator.openapi;
+
+import static org.junit.Assert.assertTrue;
+
+import com.servpp.calc.CalcTree;
+import com.servpp.generator.GeneratorUtil;
+import com.servpp.lang.models.PushGroupProjection;
+import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.app.expr.HostedPushJava;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+/**
+ * A push group member that reads a path inside a filter (items[tag.code == input.code]) or carries a DateTime field
+ * is refused with a compile diagnostic that names it; the hosted unit and the push wire never fall back silently.
+ * The same programs compile and run on the local target.
+ */
+public class HostedLanguageGapsTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    private static String chain(Throwable failure) {
+        var text = new StringBuilder();
+        for (Throwable t = failure; t != null; t = t.getCause()) text.append(t).append('\n');
+        return text.toString();
+    }
+
+    /** Generates the hosted unit of push group Orders for the hosted-members fixture with the edits applied. */
+    private String hosted(String fromSpp, String toSpp) throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = Files.createDirectory(root.resolve("source"));
+        for (String file : List.of("book.spp", "book.app", "book.phy"))
+            try (var input = getClass().getResourceAsStream("/hosted-members/" + file)) {
+                Files.copy(input, source.resolve(file));
+            }
+        String spp = Files.readString(source.resolve("book.spp"));
+        for (int i = 0; i < fromSpp.split("\u0000").length; i++)
+            spp = replaceOnce(spp, fromSpp.split("\u0000")[i], toSpp.split("\u0000")[i]);
+        Files.writeString(source.resolve("book.spp"), spp);
+        var inspected = new AtomicReference<SppDomain>();
+        GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated", null,
+                project -> inspected.set(project.getDomain("book")));
+        var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(inspected.get()), "groups"), "Orders");
+        return HostedPushJava.generate(inspected.get(), "Orders", group).java();
+    }
+
+    private static String replaceOnce(String text, String from, String to) {
+        assertTrue(from, text.contains(from));
+        return text.replace(from, to);
+    }
+
+    @Test public void aFilterPathInAPushGroupMemberIsADiagnostic() throws Exception {
+        Throwable failure = null;
+        try {
+            hosted("Role Item { String code; long due; quantum long held; }\u0000Item item = account.items[code == input.code].first;\n    if (item != null) { account.items -= item;",
+                    "Role Tag { String code; }\nRole Item { String code; long due; Tag tag; quantum long held; }\u0000Item item = account.items[tag.code == input.code].first;\n    if (item != null) { account.items -= item;");
+        } catch (Exception | AssertionError e) { failure = e; }
+        assertTrue("expected a diagnostic", failure != null);
+        assertTrue(chain(failure), chain(failure).contains("tag.code") && chain(failure).contains("filter")
+                && chain(failure).contains("push group"));
+    }
+
+    @Test public void aDateTimeFieldInAPushGroupMemberIsADiagnostic() throws Exception {
+        Throwable failure = null;
+        try {
+            hosted("Role Item { String code; long due; quantum long held; }\u0000Contract Input { String code; long due; long size; }\u0000item.due = input.due;",
+                    "Role Item { String code; long due; DateTime placed; quantum long held; }\u0000Contract Input { String code; long due; long size; DateTime at; }\u0000item.due = input.due;\n    item.placed = input.at;");
+        } catch (Exception | AssertionError e) { failure = e; }
+        assertTrue("expected a diagnostic", failure != null);
+        assertTrue(chain(failure), chain(failure).contains("DateTime") && chain(failure).contains("push group"));
+    }
+}

@@ -1,0 +1,40 @@
+domain timetable;
+application timetableApp;
+test "A path filter selects the same lessons as the loop and the flattened fields" scenario countPlan {
+    request { plan = { code = "p1";
+        probe = { code = "probe"; day = 1; slot = { day = 1; start = 8; end = 10 }; slots = [ { day = 1; start = 1; end = 2 }, { day = 2; start = 12; end = 13 } ] };
+        lessons = [
+            { code = "a"; day = 1; slotStart = 9; slotDay = 1; slot = { day = 1; start = 9; end = 10; room = { code = "R1"; seats = 20 } }; slots = [ { day = 1; start = 8; end = 9 } ] },
+            { code = "b"; day = 1; slotStart = 10; slotDay = 1; slot = { day = 1; start = 10; end = 12; room = { code = "R2"; seats = 30 } } },
+            { code = "c"; day = 2; slotStart = 13; slotDay = 2; slot = { day = 2; start = 13; end = 18; room = { code = "R1"; seats = 20 } } },
+            { code = "d"; day = 1; slotStart = 14; slotDay = 1; slot = { day = 1; start = 14; end = 15; room = { code = "R1"; seats = 20 } }; slots = [ { day = 2; start = 15; end = 16 } ] }
+        ] } }
+    expect accepted;
+    expect reply.plan.viaPath == 2;
+    expect reply.plan.viaLoop == 2;
+    expect reply.plan.viaFlat == 2;
+    expect reply.plan.inRoom == 3;
+    expect reply.plan.roomLoop == 3;
+    expect reply.plan.anyLate == true;
+    expect reply.plan.firstCode == "c";
+    expect reply.plan.nested == 2;
+    expect reply.plan.innerDay == 4;
+}
+test "A path filter over an empty list selects nothing" scenario countPlan {
+    request { plan = { code = "p2"; probe = { code = "probe"; day = 1; slot = { day = 1; start = 8; end = 10 } }; lessons = [] } }
+    expect accepted;
+    expect reply.plan.viaPath == 0;
+    expect reply.plan.viaLoop == 0;
+    expect reply.plan.inRoom == 0;
+    expect reply.plan.anyLate == false;
+}
+test "An unset field at the end of a path reads as the loop reads it (filter)" scenario filterMissing {
+    request { plan = { code = "p3"; lessons = [ { code = "x"; day = 1; slot = { day = 1 } }, { code = "y"; day = 1; slot = { day = 1; start = 5 } } ] } }
+    expect accepted;
+    expect reply.plan.viaPath == 1;
+}
+test "An unset field at the end of a path reads as the loop reads it (loop)" scenario loopMissing {
+    request { plan = { code = "p3"; lessons = [ { code = "x"; day = 1; slot = { day = 1 } }, { code = "y"; day = 1; slot = { day = 1; start = 5 } } ] } }
+    expect accepted;
+    expect reply.plan.viaLoop == 1;
+}

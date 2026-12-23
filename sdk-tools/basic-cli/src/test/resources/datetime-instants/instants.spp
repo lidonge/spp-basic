@@ -1,0 +1,69 @@
+domain instants;
+Contract Stamp short stamp {
+    String code;
+    DateTime at;
+    DateTime other;
+    DateTime third;
+    Date day;
+    String text;
+    decimal(20,2) n;
+    decimal(20,2) k;
+    DateTime plusH;
+    DateTime minusM;
+    DateTime plusS;
+    DateTime plusD;
+    long mins;
+    long perTwo;
+    long hrs;
+    long secs;
+    long perK;
+    boolean before;
+    boolean same;
+    boolean absent;
+    boolean inside;
+    Date onDay;
+    DateTime midnight;
+    DateTime parsed;
+    DateTime fixed;
+}
+const DateTime LAUNCH = DateTime("2026-12-10T10:00:00Z");
+atomic calculate move(Stamp) {
+    stamp.plusH = stamp.at + stamp.n hours;
+    stamp.minusM = stamp.at - stamp.n minutes;
+    stamp.plusS = stamp.at + stamp.n seconds;
+    stamp.plusD = stamp.at + stamp.n days;
+}
+atomic calculate span(Stamp) {
+    stamp.mins = (stamp.other - stamp.at) / 1 minute;
+    stamp.perTwo = (stamp.other - stamp.at) / 2 minutes;
+    stamp.hrs = (stamp.other - stamp.at) / 1 hour;
+    stamp.secs = (stamp.other - stamp.at) / 1 second;
+    stamp.perK = (stamp.other - stamp.at) / stamp.k seconds;
+}
+atomic calculate compare(Stamp) {
+    stamp.before = stamp.at < stamp.other;
+    stamp.same = stamp.at == stamp.other;
+    stamp.absent = stamp.third == null;
+}
+atomic calculate within(Stamp) {
+    stamp.inside = stamp.third in [stamp.at, stamp.other];
+}
+atomic calculate convert(Stamp) {
+    stamp.onDay = stamp.at.date;
+    stamp.midnight = DateTime(stamp.day);
+    stamp.fixed = LAUNCH + 1 second;
+}
+atomic calculate parse(Stamp) {
+    stamp.parsed = DateTime(stamp.text);
+}
+Scenario moveStamp(Stamp) { transaction { move; insertStamp; } }
+Scenario spanStamp(Stamp) { transaction { span; insertStamp; } }
+Scenario compareStamp(Stamp) { transaction { compare; insertStamp; } }
+Scenario withinStamp(Stamp) { transaction { within; insertStamp; } }
+Scenario convertStamp(Stamp) { transaction { convert; insertStamp; } }
+Scenario parseStamp(Stamp) { transaction { parse; insertStamp; } }
+Scenario keepStamp(Stamp) { transaction { insertStamp; } }
+readonly Scenario readStamp(Stamp) {
+    findStamp;
+    identify(stamp);
+}

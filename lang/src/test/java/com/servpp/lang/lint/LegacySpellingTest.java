@@ -27,7 +27,6 @@ public class LegacySpellingTest {
         flagged("Role R { BigDecimal(15,2) a; }", "write decimal");
         flagged("Role R { double a; }", "not an S++ type");
         flagged("Role R { char a; }", "use String");
-        flagged("Role R { DateTime a; }", "use Date");
         flagged("Role R { BigInteger a; }", "BigInteger");
         flagged("Enum E { Pending }", "UPPER_SNAKE");
         flagged("Scenario s(R r) { r.a = abs(r.b); }", "write x.abs");
@@ -50,6 +49,11 @@ public class LegacySpellingTest {
         assertEquals("r.xs += r.x;", migrated("r.xs = append(r.xs, r.x);"));
         assertEquals("r.n += 1;", migrated("r.n++;"));
         assertEquals("r.xs[flag == true]", migrated("r.xs[flag = true]"));
+    }
+
+    @Test public void dateTimeIsAType() {
+        clean("Role R { DateTime a; DateTime[] stops; }");
+        clean("Scenario s(R r) { r.a = DateTime(\"2026-12-10T10:00:00Z\"); }");
     }
 
     @Test public void keywordsAreLegalNames() {

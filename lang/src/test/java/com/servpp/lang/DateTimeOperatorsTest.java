@@ -1,0 +1,219 @@
+package com.servpp.lang;
+
+import com.servpp.lang.models.*;
+import java.nio.file.*;
+import java.util.List;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/**
+ * DateTime: an instant in UTC with millisecond precision. Type rules of the operators (t + n hours|minutes|seconds|days,
+ * (b - a) / n unit, comparisons, t in [a, b], t.date, DateTime(d), DateTime(text)) and every form that stays a compile
+ * error: month/year arithmetic, mixing Date and DateTime, calendar properties on an instant, string concatenation,
+ * compound assignment, quantum use, malformed literals.
+ */
+public class DateTimeOperatorsTest {
+    private static final String TYPES = """
+            domain clock;
+            Role T {
+                DateTime at; DateTime other; DateTime third; DateTime[] stamps;
+                Date start; Date finish; Date date;
+                int n; long m; decimal(12,2) amount; boolean flag; String s; String text;
+            }
+            """;
+
+    private static List<String> errors(String body) {
+        return compile(TYPES + "atomic calculate c(T) { " + body + " }");
+    }
+
+    private static List<String> compile(String source) {
+        try {
+            Path file = Files.createTempFile("spp-datetime", ".spp");
+            Files.writeString(file, source);
+            SppProject project = new SppProject();
+            new SppCompiler(file.toFile(), project).compile();
+            var errors = new java.util.ArrayList<String>();
+            for (SppDomain domain : project.getSppDomainMap().values()) {
+                domain.dealEntityToRoleMaps();
+                errors.addAll(domain.validateAppDeclarations());
+            }
+            errors.addAll(DomainDeploymentValidator.validate(project));
+            errors.removeIf(e -> e.contains("APP quantum store"));
+            return errors;
+        } catch (Exception | Error failure) {
+            return List.of(String.valueOf(failure.getMessage()));
+        }
+    }
+
+    @Test public void dateTimeIsAnInstantWithInstantJavaTypeAndTimestampColumn() throws Exception {
+        Path file = Files.createTempFile("spp-datetime-type", ".spp");
+        Files.writeString(file, "domain clock; Entity Leg { String code; DateTime dep; DateTime[] stops; }");
+        SppProject project = new SppProject();
+        new SppCompiler(file.toFile(), project).compile();
+        SppDomain domain = project.getSppDomainMap().get("clock");
+        var field = ((SppClass) domain.getSppClass("Leg")).getField("dep");
+        assertEquals("java.time.Instant", field.getJavaType());
+        assertEquals(java.sql.JDBCType.TIMESTAMP, com.servpp.lang.general.IConstance.jdbcTypes[
+                java.util.Arrays.asList(com.servpp.lang.general.IConstance.primaryTypes).indexOf("DateTime")]);
+    }
+
+    @Test public void validOperatorsCompile() {
+        for (String body : List.of(
+                "t.other = t.at;", "t.other = null;", "DateTime x = t.at; t.other = x;", "DateTime x; x = t.at; t.other = x + 1 hour;",
+                "t.other = DateTime(\"2026-12-10T10:00:00Z\");", "t.other = DateTime(\"2026-12-10T10:00:00.5Z\");",
+                "t.other = DateTime(\"2026-12-10T10:00:00.12Z\");", "t.other = DateTime(\"2026-12-10T10:00:00.123Z\");",
+                "t.other = DateTime(\"0001-01-01T00:00:00Z\");", "t.other = DateTime(\"9999-12-31T23:59:59.999Z\");",
+                "t.other = DateTime(\"2024-02-29T23:59:59Z\");",
+                "t.other = DateTime(t.start);", "t.other = DateTime(t.text);",
+                "t.other = t.at + 90 minutes;", "t.other = t.at - 2 hours;", "t.other = t.at + 30 seconds;", "t.other = t.at + 1 day;",
+                "t.other = t.at + 1 hour + 1 minute + 1 second;", "t.other = t.at - 3 days;", "t.other = t.at + t.n minutes;",
+                "t.other = t.at + (t.n + 1) seconds;", "t.other = t.at + t.amount hours;", "t.other = t.at + 1 minute;",
+                "t.m = (t.other - t.at) / 1 minute;", "t.m = (t.other - t.at) / 2 minutes;", "t.m = (t.other - t.at) / 1 hour;",
+                "t.m = (t.other - t.at) / 1 second;", "t.m = (t.other - t.at) / 1 day;", "t.m = (t.other - t.at) / t.n seconds;",
+                "t.flag = (t.other - t.at) / 1 minute > 30;", "t.m = (t.other - t.at) / 1 minute + 1;",
+                "t.flag = t.at == t.other;", "t.flag = t.at != t.other;", "t.flag = t.at == null;", "t.flag = null != t.at;",
+                "t.flag = t.at < t.other;", "t.flag = t.at <= t.other;", "t.flag = t.at > t.other;", "t.flag = t.at >= t.other && t.other > t.third;",
+                "t.flag = t.third in [t.at, t.other];", "t.flag = t.third in [t.at + 1 hour, t.other - 1 minute];",
+                "t.flag = t.third not in [t.at, t.other];",
+                "t.finish = t.at.date;", "t.flag = t.at.date == t.start;", "t.n = t.at.date.year;", "t.finish = (t.at + 2 hours).date;",
+                "t.flag = t.at.date in [t.start, t.finish];", "t.flag = DateTime(t.start) <= t.at;",
+                "t.finish = t.date;", "t.date = t.at.date;",
+                "t.other = t.flag ? t.at + 1 hour : t.at - 1 hour;", "t.flag = t.flag ? t.at < t.other : t.third in [t.at, t.other];")) {
+            assertEquals(body, List.of(), errors(body));
+        }
+    }
+
+    @Test public void misuseIsRejected() {
+        for (String body : List.of(
+                // month and year lengths vary: an instant only moves by fixed units
+                "t.other = t.at + 1 month;", "t.other = t.at - 1 year;", "t.other = t.at + 2 months;", "t.other = t.at - 3 years;",
+                "t.m = (t.other - t.at) / 1 month;", "t.m = (t.other - t.at) / 1 year;",
+                // a Date only moves by calendar units
+                "t.finish = t.start + 1 hour;", "t.finish = t.start - 5 minutes;", "t.finish = t.start + 30 seconds;",
+                "t.m = (t.finish - t.start) / 1 hour;",
+                // quantities and durations
+                "t.other = t.at + 5;", "t.other = 5 hours;", "t.other = t.at + 1.5 hours;", "t.m = (t.other - t.at) / 1.5 minutes;",
+                "t.m = t.other - t.at;", "DateTime x = t.other; t.m = x - t.at;", "t.m = (t.other - t.at) / 2;", "t.m = (t.other - t.at) * 2;",
+                "t.other = t.at + t.other;", "t.other = t.at * 2;", "t.other = -t.at;", "t.other = 1 hour + t.at;",
+                "t.other = t.at + t.s minutes;", "t.other = t.at + t.flag seconds;",
+                "t.flag = (t.other - t.at) < (t.third - t.at);",
+                // comparisons
+                "t.flag = t.at < 5;", "t.flag = t.at == 5;", "t.flag = t.at == \"2026-01-01T00:00:00Z\";", "t.flag = t.at < t.s;",
+                "t.flag = t.at < null;", "t.flag = t.at in [t.other];",
+                // no mixing of Date and DateTime: write t.date or DateTime(d)
+                "t.flag = t.at == t.start;", "t.flag = t.start != t.at;", "t.flag = t.at < t.start;", "t.flag = t.start <= t.at;",
+                "t.flag = t.at > t.start;", "t.flag = t.start >= t.at;",
+                "t.flag = t.at in [t.start, t.finish];", "t.flag = t.start in [t.at, t.other];", "t.flag = t.at in [t.at, t.finish];",
+                "t.m = (t.at - t.start) / 1 day;", "t.m = (t.start - t.at) / 1 day;",
+                "t.other = t.start;", "t.start = t.at;", "DateTime x = t.start;", "Date d = t.at;",
+                // no calendar properties on an instant: write t.date.year
+                "t.n = t.at.year;", "t.n = t.at.month;", "t.n = t.at.day;", "t.n = t.at.hour;", "t.n = t.at.minute;", "t.n = t.at.second;",
+                "t.n = t.at.dayOfWeek;", "t.other = t.at.monthEnd;", "t.n = t.at.millisecond;",
+                // no multi-part constructor, no concatenation, no compound assignment
+                "t.other = DateTime(2026, 12, 10, 10, 0, 0);", "t.other = DateTime(2026, 12, 10);", "t.other = DateTime(t.at);",
+                "t.other = DateTime(t.n);",
+                "t.text = \"at \" + t.at;", "t.text = t.at + \" UTC\";",
+                "t.at += 1 hour;", "t.at -= 1 hour;", "t.at.date = t.start;",
+                "t.n = t.at;", "t.s = t.at;", "DateTime x = 5;",
+                // malformed or out-of-range literals are compile errors (the table of basic-cli datetime-instants/text-cases.txt)
+                "t.other = DateTime(\"2026-12-10T10:00:00+00:00\");", "t.other = DateTime(\"2026-12-10T10:00:00+08:00\");",
+                "t.other = DateTime(\"2026-12-10t10:00:00z\");", "t.other = DateTime(\"2026-12-10T10:00:00z\");",
+                "t.other = DateTime(\"2026-12-10T10:00:00.1234Z\");", "t.other = DateTime(\"2026-12-10T24:00:00Z\");",
+                "t.other = DateTime(\"2026-12-31T23:59:60Z\");", "t.other = DateTime(\"2026-12-10\");",
+                "t.other = DateTime(\"2026-02-30T10:00:00Z\");", "t.other = DateTime(\"2026-12-10T10:00Z\");",
+                "t.other = DateTime(\"2026-12-10 10:00:00Z\");", "t.other = DateTime(\" 2026-12-10T10:00:00Z\");",
+                "t.other = DateTime(\"0000-12-31T23:59:59.999Z\");", "t.other = DateTime(\"+10000-01-01T00:00:00Z\");",
+                "t.other = DateTime(\"2026-12-10T10:60:00Z\");", "t.other = DateTime(\"\");")) {
+            assertNotEquals(body, List.of(), errors(body));
+        }
+    }
+
+    @Test public void mixedDateAndDateTimeDiagnosticsNameTheConversion() {
+        for (String body : List.of("t.flag = t.at == t.start;", "t.flag = t.at < t.start;", "t.flag = t.at in [t.start, t.finish];",
+                "t.m = (t.at - t.start) / 1 day;")) {
+            var found = errors(body);
+            assertTrue(body + " -> " + found, found.stream().anyMatch(e -> e.contains(".date") && e.contains("DateTime(")));
+        }
+        var month = errors("t.other = t.at + 1 month;");
+        assertTrue(month.toString(), month.stream().anyMatch(e -> e.contains(".date")));
+        var year = errors("t.n = t.at.year;");
+        assertTrue(year.toString(), year.stream().anyMatch(e -> e.contains(".date.year")));
+        var literal = errors("t.other = DateTime(\"2026-12-10T10:00:00+08:00\");");
+        assertTrue(literal.toString(), literal.stream().anyMatch(e -> e.contains("SPP_DATETIME_INVALID")));
+    }
+
+    @Test public void quantumServicesRejectDateTimeOperators() {
+        String base = """
+                domain clock;
+                Entity Slot { String owner; DateTime opened; quantum decimal(16,0) pieces; }
+                Role Giving short giving; Role Receiving short receiving; Role Line short line { DateTime due; DateTime asOf; int units; }
+                take Slot as Giving; take Slot as Receiving;
+                """;
+        for (String body : List.of("giving.pieces -> receiving.pieces : (line.due - line.asOf) / 1 minute;",
+                "if (line.due > line.asOf) { giving.pieces -> receiving.pieces : 1; }",
+                "if (line.due in [line.asOf, line.asOf + 1 hour]) { giving.pieces -> receiving.pieces : 1; }")) {
+            var found = compile(base + "quantum update move(Giving, Receiving, Line) { " + body + " }");
+            assertTrue(body + " " + found, found.stream().anyMatch(e -> e.contains("DateTime operator") || e.contains("Date operator")));
+        }
+    }
+
+    @Test public void anOrderingKeyOfTypeDateTimeIsRefused() {
+        var found = compile("""
+                domain clock;
+                Role Leg { String code; DateTime dep; }
+                Role Roster { Leg[] legs ordered by dep; }
+                atomic calculate c(Roster) { }
+                """);
+        assertTrue(found.toString(), found.stream().anyMatch(e -> e.contains("legs") && e.contains("DateTime")));
+    }
+
+    /** First version: a DateTime field is not an APP key (primary key, unique index, business number). */
+    @Test public void aDateTimeFieldIsNotAnAppKey() throws Exception {
+        String spp = """
+                domain clock;
+                Contract Stamp short stamp { String code; DateTime at; }
+                atomic calculate touch(Stamp) { stamp.code = stamp.code; }
+                Scenario keep(Stamp) { transaction { touch; insertStamp; } }
+                """;
+        for (String table : List.of("primarykey(Stamp.at);", "primarykey(Stamp.code); unique index stampAt(Stamp.at);")) {
+            String app = "domain clock;\ntables contracts { table STAMPS(Stamp) { " + table + " } }\nscope { local { keep; } }\n";
+            var found = new java.util.ArrayList<String>();
+            try {
+                Path dir = Files.createTempDirectory("spp-datetime-key");
+                Files.writeString(dir.resolve("clock.spp"), spp);
+                Files.writeString(dir.resolve("clock.app"), app);
+                SppProject project = new SppProject();
+                new SppCompiler(dir.resolve("clock.spp").toFile(), project).compile();
+                project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
+                new AppCompiler(dir.resolve("clock.app").toFile(), project).compile();
+                SppDomain domain = project.getSppDomainMap().get("clock");
+                found.addAll(domain.validateAppTableDeclarations());
+                found.addAll(domain.validateAppDeclarations());
+            } catch (Exception | Error failure) { found.add(String.valueOf(failure.getMessage())); }
+            assertTrue(table + " -> " + found, found.stream().anyMatch(e -> e.contains("Stamp.at") && e.contains("DateTime")));
+        }
+    }
+
+    /** Unit words and date are contextual: fields, locals and parameters with these names still compile. */
+    @Test public void unitWordsAndDateStayNames() {
+        assertEquals(List.of(), compile("""
+                domain clock;
+                Role W { int hours; int minutes; int seconds; int hour; int minute; int second; Date date; int total; DateTime at; }
+                atomic calculate c(W) {
+                    int hours = w.hours; int minutes = w.minutes; int seconds = w.seconds;
+                    w.total = hours * 3600 + minutes * 60 + seconds + w.hour + w.minute + w.second;
+                    w.date = w.at.date;
+                    if (w.date == null) { w.total = 0; }
+                }
+                """));
+    }
+
+    @Test public void constantInstantsAreCheckedAtCompileTime() {
+        assertEquals(List.of(), compile(TYPES + "const DateTime EPOCH_2026 = DateTime(\"2026-01-01T00:00:00Z\");\n"
+                + "atomic calculate c(T) { t.flag = t.at >= EPOCH_2026; t.other = EPOCH_2026 + 1 hour; }"));
+        assertNotEquals(List.of(), compile(TYPES + "const DateTime BAD = DateTime(\"2026-01-01T00:00:00+01:00\");\n"
+                + "atomic calculate c(T) { t.flag = t.at >= BAD; }"));
+        assertNotEquals(List.of(), compile(TYPES + "const DateTime MIXED = Date(\"2026-01-01\");\n"
+                + "atomic calculate c(T) { t.flag = t.at >= MIXED; }"));
+    }
+}
