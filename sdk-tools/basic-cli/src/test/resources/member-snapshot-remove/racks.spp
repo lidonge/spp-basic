@@ -1,0 +1,21 @@
+domain racks;
+// Stored member collection whose member table has APP concurrency: snapshot (no version column). The member rows live
+// in the member table; the shared snapshot table holds only the revision mirror of a row, written by a repository update
+// and read as revision 0 (first writer) until then. Reads, += and -= must work with no hand-made columns.
+Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Contract Batch { String id; }
+Role Pick { String shelf; }
+take Pick as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
+readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }
+const long ONE = 1;
+Role Tag { String shelf; String no; }
+take Tag as Shelf { String code = shelf; }
+take Tag as Block { String blockNo = no; }
+atomic calculate bump(Block) { block.amount = block.amount + ONE; }
+atomic calculate dropBlock(Shelf, Tag) { Block old = shelf.blocks[blockNo == tag.no].first; shelf.blocks -= old; }
+Scenario bumpBlock(Batch, Tag, Block) { findBlock by tag; transaction { bump; updateBlock; } }
+Scenario removeBlock(Batch, Tag, Shelf) { findShelf by tag; transaction { dropBlock; updateShelf; } }
