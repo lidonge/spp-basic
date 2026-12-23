@@ -183,7 +183,7 @@ public final class ServiceScheduleBindings {
                 return null;
             }
             if (keyedQuantum) {
-                errors.add("[" + RESIDENT_SOURCE_MISSING + "] " + subject + missingSource(type, source, group, keys));
+                errors.add("[" + RESIDENT_SOURCE_MISSING + "] " + subject + missingSource(type, source, group, keys, pushedValue));
                 return null;
             }
             if (ParticipantFactFlow.isOutputOnly(target, participant.getName())) return new Fresh();
@@ -197,7 +197,8 @@ public final class ServiceScheduleBindings {
     public static final String RESIDENT_SOURCE_MISSING = "RESIDENT_SOURCE_MISSING";
 
     /** The hint names Group and Type; Owner.key only when the trigger has exactly one candidate owner (A-579). */
-    private static String missingSource(String type, List<SppLocalVar> source, PushGroup group, Map<String, List<String>> keys) {
+    private static String missingSource(String type, List<SppLocalVar> source, PushGroup group, Map<String, List<String>> keys,
+                                        RuleBlock.GroupValue existing) {
         var counts = new LinkedHashMap<String, Integer>();
         for (var actual : source)
             if (actual.getArrayDimension() == 0) counts.merge(actual.getType().getName(), 1, Integer::sum);
@@ -206,6 +207,15 @@ public final class ServiceScheduleBindings {
             var key = keys.getOrDefault(owner, List.of());
             if (count == 1 && key.size() == 1) candidates.add(owner + "." + key.getFirst());
         });
+        if (existing != null) {
+            // The push group already has this line (one line per group and type): adding another is a different error.
+            return "; push group " + group.name() + " already has `group value " + group.name() + " " + type + " on "
+                    + existing.owner() + "." + existing.key() + ";`, but the trigger service has no single parameter of type "
+                    + existing.owner() + ". Change the owner of the existing line"
+                    + (candidates.isEmpty() ? " (the trigger service has no parameter that can own it)"
+                    : " to one of: " + String.join(", ", candidates))
+                    + "; do not add a second line. Run spp-basic explain " + RESIDENT_SOURCE_MISSING + ".";
+        }
         String groupName = group == null ? "<Group>" : group.name();
         String line = "group value " + groupName + " " + type + " on "
                 + (candidates.size() == 1 ? candidates.getFirst() : "<Owner>.<key>") + ";";

@@ -225,6 +225,22 @@ public class ArraySemanticsTest {
                 + "The trigger service has no parameter that can own it"));
     }
 
+    /** F1: when the push group already has the line but its owner is not a trigger parameter, say "change the owner". */
+    @Test public void existingGroupValueWithForeignOwnerHintsChangeOwner() throws Exception {
+        String model = RESIDENT_MODEL + "Role Holder { String code; }\n"
+                + "quantum update record(Group group) { group.ordinary = 1; }";
+        String app = RESIDENT_SCHEDULE.replace("primary { Group.ordinary; Reserve.id; }",
+                "primary { Group.ordinary; Reserve.id; Holder.code; }")
+                + "push group Book services record, round;\ngroup value Book Reserve on Holder.code;";
+        var errors = compile(model, app).validateBusinessCalculations();
+        assertEquals(errors.toString(), 1, errors.size());
+        String message = errors.getFirst();
+        assertTrue(message, message.startsWith("[RESIDENT_SOURCE_MISSING] Schedule round after record cannot bind participant reserve (Reserve); "
+                + "push group Book already has `group value Book Reserve on Holder.code;`"));
+        assertTrue(message, message.contains("Change the owner of the existing line to one of: Group.ordinary; do not add a second line."));
+        assertFalse(message, message.contains("Add to APP"));
+    }
+
     @Test public void pushedScheduleCannotUseAGroupValueDeclaredOnlyLocally() throws Exception {
         String model = RESIDENT_MODEL + "quantum update record(Group group) { group.ordinary = 1; }";
         String app = RESIDENT_SCHEDULE + """
