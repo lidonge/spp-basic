@@ -7,4 +7,4 @@ application racksApp {
 }
 transactions { default at resource localDatabase; }
 tables entities { table ACCOUNTS(Account) { primarykey(Account.code); } table SHELVES(Shelf) { primarykey(Shelf.code); } }
-scope { local { openAccount; openShelf; addBlock; stackOrNote; showShelf; } }
+scope { local { openAccount; openShelf; addBlock; stackOrNote; stackThenAdd; addOnly; showShelf; } }

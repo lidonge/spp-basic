@@ -7,9 +7,10 @@ const String ACTIVE = "A";
 const long BUMP = 100;
 const String NEW_BLOCK = "2";
 const String OLD_BLOCK = "1";
+const String THIRD_BLOCK = "3";
 Enum Rej { FROZEN_ACCOUNT }
 Entity Account { String code; String status; long uses; }
-Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Entity Shelf { String code; long revs; Block[] blocks ordered by blockNo unique; }
 Role Block { String blockNo; long amount; }
 Role Line { String account; long amount; String shelf; }
 Role Mark { long k; long v; }
@@ -25,6 +26,10 @@ atomic calculate stack(Shelf, Line) {
     shelf.blocks += { blockNo: NEW_BLOCK, amount: line.amount };
     Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
     old.amount = old.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+atomic calculate addThird(Shelf, Line) {
+    shelf.blocks += { blockNo: THIRD_BLOCK, amount: line.amount };
 }
 Scenario openAccount(Batch, Account) { transaction { insertAccount; } }
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
@@ -35,7 +40,20 @@ Scenario addBlock(Batch, Line, Shelf, Account) {
 Scenario stackOrNote(Batch, Line, Shelf, Account) {
     findShelf by line;
     transaction {
-        findAccount by line; identify(account); countUse; updateAccount; stack; checkActive;
+        findAccount by line; identify(account); countUse; updateAccount; stack; updateShelf; checkActive;
     } fail(batch) { noteFailure; }
+}
+// A second transaction after the fail block writes the same members again.
+Scenario stackThenAdd(Batch, Line, Shelf, Account) {
+    findShelf by line;
+    transaction {
+        findAccount by line; identify(account); countUse; updateAccount; stack; updateShelf; checkActive;
+    } fail(batch) { noteFailure; }
+    transaction { addThird; updateShelf; }
+}
+// Control for stackThenAdd: the same write with no fail block before it.
+Scenario addOnly(Batch, Line, Shelf) {
+    findShelf by line;
+    transaction { addThird; updateShelf; }
 }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

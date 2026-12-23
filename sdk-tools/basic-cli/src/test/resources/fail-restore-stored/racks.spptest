@@ -11,9 +11,42 @@ test "a stored member collection: the added member and the changed member are ro
     expect reply.batch.total == 2000;
     expect reply.shelf.blocks.size == 1;
     expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.revs == 0;
     request showShelf { batch = { id = "B" }; line = { account = "F1"; shelf = "S" } }
     expect accepted;
     expect reply.shelf.blocks.size == 1;
     expect reply.shelf.blocks[0].blockNo == "1";
     expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.revs == 0;
+}
+test "after a fail block over stored members a second transaction writes the same members" scenario stackThenAdd {
+    given Account "F1" { status = "F"; uses = 0 }
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { account = "F1"; amount = 5; shelf = "S" } }
+    expect accepted;
+    request stackThenAdd { batch = { id = "B" }; line = { account = "F1"; amount = 9; shelf = "S" } }
+    expect accepted;
+    expect reply.batch.total == 2000;
+    request showShelf { batch = { id = "B" }; line = { account = "F1"; shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].blockNo == "1";
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].blockNo == "3";
+    expect reply.shelf.blocks[1].amount == 9;
+}
+test "control: the same second write with no fail block before it" scenario addOnly {
+    given Account "F1" { status = "F"; uses = 0 }
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { account = "F1"; amount = 5; shelf = "S" } }
+    expect accepted;
+    request addOnly { batch = { id = "B" }; line = { account = "F1"; amount = 9; shelf = "S" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { account = "F1"; shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].amount == 9;
 }
