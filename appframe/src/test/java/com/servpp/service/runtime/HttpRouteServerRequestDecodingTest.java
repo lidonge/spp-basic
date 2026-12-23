@@ -1,0 +1,157 @@
+package com.servpp.service.runtime;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.service.Scenario;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.Map;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+/** A request body the server cannot decode is the caller's mistake (400); a failure inside the service stays 503. */
+public class HttpRouteServerRequestDecodingTest {
+    /** Shaped like the generated closed enum: unknown code throws from the Jackson creator. */
+    public enum Kind {
+        A("a"), B("b");
+        private final String code;
+        Kind(String code) { this.code = code; }
+        @JsonValue public String code() { return code; }
+        @JsonCreator public static Kind fromValue(String code) {
+            if (code == null) throw new IllegalArgumentException("Missing Kind code");
+            return switch (code) { case "a" -> A; case "b" -> B; default -> throw new IllegalArgumentException("Unknown Kind code " + code); };
+        }
+    }
+
+    /** Shaped like the generated enum with an explicit {@code other} fallback (A-464): never throws. */
+    public static final class Open {
+        public final String code;
+        private Open(String code) { this.code = code; }
+        @JsonValue public String code() { return code; }
+        @JsonCreator public static Open fromValue(String code) { return new Open(code); }
+    }
+
+    /** Plain enum without wire codes: Jackson's own decoder rejects the unknown name. */
+    public enum Plain { X, Y }
+
+    public static class Request {
+        public Kind kind;
+        public Open open;
+        public Plain plain;
+        public int count;
+    }
+
+    private abstract static class Probe implements Scenario {
+        int calls;
+        @Override public String getName() { return "probe"; }
+        @Override public String startTransaction() { return "t"; }
+        @Override public void endTransaction(String id) { }
+    }
+
+    private HttpRouteServer server;
+    private final HttpClient client = HttpClient.newHttpClient();
+    private int serviceCalls;
+    private volatile RuntimeException serviceFailure;
+
+    @Before public void start() throws IOException {
+        Probe probe = new Probe() {
+            @Override public Object execute(Object... role) {
+                serviceCalls++;
+                if (serviceFailure != null) throw serviceFailure;
+                return "ok";
+            }
+        };
+        server = new HttpRouteServer(Map.of("probe", new HttpRouteServer.Route(Request.class, probe, null)),
+                new ObjectMapper(), new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+        server.registerPayload(new HttpPayloadRoute("POST", "/probe", new HttpRouteServer.Route(Request.class, probe, null),
+                new com.servpp.service.interfaces.InterfaceCatalog(java.util.List.of(), Map.of(), null), null, null));
+        server.start();
+        server.markReady();
+    }
+
+    @After public void stop() { server.close(); }
+
+    private HttpResponse<String> post(String body) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/api/probe"))
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void assertRejected(String body) throws Exception {
+        var response = post(body);
+        assertEquals(response.body(), 400, response.statusCode());
+        JsonNode json = new ObjectMapper().readTree(response.body());
+        assertEquals("MALFORMED_REQUEST", json.get("error").asText());
+        assertNotNull(json.get("detail"));
+        assertNull("a client mistake is not retried", response.headers().firstValue("Retry-After").orElse(null));
+        assertFalse(json.has("retry"));
+        assertEquals("the service never ran", 0, serviceCalls);
+    }
+
+    @Test public void anUnknownClosedEnumCodeIsAClientError() throws Exception { assertRejected("{\"kind\":\"NOPE\"}"); }
+    @Test public void anUnknownPlainEnumNameIsAClientError() throws Exception { assertRejected("{\"plain\":\"Z\"}"); }
+    @Test public void malformedJsonIsAClientError() throws Exception { assertRejected("{\"kind\":"); }
+    @Test public void aWrongTypedFieldIsAClientError() throws Exception { assertRejected("{\"count\":\"many\"}"); }
+
+    @Test public void theBodyDoesNotCarryJacksonTextOrSourceLocation() throws Exception {
+        var response = post("{\"kind\":\"NOPE\"}");
+        assertFalse(response.body(), response.body().contains("com.fasterxml"));
+        assertFalse(response.body(), response.body().contains("line:"));
+    }
+
+    @Test public void anOpenEnumStillAcceptsAnUnknownCode() throws Exception {
+        var response = post("{\"open\":\"whatever\",\"kind\":\"a\"}");
+        assertEquals(response.body(), 200, response.statusCode());
+        assertEquals(1, serviceCalls);
+    }
+
+    @Test public void aKnownCodeStillRuns() throws Exception {
+        assertEquals(200, post("{\"kind\":\"b\"}").statusCode());
+    }
+
+    @Test public void aJsonFailureInsideTheServiceStaysInfrastructure() throws Exception {
+        serviceFailure = new IllegalStateException("Cannot read X snapshot 1", new JsonParseException(null, "bad stored json"));
+        var response = post("{\"kind\":\"a\"}");
+        assertEquals(response.body(), 503, response.statusCode());
+        assertEquals("1", response.headers().firstValue("Retry-After").orElse(null));
+        JsonNode json = new ObjectMapper().readTree(response.body());
+        assertEquals("SPP_INFRA_UNAVAILABLE", json.get("error").asText());
+        assertEquals("same-request-key", json.get("retry").asText());
+        assertTrue(serviceCalls == 1);
+    }
+
+    @Test public void aSocketFailureInsideTheServiceStaysInfrastructure() throws Exception {
+        serviceFailure = new IllegalStateException("x", new java.io.EOFException());
+        assertEquals(503, post("{\"kind\":\"a\"}").statusCode());
+    }
+
+    private HttpResponse<String> rest(String body) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/probe"))
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** Guards: the REST (payload) route already answers 400 problem+json and never reaches the classifier. */
+    @Test public void theRestRouteAnswers400ForAnUnknownEnumCodeAndForBadJson() throws Exception {
+        for (String body : new String[] { "{\"kind\":\"NOPE\"}", "{\"kind\":" }) {
+            var response = rest(body);
+            assertEquals(response.body(), 400, response.statusCode());
+            assertEquals("MALFORMED_REQUEST", new ObjectMapper().readTree(response.body()).get("code").asText());
+            assertNull(response.headers().firstValue("Retry-After").orElse(null));
+        }
+        assertEquals(0, serviceCalls);
+    }
+}
