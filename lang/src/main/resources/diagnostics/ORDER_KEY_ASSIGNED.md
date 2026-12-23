@@ -24,11 +24,9 @@ by position. If any fact written this way is an order key, the same rule applies
 name to remove, so those assignments are always an error: assign the value to a local instead
 (`Row[] next = board.src;`).
 
-Known limitation: a participant fact assigned through a path (`holder.item = other;`) is not checked. This is how a
+A participant fact assigned through a path (`holder.item = other;`) is not an order-key assignment: on every target
+it points `holder.item` at `other` and leaves the object it held untouched, key and position included. This is how a
 selected member is kept for later services (select it into a fact, then transfer or remove it through that fact).
-Depending on the element type and the target, such an assignment stores a reference, stores a copy, or writes into the
-object the fact already holds; in the last case a member's key changes in place. Do not assign a path fact that may
-already hold a member of an ordered collection. What such an assignment means is still to be settled.
 
 A Role reached through a chain of players (a Role taken from a Role, or from an element type that is itself played by
 another type) is checked at every link of the chain.
