@@ -56,6 +56,8 @@ final class PayloadEmit {
             var participant = participant(service, entry.participant());
             var model = (SppClass) participant.getType();
             var field = model.getField(entry.field());
+            if (field == null) throw new IllegalArgumentException("nested or unknown APP payload field "
+                    + entry.participant() + "." + entry.field() + " on " + service.getName());
             if (initialized.add(participant))
                 out.append("        request.set").append(accessor(participant.getParticipantWireName())).append("(new ")
                         .append(modelType(service, model)).append("());\n");

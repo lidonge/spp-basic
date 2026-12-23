@@ -1113,13 +1113,13 @@ public class SppDomain {
                         var participant = scene.getServiceBody().getQualifieField(argument.getName());
                         if (participant == null || participant.getArrayDimension() > 1 || !(participant.getType() instanceof SppClass type)) continue;
                         String property = bound.path.substring(prefix.length());
-                        var field = type.getField(property);
+                        var field = type.getFieldPath(property);
                         int memberDot = property.indexOf('.');
                         if (memberDot > 0 && target != null && target.isMemberPosition(
                                 target.getServiceBody().getSppLocalVarList().get(call.getSppParameterList().indexOf(argument)).getName(), property)) {
                             var collection = type.getField(property.substring(0, memberDot));
                             if (collection != null && collection.getType() instanceof SppClass element) {
-                                field = element.getField(property.substring(memberDot + 1));
+                                field = element.getFieldPath(property.substring(memberDot + 1));
                                 bound.member = collection;
                             }
                         }

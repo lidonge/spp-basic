@@ -106,7 +106,8 @@ final class ResourceRoutes {
             if (mapping != null) property = mapping.fields().entrySet().stream()
                     .filter(field -> field.getValue().equals(key)).map(Map.Entry::getKey)
                     .findFirst().orElse(property);
-            var field = model.getField(property);
+            // A key reached through a reference (Cart.buyer -> buyer.membershipNumber) keeps the resource keyed.
+            var field = model.getFieldPath(property);
             if (field == null || field.getArrayDimension() != 0
                     || field.getType() instanceof SppClass nested && nested.getType() != null) return null;
             keys.add(property);

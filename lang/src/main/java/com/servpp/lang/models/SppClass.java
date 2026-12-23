@@ -133,18 +133,39 @@ public class SppClass extends SppCompilationUnit implements INamedObject {
         sppFieldList.clear();
     }
 
+    /** The field named {@code fieldName} on this class. A dotted name is not a field name and finds nothing. */
     public SppField getField(String fieldName) {
-        int dot = fieldName.indexOf('.');
-        if (dot > 0) {
-            // a graph path such as slot.pieces: walk single-valued fields to the last one
-            SppField head = getField(fieldName.substring(0, dot));
-            return head != null && head.getArrayDimension() == 0 && head.getType() instanceof SppClass next
-                    ? next.getField(fieldName.substring(dot + 1)) : null;
-        }
         SppField field = sppFieldMap.get(fieldName);
         if (field == null) for (SppField candidate : sppFieldList)
             if (candidate.isDefaultParticipantName() && com.servpp.lang.general.NameUtil.participantName(candidate.getType().getName(),candidate.getArrayDimension()).equals(fieldName)) return candidate;
         return field;
+    }
+
+    /**
+     * The fields along an SPP graph path such as {@code slot.pieces} or {@code buyer.membershipNumber}: every step but
+     * the last is a single-valued class field. {@code null} when a step is missing. A plain name gives one field.
+     * Only callers that resolve SPP graph paths use this; APP declarations name fields with {@link #getField(String)}.
+     */
+    public java.util.List<SppField> fieldChain(String path) {
+        var chain = new java.util.ArrayList<SppField>();
+        SppClass owner = this;
+        String[] steps = path.split("\\.", -1);
+        for (int index = 0; index < steps.length; index++) {
+            SppField field = owner == null ? null : owner.getField(steps[index]);
+            if (field == null) return null;
+            chain.add(field);
+            if (index + 1 < steps.length) {
+                if (field.getArrayDimension() != 0 || !(field.getType() instanceof SppClass next)) return null;
+                owner = next;
+            }
+        }
+        return java.util.List.copyOf(chain);
+    }
+
+    /** The last field of an SPP graph path (see {@link #fieldChain(String)}), or {@code null}. */
+    public SppField getFieldPath(String path) {
+        var chain = fieldChain(path);
+        return chain == null ? null : chain.getLast();
     }
 
     public SppField getField(int index) {

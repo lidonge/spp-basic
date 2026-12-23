@@ -213,7 +213,7 @@ public class SppService extends SppClass{
         if (dot < 0) return null;
         var owner = getLocalVar(path.substring(0, dot));
         if (owner == null || !(owner.getType() instanceof SppClass type)) return null;
-        var field = type.getField(path.substring(dot + 1));
+        var field = type.getFieldPath(path.substring(dot + 1));
         return field != null && field.getArrayDimension() <= 1 && field.getType() instanceof SppClass ? field : null;
     }
 
