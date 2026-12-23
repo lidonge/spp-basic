@@ -24,3 +24,24 @@ test "request values that are not zero are restored, not reset" scenario applyOr
     expect reply.batch.total == 2100;
     expect Account "F1".uses == 0;
 }
+test "nested member, appended and changed in-memory members are restored; a write before the transaction is kept" scenario scribbleOrNote {
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; seen = 4; head = { n = 1 }; marks = [ { k = 1; v = 5 } ] }; line = { account = "F1"; amount = 7 } }
+    expect accepted;
+    expect reply.batch.seen == 5;
+    expect reply.batch.head.n == 1;
+    expect reply.batch.marks.size == 1;
+    expect reply.batch.marks[0].k == 1;
+    expect reply.batch.marks[0].v == 5;
+    expect reply.batch.visited == 0;
+    expect reply.batch.total == 2000;
+    expect Account "F1".uses == 0;
+}
+test "two transactions with fail blocks in a row each restore to their own entry" scenario applyTwice {
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; visited = 3 }; line = { account = "F1"; amount = 7 } }
+    expect accepted;
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 4000;
+    expect Account "F1".uses == 0;
+}

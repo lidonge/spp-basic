@@ -1,0 +1,66 @@
+domain racks;
+// Native-only probes of the fail-block restore, in forms the other targets refuse today: `-=` on an in-memory collection
+// (Spring), a stored member collection changed in a calculate (TypeScript), a transaction of calculates only (both).
+// The shared three-target suite is resources/fail-restore.
+const long FAILURE_MARK = 2000;
+const long NEW_KEY = 7;
+const long LOOKUP_KEY = 1;
+const String ACTIVE = "A";
+const long BUMP = 100;
+const String NEW_BLOCK = "2";
+const String OLD_BLOCK = "1";
+Enum Rej { FROZEN_ACCOUNT }
+Entity Account { String code; String status; long uses; }
+Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Role Line { String account; long amount; String shelf; }
+Role Mark { long k; long v; }
+Contract Batch { String id; long visited; long total; long found; Mark[] keyed ordered by k unique; }
+take Line as Account { String code = account; }
+take Line as Shelf { String code = shelf; }
+atomic check checkActive(Account) { require(account.status == ACTIVE, Rej.FROZEN_ACCOUNT); }
+atomic calculate countUse(Account) { account.uses = account.uses + 1; }
+atomic calculate tally(Line, Batch) { batch.visited = batch.visited + 1; batch.total = batch.total + line.amount; }
+atomic calculate noteFailure(Batch) { batch.total = batch.total + FAILURE_MARK; }
+// An ordered member is removed, given another key and added back.
+atomic calculate rekey(Batch) {
+    Mark moved = batch.keyed[k == LOOKUP_KEY].first;
+    batch.keyed -= moved;
+    moved.k = NEW_KEY;
+    batch.keyed += moved;
+}
+// A stored member collection: a new member and a change to an existing member, both rolled back.
+atomic calculate putBlock(Shelf, Line) { shelf.blocks += { blockNo: OLD_BLOCK, amount: line.amount }; }
+atomic calculate stack(Shelf, Line) {
+    shelf.blocks += { blockNo: NEW_BLOCK, amount: line.amount };
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+}
+// In the fail block: a lookup by the ordering key finds the member under its request key.
+atomic calculate lookUp(Batch) {
+    Mark hit = batch.keyed[k == LOOKUP_KEY].first;
+    if (hit != null) { batch.found = hit.v; }
+}
+Scenario openAccount(Batch, Account) { transaction { insertAccount; } }
+Scenario rekeyOrLookUp(Batch, Line, Account) {
+    transaction {
+        findAccount by line; identify(account); countUse; updateAccount; rekey; checkActive;
+    } fail(batch) { lookUp; noteFailure; }
+}
+// A transaction of calculates and a check only (no write): the fail block still sees the entry values.
+Scenario tallyOnly(Batch, Line, Account) {
+    findAccount by line;
+    transaction { tally(line, batch); countUse; checkActive; } fail(batch) { noteFailure; }
+}
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Shelf, Account) {
+    findShelf by line;
+    transaction { findAccount by line; identify(account); countUse; updateAccount; putBlock; }
+}
+Scenario stackOrNote(Batch, Line, Shelf, Account) {
+    findShelf by line;
+    transaction {
+        findAccount by line; identify(account); countUse; updateAccount; stack; checkActive;
+    } fail(batch) { noteFailure; }
+}
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

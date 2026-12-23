@@ -30,7 +30,13 @@ public class FailRestoreNativeTest {
     static Path fixture() { return Path.of("src", "test", "resources", "fail-restore").toAbsolutePath(); }
 
     @Test public void failBlockSeesTheRequestValuesOnTheNativeTarget() throws Throwable {
-        assertEquals(3, runNativeSuite(fixture(), fixture().resolve("shelves.spptest")));
+        assertEquals(5, runNativeSuite(fixture(), fixture().resolve("shelves.spptest")));
+    }
+
+    /** Native-only probes (forms the other targets refuse): an ordered member rekeyed, a transaction of calculates only, a stored member collection. */
+    @Test public void failBlockSeesTheEntryValuesInNativeOnlyForms() throws Throwable {
+        Path native_ = Path.of("src", "test", "resources", "fail-restore-native").toAbsolutePath();
+        assertEquals(3, runNativeSuite(native_, native_.resolve("racks.spptest")));
     }
 
     private int runNativeSuite(Path source, Path suite) throws Throwable {

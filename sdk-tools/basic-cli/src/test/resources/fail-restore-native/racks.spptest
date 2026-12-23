@@ -1,0 +1,39 @@
+domain racks;
+application racksApp;
+test "an ordered member removed, rekeyed and added back is found by its request key in the fail block" scenario rekeyOrLookUp {
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; keyed = [ { k = 1; v = 11 }, { k = 3; v = 33 } ] }; line = { account = "F1"; amount = 7 } }
+    expect accepted;
+    expect reply.batch.found == 11;
+    expect reply.batch.keyed.size == 2;
+    expect reply.batch.keyed[0].k == 1;
+    expect reply.batch.keyed[0].v == 11;
+    expect reply.batch.keyed[1].k == 3;
+    expect reply.batch.total == 2000;
+    expect Account "F1".uses == 0;
+}
+test "a transaction of calculates only restores the entry values before its fail block" scenario tallyOnly {
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; visited = 3; total = 100 }; line = { account = "F1"; amount = 7 } }
+    expect accepted;
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 2100;
+    expect reply.account.uses == 0;
+}
+test "a stored member collection: the added member and the changed member are rolled back" scenario stackOrNote {
+    given Account "F1" { status = "F"; uses = 0 }
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { account = "F1"; amount = 5; shelf = "S" } }
+    expect accepted;
+    request stackOrNote { batch = { id = "B" }; line = { account = "F1"; amount = 9; shelf = "S" } }
+    expect accepted;
+    expect reply.batch.total == 2000;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 5;
+    request showShelf { batch = { id = "B" }; line = { account = "F1"; shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].blockNo == "1";
+    expect reply.shelf.blocks[0].amount == 5;
+}

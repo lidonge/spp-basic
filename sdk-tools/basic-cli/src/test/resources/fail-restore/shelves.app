@@ -7,4 +7,4 @@ application shelvesApp {
 }
 transactions { default at resource localDatabase; }
 tables entities { table ACCOUNTS(Account) { primarykey(Account.code); } }
-scope { local { applyOrNote; applyPlain; openAccount; } }
+scope { local { applyOrNote; applyPlain; openAccount; scribbleOrNote; applyTwice; } }

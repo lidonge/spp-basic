@@ -46,10 +46,10 @@ public class FailRestoreTsTargetTest {
             assertTrue("timed out: " + command, process.waitFor(5, TimeUnit.MINUTES));
             assertEquals(Files.readString(log), 0, process.exitValue());
         }
-        // vitest ran the shared suite (3 cases); the summary goes to the build log
+        // vitest ran the shared suite (5 cases); the summary goes to the build log
         String text = Files.readString(log);
         text.lines().filter(line -> line.contains("Tests") && line.contains("passed"))
                 .forEach(line -> System.out.println("[fail-restore ts-nest on PostgreSQL] " + line.replaceAll("\u001B\\[[0-9;]*m", "").strip()));
-        assertTrue(text, text.contains("3 passed"));
+        assertTrue(text, text.contains("5 passed"));
     }
 }
