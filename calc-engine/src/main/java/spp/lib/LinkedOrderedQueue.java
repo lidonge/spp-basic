@@ -3,16 +3,32 @@ package spp.lib;
 import java.util.*;
 import java.util.function.Function;
 
-/** Stable ordered queue. Append at the tail, walk back for an early key, unlink by identity. */
+/**
+ * Stable ordered queue. Append at the tail, walk back for an early key, unlink by identity.
+ *
+ * <p>Key index: {@link #findByKey} is O(1) on average. A hash index maps each order key to the first member in order
+ * with that key (members with equal keys are adjacent, so the next node takes over when it is unlinked). This is a
+ * business-side prebuilt collection in the APP layer, not the quantum store: no quantum state lives here, so a
+ * HashMap is allowed. The index is built from the key function given to {@code insertOrdered}; a collection has one
+ * order key per declaration, so {@code findByKey} uses that same key. Semantics are unchanged: first member in order
+ * whose key compares equal, duplicates allowed unless {@code unique}. Whenever the index cannot answer exactly
+ * (a member added without a key, a key type whose equals differs from compareTo, mixed key classes, a null key)
+ * lookup falls back to the original scan.
+ */
 public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppCollection<E> {
     private static final class Node<T> {
         final T value;
         Node<T> prev, next;
+        Object key;       // normalized index key, null when the node is not indexable
+        boolean keyed;
         Node(T value) { this.value = value; }
     }
 
     private final Node<E> root = new Node<>(null);
     private final IdentityHashMap<E, Node<E>> members = new IdentityHashMap<>();
+    private final HashMap<Object, Node<E>> byKey = new HashMap<>();
+    private int unkeyed;
+    private Class<?> keyClass;
     private List<Runnable> undo;
 
     public LinkedOrderedQueue() { root.next = root.prev = root; }
@@ -48,15 +64,42 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
         };
     }
 
+    /** Index-comparable form of an order key, or null when hash equality could differ from compareTo. */
+    private static Object normalize(Object key) {
+        if (key instanceof java.math.BigDecimal d) return d.signum() == 0 ? java.math.BigDecimal.ZERO : d.stripTrailingZeros();
+        if (key instanceof String || key instanceof Long || key instanceof Integer || key instanceof Short
+                || key instanceof Byte || key instanceof Character || key instanceof java.math.BigInteger) return key;
+        return null;
+    }
+
     private void link(Node<E> node) {
         node.prev.next = node.next.prev = node;
         members.put(node.value, node);
+        if (node.keyed) {
+            if (byKey.isEmpty()) keyClass = node.key.getClass();
+            if (node.prev == root || !node.prev.keyed || !node.prev.key.equals(node.key)) byKey.put(node.key, node);
+        } else unkeyed++;
     }
 
     private void unlink(Node<E> node) {
         node.prev.next = node.next;
         node.next.prev = node.prev;
         members.remove(node.value);
+        if (node.keyed) {
+            if (byKey.get(node.key) == node) {
+                var next = node.next;
+                if (next != root && next.keyed && next.key.equals(node.key)) byKey.put(node.key, next);
+                else byKey.remove(node.key);
+            }
+        } else unkeyed--;
+    }
+
+    private void index(Node<E> node, Object key) {
+        Object normalized = key == null ? null : normalize(key);
+        if (normalized != null && (byKey.isEmpty() || normalized.getClass() == keyClass)) {
+            node.key = normalized;
+            node.keyed = true;
+        }
     }
 
     @Override public void insertOrdered(E value, Function<E, ?> keyOf, boolean unique) {
@@ -73,6 +116,7 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
             }
         }
         var node = new Node<>(value);
+        if (keyOf != null) index(node, keyOf.apply(value));
         node.prev = before;
         node.next = before.next;
         link(node);
@@ -103,6 +147,13 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
     }
 
     @Override public E findByKey(Object key, Function<E, ?> keyOf) {
+        if (unkeyed == 0 && key != null) {
+            Object normalized = normalize(key);
+            if (normalized != null && (byKey.isEmpty() || normalized.getClass() == keyClass)) {
+                var node = byKey.get(normalized);
+                return node == null ? null : node.value;
+            }
+        }
         for (E value : this) if (AbstractJournaledCollection.compare(keyOf.apply(value), key) == 0) return value;
         return null;
     }
@@ -120,7 +171,14 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
 
     @Override public SppCollection<E> copy() {
         var result = new LinkedOrderedQueue<E>();
-        result.addAll(this);
+        for (var node = root.next; node != root; node = node.next) {
+            var copy = new Node<>(node.value);
+            copy.key = node.key;
+            copy.keyed = node.keyed;
+            copy.prev = result.root.prev;
+            copy.next = result.root;
+            result.link(copy);
+        }
         return result;
     }
 }
