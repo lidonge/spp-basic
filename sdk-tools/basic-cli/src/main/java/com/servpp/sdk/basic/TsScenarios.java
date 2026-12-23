@@ -828,6 +828,7 @@ final class TsScenarios {
                 if (alternate) ts.append(", ").append(quote(operation));
                 ts.append(");\n");
             }
+            if (operation.equals("update")) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument);
             if (collection) ts.append(indent).append("}\n");
         }
     }
