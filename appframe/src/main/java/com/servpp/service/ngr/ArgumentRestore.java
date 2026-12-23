@@ -8,17 +8,20 @@ import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.RandomAccess;
+import java.util.Set;
 
 /**
  * Restore of the request data a generated update receives (NGR, LocalTx step 2): {@link #capture} copies the arguments
  * through their generated model accessors and returns the action that puts the copied values back IN PLACE if the
- * transaction does not commit. Nested objects of the same class are restored member by member, so their identity (and
- * the identity-keyed read snapshots and property changes attached to them) survives; lists of the same size element by
- * element, otherwise cleared and refilled; maps key by key. Emitted updates register it with
- * {@code $sppTx.onRollback(ArgumentRestore.capture(...))}.
+ * transaction does not commit. Every object reachable at capture time is put back as itself: nested objects are restored
+ * member by member, a field that now points elsewhere points at its original object again, and a list, set or map whose
+ * members changed gets its original members back (restored in place, never a copy), so their identity (and the
+ * identity-keyed read snapshots and property changes attached to them) survives. Emitted updates register it with
+ * {@code $sppTx.onRollback(ArgumentRestore.capture(...))}; a transaction with a fail block captures its scenario's
+ * participants at entry ({@code TransactionFailureHandling.execute}).
  */
 public final class ArgumentRestore {
     private ArgumentRestore() { }
@@ -28,9 +31,12 @@ public final class ArgumentRestore {
         Map<Object, Object> visited = new IdentityHashMap<>();
         Object[] snapshots = new Object[arguments.length];
         for (int i = 0; i < arguments.length; i++) snapshots[i] = copy(arguments[i], visited);
+        // snapshot -> the object it was copied from: restore puts originals back, never the snapshot or a copy of it
+        Map<Object, Object> originals = new IdentityHashMap<>(visited.size());
+        visited.forEach((original, snapshot) -> originals.put(snapshot, original));
         return () -> {
             Map<Object, Object> restored = new IdentityHashMap<>();
-            for (int i = 0; i < arguments.length; i++) restore(arguments[i], snapshots[i], restored);
+            for (int i = 0; i < arguments.length; i++) restore(arguments[i], snapshots[i], originals, restored);
         };
     }
 
@@ -44,11 +50,21 @@ public final class ArgumentRestore {
             for (int i = 0; i < array.length; i++) result[i] = copy(array[i], visited);
             return result;
         }
-        if (value.getClass().isArray()) return primitiveClone(value);
+        if (value.getClass().isArray()) {
+            Object result = primitiveClone(value);
+            visited.put(value, result);
+            return result;
+        }
         if (value instanceof List<?> list) {
             List<Object> result = new ArrayList<>(list.size());
             visited.put(value, result);
             for (Object item : list) result.add(copy(item, visited));
+            return result;
+        }
+        if (value instanceof Set<?> set) {
+            Set<Object> result = new LinkedHashSet<>();
+            visited.put(value, result);
+            for (Object item : set) result.add(copy(item, visited));
             return result;
         }
         if (value instanceof Map<?, ?> map) {
@@ -65,15 +81,25 @@ public final class ArgumentRestore {
         return result;
     }
 
+    /** The object a snapshot value stands for: its original when it was copied, else the (immutable) value itself. */
+    private static Object original(Object snapshot, Map<Object, Object> originals) {
+        Object original = snapshot == null ? null : originals.get(snapshot);
+        return original == null ? snapshot : original;
+    }
+
+    /** Puts the facts of a snapshot back into its original object and returns that object. */
+    private static Object back(Object snapshot, Map<Object, Object> originals, Map<Object, Object> visited) {
+        Object original = original(snapshot, originals);
+        if (original != snapshot) restore(original, snapshot, originals, visited);
+        return original;
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void restore(Object target, Object snapshot, Map<Object, Object> visited) {
+    private static void restore(Object target, Object snapshot, Map<Object, Object> originals, Map<Object, Object> visited) {
         if (target == snapshot || target == null || snapshot == null || immutable(target)) return;
         if (visited.put(target, snapshot) != null) return;
         if (target instanceof Object[] array && snapshot instanceof Object[] previous) {
-            for (int i = 0; i < array.length; i++) {
-                if (inPlace(array[i], previous[i])) restore(array[i], previous[i], visited);
-                else array[i] = copy(previous[i], new IdentityHashMap<>());
-            }
+            for (int i = 0; i < Math.min(array.length, previous.length); i++) array[i] = back(previous[i], originals, visited);
             return;
         }
         if (target.getClass().isArray()) {
@@ -81,39 +107,38 @@ public final class ArgumentRestore {
             return;
         }
         if (target instanceof List targetList && snapshot instanceof List snapshotList) {
-            if (targetList.size() == snapshotList.size()) {
-                for (int i = 0; i < targetList.size(); i++) {
-                    Object item = targetList.get(i), previous = snapshotList.get(i);
-                    if (inPlace(item, previous)) restore(item, previous, visited);
-                    else if (targetList instanceof RandomAccess) targetList.set(i, copy(previous, new IdentityHashMap<>()));
-                }
-            } else {
-                targetList.clear();
-                targetList.addAll(snapshotList);
-            }
+            boolean changed = targetList.size() != snapshotList.size();
+            for (int i = 0; !changed && i < targetList.size(); i++)
+                changed = targetList.get(i) != original(snapshotList.get(i), originals);
+            // Members leave an ordered collection before their facts (an ordering key among them) are put back.
+            if (changed) targetList.clear();
+            List<Object> members = new ArrayList<>(snapshotList.size());
+            for (Object previous : snapshotList) members.add(back(previous, originals, visited));
+            if (changed) targetList.addAll(members);
+            return;
+        }
+        if (target instanceof Set targetSet && snapshot instanceof Set snapshotSet) {
+            boolean changed = targetSet.size() != snapshotSet.size();
+            for (Object previous : snapshotSet) changed |= !targetSet.contains(original(previous, originals));
+            if (changed) targetSet.clear();
+            List<Object> members = new ArrayList<>(snapshotSet.size());
+            for (Object previous : snapshotSet) members.add(back(previous, originals, visited));
+            if (changed) targetSet.addAll(members);
             return;
         }
         if (target instanceof Map targetMap && snapshot instanceof Map snapshotMap) {
             targetMap.keySet().retainAll(snapshotMap.keySet());
             for (Object key : snapshotMap.keySet()) {
-                Object current = targetMap.get(key), previous = snapshotMap.get(key);
-                if (inPlace(current, previous)) restore(current, previous, visited);
-                else targetMap.put(key, copy(previous, new IdentityHashMap<>()));
+                Object previous = back(snapshotMap.get(key), originals, visited);
+                if (!targetMap.containsKey(key) || targetMap.get(key) != previous) targetMap.put(key, previous);
             }
             return;
         }
         if (target instanceof SppModel into && snapshot instanceof SppModel from)
             for (String property : into.sppProperties()) {
-                Object current = into.sppGet(property), previous = from.sppGet(property);
-                if (inPlace(current, previous)) restore(current, previous, visited);
-                else into.sppSet(property, copy(previous, new IdentityHashMap<>()));
+                Object current = into.sppGet(property), previous = back(from.sppGet(property), originals, visited);
+                if (current != previous) into.sppSet(property, previous);
             }
-    }
-
-    private static boolean inPlace(Object target, Object snapshot) {
-        return target != null && snapshot != null && target.getClass() == snapshot.getClass() && !immutable(target)
-                && (!(target instanceof Object[] array) || array.length == ((Object[]) snapshot).length)
-                && (target instanceof Object[] || !target.getClass().isArray());
     }
 
     private static Object primitiveClone(Object array) {
@@ -138,10 +163,23 @@ public final class ArgumentRestore {
         else if (target instanceof float[] t) System.arraycopy(snapshot, 0, t, 0, t.length);
     }
 
+    /**
+     * Values kept by reference: S++ scalars (numbers, text, booleans, dates, enums) and any other JDK value object a
+     * physical type may use (java.util.Date, java.sql.Timestamp, UUID, a plain Object token). S++ replaces such a value,
+     * it never changes one in place, so putting the reference back restores it; a snapshot never fails on one.
+     */
     private static boolean immutable(Object value) {
         Class<?> type = value.getClass();
         return type.isEnum() || value instanceof Enum<?> || value instanceof WireMappedEnum || value instanceof String
                 || value instanceof Number || value instanceof Boolean || value instanceof Character
-                || value instanceof BigDecimal || value instanceof BigInteger || value instanceof Temporal;
+                || value instanceof BigDecimal || value instanceof BigInteger || value instanceof Temporal
+                || type == Object.class || JDK_VALUE.get(type);
     }
+
+    private static final ClassValue<Boolean> JDK_VALUE = new ClassValue<>() {
+        @Override protected Boolean computeValue(Class<?> type) {
+            return !type.isArray() && type.getName().startsWith("java.") && !java.util.Collection.class.isAssignableFrom(type)
+                    && !Map.class.isAssignableFrom(type);
+        }
+    };
 }
