@@ -10,6 +10,8 @@ import com.servpp.lang.models.SppService;
 import com.servpp.lang.models.app.expr.EnumValue;
 import com.servpp.sdk.CompilationException;
 import com.servpp.service.repository.CompositeObjectId;
+import com.servpp.service.repository.TableOps;
+import com.servpp.service.test.SppTestPlatformKeys;
 import org.antlr.v4.runtime.ParserRuleContext;
 
 import java.io.IOException;
@@ -339,6 +341,12 @@ final class SpringTestEmitter {
         var service = emitter.unitService(name);
         if (service == null || emitter.unitOwner(service) == null)
             throw limitation(test, "unit dispatch for " + name);
+        UnitTestKeys technicalKeys;
+        try {
+            technicalKeys = UnitTestKeys.allocate(domain, service);
+        } catch (IllegalArgumentException refused) {
+            throw limitation(test, refused.getMessage() + " in test " + test.STRING().getText());
+        }
         var formals = service.getServiceBody().getSppLocalVarList();
         for (var formal : formals) {
             if (formal.getArrayDimension() > 1 || !(formal.getType() instanceof SppClass model) || model.getType() == null)
@@ -348,7 +356,7 @@ final class SpringTestEmitter {
         flatten(test.statement(), steps, new HashSet<>());
         var cases = test.cases();
         if (cases == null) {
-            emitUnitCase(java, test, service, steps, 0, "");
+            emitUnitCase(java, test, service, technicalKeys, steps, 0, "");
             count++;
         } else {
             int index = 0;
@@ -359,7 +367,7 @@ final class SpringTestEmitter {
                 caseValues = bindings;
                 try {
                     index++;
-                    emitUnitCase(java, test, service, steps, index, " [" + index + "]");
+                    emitUnitCase(java, test, service, technicalKeys, steps, index, " [" + index + "]");
                     count++;
                 } finally {
                     caseValues = Map.of();
@@ -407,8 +415,8 @@ final class SpringTestEmitter {
         return match;
     }
 
-    private void emitUnitCase(StringBuilder java, TestContext test, SppService service, List<StatementContext> steps,
-                              int row, String suffix) throws IOException, CompilationException {
+    private void emitUnitCase(StringBuilder java, TestContext test, SppService service, UnitTestKeys technicalKeys,
+                              List<StatementContext> steps, int row, String suffix) throws IOException, CompilationException {
         var parameters = service.getServiceBody().getSppLocalVarList();
         var bodies = new LinkedHashMap<String, JsonNode>();
         for (var step : steps) {
@@ -426,6 +434,27 @@ final class SpringTestEmitter {
                 throw limitation(given, "participant " + supplied + " is a collection: use [ ... ]");
             if (given.key() != null || bodies.putIfAbsent(parameter.getName(), object(given.object())) != null)
                 throw limitation(given, "unresolved or repeated unit participant " + supplied);
+        }
+        if (!technicalKeys.isEmpty()) {
+            try {
+                technicalKeys.map(service, steps, new UnitTestKeys.Target() {
+                    @Override public String identity(UnitTestKeys.Keyed keyed) {
+                        var table = tables.get(keyed.type());
+                        if (table == null || table.keys().size() != 1) return null;
+                        String property = table.key().property();
+                        return property.contains(".") || ((SppClass) keyed.parameter().getType()).getField(property) == null
+                                ? null : property;
+                    }
+
+                    @Override public String given(UnitTestKeys.Keyed keyed, String field) {
+                        var body = bodies.get(keyed.parameter().getName());
+                        var value = body == null ? null : body.get(field);
+                        return value == null ? null : value.isNull() ? "null" : value.asText();
+                    }
+                }, test.STRING().getText() + suffix);
+            } catch (IllegalArgumentException refused) {
+                throw limitation(test, refused.getMessage());
+            }
         }
         var javaCase = new StringBuilder();
         line(javaCase, 1, "@Test");
@@ -450,6 +479,8 @@ final class SpringTestEmitter {
             var input = unitDefaults((SppClass) parameter.getType());
             if (bodies.get(parameter.getName()) instanceof com.fasterxml.jackson.databind.node.ObjectNode given)
                 input.setAll(given);
+            var technical = technicalKeys.mapped(parameter);
+            if (technical != null && technical.injected()) input.put(technical.identity(), technical.keyed().key());
             String payload = input.toString();
             line(javaCase, 2, "var " + variable + " = json.readValue(" + quote(payload) + ", " + parameter.getType().getName()
                     + ".class);");
@@ -493,9 +524,9 @@ final class SpringTestEmitter {
                         throw limitation(transfer, "nonliteral unit transfer");
                     line(javaCase, 2, "assertNotNull(move);");
                     line(javaCase, 2, "assertEquals(" + quote(from.identifier().getText() + "." + from.path().getText()) + ", move.from());");
-                    line(javaCase, 2, "assertEquals(" + quote(key(from.key()).asText()) + ", move.fromKey());");
+                    emitMoveKey(javaCase, technicalKeys, from, "fromKey");
                     line(javaCase, 2, "assertEquals(" + quote(to.identifier().getText() + "." + to.path().getText()) + ", move.to());");
-                    line(javaCase, 2, "assertEquals(" + quote(key(to.key()).asText()) + ", move.toKey());");
+                    emitMoveKey(javaCase, technicalKeys, to, "toKey");
                     line(javaCase, 2, "assertEquals(0, new BigDecimal(" + quote(value(transfer.value()).asText())
                             + ").compareTo(move.amount()));");
                 }
@@ -513,6 +544,18 @@ final class SpringTestEmitter {
         }
         line(javaCase, 1, "}");
         java.append('\n').append(javaCase);
+    }
+
+    /**
+     * The key assertion of one leg of a unit transfer. A leg of a keyed participant names its test key: it is checked
+     * against the key the participant really has in the test; a test key no participant has fails when the test runs.
+     */
+    private void emitMoveKey(StringBuilder java, UnitTestKeys keys, ReferenceContext side, String accessor) throws IOException {
+        String written = key(side.key()).asText();
+        var leg = keys.leg(side.identifier().getText(), written);
+        if (leg == null) line(java, 2, "assertEquals(" + quote(written) + ", move." + accessor + "());");
+        else if (leg.missing() != null) line(java, 2, "fail(" + quote(leg.missing()) + ");");
+        else line(java, 2, "assertEquals(" + quote(leg.real()) + ", move." + accessor + "(), " + quote(leg.display()) + ");");
     }
 
     private void emitJournalCount(StringBuilder java, JournalContext expected) {
@@ -860,5 +903,218 @@ final class SpringTestEmitter {
 
     private CompilationException limitation(ParserRuleContext location, String construct) {
         return unsupported(construct + " at " + file + ":" + location.getStart().getLine());
+    }
+
+    /**
+     * The test keys of the quantum participants of a unit test, shared by the Spring and TypeScript test emitters. The
+     * rule is the native runner's ({@code SppTestRun.assignPlatformKeys}, {@link SppTestPlatformKeys}): a participant
+     * whose APP table has exactly one technical (platform) primary key gets {@code T1, T2, ...} in the order of the
+     * service signature (a number for a numeric column, the bare number when the column is too short), one sequence per
+     * test. A target keys such a participant by its performer identity, so a transfer leg that names the test key is
+     * checked against the identity the participant really has in the test: the identity the test gives, else the test
+     * key written into the identity field (left unset, as on native, when the test or the service reads that field).
+     */
+    static final class UnitTestKeys {
+        static final String RULE = "unit test technical key";
+
+        /** A participant the runner keys: its signature parameter, business type and test key. */
+        record Keyed(SppLocalVar parameter, String type, String key) { }
+
+        /** A keyed participant on one target: the identity field, whether the test key is written into it, the real key. */
+        record Mapped(Keyed keyed, String identity, boolean injected, String real) { }
+
+        /** The target side of the rule: the production key field of a keyed participant and the value a test gives it. */
+        interface Target {
+            /** The single identity field the target keys the participant by, or null when it has none. */
+            String identity(Keyed keyed);
+
+            /** The text value the test gives the field of the participant, or null when the test leaves it out. */
+            String given(Keyed keyed, String field);
+        }
+
+        private final List<Keyed> keyed;
+        private final Map<String, Mapped> mapped = new LinkedHashMap<>();
+
+        private UnitTestKeys(List<Keyed> keyed) {
+            this.keyed = keyed;
+        }
+
+        /**
+         * The native runner keys participants only when the generated service implements
+         * {@code QuantumServiceMetadataProvider} ({@code SppTestRun.run}); the native emitter adds that interface exactly
+         * under this condition ({@code QuantumEmit.getQuantumServiceMetadataInterface}).
+         */
+        static boolean keysParticipants(SppService service) {
+            return service.quantumParticipantGraph || !service.getQuantumServiceAttributes().isEmpty();
+        }
+
+        /** The test keys of a unit test of the service, in signature order; collection participants get none. */
+        static UnitTestKeys allocate(SppDomain domain, SppService service) {
+            var result = new ArrayList<Keyed>();
+            if (!keysParticipants(service)) return new UnitTestKeys(result);
+            var keys = new SppTestPlatformKeys();
+            for (var parameter : service.getServiceBody().getSppLocalVarList()) {
+                if (parameter.getArrayDimension() != 0 || parameter.isParticipantCollection()
+                        || !(parameter.getType() instanceof SppClass type) || type.getType() == null) continue;
+                var columns = platformKeyColumns(domain, type.getName());
+                if (columns.size() != 1) continue;
+                String key = keys.next(columns.getFirst());
+                if (key == null)
+                    throw new IllegalArgumentException(RULE + ": the platform key column " + columns.getFirst().column()
+                            + " of " + type.getName() + " is too short for a test key");
+                result.add(new Keyed(parameter, type.getName(), key));
+            }
+            return new UnitTestKeys(result);
+        }
+
+        /**
+         * The platform key columns the generated native table of the business type reports
+         * ({@code TableOps.platformKeyColumns}): the APP-only primary key columns (as {@code IScopeHandler.platformPrimaryKeys})
+         * of a table without object-backed primary keys ({@code RepositoryTableGenerator}: only a single primary key is a
+         * platform key). A text column holds as many characters as its declared length, else the generator's default
+         * varchar length; any other column holds numbers.
+         */
+        static List<TableOps.PlatformKey> platformKeyColumns(SppDomain domain, String type) {
+            var table = appTable(domain, type);
+            if (table == null || !table.getPrimaryKeys().isEmpty()) return List.of();
+            var columns = table.getAppColumns().stream()
+                    .filter(column -> column.isPrimaryKey() && !column.isObjectBacked())
+                    .filter(column -> column.getName() != null && !column.getName().isBlank()).toList();
+            if (columns.size() != 1) return List.of();
+            var column = columns.getFirst();
+            boolean text = column.getType() != null && "String".equals(column.getType().getName());
+            int length = !text ? Integer.MAX_VALUE
+                    : column.getPrecision() > 0 ? column.getPrecision() : new com.servpp.generator.db.DbTableConfig().getVarchar_precision();
+            return List.of(new TableOps.PlatformKey(column.getName(), !text, length));
+        }
+
+        /** The APP table of a business type: of the domain itself, else of another domain of the application. */
+        private static com.servpp.lang.models.app.AppTable appTable(SppDomain domain, String type) {
+            var own = appTable(domain.getRuleBlock().getAppTables(), type);
+            if (own != null || domain.getProject() == null) return own;
+            for (var other : domain.getProject().getSppDomainMap().values()) {
+                if (other == domain) continue;
+                var table = appTable(other.getRuleBlock().getAppTables(), type);
+                if (table != null) return table;
+            }
+            return null;
+        }
+
+        private static com.servpp.lang.models.app.AppTable appTable(List<com.servpp.lang.models.app.AppTables> groups, String type) {
+            if (groups == null) return null;
+            for (var group : groups)
+                for (var table : group.getAppTableList())
+                    if (table.getEntity() != null && type.equals(table.getEntity().getName())) return table;
+            return null;
+        }
+
+        boolean isEmpty() {
+            return keyed.isEmpty();
+        }
+
+        /** Whether the runner keys a participant of the business type in this test. */
+        boolean keyedType(String type) {
+            return keyed.stream().anyMatch(participant -> participant.type().equals(type));
+        }
+
+        /**
+         * Maps the keyed participants of the business types the transfer legs of the test name. A participant the test
+         * gives an identity keeps it; otherwise the test key is written into its identity field, unless the test or the
+         * service reads that field (native leaves it unset, so the target does too). Two participants of one type cannot
+         * meet here (SPP_DUPLICATE_PARTICIPANT_TYPE), so two keyed participants never share a key on the target either.
+         */
+        void map(SppService service, List<StatementContext> steps, Target target, String test) {
+            mapped.clear();
+            if (keyed.isEmpty()) return;
+            var legTypes = new HashSet<String>();
+            var reads = new ArrayList<ReferenceContext>();
+            for (var step : steps) {
+                if (step instanceof TransferContext transfer)
+                    for (var leg : transfer.reference()) legTypes.add(leg.identifier().getText());
+                if (step instanceof CompareContext compare && compare.reference().key() == null) reads.add(compare.reference());
+            }
+            Set<String> serviceReads = null;
+            for (var participant : keyed) {
+                if (!legTypes.contains(participant.type())) continue;
+                String identity = target.identity(participant);
+                if (identity == null)
+                    throw new IllegalArgumentException(RULE + ": test " + test + " names " + participant.type()
+                            + " by its test key " + participant.key() + ", but this target keys " + participant.type()
+                            + " by no single identity field");
+                String given = target.given(participant, identity);
+                if (given != null) {
+                    mapped.put(participant.parameter().getName(), new Mapped(participant, identity, false, given));
+                    continue;
+                }
+                if (serviceReads == null) serviceReads = references(service);
+                String path = participant.parameter().getName() + "." + identity;
+                boolean read = serviceReads.stream().anyMatch(value -> value.equals(path) || value.startsWith(path + "."))
+                        || reads.stream().anyMatch(reference -> names(participant.parameter(), reference.identifier().getText())
+                                && reference.path().identifier(0).getText().equals(identity));
+                mapped.put(participant.parameter().getName(), new Mapped(participant, identity, !read, read ? "" : participant.key()));
+            }
+        }
+
+        /** The participant mapping of a keyed participant, or null. */
+        Mapped mapped(SppLocalVar parameter) {
+            return mapped.get(parameter.getName());
+        }
+
+        /** How a transfer leg names its participant: untouched (null), or the real key / the reason it names none. */
+        record Leg(String real, String missing, String display) { }
+
+        Leg leg(String type, String written) {
+            var candidates = mapped.values().stream().filter(entry -> entry.keyed().type().equals(type)).toList();
+            if (candidates.isEmpty()) return null;
+            for (var candidate : candidates)
+                if (candidate.keyed().key().equals(written))
+                    return new Leg(candidate.real(), null, type + " " + written + (candidate.real().equals(written) ? ""
+                            : " (row key \"" + candidate.real() + "\")"));
+            String assigned = candidates.stream().map(entry -> entry.keyed().key()).collect(Collectors.joining(", "));
+            return new Leg(null, RULE + ": no " + type + " participant has the test key " + written + "; the runner keys "
+                    + type + " as " + assigned, null);
+        }
+
+        private static boolean names(SppLocalVar parameter, String name) {
+            return parameter.getName().equalsIgnoreCase(name)
+                    || parameter.getParticipantWireName() != null && parameter.getParticipantWireName().equalsIgnoreCase(name);
+        }
+
+        /** The participant paths the resolved statements of the service read or write. */
+        private static Set<String> references(SppService service) {
+            var values = new HashSet<String>();
+            collect(service.getDeclaredJavaStatements(), values, Collections.newSetFromMap(new IdentityHashMap<>()));
+            return values;
+        }
+
+        private static void collect(Object node, Set<String> values, Set<Object> seen) {
+            if (node == null || !seen.add(node)) return;
+            if (node instanceof com.servpp.lang.models.app.expr.Reference reference && reference.getValue() != null)
+                values.add(reference.getValue());
+            if (node instanceof Collection<?> items) {
+                for (var item : items) collect(item, values, seen);
+                return;
+            }
+            if (node instanceof Map<?, ?> entries) {
+                for (var item : entries.values()) collect(item, values, seen);
+                return;
+            }
+            if (node.getClass().isArray() && !node.getClass().getComponentType().isPrimitive()) {
+                for (var item : (Object[]) node) collect(item, values, seen);
+                return;
+            }
+            if (!node.getClass().getPackageName().equals("com.servpp.lang.models.app.expr")) return;
+            for (Class<?> type = node.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+                for (var field : type.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
+                    try {
+                        field.setAccessible(true);
+                        collect(field.get(node), values, seen);
+                    } catch (ReflectiveOperationException | RuntimeException unreadable) {
+                        // A field the walk cannot open holds no participant path of the S++ statements.
+                    }
+                }
+            }
+        }
     }
 }

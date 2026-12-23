@@ -9,18 +9,22 @@ import java.util.Set;
  * key from here, so a test names only business facts. The sequence starts at 1 in every test (one instance per test),
  * numeric columns get the number, text columns {@code T<number>} (the number alone when the column is too short for
  * that); a value some participant already holds is skipped, so two participants never share a key.
+ * <p>
+ * The only implementation of this rule: the native runner uses it while it runs a unit test, the Spring and TypeScript
+ * test emitters of the CLI use it while they write the same test, so one {@code .spptest} names the same keys on every
+ * target.
  */
-final class SppTestPlatformKeys {
+public final class SppTestPlatformKeys {
     private final Set<String> taken = new HashSet<>();
     private long sequence;
 
     /** A key a participant already holds (it is kept, and the sequence skips it). */
-    void taken(String key) {
+    public void taken(String key) {
         if (key != null) taken.add(key);
     }
 
     /** The next free key for the column, or null when the column cannot hold even the bare number. */
-    String next(TableOps.PlatformKey column) {
+    public String next(TableOps.PlatformKey column) {
         while (true) {
             long number = ++sequence;
             String key = column.numeric() ? Long.toString(number) : "T" + number;

@@ -41,8 +41,10 @@ public class UnitTechKeySpringTest {
         return out;
     }
 
+    /** The emitted test class, string literals joined and white space collapsed (the emitted code is formatted). */
     private static String test(Path out, String name) throws Exception {
-        return Files.readString(out.resolve("src/test/java/com/servpp/generated/shop/" + name + ".java"));
+        return Files.readString(out.resolve("src/test/java/com/servpp/generated/shop/" + name + ".java"))
+                .replaceAll("\"\\s*\\+\\s*\"", "").replaceAll("\\(\\s+", "(").replaceAll("\\s+", " ");
     }
 
     @Test public void theEmittedTestsCheckTheKeyTheMerchantReallyHas() throws Exception {

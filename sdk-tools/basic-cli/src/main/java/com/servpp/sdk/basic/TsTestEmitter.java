@@ -29,6 +29,9 @@ final class TsTestEmitter {
     private Map<String, String> caseBindings = Map.of();
     private final Set<String> externalImports = new TreeSet<>();
     private final Map<String, SppScenario> scenariosByName = new HashMap<>();
+    private Map<String, FixtureContext> fixtures = Map.of();
+    private String suiteFile = "";
+    private SpringTestEmitter.UnitTestKeys unitKeys;
 
     TsTestEmitter(SppDomain domain, TsRepository repository, TsScenarios scenarios, boolean multiple) {
         this.domain = domain;
@@ -192,6 +195,9 @@ final class TsTestEmitter {
             var suite = input.suite();
             if (!suite.ID(0).getText().equals(domain.getName())) continue;
             String name = input.name();
+            suiteFile = name;
+            fixtures = new HashMap<>();
+            for (var fixture : suite.fixture()) fixtures.put(fixture.ID().getText(), fixture);
             externalImports.clear();
             var ts = new StringBuilder("""
                     import { test } from 'vitest';
@@ -270,11 +276,30 @@ final class TsTestEmitter {
                 .filter(SppService.class::isInstance).map(SppService.class::cast)
                 .filter(candidate -> name.equals(candidate.getFuncName()) && !(candidate instanceof SppScenario))
                 .findFirst().orElseThrow(() -> unsupported("unknown atomic test service " + name));
+        SpringTestEmitter.UnitTestKeys technicalKeys;
+        try {
+            technicalKeys = SpringTestEmitter.UnitTestKeys.allocate(domain, service);
+        } catch (IllegalArgumentException refused) {
+            throw unsupported(refused.getMessage() + " in test " + test.STRING().getText() + at(test));
+        }
+        // The rule reads the statements with their fixtures expanded (as native does); a fixture holding a transfer
+        // leg of a keyed participant is expanded into the test, so the leg is checked against this test's keys.
+        List<StatementContext> statements = test.statement();
+        List<StatementContext> ruleSteps = statements;
+        if (!technicalKeys.isEmpty()) {
+            ruleSteps = new ArrayList<>();
+            expand(statements, ruleSteps, new HashSet<>());
+            boolean keyedLegs = ruleSteps.stream().filter(TransferContext.class::isInstance).map(TransferContext.class::cast)
+                    .flatMap(transfer -> transfer.reference().stream())
+                    .anyMatch(leg -> technicalKeys.keyedType(leg.identifier().getText()));
+            if (keyedLegs && statements.stream().anyMatch(UseContext.class::isInstance)) statements = ruleSteps;
+        }
+        var givenObjects = new HashMap<String, ObjectContext>();
         var given = new LinkedHashMap<String, String>();
         var givenArrays = new HashSet<String>();
         var givenName = new HashMap<String, String>();
         var assertions = new ArrayList<StatementContext>();
-        for (var statement : test.statement()) {
+        for (var statement : statements) {
             if (statement instanceof GivenContext input && input.key() == null) {
                 String participant = input.identifier().getText().toLowerCase(Locale.ROOT);
                 givenName.put(participant, input.identifier().getText());
@@ -290,8 +315,43 @@ final class TsTestEmitter {
                 } else {
                     if (givenArrays.contains(participant)) throw unsupported("repeated given " + input.identifier().getText());
                     given.put(participant, object(input.object()));
+                    givenObjects.put(participant, input.object());
                 }
             } else assertions.add(statement);
+        }
+        if (!technicalKeys.isEmpty()) {
+            try {
+                technicalKeys.map(service, ruleSteps, new SpringTestEmitter.UnitTestKeys.Target() {
+                    @Override public String identity(SpringTestEmitter.UnitTestKeys.Keyed keyed) {
+                        SpringDomainEmitter.Table table;
+                        try {
+                            table = repository.playerTable((SppClass) keyed.parameter().getType());
+                        } catch (CompilationException unmapped) {
+                            return null;
+                        }
+                        if (table == null || table.keys().size() != 1) return null;
+                        String property = table.keys().getFirst().property();
+                        return property.contains(".") || ((SppClass) keyed.parameter().getType()).getField(property) == null
+                                ? null : property;
+                    }
+
+                    @Override public String given(SpringTestEmitter.UnitTestKeys.Keyed keyed, String field) {
+                        var formal = keyed.parameter();
+                        var object = givenObjects.get(formal.getName().toLowerCase(Locale.ROOT));
+                        if (object == null && formal.getParticipantWireName() != null)
+                            object = givenObjects.get(formal.getParticipantWireName().toLowerCase(Locale.ROOT));
+                        if (object == null) return null;
+                        try {
+                            String value = fields(object).get(field);
+                            return value == null ? null : JSON.readTree(value).asText();
+                        } catch (CompilationException | IOException unreadable) {
+                            return null;
+                        }
+                    }
+                }, test.STRING().getText());
+            } catch (IllegalArgumentException refused) {
+                throw unsupported(refused.getMessage() + at(test));
+            }
         }
         var args = new ArrayList<String>();
         for (var formal : TsScenarios.parameters(service)) {
@@ -319,6 +379,8 @@ final class TsTestEmitter {
                     };
                     if (value != null) defaults.put(field.getName(), value);
                 }
+                var technical = technicalKeys.mapped(formal);
+                if (technical != null && technical.injected()) defaults.put(technical.identity(), quote(technical.keyed().key()));
             }
             String input = "t.payload(" + quote(object(defaults)) + ")";
             if (payload != null) input = "Object.assign(" + input + " as object, t.payload(" + quote(payload) + "))";
@@ -336,7 +398,31 @@ final class TsTestEmitter {
             invocation = "rules." + name + "(" + String.join(", ", args) + ")";
         }
         ts.append("  await t.unit(async () => { return ").append(invocation).append("; });\n");
-        emitSteps(ts, assertions, null);
+        unitKeys = technicalKeys;
+        try {
+            emitSteps(ts, assertions, null);
+        } finally {
+            unitKeys = null;
+        }
+    }
+
+    private void expand(List<StatementContext> statements, List<StatementContext> steps, Set<String> active)
+            throws CompilationException {
+        for (var statement : statements) {
+            if (statement instanceof UseContext use) {
+                String name = use.ID().getText();
+                var fixture = fixtures.get(name);
+                if (fixture == null || !active.add(name)) throw unsupported("invalid fixture " + name + at(use));
+                expand(fixture.statement(), steps, active);
+                active.remove(name);
+            } else {
+                steps.add(statement);
+            }
+        }
+    }
+
+    private String at(org.antlr.v4.runtime.ParserRuleContext location) {
+        return " at " + suiteFile + ":" + location.getStart().getLine();
     }
 
     private void emitSteps(StringBuilder ts, List<StatementContext> steps, QualifiedContext defaultScenario)
@@ -442,6 +528,7 @@ final class TsTestEmitter {
     private String transfer(TransferContext transfer) throws CompilationException {
         if (!scenarios.anyQuantum()) throw unsupported("transfer test without quantum storage");
         var legs = new ArrayList<String>();
+        String missing = null;
         for (var leg : transfer.reference()) {
             String model = leg.identifier().getText();
             String field = leg.path().getText();
@@ -450,8 +537,15 @@ final class TsTestEmitter {
             if (column == null || !column.field().isQuantum() || leg.key() == null)
                 throw unsupported("transfer assertion on " + leg.getText());
             legs.add(quote(binding.table().model().getName() + "." + field));
-            legs.add(key(leg.key()));
+            String written = leg.key().STRING() == null ? leg.key().getText() : readKey(leg.key());
+            var technical = unitKeys == null ? null : unitKeys.leg(model, written);
+            if (technical == null) legs.add(key(leg.key()));
+            else if (technical.missing() == null) legs.add(quote(technical.real()));
+            else if (missing == null) missing = "t.compare(" + quote(model + " " + written) + ", \"==\", "
+                    + quote(technical.missing()) + ")";
         }
+        // A test key no participant has fails when the test runs (as the native runner fails it).
+        if (missing != null) return missing;
         return "await t.transfer(" + String.join(", ", legs) + ", " + value(transfer.value(), true) + ")";
     }
 
@@ -579,8 +673,11 @@ final class TsTestEmitter {
             String path = input.replyValue().path().getText();
             return comparison ? "t.reply(" + quote(path) + ")" : json(Map.of("$sppPreviousReply", path));
         }
-        if (input.identifier() != null && caseBindings.containsKey(input.getText()))
-            return caseBindings.get(input.getText());
+        if (input.identifier() != null && caseBindings.containsKey(input.getText())) {
+            // A number a case row binds compares as a decimal, as a number written in place does.
+            String bound = caseBindings.get(input.getText());
+            return comparison && bound.matches("-?[0-9]+([.][0-9]+)?") ? "decimal(" + quote(bound) + ")" : bound;
+        }
         if (input.array() != null) {
             if (comparison) throw unsupported("array value in a test comparison");
             var items = new ArrayList<String>();
@@ -591,6 +688,14 @@ final class TsTestEmitter {
         if (input.NUMBER() != null && comparison) return "decimal(" + quote(input.getText()) + ")";
         if (input.identifier() != null) return quote(input.getText());
         return input.getText();
+    }
+
+    private static String readKey(KeyContext key) throws CompilationException {
+        try {
+            return JSON.readValue(key.STRING().getText(), String.class);
+        } catch (IOException invalid) {
+            throw unsupported("invalid test key " + key.getText());
+        }
     }
 
     private static String key(KeyContext key) {

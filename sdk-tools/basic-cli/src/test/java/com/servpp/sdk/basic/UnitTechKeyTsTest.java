@@ -65,7 +65,8 @@ public class UnitTechKeyTsTest {
     record Outcome(String status, String message) { }
 
     static TreeMap<String, Outcome> run(Path project, String url) throws Exception {
-        var matcher = Pattern.compile("from '\\.\\./([A-Za-z0-9_]+)/model'").matcher(Files.readString(project.resolve("src/service.ts")));
+        Path service = project.resolve("src/service.ts");
+        var matcher = Pattern.compile("from '\\.\\./([A-Za-z0-9_]+)/model'").matcher(Files.exists(service) ? Files.readString(service) : "");
         if (matcher.find()) {
             Path domain = project.resolve(matcher.group(1));
             if (!Files.exists(domain)) Files.createSymbolicLink(domain, Path.of("src"));

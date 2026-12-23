@@ -6,7 +6,7 @@ tables entities {
 }
 tables roles {
     table PLAIN(Plain) { primarykey notnull String plainRowId; }
-    table SHORT(Short) { primarykey notnull String(1) shortRowId; }
+    table NARROW(Narrow) { primarykey notnull String(1) narrowRowId; }
     table PAIR(Pair) { primarykey notnull String(2) pairRowId; }
     table COUNTED(Counted) { primarykey notnull long countedRowNo; }
     table NOTED(Noted) { primarykey notnull String notedRowId; null String(20) note; }

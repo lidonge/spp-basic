@@ -56,6 +56,7 @@ public class UnitTechKeyNativeTest {
     static void assertKeyFailure(Throwable failure) {
         StringBuilder text = new StringBuilder();
         for (Throwable t = failure; t != null; t = t.getCause()) text.append(t).append('\n');
+        System.out.println("native runner failure: " + text);
         assertTrue(text.toString(), text.toString().contains("Merchant") && text.toString().contains("M-1")
                 && text.toString().contains("T1"));
     }

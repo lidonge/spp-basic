@@ -124,7 +124,19 @@ Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
   `refundReturnFunds` move funds of `Merchant`, whose APP table has a platform primary key (`merchantRowId`) that a
   unit test cannot supply (the runner rejects the field: it is not a participant fact). This is a runner gap, not a
   business defect: unit tests of quantum updates need the runner to assign technical identity itself (done: the native
-  runner now gives such participants a test key; `merchant-funds.spptest` of the petstore demo (`src/test/spp-native`) runs the three services). The `T<n>` test keys are native-only: Spring and TypeScript key such participants by performer identity, so expectations naming `T<n>` pass on native only; and a technical key wins over an index field when naming the quantum key.
+  runner now gives such participants a test key; `merchant-funds.spptest` of the petstore demo (`src/test/spp`) runs the three services on native, Spring and TypeScript). A technical key wins over an index field when naming the quantum key.
+- Unit-test keys on Spring and TypeScript: the test emitters assign the same `T<n>` keys with the native rule
+  (`SppTestPlatformKeys`, same premise: the service is one the native runner keys, `QuantumEmit` metadata provider;
+  same table test: exactly one APP-only primary key column, its declared length or the generator's default varchar
+  length). Those targets key such a participant by its performer identity (`SpringDomainEmitter.platformIdentityColumn`),
+  so for each participant whose type a transfer leg names, the emitted test uses the identity the test gives, else
+  writes the test key into the identity field; a leg is matched to the participant whose test key it names and checked
+  against that participant's real key, and a leg naming no test key fails at run time with the type, the written key
+  and the assigned keys. Boundaries: the identity field is left unset (as native leaves it) when the test or the service
+  reads it, so the leg then checks the empty identity; Spring needs the role played by one performer with a String
+  identity, a technical-key table without a performer stays `SPRING_TARGET_UNSUPPORTED`; the language allows one
+  participant per type, so two keyed participants of one type cannot collide; an APP table annotation that changes the
+  default varchar length is not read by the emitters (the native runner reads the generated DDL).
 - Not generated (30 services, reasons in the report): checks with loops or locals (4), participant identity
   (`checkCart`, `checkOrderOwner`, `checkNewCustomer`), quantum updates over `StockLine[]` (6), calculates over
   participant collections or with no scalar output.
@@ -228,4 +240,4 @@ Still not generated, with the reason (petshop, 15 services):
 3. **Seeding from APP keys**: give the generator the entity key paths of each `given Entity key` (from APP) and the typed shape
    of cross-domain replies (from the provider's signature) so the remaining codes get a negative test, and `identify`
    steps can be satisfied. Reads only existing model data; no new syntax.
-4. ~~**Unit-test identity for quantum participants** (`merchantRowId` platform keys), as in phase 1.~~ (done in the native runner.)
+4. ~~**Unit-test identity for quantum participants** (`merchantRowId` platform keys), as in phase 1.~~ (done in the native runner; Spring and TypeScript unit tests use the same keys.)
