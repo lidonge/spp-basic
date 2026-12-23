@@ -237,6 +237,8 @@ final class TsTestEmitter {
                 imports.append("import * as model_").append(owner).append(" from '").append(root).append("model';\n")
                         .append("import * as repository_").append(owner).append(" from '").append(root).append("repository';\n");
             }
+            if (domain.usesDateTime())
+                imports.append("import { instantText } from '").append(project.sourceImport()).append("datetimes';\n");
             ts.insert(0, imports);
             project.write("test/suite-" + domain.getName() + "-" + (++index) + "-" + name.replaceAll("[^A-Za-z0-9_-]", "-") + ".test.ts",
                     ts.toString());
@@ -481,6 +483,10 @@ final class TsTestEmitter {
             String name = binding.table().model().getName();
             actual = "await t.stored(" + binding.model() + ".read" + name + "(t.payload(" + quote(payload)
                     + ")), " + binding.repository() + ".find" + name + ", " + quote(path) + ")";
+            var column = binding.table().column(path);
+            // a stored DateTime is compared in its text form, as the reply carries it
+            if (column.field() != null && column.field().getType() != null && "DateTime".equals(column.field().getType().getName()))
+                actual = "((value) => value == null ? value : instantText(value as number))(" + actual + ")";
         }
         return "t.compare(" + actual + ", " + quote(assertion.OP().getText())
                 + ", " + value(assertion.value(), true) + ")";

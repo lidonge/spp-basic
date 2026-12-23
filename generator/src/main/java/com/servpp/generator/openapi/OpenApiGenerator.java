@@ -226,7 +226,10 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         return result;
     }
 
-    public void createJavaSpringMustache(File yamlOutPath) throws IOException {
+    public void createJavaSpringMustache(File yamlOutPath) throws IOException { createJavaSpringMustache(yamlOutPath, false); }
+
+    /** {@code instants}: some domain of the project has a DateTime field, whose JSON is the strict UTC text. */
+    public void createJavaSpringMustache(File yamlOutPath, boolean instants) throws IOException {
         try (InputStream template = org.openapitools.codegen.DefaultGenerator.class.getResourceAsStream("/JavaSpring/pojo.mustache")) {
             if (template == null) throw new IOException("Missing pinned OpenAPI JavaSpring pojo template");
             String pojo = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
@@ -234,7 +237,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             pojo = com.servpp.lang.emit.native_.RoleEmit.modelAccessTemplate(pojo);
             pojo = com.servpp.lang.emit.native_.RepoEmit.modelIdentityTemplate(pojo);
             pojo = upperCaseAccessors(pojo);
-            pojo = isoDatesWithoutSpring(pojo);
+            pojo = isoDatesWithoutSpring(pojo, instants);
             java.nio.file.Path templates = yamlOutPath.toPath().resolve("JavaSpring");
             java.nio.file.Files.createDirectories(templates);
             java.nio.file.Files.writeString(templates.resolve("pojo.mustache"),pojo);
@@ -273,12 +276,18 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
      * classpath of every generated model. The models are otherwise plain Jackson beans, so state the ISO-8601 wire format
      * with Jackson's own @JsonFormat (a string, never a timestamp array, whatever the mapper's defaults).
      */
-    static String isoDatesWithoutSpring(String pojo) {
+    static String isoDatesWithoutSpring(String pojo) { return isoDatesWithoutSpring(pojo, false); }
+
+    static String isoDatesWithoutSpring(String pojo, boolean instants) {
         String date = "@DateTimeFormat(iso = DateTimeFormat.ISO.DATE)";
         String dateTime = "@DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)";
         if (!pojo.contains(date) || !pojo.contains(dateTime)) throw new IllegalStateException("Pinned OpenAPI JavaSpring pojo template changed");
         String format = "@com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING";
-        return pojo.replace(date, format + ", pattern = \"yyyy-MM-dd\")").replace(dateTime, format + ")");
+        // date-time is only a DateTime (an instant): strict UTC text in, canonical text out, rejections as SPP_DATETIME_INVALID
+        if (!instants) return pojo.replace(date, format + ", pattern = \"yyyy-MM-dd\")").replace(dateTime, format + ")");
+        return pojo.replace(date, format + ", pattern = \"yyyy-MM-dd\")").replace(dateTime,
+                "@com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.servpp.service.runtime.SppDateTimeJson.Writer.class) "
+                        + "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.servpp.service.runtime.SppDateTimeJson.Reader.class)");
     }
 
     private void writeJavaSpringEnumTemplate(java.nio.file.Path templates) throws IOException {

@@ -99,7 +99,6 @@ final class FormGenerator {
             case "long" -> "Long";
             case "decimal", "BigDecimal" -> "java.math.BigDecimal";
             case "BigInteger" -> "java.math.BigInteger";
-            case "DateTime" -> "String";
             default -> type;
         };
     }

@@ -106,7 +106,7 @@ public record AppForm(String name, String role, String code, int length, String 
             int digits = switch (type) { case "short" -> 5; case "int" -> 10; case "long" -> 19; default -> 0; };
             if (digits > p - s) throw new IllegalArgumentException("Insufficient integer digits for " + item.name);
             minimum = 1L + Math.max(1, p - s) + (s == 0 ? 0L : 1L + s);
-        } else if (item.date && Set.of("String", "DateTime").contains(type)) {
+        } else if (item.date && type.equals("String")) {
             minimum = 8;
         } else if (!item.date && type.equals("String")) {
             minimum = Objects.requireNonNullElse(field.getDefaultStringLength(), 1);

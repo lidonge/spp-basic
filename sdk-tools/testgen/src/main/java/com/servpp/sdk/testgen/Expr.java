@@ -92,7 +92,7 @@ final class Expr {
     private Object primary(SppParser.PrimaryExprContext p, Map<String, Object> env) {
         if (p.primaryExprLiteral() != null) return literal(p.primaryExprLiteral().literal());
         var function = p.calculationFunction();
-        if (function != null && function.expression().size() == 2) {
+        if (function != null && function.expression().size() == 2 && function.Identifier() != null) {
             String name = function.Identifier().getText();
             if (name.equals("min") || name.equals("max")) {
                 var left = number(eval(function.expression(0), env));

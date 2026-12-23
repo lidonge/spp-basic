@@ -15,6 +15,8 @@ public final class CalculationReference extends Reference {
     public String textMember;
     /** {@code year}, {@code monthEnd}, ... of a scalar Date path. */
     public String dateMember;
+    /** t.at for t.at.date or t.at.date.year: the DateTime path whose UTC day the reference reads. */
+    public String instantPath;
     /** A quantum bound endpoint's {@code collection.field}: the member field, read from each member of the bound collection. */
     public SppLocalVar boundMemberField;
     @Override public String getExpr() {
@@ -24,8 +26,9 @@ public final class CalculationReference extends Reference {
         }
         if (dateMember != null) {
             String path = getValue().substring(0, getValue().length() - dateMember.length() - 1);
-            return "com.servpp.service.runtime.SppDates." + dateMember + "(" + com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + path : path) + ")";
+            return "com.servpp.service.runtime.SppDates." + dateMember + "(" + read(path) + ")";
         }
+        if (instantPath != null) return read(getValue());
         if (filterReceiver != null)
             return com.servpp.lang.general.NameUtil.getNameCall(filterReceiver + "." + getValue());
         if (collectionMember != null && (projectionField != null || !java.util.Set.of("length", "first", "last").contains(collectionMember))
@@ -40,5 +43,12 @@ public final class CalculationReference extends Reference {
         if (!local) { return super.getExpr(); }
         String value = "$sppLocal_" + getValue();
         return com.servpp.lang.general.NameUtil.getNameCall(value);
+    }
+
+    /** The Java read of a path; through a DateTime's .date it is the UTC day of that instant. */
+    private String read(String path) {
+        if (instantPath != null && path.equals(instantPath + ".date"))
+            return "com.servpp.service.runtime.SppDateTimes.date(" + com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + instantPath : instantPath) + ")";
+        return com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + path : path);
     }
 }

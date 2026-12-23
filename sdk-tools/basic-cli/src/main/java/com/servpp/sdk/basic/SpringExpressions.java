@@ -218,12 +218,26 @@ final class SpringExpressions {
     private String dateDivision(OperationExpression operation) throws CompilationException {
         var span = unparenthesized(operation.getLeft());
         var divisor = unparenthesized(operation.getRight());
+        if (operation.instant) {
+            if (!(span instanceof OperationExpression difference) || !(divisor instanceof CalculationFunction quantity)
+                    || !INSTANT_UNITS.contains(quantity.getName()))
+                throw unsupported("DateTime span or divisor in " + service.getFuncName());
+            return "SppDateTimes.divide(" + value(difference.getLeft()) + ", " + value(difference.getRight()) + ", "
+                    + decimal(quantity.getArguments().getFirst()) + ", " + instantUnit(quantity) + ")";
+        }
         if (!(span instanceof OperationExpression difference) || !(divisor instanceof CalculationFunction quantity)
                 || !Set.of("@days", "@months", "@years").contains(quantity.getName()))
             throw unsupported("date span or divisor in " + service.getFuncName());
         return "SppDates.divide(" + value(difference.getLeft()) + ", " + value(difference.getRight()) + ", "
                 + decimal(quantity.getArguments().getFirst()) + ", java.time.temporal.ChronoUnit."
                 + quantity.getName().substring(1).toUpperCase(java.util.Locale.ROOT) + ")";
+    }
+
+    private static final Set<String> INSTANT_UNITS = Set.of("@days", "@hours", "@minutes", "@seconds");
+
+    /** The millisecond length of one unit of a DateTime quantity (n days|hours|minutes|seconds). */
+    private static String instantUnit(CalculationFunction quantity) {
+        return "SppDateTimes." + quantity.getName().substring(1).toUpperCase(java.util.Locale.ROOT);
     }
 
     private static boolean usesTextNumber(IExpression expression) {
@@ -290,8 +304,9 @@ final class SpringExpressions {
                 if (item == null) throw unsupported("unresolved enum member " + member.getValue());
                 yield identifier(type.getName()) + "." + identifier(item.getName());
             }
-            case CalculationReference reference when reference.dateMember != null || reference.textMember != null ->
-                    path(reference, false);
+            case CalculationReference reference when reference.dateMember != null || reference.textMember != null
+                    || reference.instantPath != null -> path(reference, false);
+            case ArrayExpression member when member.instantDate -> "SppDateTimes.date(" + value(member.source) + ")";
             case ArrayExpression member when member.member != null && DATE_MEMBERS.contains(member.member)
                     && member.condition == null && date(member.source) ->
                     "SppDates." + member.member + "(" + value(member.source) + ")";
@@ -336,6 +351,17 @@ final class SpringExpressions {
             case CalculationFunction function when Set.of("<i>", "<i:j>", " in").contains(function.getName()) ->
                     textFunction(function);
             case CalculationFunction function when numeric(function) -> decimal(function);
+            case CalculationFunction function when function.getName().equals("@datetime")
+                    && unparenthesized(function.getArguments().getFirst()) instanceof Literal text && text.getValue().startsWith("\"") ->
+                    "SppDateTimes.ofEpochMilli(" + com.servpp.lang.general.expr.InstantText.epochMillis(
+                            text.getValue().substring(1, text.getValue().length() - 1)) + "L)";
+            case CalculationFunction function when function.getName().equals("@datetime") -> {
+                var argument = function.getArguments().getFirst();
+                yield (date(argument) ? "SppDateTimes.of(" : "SppDateTimes.parse(") + value(argument) + ")";
+            }
+            case CalculationFunction function when function.getName().equals("@in") && function.instant ->
+                    "SppDateTimes.between(" + value(function.getArguments().get(0)) + ", " + value(function.getArguments().get(1))
+                            + ", " + value(function.getArguments().get(2)) + ")";
             case CalculationFunction function when function.getName().equals("@date") && function.getArguments().size() == 1
                     && function.getArguments().getFirst() instanceof Literal day -> {
                 var iso = java.time.LocalDate.parse(day.getValue().substring(1, day.getValue().length() - 1));
@@ -399,6 +425,12 @@ final class SpringExpressions {
         var left = operation.getLeft();
         var right = operation.getRight();
         if (operator.equals("(")) return "(" + value(right) + ")";
+        if (operation.instant && Set.of("+", "-").contains(operator) && unparenthesized(right) instanceof CalculationFunction quantity
+                && INSTANT_UNITS.contains(quantity.getName()))
+            return "SppDateTimes.shift(" + value(left) + ", " + decimal(quantity.getArguments().getFirst()) + ", "
+                    + instantUnit(quantity) + ", " + (operator.equals("+") ? "1" : "-1") + ")";
+        if (operation.isInstantOrdering())
+            return "(SppDateTimes.compare(" + value(left) + ", " + value(right) + ") " + operator + " 0)";
         if (Set.of("+", "-").contains(operator) && right instanceof CalculationFunction quantity
                 && Set.of("@days", "@months", "@years").contains(quantity.getName())) {
             String unit = upper(quantity.getName().substring(1));
@@ -634,6 +666,11 @@ final class SpringExpressions {
         if (collectionSettlement && resolved instanceof com.servpp.lang.models.SppField fact && fact.isQuantum())
             throw unsupported("balance-dependent collection quantum transfer at " + reference.getValue()
                     + " in " + service.getFuncName());
+        if (reference instanceof CalculationReference ref && ref.instantPath != null) {
+            if (setter) throw unsupported("assignment to " + reference.getValue());
+            String day = "SppDateTimes.date(" + pathAccess(reference, ref.instantPath, false) + ")";
+            return ref.dateMember == null ? day : "SppDates." + ref.dateMember + "(" + day + ")";
+        }
         if (reference instanceof CalculationReference ref && (ref.dateMember != null || ref.textMember != null)) {
             if (setter) throw unsupported("assignment to " + reference.getValue());
             return member(ref);
@@ -645,6 +682,8 @@ final class SpringExpressions {
                 case "long" -> new BigInteger(number).toString() + "L";
                 case "BigInteger" -> "new java.math.BigInteger(" + EnumValue.javaLiteral(number) + ")";
                 case "decimal", "BigDecimal" -> decimalLiteral(number);
+                case "DateTime" -> "SppDateTimes.ofEpochMilli("
+                        + com.servpp.lang.general.expr.InstantText.epochMillis(number.substring(1, number.length() - 1)) + "L)";
                 case "Date" -> {
                     var iso = java.time.LocalDate.parse(number.substring(1, number.length() - 1));
                     yield "LocalDate.of(" + iso.getYear() + ", " + iso.getMonthValue() + ", " + iso.getDayOfMonth() + ")";
@@ -655,7 +694,8 @@ final class SpringExpressions {
         String path = reference.getValue();
         if (reference instanceof CalculationReference ref && ref.filterReceiver != null) {
             if (setter) throw unsupported("assignment to a filter element " + path);
-            return ref.filterReceiver + ".get" + upper(identifier(path)) + "()";
+            // the element path reads like the same path in a loop, starting at the element
+            return accessChain(ref.filterReceiver, path.split("\\."), 0, false);
         }
         if (reference instanceof CalculationReference ref && (ref.collectionMember != null || ref.projectionField != null)) {
             if (setter) throw unsupported("collection member " + path);
@@ -670,7 +710,7 @@ final class SpringExpressions {
         String name = reference.dateMember != null ? reference.dateMember : reference.textMember;
         String prefix = reference.getValue().substring(0, reference.getValue().length() - name.length() - 1);
         String receiver = reference.filterReceiver != null
-                ? reference.filterReceiver + ".get" + upper(identifier(prefix)) + "()"
+                ? accessChain(reference.filterReceiver, prefix.split("\\."), 0, false)
                 : pathAccess(reference, prefix, false);
         return (reference.dateMember != null ? "SppDates." : "SppText.") + name + "(" + receiver + ")";
     }
@@ -689,7 +729,13 @@ final class SpringExpressions {
             throw unsupported("participant reassignment " + reference.getValue());
         String result = reference instanceof CalculationReference ref && ref.local
                 ? "$local_" + plainName(parts[0]) : variable(aliases.getOrDefault(parts[0], parts[0]));
-        for (int index = 1; index < parts.length; index++) {
+        return accessChain(result, parts, 1, setter);
+    }
+
+    /** The getter chain of parts[from..] on root: the one read of a participant path, in a loop or in a filter. */
+    private static String accessChain(String root, String[] parts, int from, boolean setter) throws CompilationException {
+        String result = root;
+        for (int index = from; index < parts.length; index++) {
             String name = upper(plainName(parts[index]));
             result += setter && index == parts.length - 1 ? ".set" + name : ".get" + name + "()";
         }

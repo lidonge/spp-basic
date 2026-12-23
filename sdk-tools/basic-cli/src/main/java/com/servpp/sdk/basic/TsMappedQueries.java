@@ -187,6 +187,8 @@ final class TsMappedQueries {
         var dates = new ArrayList<String>();
         for (var field : query.result().getSppFieldList()) {
             names.put(field.getName().toLowerCase(Locale.ROOT), field.getName());
+            if ("DateTime".equals(field.getType().getName()))
+                throw unsupported("DateTime result field " + query.result().getName() + "." + field.getName() + " of an APP MyBatis query");
             if ("Date".equals(field.getType().getName())) dates.add(quote(field.getName()));
         }
         ts.append("  const $names: Record<string, string> = {");

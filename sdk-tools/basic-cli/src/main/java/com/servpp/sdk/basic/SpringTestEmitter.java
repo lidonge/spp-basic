@@ -739,11 +739,20 @@ final class SpringTestEmitter {
             String row = "db.queryForObject(" + quote(sql) + ", " + (encoded ? "String" : "Object") + ".class, "
                     + String.join(", ", args) + ")";
             if (encoded) row = project.basePackage() + ".SppJdbcText.decode(" + row + ")";
+            if (instant(column))
+                // a DateTime column reads at its offset and compares as the canonical UTC text
+                row = "java.util.Optional.ofNullable(db.queryForObject(" + quote(sql) + ", java.time.OffsetDateTime.class, "
+                        + String.join(", ", args) + ")).map(java.time.OffsetDateTime::toInstant).map("
+                        + project.basePackage() + ".SppDateTimes::text).orElse(null)";
             actual = "json.valueToTree(" + row + ")";
         } else {
             throw limitation(compare, "test comparison scope " + subject);
         }
         emitComparison(java, compare, actual);
+    }
+
+    private static boolean instant(SpringDomainEmitter.Column column) {
+        return column.field().getArrayDimension() == 0 && "DateTime".equals(column.field().getType().getName());
     }
 
     private static String pointer(String path) {
@@ -787,6 +796,9 @@ final class SpringTestEmitter {
         if (node.isNull()) return "null";
         if (node.isTextual() && column.type().equals("DATE"))
             return "java.time.LocalDate.parse(" + quote(node.asText()) + ")";
+        if (node.isTextual() && instant(column))
+            return "java.time.OffsetDateTime.ofInstant(" + project.basePackage() + ".SppDateTimes.parse(" + quote(node.asText())
+                    + "), java.time.ZoneOffset.UTC)";
         if (node.isTextual()) return quote(node.asText());
         if (node.isNumber()) return "new BigDecimal(" + quote(node.asText()) + ")";
         if (node.isBoolean()) return node.asText();

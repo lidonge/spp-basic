@@ -31,8 +31,11 @@ public class DateTimeOperatorsTest {
             Path file = Files.createTempFile("spp-datetime", ".spp");
             Files.writeString(file, source);
             SppProject project = new SppProject();
-            new SppCompiler(file.toFile(), project).compile();
             var errors = new java.util.ArrayList<String>();
+            try (var observed = com.servpp.lang.lint.CompilerDiagnostics.observeErrors(d -> errors.add(d.message()))) {
+                new SppCompiler(file.toFile(), project).compile();
+            }
+            errors.addAll(DomainDeploymentValidator.validateBusinessSources(project));
             for (SppDomain domain : project.getSppDomainMap().values()) {
                 domain.dealEntityToRoleMaps();
                 errors.addAll(domain.validateAppDeclarations());
@@ -53,7 +56,7 @@ public class DateTimeOperatorsTest {
         SppDomain domain = project.getSppDomainMap().get("clock");
         var field = ((SppClass) domain.getSppClass("Leg")).getField("dep");
         assertEquals("java.time.Instant", field.getJavaType());
-        assertEquals(java.sql.JDBCType.TIMESTAMP, com.servpp.lang.general.IConstance.jdbcTypes[
+        assertEquals(java.sql.JDBCType.TIMESTAMP_WITH_TIMEZONE, com.servpp.lang.general.IConstance.jdbcTypes[
                 java.util.Arrays.asList(com.servpp.lang.general.IConstance.primaryTypes).indexOf("DateTime")]);
     }
 
@@ -128,6 +131,20 @@ public class DateTimeOperatorsTest {
         }
     }
 
+    /** Each refused form names its rule. */
+    @Test public void misuseDiagnosticsNameTheRule() {
+        for (var item : List.of(List.of("t.n = t.at.hour;", "(t.at - DateTime(t.at.date)) / 1 hour"),
+                List.of("t.n = t.at.year;", "t.at.date.year"),
+                List.of("t.other = DateTime(2026, 12, 10, 10, 0, 0);", "DateTime takes one argument"),
+                List.of("t.text = \"at \" + t.at;", "String + does not take a DateTime"),
+                List.of("t.text = t.at + \" UTC\";", "String + does not take a DateTime"),
+                List.of("t.at += 1 hour;", "Compound assignment does not take a DateTime"),
+                List.of("t.at -= 1 hour;", "Compound assignment does not take a DateTime"))) {
+            var found = errors(item.get(0));
+            assertTrue(item + " -> " + found, found.stream().anyMatch(e -> e.contains(item.get(1))));
+        }
+    }
+
     @Test public void mixedDateAndDateTimeDiagnosticsNameTheConversion() {
         for (String body : List.of("t.flag = t.at == t.start;", "t.flag = t.at < t.start;", "t.flag = t.at in [t.start, t.finish];",
                 "t.m = (t.at - t.start) / 1 day;")) {
@@ -173,24 +190,52 @@ public class DateTimeOperatorsTest {
                 domain clock;
                 Contract Stamp short stamp { String code; DateTime at; }
                 atomic calculate touch(Stamp) { stamp.code = stamp.code; }
+                atomic update issueStamp(Stamp);
+                Scenario keep(Stamp) { transaction { touch; insertStamp; } }
+                Scenario issue(Stamp) { transaction { issueStamp; } }
+                """;
+        String keyed = "domain clock;\ntables contracts { table STAMPS(Stamp) { %s } }\nscope { local { %s } }\n";
+        for (String app : List.of(keyed.formatted("primarykey(Stamp.at);", "keep; issue;"),
+                keyed.formatted("primarykey(Stamp.code); unique index stampAt(Stamp.at);", "keep; issue;"),
+                keyed.formatted("primarykey(Stamp.code); auto Stamp.at prefix \"S\";", "keep; issue;"),
+                keyed.formatted("primarykey(Stamp.code);", "keep; persist stamp insert keys (code) number(stamp.at, \"S\") issueStamp; issue;"))) {
+            var found = appErrors(spp, app);
+            assertTrue(app + " -> " + found, found.stream().anyMatch(e -> e.contains("Stamp.at") && e.contains("DateTime")));
+        }
+    }
+
+    private static List<String> appErrors(String spp, String app) {
+        var found = new java.util.ArrayList<String>();
+        try (var observed = com.servpp.lang.lint.CompilerDiagnostics.observeErrors(d -> found.add(d.message()))) {
+            Path dir = Files.createTempDirectory("spp-datetime-app");
+            Files.writeString(dir.resolve("clock.spp"), spp);
+            Files.writeString(dir.resolve("clock.app"), app);
+            SppProject project = new SppProject();
+            new SppCompiler(dir.resolve("clock.spp").toFile(), project).compile();
+            project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
+            new AppCompiler(dir.resolve("clock.app").toFile(), project).compile();
+            SppDomain domain = project.getSppDomainMap().get("clock");
+            found.addAll(domain.validateAppTableDeclarations());
+            found.addAll(domain.validateAppMapperDeclarations());
+            found.addAll(domain.validateAppDeclarations());
+        } catch (Exception | Error failure) { found.add(String.valueOf(failure.getMessage())); }
+        return found;
+    }
+
+    /** A DateTime column has no APP override: mapping it to another type or giving it a precision is a diagnostic. */
+    @Test public void aDateTimeColumnHasNoAppOverride() throws Exception {
+        String spp = """
+                domain clock;
+                Contract Stamp short stamp { String code; DateTime stamped; }
+                atomic calculate touch(Stamp) { stamp.code = stamp.code; }
                 Scenario keep(Stamp) { transaction { touch; insertStamp; } }
                 """;
-        for (String table : List.of("primarykey(Stamp.at);", "primarykey(Stamp.code); unique index stampAt(Stamp.at);")) {
-            String app = "domain clock;\ntables contracts { table STAMPS(Stamp) { " + table + " } }\nscope { local { keep; } }\n";
-            var found = new java.util.ArrayList<String>();
-            try {
-                Path dir = Files.createTempDirectory("spp-datetime-key");
-                Files.writeString(dir.resolve("clock.spp"), spp);
-                Files.writeString(dir.resolve("clock.app"), app);
-                SppProject project = new SppProject();
-                new SppCompiler(dir.resolve("clock.spp").toFile(), project).compile();
-                project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
-                new AppCompiler(dir.resolve("clock.app").toFile(), project).compile();
-                SppDomain domain = project.getSppDomainMap().get("clock");
-                found.addAll(domain.validateAppTableDeclarations());
-                found.addAll(domain.validateAppDeclarations());
-            } catch (Exception | Error failure) { found.add(String.valueOf(failure.getMessage())); }
-            assertTrue(table + " -> " + found, found.stream().anyMatch(e -> e.contains("Stamp.at") && e.contains("DateTime")));
+        for (var item : List.of(List.of("stamped = String(30) stamped;", "time zone"), List.of("stamped = long stamped;", "time zone"),
+                List.of("stamped = DateTime(3) stamped;", "precision"))) {
+            String app = "domain clock;\ntables contracts { table STAMPS(Stamp) { primarykey(Stamp.code); } }\nmap STAMPS { "
+                    + item.get(0) + " }\nscope { local { keep; } }\n";
+            var found = appErrors(spp, app);
+            assertTrue(item + " -> " + found, found.stream().anyMatch(e -> e.contains("stamped") && e.contains(item.get(1))));
         }
     }
 
@@ -205,6 +250,11 @@ public class DateTimeOperatorsTest {
                     w.date = w.at.date;
                     if (w.date == null) { w.total = 0; }
                 }
+                Role Hours short hours { int n; DateTime at; }
+                atomic calculate d(W, Hours) {
+                    hours.at = w.at + hours.n hours;
+                    w.total = (hours.at - w.at) / 1 hour + hours.n;
+                }
                 """));
     }
 
@@ -215,5 +265,8 @@ public class DateTimeOperatorsTest {
                 + "atomic calculate c(T) { t.flag = t.at >= BAD; }"));
         assertNotEquals(List.of(), compile(TYPES + "const DateTime MIXED = Date(\"2026-01-01\");\n"
                 + "atomic calculate c(T) { t.flag = t.at >= MIXED; }"));
+        var mixed = compile(TYPES + "const Date DAY = DateTime(\"2026-01-01T00:00:00Z\");\n"
+                + "atomic calculate c(T) { t.flag = t.start >= DAY; }");
+        assertTrue(mixed.toString(), mixed.stream().anyMatch(e -> e.contains("DAY") && e.contains("do not mix")));
     }
 }

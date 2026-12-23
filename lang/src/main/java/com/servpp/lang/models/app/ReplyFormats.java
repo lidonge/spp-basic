@@ -97,8 +97,8 @@ public final class ReplyFormats {
         if (field == null || field.getArrayDimension() > 0) return null;
         return new Fact(com.servpp.lang.general.NameUtil.normalizeParticipantReference(path),
                 field.getType() instanceof SppEnum type ? type : null,
-                "DateTime".equals(field.getType().getName())
-                        || Set.of("java.time.LocalDate", "java.util.Date").contains(field.getJavaType()));
+                // a DateTime is shown as its canonical UTC text, never through a locale date pattern
+                Set.of("java.time.LocalDate", "java.util.Date").contains(field.getJavaType()));
     }
 
     public List<String> validate(SppDomain domain) {

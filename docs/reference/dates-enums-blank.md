@@ -20,6 +20,38 @@ Dates are never 8-digit integers any more. `isGregorianDate`, `dateYear`, `dateM
 `isAsciiDigits` and `parseUnsignedInteger` are retired the same way: use `s.isDigital` and `#s`.
 spp-migrate reports these calls; they cannot be rewritten mechanically because the field type has to change.
 
+## DateTime: an instant
+
+```spp
+const DateTime Launch = DateTime("2026-12-10T10:00:00Z");
+atomic calculate plan(Slot) {
+    slot.ends = slot.starts + 90 minutes;
+    slot.minutes = (slot.ends - slot.starts) / 1 minute;
+    slot.open = slot.now in [slot.starts, slot.ends] && slot.starts >= Launch;
+    slot.day = slot.starts.date;
+    slot.midnight = DateTime(slot.day);
+}
+```
+
+A `DateTime` is a point in time in UTC with millisecond precision, from `0001-01-01T00:00:00.000Z` to
+`9999-12-31T23:59:59.999Z`. Its only text is `YYYY-MM-DDTHH:MM:SSZ` with an optional fraction of one to three digits
+before the upper-case `Z`; offsets, lower-case letters, a space for `T`, missing seconds and leap seconds are refused.
+A constant text that is not such an instant is a compile error; a request field or `DateTime(text)` at run time rejects
+with `SPP_DATETIME_INVALID` (a JSON number is refused too), and a year before 1 with `SPP_DATE_RANGE`. Replies carry the
+canonical text with three fraction digits.
+
+It moves by fixed units only: `days`, `hours`, `minutes`, `seconds`, by a whole number (`SPP_DATE_AMOUNT` otherwise).
+`(b - a) / n unit` is a whole count rounded toward negative infinity: `(a - b) / 1 minute` of a 30-second difference
+is `-1`. This differs from `Date`, whose `(b - a) / 1 day` truncates toward zero. Leaving the range rejects with
+`SPP_DATE_RANGE`. `t.date` is the UTC calendar day; calendar parts are read from it (`t.date.year`). Date and DateTime
+never mix implicitly: write `t.date` or `DateTime(d)` (midnight UTC). A `const Date` cannot be built with
+`DateTime(...)`, nor a `const DateTime` with `Date(...)`.
+
+Java and Spring emit `java.time.Instant` (`SppDateTimes`), TypeScript a millisecond number (`datetimes.ts`); none of
+them depends on the JVM, Node or database session zone. The column is `timestamp(3) with time zone` and has no APP
+override. A DateTime cannot be a primary key, a unique index, a business number or an ordering key, and is refused in
+quantum services and push groups.
+
 ## Enum with values
 
 ```spp

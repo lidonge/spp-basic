@@ -43,6 +43,7 @@ public class SppParameter {
 
     public String getJavaType() {
         if (physicalJavaType != null) return physicalJavaType;
+        if ("DateTime".equals(type.getName())) return "java.time.Instant";
         return "Date".equals(type.getName()) && type.getType() == null ? "java.time.LocalDate" : type.getName();
     }
     public void setPhysicalJavaType(String value) { physicalJavaType = value; }

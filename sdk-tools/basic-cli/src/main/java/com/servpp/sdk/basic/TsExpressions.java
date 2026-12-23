@@ -73,7 +73,7 @@ final class TsExpressions {
                     || service.getDeclaringDomain().findPrefab(function.getName()) != null;
             case OperationExpression operation -> {
                 String operator = operation.getOperation().getOperator();
-                if (operator.equals("/") && quantity(operation.getRight())) yield true;
+                if (operator.equals("/") && quantity(operation.getRight()) || operation.isDateDivision()) yield true;
                 yield (operator.equals("(") || ARITHMETIC.containsKey(operator))
                         && numeric(operation.getRight())
                         && (operation.getLeft() == null || numeric(operation.getLeft()));
@@ -101,7 +101,8 @@ final class TsExpressions {
                     yield boundMember + "." + typed.boundMemberField.getName();
                 }
                 if (reference instanceof CalculationReference typed && typed.filterReceiver != null && typed.field != null)
-                    yield typed.filterReceiver + "." + reference.getValue();
+                    // the element path reads like the same path in a loop, starting at the element
+                    yield members(typed.filterReceiver, reference.getValue());
                 if (reference instanceof CalculationReference typed && (typed.projectionField != null
                         || typed.collectionMember != null && !Set.of("length", "first", "last").contains(typed.collectionMember))) {
                     var chain = CollectionChain.of(typed);
@@ -117,7 +118,14 @@ final class TsExpressions {
                     };
                 }
                 var resolved = field(reference);
+                if (resolved instanceof SppConstant constant && "DateTime".equals(constant.getType().getName()))
+                    yield String.valueOf(com.servpp.lang.general.expr.InstantText.epochMillis(
+                            constant.getLiteral().substring(1, constant.getLiteral().length() - 1)));
                 if (resolved instanceof SppConstant constant) yield literal(constant.getLiteral());
+                if (reference instanceof CalculationReference typed && typed.instantPath != null) {
+                    String day = "instantDate(" + referencePath(typed, typed.instantPath) + ")";
+                    yield typed.dateMember == null ? day : "dateFact." + typed.dateMember + "(" + day + ")";
+                }
                 if (reference instanceof CalculationReference typed) {
                     if (typed.filterReceiver != null || typed.collectionMember != null)
                         throw unsupported("collection reference " + reference.getValue());
@@ -140,6 +148,7 @@ final class TsExpressions {
                 var chain = CollectionChain.of(array);
                 yield chain(chain, value(chain.base));
             }
+            case ArrayExpression member when member.instantDate -> "instantDate(" + value(member.source) + ")";
             case ArrayExpression member when member.member != null && DATE_MEMBERS.contains(member.member)
                     && member.condition == null && date(member.source) ->
                 "dateFact." + member.member + "(" + value(member.source) + ")";
@@ -190,6 +199,11 @@ final class TsExpressions {
         };
     }
 
+    /** base.a.b as read in a loop: the first member plain, the rest behind !. (the one read of a participant path). */
+    private static String members(String base, String path) {
+        return base + "." + path.replace(".", "!.");
+    }
+
     private String referencePath(Reference reference, String name) throws CompilationException {
         boolean local = reference instanceof CalculationReference typed && typed.local;
         String scoped = path(name, local);
@@ -213,7 +227,8 @@ final class TsExpressions {
         String tail = member < 0 ? "" : rooted.substring(member + 1);
         String base = local ? SpringDomainEmitter.localName(head) : SpringDomainEmitter.variable(head);
         if (!tail.isEmpty()) base += "." + tail.replace(".", "!.");
-        if (dot >= 0) base += (tail.isEmpty() ? "." : "!.") + name.substring(dot + 1).replace(".", "!.");
+        if (dot >= 0) base = tail.isEmpty() ? members(base, name.substring(dot + 1))
+                : base + "!." + name.substring(dot + 1).replace(".", "!.");
         return base;
     }
 
@@ -239,6 +254,16 @@ final class TsExpressions {
             return "((" + String.join(", ", parameters) + ") => "
                     + expressions.decimal(prefab.getReturnExpression()) + ")(" + String.join(", ", arguments) + ")";
         }
+        if (INSTANT_UNITS.contains(name) && !DATE_QUANTITIES.contains(name)) return instantQuantity(function);
+        if (name.equals("@datetime")) {
+            var argument = args.getFirst();
+            if (unparenthesized(argument) instanceof Literal text && text.getValue().startsWith("\""))
+                return String.valueOf(com.servpp.lang.general.expr.InstantText.epochMillis(
+                        text.getValue().substring(1, text.getValue().length() - 1)));
+            return (date(argument) ? "instantOf(" : "parseInstant(") + value(argument) + ")";
+        }
+        if (name.equals("@in") && function.instant)
+            return "instantBetween(" + value(args.get(0)) + ", " + value(args.get(1)) + ", " + value(args.get(2)) + ")";
         if (DATE_QUANTITIES.contains(name))
             return "dateQuantity(" + nullableDecimal(args.getFirst()) + ", " + quote(name.substring(1)) + ")";
         if (ROUNDING.containsKey(name)) {
@@ -274,6 +299,14 @@ final class TsExpressions {
             case " in" -> "includesFact(" + value(args.getLast()) + ", " + value(args.getFirst()) + ")";
             default -> throw unsupported("calculation function " + name + " in " + service.getFuncName());
         };
+    }
+
+    private static final Set<String> INSTANT_UNITS = Set.of("@days", "@hours", "@minutes", "@seconds");
+
+    /** n days|hours|minutes|seconds as a DateTime quantity. */
+    private String instantQuantity(CalculationFunction unit) throws CompilationException {
+        if (!INSTANT_UNITS.contains(unit.getName())) throw unsupported("DateTime quantity " + unit.getName());
+        return "instantQuantity(" + nullableDecimal(unit.getArguments().getFirst()) + ", " + quote(unit.getName().substring(1)) + ")";
     }
 
     private String nullableDecimal(IExpression expression) throws CompilationException {
@@ -347,6 +380,13 @@ final class TsExpressions {
         if (operator.equals("!")) return "!(" + ruleCondition(right) + ")";
         if (operator.equals("-") && left == null) return decimal(right) + ".negated()";
         if (operator.equals("+") && left == null) return decimal(right);
+        if (operation.instant && Set.of("+", "-", "/").contains(operator) && unparenthesized(right) instanceof CalculationFunction unit) {
+            if (operator.equals("/")) return "divideInstants(" + value(left) + ", " + instantQuantity(unit) + ")";
+            return "shiftInstant(" + value(left) + ", " + instantQuantity(unit) + ", " + (operator.equals("+") ? "1" : "-1") + ")";
+        }
+        if (operation.instant && operator.equals("-")) return "instantDifference(" + value(left) + ", " + value(right) + ")";
+        if (operation.isInstantOrdering())
+            return "(compareInstants(" + value(left) + ", " + value(right) + ") " + operator + " 0)";
         if (quantity(right)) {
             if (operator.equals("/")) return "divideDates(" + value(left) + ", " + value(right) + ")";
             return "shiftDate(" + value(left) + ", " + value(right) + ", " + (operator.equals("+") ? "1" : "-1") + ")";

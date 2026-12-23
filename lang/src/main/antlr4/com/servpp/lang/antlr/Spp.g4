@@ -77,9 +77,10 @@ constantDeclaration
     : 'const' primitiveType Identifier '=' constantSign=('-' | '+')? literal ';'
 ;
 
-// const Date CUTOFF = Date("2026-12-31"); the type and constructor words are checked by the handler.
+// const Date CUTOFF = Date("2026-12-31"); const DateTime LAUNCH = DateTime("2026-12-10T10:00:00Z");
+// the type and constructor words are checked by the handler.
 constantDate
-    : 'const' typeWord=Identifier name=Identifier '=' callWord=Identifier '(' StringLiteral ')' ';'
+    : 'const' typeWord=(Identifier | 'DateTime') name=Identifier '=' callWord=(Identifier | 'DateTime') '(' StringLiteral ')' ';'
     ;
 enumeration
     : 'Enum' Identifier enumValueFields? '{' enumBody '}'
@@ -306,8 +307,9 @@ objectField
     : (Identifier | nameKeyword) ':' expression
     ;
 
+// DateTime("2026-12-10T10:00:00Z") and DateTime(d): the type keyword also names its constructor.
 calculationFunction
-    : Identifier '(' expression (',' expression)* ')'
+    : (Identifier | 'DateTime') '(' expression (',' expression)* ')'
     ;
 
 quantumService

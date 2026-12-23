@@ -14,13 +14,19 @@ public class OperationExpression extends Expression implements IOperationExpress
     IExpression right;
     IOperation operation;
 
-    enum Ordering { TEXT, ENUM, DATE }
+    enum Ordering { TEXT, ENUM, DATE, INSTANT }
     Ordering ordering;
     /** Date arithmetic and equality chosen by the validator: d + q, d - q, d - d, span / q, d == d. */
     enum DateOp { PLUS, MINUS, DIFFERENCE, DIVIDE, EQUALITY }
     DateOp dateOp;
+    /** The date operator works on DateTime operands (set by the validator with dateOp or ordering). */
+    public boolean instant;
     public boolean isDateOrdering() {
         return ordering == Ordering.DATE;
+    }
+
+    public boolean isInstantOrdering() {
+        return ordering == Ordering.INSTANT;
     }
 
     public boolean isDateDivision() {

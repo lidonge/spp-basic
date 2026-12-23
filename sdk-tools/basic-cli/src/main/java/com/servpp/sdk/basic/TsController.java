@@ -39,6 +39,14 @@ final class TsController {
         routes = new ResourceRoutes(domain, repository::keys, paths, scenarios::fieldUsage);
     }
 
+    /** A domain with DateTime facts replies through the DateTime wire helpers: every instant leaves as its text. */
+    private void instantReplies(StringBuilder ts, String shared, String instants) {
+        if (!domain.usesDateTime()) return;
+        int at = ts.indexOf(shared);
+        if (at < 0) throw new IllegalStateException("TS controller imports changed");
+        ts.replace(at, at + shared.length(), instants);
+    }
+
     String emit(TsOpenApi api) throws CompilationException {
         var ts = new StringBuilder("""
                 import { Body, Controller as NestController, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
@@ -49,6 +57,8 @@ final class TsController {
 
                 """);
         if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
+        instantReplies(ts, "import { inputObject, inputAt, projectReply, renderLocalized, wireFact } from './wire';",
+                "import { inputObject, inputAt, renderLocalized } from './wire';\nimport { projectReply, wireFact } from './datetimes';");
         ts.append("""
 
                 @NestController()
@@ -76,6 +86,8 @@ final class TsController {
                   constructor(@Inject(Service) private readonly service: Service) {}
                 """);
         if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
+        instantReplies(ts, "import { inputAt, inputObject, wireFact } from './wire';",
+                "import { inputAt, inputObject } from './wire';\nimport { wireFact } from './datetimes';");
         var web = domain.getRuleBlock().getWebServiceNames();
         for (var scenario : scenarios.all()) {
             boolean exposed = web.contains(scenario.getFuncName());

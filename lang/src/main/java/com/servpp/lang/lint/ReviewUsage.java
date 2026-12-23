@@ -89,7 +89,7 @@ final class ReviewUsage {
         else if (node instanceof ParticipantConstructionContext construct) addType(construct.Identifier(), selfType);
         else if (node instanceof CalculationLocalContext local && local.primitiveType() == null)
             addType(local.Identifier(0), selfType);
-        else if (node instanceof CalculationFunctionContext function) addType(function.Identifier(), selfType);
+        else if (node instanceof CalculationFunctionContext function && function.Identifier() != null) addType(function.Identifier(), selfType);
         else if (node instanceof QualifiedNameContext path) {
             // Enum.Member and participant-qualified paths may originate in split SPP files.
             if (path.Identifier().size() > 1) addType(path.Identifier(0), selfType);

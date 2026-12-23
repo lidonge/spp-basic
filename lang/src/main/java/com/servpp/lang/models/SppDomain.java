@@ -289,6 +289,15 @@ public class SppDomain {
         return found;
     }
 
+    /** Some business type of the domain has a DateTime field (models then carry java.time.Instant). */
+    public boolean usesDateTime() {
+        for (var unit : mapsOfClass.values())
+            if (unit instanceof SppClass type)
+                for (var field : type.getSppFieldList())
+                    if (field.getType() != null && "DateTime".equals(field.getType().getName())) return true;
+        return false;
+    }
+
     public SppCompilationUnit getSppClass(String clsName) {
         return  mapsOfClass.get(clsName);
     }
@@ -725,10 +734,16 @@ public class SppDomain {
         if (field.getArrayDimension() != 1) {
             errors.add("Array modifiers require a one-dimensional field: " + name);
         } else if (key != null) {
+            SppField instant = field.getType() instanceof SppClass element ? element.getField(key) : null;
+            if (instant != null && "DateTime".equals(instant.getType().getName())) {
+                errors.add("Array ordering by " + name + "." + key + " is refused: a DateTime key would order the legs by instant;"
+                        + " order by a Date, number or String key instead.");
+                return;
+            }
             SppField order = field.getType() instanceof SppClass element ? element.getField(key) : null;
             if (order == null || order.isQuantum() || order.getArrayDimension() != 0
                     || !(com.servpp.lang.models.app.NumericBinding.isNumeric(order.getType().getName())
-                    || Set.of("String", "char", "DateTime").contains(order.getType().getName()) || order.getType() instanceof SppEnum))
+                    || Set.of("String", "char").contains(order.getType().getName()) || order.getType() instanceof SppEnum))
                 errors.add("Array ordering requires a scalar non-quantum key: " + name + "." + key);
         }
     }
@@ -3963,12 +3978,32 @@ public class SppDomain {
                             + (first.getSourceLocation() == null || appTable.getSourceLocation() == null ? ""
                                 : " Declared at " + first.getSourceLocation() + " and " + appTable.getSourceLocation() + "."));
                 }
+                validateInstantKeys(appTable, target, errors);
                 validateTablePrimaryKeys(appTable, tableByBusinessType, tableCountByBusinessType, errors);
                 validateTableForeignKeys(appTable, tableByBusinessType, tableCountByBusinessType, errors);
                 validateTableOutputColumns(appTable, tableByBusinessType, errors);
             }
         }
         return errors;
+    }
+
+    /** A DateTime field is not an APP key in this version: no primary key, no unique index. */
+    private void validateInstantKeys(AppTable appTable, SppClass target, List<String> errors) {
+        for (SppFieldReference key : appTable.getPrimaryKeys()) {
+            if (key.getSppField() != null && "DateTime".equals(key.getSppField().getType().getName()))
+                errors.add("Primary key " + target.getName() + "." + key.getSppField().getName() + " on table " + appTable.getName()
+                        + " is a DateTime: an instant is not an APP key; key the table by a String or number field.");
+        }
+        for (AppIndex index : appTable.getAppIndexes()) {
+            if (!index.isUnique()) continue;
+            for (String path : index.getPaths()) {
+                String property = path.startsWith(target.getName() + ".") ? path.substring(target.getName().length() + 1) : path;
+                SppField field = property.contains(".") ? null : target.getField(property);
+                if (field != null && "DateTime".equals(field.getType().getName()))
+                    errors.add("Unique index " + index.getName() + " on table " + appTable.getName() + " uses " + target.getName() + "." + property
+                            + ", a DateTime: an instant is not an APP key; index it without unique.");
+            }
+        }
     }
 
     public List<String> appSemanticMigrationWarnings() {
@@ -7686,7 +7721,9 @@ public class SppDomain {
             }
             errors.add("Mapper " + appMapper.getName() + " column " + mapperItem.getName()
                     + " declares type " + mapperType + " but APP table column "
-                    + mapperItem.getName() + " has type " + tableType + ".");
+                    + mapperItem.getName() + " has type " + tableType + "."
+                    + ("DateTime".equals(tableType) ? " A DateTime column always stores the instant with its time zone"
+                    + " (timestamp(3) with time zone); it has no column override." : ""));
         }
     }
 
@@ -9139,6 +9176,11 @@ public class SppDomain {
             for (var number : scope.getBusinessNumbers()) {
                 validatePersistenceTarget(service, number.target(), true, errors);
                 var field = resolveFieldPath(mapsOfClass.get(number.target().getObjectType()), number.target().getObjectIdPath());
+                if (field != null && "DateTime".equals(field.getType().getName())) {
+                    errors.add(label + " business numbering of " + number.target().getObjectType() + "." + number.target().getObjectIdPath()
+                            + " is refused: a DateTime is not a business number; number a declared business String.");
+                    continue;
+                }
                 if (field == null || !"String".equals(field.getType().getName()) || field.getBusinessMeaning() == null
                         || !number.prefix().matches("[A-Za-z0-9_-]+")
                         || scope.getPersistenceRules().stream().noneMatch(r -> r.argumentIndex() == number.target().argumentIndex() && ("insert".equals(r.operation()) || "insertIfAbsent".equals(r.operation()))))

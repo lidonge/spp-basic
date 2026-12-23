@@ -107,6 +107,8 @@ final class TsNestEmitter {
         if (repositories.values().stream().anyMatch(repository -> repository.members().present()))
             copy("src/member-transactions.ts");
         write("src/ibm037.ts", ibm037());
+        // DateTime helpers: a file of their own, written only when some domain has a DateTime (dates.ts stays as is)
+        if (ordered.values().stream().anyMatch(SppDomain::usesDateTime)) copy("src/datetimes.ts");
         if (multiple) write("src/repository.ts", database.append("}\n").toString());
         var api = writeApplication(parts);
         var paths = new ResourceRoutes.Paths();
@@ -263,6 +265,7 @@ final class TsNestEmitter {
         if (TsTrace.enabled(domain)) copy("src/trace.ts");
         if (namespaced() && repository.members().present())
             write("src/member-transactions.ts", "export * from '../../member-transactions';\n");
+        if (namespaced() && domain.usesDateTime()) write("src/datetimes.ts", "export * from '../../datetimes';\n");
         if (namespaced() && scenarios.all().stream().anyMatch(TsOrderKeys::bound))
             write("src/order-keys.ts", "export * from '../../order-keys';\n");
         if (scenarios.all().stream().anyMatch(SppScenario::isUsesSystemResult)) copy("src/outcome.ts");
@@ -366,6 +369,10 @@ final class TsNestEmitter {
                 import { Rejection as $SppRejection } from './problem';
 
                 """);
+        if (domain.usesDateTime()) {
+            ts.insert(ts.indexOf("import { Rejection"), "import { inputInstant } from './datetimes';\n");
+            ts.append("export { inputInstant };\n");
+        }
         ts.append("export { inputBoolean, inputDate, inputDecimal, inputInteger, inputList, inputString };\n\n");
         for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
             if (!unit.isReal()) continue;
@@ -446,6 +453,8 @@ final class TsNestEmitter {
             return qualifier + model.getName();
         return switch (field.getType().getName()) {
             case "String", "char", "Date" -> "string";
+            // a DateTime: whole epoch milliseconds; JSON text only at the boundary helpers (datetimes.ts)
+            case "DateTime" -> "number";
             case "boolean", "Boolean" -> "boolean";
             default -> throw unsupported("field type " + field.getType().getName());
         };
@@ -464,6 +473,7 @@ final class TsNestEmitter {
             return (field instanceof SppField && field.getArrayDimension() == 0 ? value + " == null ? null : " : "")
                     + qualifier + "read" + scalar + "(" + value + ")";
         if ("Date".equals(field.getType().getName())) return qualifier + "inputDate(" + value + ")";
+        if ("DateTime".equals(field.getType().getName())) return qualifier + "inputInstant(" + value + ")";
         if ("int".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 32)";
         if ("long".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 64)";
         return qualifier + switch (scalar) {

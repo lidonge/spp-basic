@@ -83,6 +83,8 @@ public final class HttpRouteServer implements AutoCloseable {
             Object request;
             try { request = mapper.readValue(body, route.requestType()); }
             catch (com.fasterxml.jackson.core.JsonProcessingException undecodable) {
+                var invalid = SppDateTimeJson.rejection(undecodable);
+                if (invalid != null) { json(exchange, 400, Map.of("error", invalid.code(), "detail", invalid.getFailureReason())); return; }
                 // the caller's body cannot be decoded (bad JSON, unknown enum code, wrong type): retrying the same body is pointless
                 Throwable root = undecodable;
                 while (root.getCause() != null && root.getCause() != root) root = root.getCause();
@@ -154,6 +156,8 @@ public final class HttpRouteServer implements AutoCloseable {
                             data.length == 0 ? null : payloadMapper.readTree(data));
                 }
             } catch (IOException | IllegalArgumentException invalid) {
+                var instant = SppDateTimeJson.rejection(invalid);
+                if (instant != null) { problem(exchange, operation.catalog().statusOf(instant.code()), instant.code()); return true; }
                 problem(exchange, 400, "MALFORMED_REQUEST");
                 return true;
             }

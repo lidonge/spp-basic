@@ -37,7 +37,7 @@ expression
     |   expression {businessMath()}? '.' (Identifier | nameKeyword) '(' expression (',' expression)* ')' # numericPropertyCallExpr
     |   expression '.' (Identifier | nameKeyword) # memberExpr
     |   expression ('++' | '--') # rightIncDecExpr
-    |   expression {java.util.Set.of("day", "days", "month", "months", "year", "years").contains(getCurrentToken().getText())}? Identifier # quantityExpr
+    |   expression {java.util.Set.of("day", "days", "month", "months", "year", "years", "hour", "hours", "minute", "minutes", "second", "seconds").contains(getCurrentToken().getText())}? Identifier # quantityExpr
     |   <assoc=right> expression {businessMath()}? '^' expression # powerExpr
     |   ('+'|'-'|'++'|'--') expression # leftIncDecAndSignExpr
     |   '#' expression # textNumberExpr

@@ -69,6 +69,19 @@ public class FilterPathTest {
         rejects("plan.n = plan.lessons[slots.start > 0].length;", "slots.start", "slots", "array");
     }
 
+    /** Collection properties and nested filters on a path through an array or on an array field stay errors. */
+    @Test public void collectionFormsOnAPathAreRefused() {
+        rejects("plan.n = plan.lessons[slot.rooms.length > 0].length;", "slot.rooms");
+        rejects("plan.n = plan.lessons[slot.rooms[code == \"R1\"].exists].length;", "rooms");
+        rejects("plan.n = plan.lessons[slots.length > 0].length;", "slots");
+        rejects("plan.n = plan.lessons[slot.rooms.exists].length;", "slot.rooms");
+    }
+
+    @Test public void anAssignmentToAPathIsRefused() {
+        rejects("plan.n = plan.lessons[slot.start = 1].length;", "write ==");
+        rejects("slot.start = 1;", "slot");
+    }
+
     @Test public void aFirstNameThatIsAlsoALocalOrAParticipantIsAnError() {
         rejects("Slot slot = lesson.slot; plan.n = plan.lessons[slot.day == 1].length;",
                 "both a field of the element and a local variable");

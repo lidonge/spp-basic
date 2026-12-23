@@ -96,6 +96,7 @@ public final class HostedPushJava {
             functions.put(name, service);
             var parameters = service.getServiceBody().getSppLocalVarList();
             var plan = new PushSchedulePlan(service);
+            refuseLanguageGaps(group, service, plan);
             for (var step : plan.steps()) functions.putIfAbsent(step.service().getFuncName(), step.service());
             var scope = new LinkedHashMap<String, SppLocalVar>();
             var args = new StringJoiner(", ");
@@ -3582,6 +3583,36 @@ public final class HostedPushJava {
     }
 
     static String quote(String value) { return EnumValue.javaLiteral(value); }
+    /**
+     * A filter that reads a path (items[tag.code == x]) and a DateTime fact have no hosted or push wire form yet: a
+     * member that uses either is refused here instead of falling back. A DateTime field of a member participant is
+     * refused even when the service never reads it, because the participant's facts cross the push wire as a whole.
+     */
+    private static void refuseLanguageGaps(String group, SppService service, PushSchedulePlan plan) {
+        var paths = new java.util.LinkedHashSet<>(service.filterPaths);
+        for (var step : plan.steps()) paths.addAll(step.service().filterPaths);
+        if (!paths.isEmpty())
+            throw unsupported("push group " + group + " member " + service.getFuncName() + " reads "
+                    + String.join(", ", paths) + " inside a filter [...]; a path in a filter has no hosted form."
+                    + " Keep the member out of the push group, or filter on a field of the element itself.");
+        var seen = new java.util.HashSet<SppClass>();
+        var pending = new java.util.ArrayDeque<SppClass>();
+        for (var parameter : service.getServiceBody().getSppLocalVarList())
+            if (parameter.getType() instanceof SppClass type && type.getType() != null) pending.add(type);
+        while (!pending.isEmpty()) {
+            var type = pending.poll();
+            if (!seen.add(type)) continue;
+            for (var field : type.getSppFieldList()) {
+                if (field.getType() != null && "DateTime".equals(field.getType().getName()))
+                    throw unsupported("push group " + group + " member " + service.getFuncName() + " has the DateTime fact "
+                            + type.getName() + "." + field.getName() + "; a DateTime has no push wire form yet."
+                            + " Keep the member out of the push group.");
+                if (field.getType() instanceof SppClass nested && nested.getType() != null && !(nested instanceof SppService))
+                    pending.add(nested);
+            }
+        }
+    }
+
     private static IllegalArgumentException unsupported(String feature) {
         return new IllegalArgumentException("PUSH_GROUP_CODEGEN_UNSUPPORTED: " + feature);
     }

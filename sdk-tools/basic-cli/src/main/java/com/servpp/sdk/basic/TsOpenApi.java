@@ -175,6 +175,7 @@ final class TsOpenApi {
             } else if (TsExpressions.numericType(type.getName())) {
                 item.put("type", Set.of("short", "int", "long", "BigInteger").contains(type.getName()) ? "integer" : "number");
             } else if (type.getName().equals("Date")) item.put("type", "string").put("format", "date");
+            else if (type.getName().equals("DateTime")) item.put("type", "string").put("format", "date-time");
             else item.put("type", type.getName().equalsIgnoreCase("boolean") ? "boolean" : "string");
             if (field instanceof SppField member && member.apiDescription() != null)
                 result.put("description", member.apiDescription());

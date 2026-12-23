@@ -36,6 +36,9 @@ final class TsMembers {
                     || member.model().getSppFieldList().stream().anyMatch(field -> field.memberStorage() != null))
                 throw unsupported("shared member storage for " + layout.array().getParent().getName()
                         + "." + layout.array().getName() + " without a scalar member key and a flat member row");
+            if (member.model().getSppFieldList().stream().anyMatch(field -> "DateTime".equals(field.getType().getName())))
+                throw unsupported("shared member storage for " + layout.array().getParent().getName()
+                        + "." + layout.array().getName() + " with a DateTime member field");
             if (order == null || order.getArrayDimension() != 0 || !layout.numeric()
                     && !Set.of("String", "char", "Date").contains(order.getType().getName()))
                 throw unsupported("shared member ordering by " + layout.element().getName() + "." + layout.order());

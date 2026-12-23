@@ -73,4 +73,19 @@ public class HostedLanguageGapsTest {
         assertTrue("expected a diagnostic", failure != null);
         assertTrue(chain(failure), chain(failure).contains("DateTime") && chain(failure).contains("push group"));
     }
+
+    /**
+     * A DateTime field that the member service never reads is refused too: the member participant's facts cross the push
+     * wire as a whole, and a DateTime has no wire form yet.
+     */
+    @Test public void anUntouchedDateTimeFieldOfAPushGroupMemberIsADiagnosticToo() throws Exception {
+        Throwable failure = null;
+        try {
+            hosted("Role Item { String code; long due; quantum long held; }",
+                    "Role Item { String code; long due; DateTime placed; quantum long held; }");
+        } catch (Exception | AssertionError e) { failure = e; }
+        assertTrue("expected a diagnostic", failure != null);
+        assertTrue(chain(failure), chain(failure).contains("Item.placed") && chain(failure).contains("DateTime")
+                && chain(failure).contains("push group"));
+    }
 }

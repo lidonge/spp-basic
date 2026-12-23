@@ -19,6 +19,8 @@ public final class SppConstant extends SppLocalVar {
     public String getQualifiedName() { return domain + "." + getName(); }
     public String getJavaValue() {
         String value = literal;
+        if ("DateTime".equals(getType().getName()) && literal.startsWith("\""))
+            return "java.time.Instant.ofEpochMilli(" + com.servpp.lang.general.expr.InstantText.epochMillis(literal.substring(1, literal.length() - 1)) + "L)";
         if ("Date".equals(getType().getName()) && literal.startsWith("\"")) {
             var day = java.time.LocalDate.parse(literal.substring(1, literal.length() - 1));
             return "java.time.LocalDate.of(" + day.getYear() + ", " + day.getMonthValue() + ", " + day.getDayOfMonth() + ")";

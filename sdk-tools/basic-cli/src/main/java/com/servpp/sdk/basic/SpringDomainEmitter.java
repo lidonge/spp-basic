@@ -440,7 +440,7 @@ final class SpringDomainEmitter {
 
                 """);
         java.append("import ").append(project.basePackage()).append(".BusinessException;\n\n");
-        for (String helper : List.of("SppMath", "SppDates", "SppText", "SppCollections", "SppParticipants", "SppMembers", "UnitOfWork", "NumberService")) {
+        for (String helper : List.of("SppMath", "SppDates", "SppDateTimes", "SppText", "SppCollections", "SppParticipants", "SppMembers", "UnitOfWork", "NumberService")) {
             if (uses(body, helper)) {
                 java.append("import ").append(project.basePackage()).append('.').append(helper).append(";\n");
                 project.domainUtility(helper, testService);
@@ -671,6 +671,15 @@ final class SpringDomainEmitter {
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
             line(java, 1, schema(field, !field.isNullableNumeric() && !field.isSystemResult()));
+            if (entry.getValue().startsWith("java.time.Instant")) {
+                // a DateTime: strict UTC text in (SPP_DATETIME_INVALID), canonical YYYY-MM-DDTHH:MM:SS.SSSZ out
+                project.domainUtility("SppDateTimes", false);
+                String using = field.getArrayDimension() == 0 ? "using" : "contentUsing";
+                line(java, 1, "@com.fasterxml.jackson.databind.annotation.JsonSerialize(" + using + " = " + project.basePackage()
+                        + ".SppDateTimes.Writer.class)");
+                line(java, 1, "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(" + using + " = " + project.basePackage()
+                        + ".SppDateTimes.Reader.class)");
+            }
             line(java, 1, "private " + entry.getValue() + " " + property + (initial == null ? "" : " = " + initial) + ";");
         }
         var table = tables.get(model.getName());
@@ -946,10 +955,26 @@ final class SpringDomainEmitter {
 
     private String parameter(Column column, String property) {
         String handler = columnHandler(column);
+        if (instantColumn(column)) return "#{" + property + ",typeHandler=" + handler + "}";
         return "#{" + property + (handler == null ? "" : ",jdbcType=VARCHAR,typeHandler=" + handler) + "}";
     }
 
+    private static boolean instantColumn(Column column) {
+        return column.field().getArrayDimension() == 0 && "DateTime".equals(column.field().getType().getName());
+    }
+
+    /** The DateTime helper (SppDateTimes) of the project: written only when some DateTime is used. */
+    private void instantHelper() {
+        try { project.domainUtility("SppDateTimes", false); }
+        catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+    }
+
     private String columnHandler(Column column) {
+        if (instantColumn(column)) {
+            // TIMESTAMP WITH TIME ZONE bound at offset zero: never java.sql.Timestamp and the JVM time zone
+            instantHelper();
+            return project.basePackage() + ".SppDateTimes$Column";
+        }
         if (snapshotColumn(column)) return pkg + "." + snapshotHandler(column);
         if (encodedText.contains(column)) return project.basePackage() + ".SppJdbcText";
         return column.field().getType() instanceof SppEnum enumeration && customWireCodes(enumeration)
@@ -1317,6 +1342,7 @@ final class SpringDomainEmitter {
                     case "Long" -> "BIGINT";
                     case "Boolean" -> "BOOLEAN";
                     case "LocalDate" -> "DATE";
+                    case "java.time.Instant" -> "TIMESTAMP(3) WITH TIME ZONE";
                     default -> {
                         if (!(field.getType() instanceof SppEnum)) throw unsupported("stored participant field " + field.getName());
                         yield "VARCHAR";
@@ -1330,6 +1356,7 @@ final class SpringDomainEmitter {
         if (value.getNumericAdapter() != null) throw unsupported("custom numeric value " + value.getName());
         String scalar = switch (value.getType().getName()) {
             case "Date" -> "LocalDate";
+            case "DateTime" -> "java.time.Instant";
             case "decimal", "BigDecimal" -> "BigDecimal";
             case "int" -> "Integer";
             case "long" -> "Long";
@@ -6538,6 +6565,18 @@ final class SpringDomainEmitter {
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({"
                 + "org.springframework.http.converter.HttpMessageNotReadableException.class, "
                 + "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})");
+        if (domain.usesDateTime()) {
+            // a body that is unreadable only because a DateTime text is not a UTC instant rejects with that code
+            line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest(Exception unreadable) {");
+            line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
+            line(java, 2, "return code == null ? " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\")");
+            line(java, 3, ": " + project.basePackage() + ".RestProblems.rejection(" + project.basePackage() + ".RestProblems.status(code, 0), code);");
+            line(java, 1, "}");
+            line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest() {");
+            line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\");");
+            line(java, 1, "}");
+            return;
+        }
         line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest() {");
         line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\");");
         line(java, 1, "}");
@@ -6810,7 +6849,12 @@ final class SpringDomainEmitter {
             line(java, 3, "if (" + present + ") {");
             String decoded = value;
             String fieldType = qualifiedType(type);
-            if (body || !fieldType.equals("String")) {
+            if (fieldType.equals("java.time.Instant")) {
+                // a DateTime: the strict UTC text, whatever the source; anything else rejects with SPP_DATETIME_INVALID
+                instantHelper();
+                decoded = project.basePackage() + ".SppDateTimes.parse(" + (body ? value + ".isTextual() ? " + value
+                        + ".textValue() : " + value + ".toString()" : value) + ")";
+            } else if (body || !fieldType.equals("String")) {
                 decodesJson = true;
                 String node = body ? value : "json.getNodeFactory().textNode(" + value + ")";
                 decoded = "json.readValue(" + node + ".traverse(json), " + fieldType + ".class)";

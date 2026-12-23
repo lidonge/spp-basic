@@ -22,6 +22,16 @@ test "Moving crosses month, year and leap-day boundaries" scenario moveStamp {
     expect accepted;
     expect reply.stamp.plusH == "2026-02-28T23:00:00.000Z";
     expect reply.stamp.minusM == "2026-03-01T01:02:00.000Z";
+    request { stamp = { code = "m14"; at = "2026-03-08T02:30:00Z"; n = 1 } }
+    expect accepted;
+    expect reply.stamp.plusH == "2026-03-08T03:30:00.000Z";
+    expect Stamp "m14".at == "2026-03-08T02:30:00.000Z";
+    expect Stamp "m14".minusM == "2026-03-08T02:29:00.000Z";
+    request { stamp = { code = "m15"; at = "2026-11-01T01:30:00Z"; n = 1 } }
+    expect accepted;
+    expect reply.stamp.plusH == "2026-11-01T02:30:00.000Z";
+    expect Stamp "m15".at == "2026-11-01T01:30:00.000Z";
+    expect Stamp "m15".plusD == "2026-11-02T01:30:00.000Z";
 }
 test "The range ends are inclusive and survive storage" scenario moveStamp {
     request { stamp = { code = "m5"; at = "9999-12-31T23:59:59.999Z"; n = 0 } }
@@ -40,13 +50,13 @@ test "Leaving the range rejects instead of wrapping" scenario moveStamp {
     request { stamp = { code = "m9"; at = "2026-12-10T10:00:00Z"; n = 9223372036854775807 } }
     expect rejected SPP_DATE_RANGE;
 }
-test "A fractional or missing quantity and a missing instant reject" scenario moveStamp {
+test "A fractional quantity and a missing instant reject" scenario moveStamp {
     request { stamp = { code = "m10"; at = "2026-12-10T10:00:00Z"; n = 0.5 } }
     expect rejected SPP_DATE_AMOUNT;
-    request { stamp = { code = "m11"; at = "2026-12-10T10:00:00Z" } }
-    expect rejected SPP_DATE_NULL;
     request { stamp = { code = "m12"; n = 1 } }
     expect rejected SPP_DATE_NULL;
+    request { stamp = { code = "m13"; at = 1796292000000; n = 1 } }
+    expect rejected SPP_DATETIME_INVALID;
 }
 test "A duration divides rounding down" scenario spanStamp {
     request { stamp = { code = "s1"; at = "2026-12-10T10:00:00Z"; other = "2026-12-10T09:58:59Z"; k = 1 } }
@@ -313,12 +323,52 @@ test "A request instant refuses 2026-12-10T10:60:00Z" scenario keepStamp {
     request { stamp = { code = "k20"; at = "2026-12-10T10:60:00Z" } }
     expect rejected SPP_DATETIME_INVALID;
 }
+test "DateTime(text) refuses 2026-12-10T10:00:00.Z" scenario parseStamp {
+    request { stamp = { code = "p21"; text = "2026-12-10T10:00:00.Z" } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "A request instant refuses 2026-12-10T10:00:00.Z" scenario keepStamp {
+    request { stamp = { code = "k21"; at = "2026-12-10T10:00:00.Z" } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "DateTime(text) refuses 2026-13-01T00:00:00Z" scenario parseStamp {
+    request { stamp = { code = "p22"; text = "2026-13-01T00:00:00Z" } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "A request instant refuses 2026-13-01T00:00:00Z" scenario keepStamp {
+    request { stamp = { code = "k22"; at = "2026-13-01T00:00:00Z" } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "DateTime(text) refuses 2026-12-00T00:00:00Z" scenario parseStamp {
+    request { stamp = { code = "p23"; text = "2026-12-00T00:00:00Z" } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "A request instant refuses 2026-12-00T00:00:00Z" scenario keepStamp {
+    request { stamp = { code = "k23"; at = "2026-12-00T00:00:00Z" } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "DateTime(text) refuses ' 2026-12-10T10:00:00Z'" scenario parseStamp {
+    request { stamp = { code = "p24"; text = " 2026-12-10T10:00:00Z" } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "A request instant refuses ' 2026-12-10T10:00:00Z'" scenario keepStamp {
+    request { stamp = { code = "k24"; at = " 2026-12-10T10:00:00Z" } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "DateTime(text) refuses '2026-12-10T10:00:00Z '" scenario parseStamp {
+    request { stamp = { code = "p25"; text = "2026-12-10T10:00:00Z " } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "A request instant refuses '2026-12-10T10:00:00Z '" scenario keepStamp {
+    request { stamp = { code = "k25"; at = "2026-12-10T10:00:00Z " } }
+    expect rejected SPP_DATETIME_INVALID;
+}
 test "DateTime(text) refuses 0000-12-31T23:59:59.999Z" scenario parseStamp {
-    request { stamp = { code = "p21"; text = "0000-12-31T23:59:59.999Z" } }
+    request { stamp = { code = "p26"; text = "0000-12-31T23:59:59.999Z" } }
     expect rejected SPP_DATE_RANGE;
 }
 test "A request instant refuses 0000-12-31T23:59:59.999Z" scenario keepStamp {
-    request { stamp = { code = "k21"; at = "0000-12-31T23:59:59.999Z" } }
+    request { stamp = { code = "k26"; at = "0000-12-31T23:59:59.999Z" } }
     expect rejected SPP_DATE_RANGE;
 }
 test "DateTime(text) of a missing text rejects" scenario parseStamp {

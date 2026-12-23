@@ -48,6 +48,8 @@ public class SppService extends SppClass{
     private Map<String, SppConstant> businessConstants = Map.of();
     public void setBusinessConstants(Map<String, SppConstant> constants) { businessConstants = constants; }
     public SppConstant getBusinessConstant(String name) { return businessConstants.get(name); }
+    /** Paths such as slot.start read inside a filter [...] (recorded by the calculation validator). */
+    public final java.util.Set<String> filterPaths = new java.util.LinkedHashSet<>();
     public SppDomain declaringDomain;
     public void setDeclaringDomain(SppDomain domain) { declaringDomain = domain; }
     public SppDomain getDeclaringDomain() { return declaringDomain; }

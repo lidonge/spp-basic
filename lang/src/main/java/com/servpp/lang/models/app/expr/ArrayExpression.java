@@ -20,6 +20,8 @@ public final class ArrayExpression extends Expression {
     String textMember;
     /** A date property (year, monthEnd, ...) of a Date-valued source such as {@code (d + 1 month).year}. */
     String dateMember;
+    /** {@code (t + 1 hour).date}: the UTC day of a DateTime-valued source (set by the validator). */
+    public boolean instantDate;
 
     public ArrayExpression(IExpression source, IExpression condition, String member, String elementName) {
         this.source = source;

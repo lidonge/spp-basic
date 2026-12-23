@@ -22,7 +22,7 @@ public class FilterPathTargetsTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     static final Path FIXTURE = Path.of("src/test/resources/filter-path").toAbsolutePath();
-    static final int SUITE_TESTS = 4;
+    static final int SUITE_TESTS = 5;
 
     private Path source() throws Exception {
         Path source = temporary.newFolder().toPath();
@@ -69,7 +69,14 @@ public class FilterPathTargetsTest {
         }
         assertTrue(rules, rules.contains(".getSlot().getStart()"));
         assertFalse(rules, rules.contains("getSlot.start") || rules.contains("getSlot.room"));
-        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(out);
+        // pathOnly/loopOnly and guardedPath/guardedLoop: the filter reads the path with the loop's expression, only the
+        // element variable differs
+        String spring = rules.replaceAll("\\s+", "").replaceAll("sppFilter\\d+|localM", "E");
+        assertEquals(4, occurrences(spring, "SppMath.decimal(E.getSlot().getStart()).compareTo(newBigDecimal(\"0\"))>0"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            SpringTargetTest.verify(out);
+            assertEquals(SUITE_TESTS, DateTimeTargetsTest.springSuiteTests(out, "timetable"));
+        }
     }
 
     @Test public void typeScriptFilterPathsReadLikeTheLoop() throws Exception {
@@ -84,8 +91,17 @@ public class FilterPathTargetsTest {
             }).reduce("", String::concat);
         }
         assertFalse(ts, ts.contains(".slot.start") || ts.contains(".slot.room"));
+        String typed = ts.replaceAll("\\s+", "").replaceAll("\\$sppFilter_\\d+|\\$local_m!", "E");
+        assertEquals(4, occurrences(typed, "decimal(E.slot!.start).cmp(decimal(\"0\"))>0"));
         String database = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (database == null) return;
-        DateTimeTargetsTest.runTs(out, "suite-timetable", database, "UTC");
+        String log = DateTimeTargetsTest.runTs(out, "suite-timetable", database, "UTC");
+        assertTrue(log, log.replaceAll("\u001B\\[[0-9;]*m", "").matches("(?s).*Tests\\s+" + SUITE_TESTS + " passed.*"));
+    }
+
+    private static int occurrences(String text, String part) {
+        int count = 0;
+        for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) count++;
+        return count;
     }
 }

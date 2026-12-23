@@ -54,12 +54,44 @@ final class TsRepository {
     private boolean versioned(Table table) { return !table.hasQuantum() && !snapshotTables.contains(table.model().getName()); }
     private String revisionExpression(Table table) { return snapshotTables.contains(table.model().getName()) ? "xmin::text" : "spp_version::text"; }
 
+    /** A DateTime column: TIMESTAMP(3) WITH TIME ZONE, read as epoch milliseconds computed by PostgreSQL. */
+    static boolean instant(Column column) {
+        return column.field().getArrayDimension() == 0 && "DateTime".equals(column.field().getType().getName());
+    }
+
+    /** The row key holding the epoch milliseconds of a DateTime column (see {@link #selectInstants}). */
+    private static String instantAlias(Column column) {
+        return column.name().substring(0, column.name().length() - 1) + "$ms\"";
+    }
+
+    /**
+     * The epoch milliseconds of every DateTime column of the table, selected next to the row: the read never goes through
+     * node-pg's timestamp parsing or the process time zone.
+     */
+    static String selectInstants(Table table) {
+        var selects = new StringBuilder();
+        for (var column : table.columns())
+            if (instant(column))
+                selects.append(".select(sql<string>`(extract(epoch from ").append(column.name())
+                        .append(") * 1000)::bigint::text`.as(").append(instantAlias(column)).append("))");
+        return selects.toString();
+    }
+
+    /** The DateTime helpers of a storage, query or service file of a domain that has a DateTime. */
+    static String instantImport(SppDomain domain, String from) {
+        return domain.usesDateTime() ? "import { readInstantColumn, writeInstantColumn } from '" + from + "datetimes';\n" : "";
+    }
+
     String selectRevision(Table table) {
         return table.hasQuantum() ? "" : ".select(sql<string>`" + revisionExpression(table) + "`.as('sppRevision'))";
     }
 
     String sharedMemberRevision(Table table) {
         return table.hasQuantum() ? "" : ", m." + revisionExpression(table) + " AS \"sppRevision\"";
+    }
+
+    SppDomain domain() {
+        return domain;
     }
 
     String domainName() {
@@ -214,6 +246,7 @@ final class TsRepository {
                     import { required, storageError } from './errors';
 
                     """);
+            body.insert(0, instantImport(domain, "../"));
             emitTable(body, table);
             project.write("src/" + file + ".ts", body.toString());
             barrel.append("export * from './").append(file).append("';\n");
@@ -261,7 +294,7 @@ final class TsRepository {
         for (var key : table.keys())
             missingKeys.add("(" + keyValue(table, key, fact("value", key.property())) + ") === null");
         ts.append("  if (").append(String.join(" || ", missingKeys)).append(") return false;\n");
-        ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()\n");
+        ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()").append(selectInstants(table)).append("\n");
         if (revision) ts.append("    ").append(selectRevision(table)).append("\n");
         ts.append(where(table)).append(";\n")
                 .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n");
@@ -492,6 +525,7 @@ final class TsRepository {
 
     static String decodeColumn(Table table, Column column, String row) {
         String read = row + "[" + column.name() + "]";
+        if (instant(column)) return "readInstantColumn((" + row + " as unknown as Record<string, unknown>)[" + instantAlias(column) + "])";
         if (encodesJdbcText(table, column)) return "decodeStoredText(" + read + ")";
         if (snapshot(column)) {
             if (!(column.field().getType() instanceof SppClass participant && participant.getType() != null))
@@ -512,6 +546,7 @@ final class TsRepository {
     static String encodeValue(Table table, Column column, String value, boolean nullable) {
         if (encodesJdbcText(table, column)) return "encodeStoredText(" + value + ")";
         if (snapshot(column)) return "writeStoredJson(" + value + ")";
+        if (instant(column)) return "writeInstantColumn(" + value + ")" + (nullable ? "" : "!");
         if (column.type().equals("DATE"))
             return "writeDateColumn(" + value + ")" + (nullable ? "" : "!");
         if (!numeric(column.field())) return value;

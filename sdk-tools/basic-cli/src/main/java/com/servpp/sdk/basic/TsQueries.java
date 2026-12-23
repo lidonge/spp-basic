@@ -213,6 +213,7 @@ final class TsQueries {
                 import type { Database } from './repository';
 
                 """);
+        ts.insert(0, TsRepository.instantImport(repository.domain(), "./"));
         for (var plans : queries.values()) for (var query : plans.values()) emitQuery(ts, query);
         for (var bound : mapped.values()) for (var query : bound) ts.append(TsMappedQueries.function(query));
         if (!mapped.isEmpty()) ts.insert(0, "import { CompiledQuery } from 'kysely';\nimport { readDateColumn } from './dates';\n");
@@ -300,7 +301,8 @@ final class TsQueries {
                 + ") " + operator(tupleOp) + " (" + String.join(", ", tupleValues) + ")`)");
         table.keys().forEach(key -> order.putIfAbsent(key.name(), "asc"));
         boolean storedModel = query.result() == table.model();
-        ts.append("  const $select = $db.selectFrom(").append(table.name()).append(").selectAll()\n");
+        ts.append("  const $select = $db.selectFrom(").append(table.name()).append(").selectAll()")
+                .append(TsRepository.selectInstants(table)).append("\n");
         if (storedModel && !table.hasQuantum()) ts.append("    ").append(repository.selectRevision(table)).append("\n");
         for (var predicate : predicates) ts.append("    ").append(predicate).append("\n");
         order.forEach((column, direction) -> ts.append("    .orderBy(").append(column).append(", '").append(direction).append("')\n"));
@@ -390,7 +392,8 @@ final class TsQueries {
             predicates.add(".where((eb) => " + key + " === null ? sql<boolean>`false` : eb(" + input.column().name()
                     + ", '=', " + key + "))");
         }
-        ts.append("    const $select = $db.selectFrom(").append(table.name()).append(").selectAll()\n");
+        ts.append("    const $select = $db.selectFrom(").append(table.name()).append(").selectAll()")
+                .append(TsRepository.selectInstants(table)).append("\n");
         if (!table.hasQuantum()) ts.append("      ").append(repository.selectRevision(table)).append("\n");
         for (var predicate : predicates) ts.append("      ").append(predicate).append("\n");
         ts.append("      .limit(2);\n")

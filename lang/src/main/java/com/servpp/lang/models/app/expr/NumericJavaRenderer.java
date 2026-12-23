@@ -513,6 +513,7 @@ public final class NumericJavaRenderer {
     private String arraySelection(ArrayExpression array) {
         if (array.textMember != null) return TEXT + "." + array.textMember + "(" + expression(array.source) + ")";
         if (array.dateMember != null) return DATES + "." + array.dateMember + "(" + expression(array.source) + ")";
+        if (array.instantDate) return INSTANTS + ".date(" + expression(array.source) + ")";
         var chain = CollectionChain.of(array);
         String base = expression(chain.base);
         if (chain.base instanceof ArrayExpression selected && selected.indexedField
@@ -770,6 +771,8 @@ public final class NumericJavaRenderer {
             }
             if (operation instanceof OperationExpression comparison && comparison.ordering != null) {
                 if (comparison.ordering == OperationExpression.Ordering.TEXT) return textOrdering(left, right, operator);
+                if (comparison.ordering == OperationExpression.Ordering.INSTANT)
+                    return INSTANTS + ".compare(" + expression(left) + ", " + expression(right) + ") " + operator + " 0";
                 if (comparison.ordering == OperationExpression.Ordering.DATE)
                     return DATES + ".compare(" + expression(left) + ", " + expression(right) + ") " + operator + " 0";
                 return enumOrderOperand(left) + ".compareTo(" + enumOrderOperand(right) + ") " + operator + " 0";
@@ -864,12 +867,27 @@ public final class NumericJavaRenderer {
     private static final java.util.Set<String> DATE_VALUES = java.util.Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_DAYS,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MONTHS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_YEARS,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF,
-            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID);
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATETIME_OF,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_HOURS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MINUTES,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_SECONDS);
+    private static final String INSTANTS = "com.servpp.service.runtime.SppDateTimes";
 
     /** {@code n days}, {@code d in [a, b]}, {@code Date(...)} and {@code isDate(y, m, d)}. */
     private String dateValue(CalculationFunction function) {
         var args = function.getArguments();
         String name = function.getName();
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATETIME_OF)) {
+            if (BlankLiteral.unwrap(args.get(0)) instanceof Literal literal && literal.getValue().startsWith("\""))
+                return INSTANTS + ".ofEpochMilli(" + com.servpp.lang.general.expr.InstantText.epochMillis(
+                        literal.getValue().substring(1, literal.getValue().length() - 1)) + "L)";
+            var type = args.get(0).getReturnType();
+            return INSTANTS + (type != null && "Date".equals(type.getName()) ? ".of(" : ".parse(") + expression(args.get(0)) + ")";
+        }
+        if (function.instant && name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN))
+            return INSTANTS + ".between(" + expression(args.get(0)) + ", " + expression(args.get(1)) + ", " + expression(args.get(2)) + ")";
+        if (java.util.Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_HOURS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MINUTES,
+                com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_SECONDS).contains(name))
+            return instantQuantity(function);
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF) && args.size() == 1) {
             if (args.get(0) instanceof Literal literal) {
                 var day = java.time.LocalDate.parse(literal.getValue().substring(1, literal.getValue().length() - 1));
@@ -888,6 +906,7 @@ public final class NumericJavaRenderer {
 
     /** d + q, d - q, d - d, span / q and d == d, as chosen by the validator. */
     private String dateOperation(OperationExpression date) {
+        if (date.instant) return instantOperation(date);
         String left = expression(date.getLeft()), right = expression(date.getRight());
         return switch (date.dateOp) {
             case PLUS -> DATES + ".plus(" + left + ", " + right + ")";
@@ -896,6 +915,28 @@ public final class NumericJavaRenderer {
             case DIVIDE -> DATES + ".div(" + left + ", " + right + ")";
             case EQUALITY -> ("!=".equals(date.getOperation().getOperator()) ? "!" : "") + DATES + ".same(" + left + ", " + right + ")";
         };
+    }
+
+    /** t + q, t - q, t - t, span / q and t == t on DateTime operands. */
+    private String instantOperation(OperationExpression date) {
+        String left = expression(date.getLeft());
+        return switch (date.dateOp) {
+            case PLUS -> INSTANTS + ".plus(" + left + ", " + instantQuantity(date.getRight()) + ")";
+            case MINUS -> INSTANTS + ".minus(" + left + ", " + instantQuantity(date.getRight()) + ")";
+            case DIFFERENCE -> INSTANTS + ".difference(" + left + ", " + expression(date.getRight()) + ")";
+            case DIVIDE -> INSTANTS + ".div(" + left + ", " + instantQuantity(date.getRight()) + ")";
+            case EQUALITY -> ("!=".equals(date.getOperation().getOperator()) ? "!" : "") + INSTANTS + ".same(" + left + ", " + expression(date.getRight()) + ")";
+        };
+    }
+
+    /** n days|hours|minutes|seconds as a DateTime quantity. */
+    private String instantQuantity(IExpression quantity) {
+        IExpression value = quantity;
+        while (value instanceof IOperationExpression paren && "(".equals(paren.getOperation().getOperator())) value = paren.getRight();
+        if (!(value instanceof CalculationFunction unit) || unit.getArguments().size() != 1)
+            throw new IllegalArgumentException("A DateTime operator takes n days, hours, minutes or seconds.");
+        return INSTANTS + ".quantity(" + decimal(unit.getArguments().get(0)) + ", " + INSTANTS + ".Unit."
+                + unit.getName().substring(1).toUpperCase(java.util.Locale.ROOT) + ")";
     }
 
     private static final String TEXT = "com.servpp.service.runtime.SppText";

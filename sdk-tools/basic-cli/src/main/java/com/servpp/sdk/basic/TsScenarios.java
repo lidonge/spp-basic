@@ -23,6 +23,15 @@ final class TsScenarios {
             import { collect } from './collections';
             import { appendFact, hydrateFacts, compareText, concat, matchesBlank, sameScalar, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';
             """;
+    private static final String INSTANT_IMPORTS = """
+            import { compareInstants, divideInstants, instantBetween, instantDate, instantDifference, instantOf, instantQuantity, parseInstant, readInstantColumn, shiftInstant, writeInstantColumn } from './datetimes';
+            """;
+
+    /** The runtime helpers of rules and services; the DateTime ones only in a domain that has a DateTime. */
+    private String expressionImports() {
+        return domain.usesDateTime() ? EXPRESSION_IMPORTS + INSTANT_IMPORTS : EXPRESSION_IMPORTS;
+    }
+
     private final SppDomain domain;
     private final TsRepository repository;
     private final TsQueries queries;
@@ -61,7 +70,7 @@ final class TsScenarios {
     }
 
     String emit() throws CompilationException {
-        var ts = new StringBuilder(EXPRESSION_IMPORTS).append("""
+        var ts = new StringBuilder(expressionImports()).append("""
                 import { Injectable } from '@nestjs/common';
                 import { sql, type Kysely } from 'kysely';
                 import * as model from './model';
@@ -1051,7 +1060,7 @@ final class TsScenarios {
         String target = args.getFirst().getName();
         String participant = readPath(target) + (target.contains(".") ? "!" : "");
         ts.append(indent).append("let $unique = ").append(transactional ? "trx" : db)
-                .append(".selectFrom(").append(table.name()).append(").selectAll()")
+                .append(".selectFrom(").append(table.name()).append(").selectAll()").append(TsRepository.selectInstants(table))
                 .append(repository.selectRevision(table)).append(".limit(2);\n");
         var missing = new ArrayList<String>();
         for (var key : call.getBoundReadKeys()) {
@@ -1444,7 +1453,7 @@ final class TsScenarios {
         String body = String.join("", rules.values());
         if (body.contains("new CheckRejection(")) fakes += "import { CheckRejection } from './problem';\n";
         if (body.contains("compositeKey(")) fakes += "import { compositeKey } from './settlement';\n";
-        return fakes + providerImports(ruleProviderImports) + EXPRESSION_IMPORTS + """
+        return fakes + providerImports(ruleProviderImports) + expressionImports() + """
                 import * as model from './model';
                 import { Rejection } from './problem';
 

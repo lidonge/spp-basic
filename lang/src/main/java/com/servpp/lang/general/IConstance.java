@@ -22,7 +22,7 @@ public interface IConstance {
     static final JDBCType[] jdbcTypes = new JDBCType[]{
             JDBCType.BOOLEAN, JDBCType.CHAR, JDBCType.VARCHAR
             , JDBCType.SMALLINT, JDBCType.INTEGER, JDBCType.BIGINT
-            , JDBCType.FLOAT, JDBCType.DOUBLE,JDBCType.DECIMAL,JDBCType.DECIMAL,JDBCType.NUMERIC,JDBCType.TIMESTAMP,JDBCType.DATE};
+            , JDBCType.FLOAT, JDBCType.DOUBLE,JDBCType.DECIMAL,JDBCType.DECIMAL,JDBCType.NUMERIC,JDBCType.TIMESTAMP_WITH_TIMEZONE,JDBCType.DATE};
 
     public static enum ServiceType {
         query, check, calculate, update, unknown

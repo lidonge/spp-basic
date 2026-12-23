@@ -128,7 +128,8 @@ public final class RepositoryDdl {
             case "SMALLINT" -> "smallint";
             case "BOOLEAN", "BIT" -> "boolean";
             case "DATE" -> "date";
-            case "TIMESTAMP", "TIMESTAMP_WITH_TIMEZONE" -> "timestamp";
+            case "TIMESTAMP" -> "timestamp";
+            case "TIMESTAMP_WITH_TIMEZONE" -> "timestamp(3) with time zone";
             default -> type.isBlank() ? "varchar(255)" : type.toLowerCase(Locale.ROOT);
         };
     }

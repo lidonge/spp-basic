@@ -54,7 +54,23 @@ public abstract class BaseHandler implements
     @Override public void enterConstantDate(SppParser.ConstantDateContext ctx) {
         String name = ctx.name.getText();
         String day = ctx.StringLiteral().getText();
+        if (ctx.typeWord.getText().equals("DateTime") && ctx.callWord.getText().equals("DateTime")) {
+            String problem = com.servpp.lang.general.expr.InstantText.problem(day.substring(1, day.length() - 1));
+            if (problem != null) {
+                logSppError(ctx, "SPP_DATETIME_INVALID: const DateTime " + name + " needs a UTC instant, DateTime(\"2026-12-10T10:00:00Z\"): " + problem);
+                return;
+            }
+            var constant = new com.servpp.lang.models.SppConstant(getSppDomain().getSppClass(null, "DateTime"), name, getSppDomain().getName(), day);
+            if (getSppDomain().getConstants().putIfAbsent(name, constant) != null)
+                logSppError(ctx, "Duplicate business constant " + name);
+            return;
+        }
         if (!ctx.typeWord.getText().equals("Date") || !ctx.callWord.getText().equals("Date")) {
+            if (ctx.typeWord.getText().startsWith("Date") && ctx.callWord.getText().startsWith("Date")) {
+                logSppError(ctx, "const " + ctx.typeWord.getText() + " " + name + " cannot be built with " + ctx.callWord.getText()
+                        + "(...): Date and DateTime do not mix. Write const Date X = Date(\"2026-12-31\"); or const DateTime X = DateTime(\"2026-12-10T10:00:00Z\");");
+                return;
+            }
             logSppError(ctx, "A constant of this type is not supported: write const Date " + name + " = Date(\"2026-12-31\");, or a number, String or boolean literal.");
             return;
         }

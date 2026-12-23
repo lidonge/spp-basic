@@ -405,7 +405,9 @@ public abstract class TableOps {
         for (String key : keys()) identity.add(rows.getObject(index(key) + 1));
         var columnValues = new LinkedHashMap<String, Object>();
         for (int i = 0; i < columnCount; i++)
-            columnValues.put(columns()[i], "CLOB".equalsIgnoreCase(types()[i]) ? rows.getString(i + 1) : rows.getObject(i + 1));
+            columnValues.put(columns()[i], "CLOB".equalsIgnoreCase(types()[i]) ? rows.getString(i + 1)
+                    // an instant is read at its offset, never through java.sql.Timestamp and the JVM calendar
+                    : instantColumn(i) ? rows.getObject(i + 1, java.time.OffsetDateTime.class) : rows.getObject(i + 1));
         for (int i = 0; i < performers; i++)
             columnValues.put(JdbcRoleRelationshipStore.column(role().slots().get(i)), rows.getString(columnCount + 1 + i));
         String revision = rows.getString(columnCount + performers + 1);
@@ -455,9 +457,16 @@ public abstract class TableOps {
                 try { value = ParticipantStoredIdentities.encoded(mapper, (String) value); }
                 catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_FACTS_INVALID", failure); }
             }
+            if (value instanceof java.time.OffsetDateTime || value instanceof java.sql.Timestamp && instantColumn(i))
+                value = com.servpp.service.runtime.SppDateTimes.text(RowValues.storedInstant(value));
             facts.put(columns()[i], value);
         }
         return facts;
+    }
+
+    private boolean instantColumn(int i) {
+        String type = types()[i] == null ? "" : types()[i].toUpperCase(java.util.Locale.ROOT);
+        return type.contains("TIMEZONE") || type.contains("TIME ZONE");
     }
 
     /** The platform (not object-backed, not performer link) columns of a row. */
@@ -618,6 +627,8 @@ public abstract class TableOps {
             boolean same;
             if (json()[i]) {
                 same = ParticipantSnapshotJson.matches(previous, (String) actual);
+            } else if (actual instanceof java.time.OffsetDateTime || actual instanceof java.sql.Timestamp && previous instanceof java.time.Instant) {
+                same = java.util.Objects.equals(RowValues.storedInstant(previous), RowValues.storedInstant(actual));
             } else if (actual instanceof java.sql.Date || actual instanceof LocalDate) {
                 same = java.util.Objects.equals(RowValues.storedDate(previous), RowValues.storedDate(actual));
             } else {
@@ -881,7 +892,8 @@ public abstract class TableOps {
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) return defaults;
                 List<Object> values = new ArrayList<>();
-                for (int i = 0; i < columns().length; i++) values.add(resultSet.getObject(i + 1));
+                for (int i = 0; i < columns().length; i++)
+                    values.add(instantColumn(i) ? resultSet.getObject(i + 1, java.time.OffsetDateTime.class) : resultSet.getObject(i + 1));
                 return values;
             }
         }

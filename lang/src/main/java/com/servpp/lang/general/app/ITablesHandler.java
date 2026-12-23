@@ -215,6 +215,10 @@ public interface ITablesHandler extends IApplicationHandler {
         String expected = type == null ? "" : type.getName() + ".";
         String property = path.startsWith(expected) ? path.substring(expected.length()) : "";
         SppField field = type == null ? null : type.getField(property);
+        if (field != null && "DateTime".equals(field.getType().getName())) {
+            logSppError(ctx, "APP table auto numbering of " + path + " is refused: a DateTime is not a business number; number a declared business String.");
+            return;
+        }
         if (field == null || property.contains(".") || field.getArrayDimension() != 0
                 || !"String".equals(field.getType().getName()) || field.getBusinessMeaning() == null
                 || !prefix.matches("[A-Za-z0-9_-]+")) {

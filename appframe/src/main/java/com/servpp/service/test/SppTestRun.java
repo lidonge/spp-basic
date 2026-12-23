@@ -406,7 +406,10 @@ public final class SppTestRun implements AutoCloseable {
             }
         }
         try { return app.mapper.convertValue(arguments, type); }
-        catch (IllegalArgumentException bad) { throw fail("bad request for " + qualified, "values matching the participant fields", rootMessage(bad)); }
+        catch (IllegalArgumentException bad) {
+            var invalid = com.servpp.service.runtime.SppDateTimeJson.rejection(bad);
+            if (invalid != null) throw invalid;
+            throw fail("bad request for " + qualified, "values matching the participant fields", rootMessage(bad)); }
     }
 
     /**
@@ -456,7 +459,15 @@ public final class SppTestRun implements AutoCloseable {
         if (unit) throw fail("request is for functional tests; a unit test runs its atomic service directly", null, null);
         scenario(scenario);
         String qualified = resolveService(scenario);
-        Object request = buildRequest(qualified, participants);
+        Object request;
+        try { request = buildRequest(qualified, participants); }
+        catch (com.servpp.service.runtime.DateRejection undecodable) {
+            // the request text itself is not a DateTime: rejected before the scenario runs, as on the HTTP entry
+            lastRequestLine = line;
+            requested = true;
+            lastAccepted = false; lastCode = undecodable.code(); lastFailure = undecodable; reply = null;
+            return;
+        }
         lastRequestLine = line;
         var before = quantumValues();
         markJournalSeen();

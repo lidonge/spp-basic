@@ -647,7 +647,8 @@ public class GeneratorUtil {
         var http = yamlOutPath.toPath().resolve("http");
         java.nio.file.Files.createDirectories(http);
         java.nio.file.Files.writeString(http.resolve(outFile.getName()), Yaml.pretty().writeValueAsString(openAPI));
-        openApiGenerator.createJavaSpringMustache(yamlOutPath);
+        openApiGenerator.createJavaSpringMustache(yamlOutPath, sppDomain.getProject() == null ? sppDomain.usesDateTime()
+                : sppDomain.getProject().getSppDomainMap().values().stream().anyMatch(SppDomain::usesDateTime));
         openApiGenerator.createServicesProperties(javaGenRoot);
         openApiGenerator.createCatalogClasses(sppDomain, javaGenRoot, basePackage);
         openApiGenerator.createPrefabArtifacts(sppDomain, javaGenRoot, basePackage);

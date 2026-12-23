@@ -48,6 +48,15 @@ atomic calculate loopOnly(Plan) {
     for (Lesson m : plan.lessons) { if (m.slot.start > 0) { n += 1; } }
     plan.viaLoop = n;
 }
+atomic calculate guardedPath(Plan) {
+    plan.viaPath = plan.lessons[slot != null && slot.start > 0].length;
+}
+atomic calculate guardedLoop(Plan) {
+    int n = 0;
+    for (Lesson m : plan.lessons) { if (m.slot != null && m.slot.start > 0) { n += 1; } }
+    plan.viaLoop = n;
+}
 Scenario countPlan(Plan) { countPath; countLoop; countFlat; countNested; }
 Scenario filterMissing(Plan) { pathOnly; }
 Scenario loopMissing(Plan) { loopOnly; }
+Scenario guardedCount(Plan) { guardedPath; guardedLoop; }

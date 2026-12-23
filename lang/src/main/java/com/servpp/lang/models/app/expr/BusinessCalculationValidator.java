@@ -23,7 +23,7 @@ public final class BusinessCalculationValidator {
     private final Set<String> pickLocals = new HashSet<>();
     private final Set<SppLocalVar> graphLocals = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean reportOrderingInfo = true;
-    private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, DATE, QUANTITY, SPAN, UNKNOWN }
+    private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, DATE, QUANTITY, SPAN, INSTANT, INSTANT_SPAN, UNKNOWN }
     public BusinessCalculationValidator(SppService service) { this.service = service; }
     public List<String> validateTakeValue(SppField target, IExpression value) {
         scopes.push(new HashMap<>());
@@ -196,6 +196,10 @@ public final class BusinessCalculationValidator {
                 Kind left = type(assignment.getLeft());
                 if (assignment.getLeft() instanceof CalculationReference property && property.dateMember != null)
                     error("Date property ." + property.dateMember + " is read-only.");
+                if (assignment.getLeft() instanceof CalculationReference property && property.instantPath != null && property.dateMember == null)
+                    error("DateTime property .date is read-only.");
+                if (assignment.getLeft() instanceof CalculationReference element && element.filterReceiver != null)
+                    error("A filter [...] reads the element; it cannot assign " + element.getValue() + ".");
                 Kind right = assignmentType(assignment.getRight(), assignment.getLeft() instanceof CalculationReference ref ? ref.field : null);
                 if (migrationWarnings != null && assignment.getLeft() instanceof CalculationReference ref
                         && ref.root != null && operator.getAssocOperation() == null) {
@@ -242,7 +246,9 @@ public final class BusinessCalculationValidator {
                         && dimensions(assignment.getLeft()) != dimensions(assignment.getRight())) {
                     error("Participant assignment requires the same collection dimension.");
                 }
-                if (compound != null && left != Kind.NUMBER) { error("Compound assignment requires numeric operands."); }
+                if (compound != null && left == Kind.INSTANT) {
+                    error("Compound assignment does not take a DateTime: write t = t + 1 hour.");
+                } else if (compound != null && left != Kind.NUMBER) { error("Compound assignment requires numeric operands."); }
                 if (roundingWarnings != null && left == Kind.NUMBER && right == Kind.NUMBER
                         && assignment.getLeft() instanceof Reference ref) {
                     checkRounding(resolve(ref.getValue()), ref.getValue(), assignment.getRight(), compound,
@@ -545,6 +551,7 @@ public final class BusinessCalculationValidator {
                     Kind expected = control.local.getArrayDimension() > 0 ? Kind.OBJECT : NumericBinding.isNumeric(name) ? Kind.NUMBER : switch (name) {
                         case "boolean" -> Kind.BOOLEAN; case "String" -> Kind.STRING; case "char" -> Kind.CHAR;
                         case "Date" -> control.local.getType().getType() == null ? Kind.DATE : Kind.OBJECT;
+                        case "DateTime" -> Kind.INSTANT;
                         default -> control.local.getType() instanceof SppEnum ? Kind.ENUM : Kind.OBJECT;
                     };
                     if (!compatible(expected, actual)) { error("Local initializer type mismatch for " + control.local.getName()); }
@@ -678,7 +685,7 @@ public final class BusinessCalculationValidator {
     }
     private boolean compatible(Kind a, Kind b) {
         return a == b || a == Kind.UNKNOWN || b == Kind.UNKNOWN || a == Kind.ENUM && b == Kind.STRING
-                || b == Kind.NULL && (a == Kind.OBJECT || a == Kind.STRING || a == Kind.ENUM || a == Kind.DATE);
+                || b == Kind.NULL && (a == Kind.OBJECT || a == Kind.STRING || a == Kind.ENUM || a == Kind.DATE || a == Kind.INSTANT);
     }
     private Kind assignmentType(IExpression value, SppLocalVar target) {
         if (BlankLiteral.unwrap(value) instanceof BlankLiteral blank) {
@@ -734,13 +741,19 @@ public final class BusinessCalculationValidator {
             SppLocalVar field = resolve(reference.getValue());
             if (reference instanceof CalculationReference ref) {
                 ref.filterReceiver = null;
+                ref.instantPath = null;
+                String head = reference.getValue().split("\\.")[0];
                 for (var filter : filters) {
-                    if (!reference.getValue().contains(".") && filter.source.getReturnType() instanceof SppClass element
-                            && element.getField(reference.getValue()) != null) {
-                        if (lookupLocal(reference.getValue()) != null)
-                            error("The name " + reference.getValue() + " in a filter [...] is both a field of the element and a local variable. "
+                    if (filter.source.getReturnType() instanceof SppClass element && element.getField(head) != null) {
+                        if (lookupLocal(head) != null)
+                            error("The name " + head + " in a filter [...] is both a field of the element and a local variable. "
                                     + "Rename the local variable; inside the brackets a bare name always means the element field.");
-                        field = element.getField(reference.getValue());
+                        else if (reference.getValue().contains(".") && service.getLocalVar(head) != null)
+                            error("The name " + head + " in a filter [...] is both a field of the element and a participant of "
+                                    + service.getName() + ". Inside the brackets a bare name always means the element field: rename "
+                                    + "the participant (short name) or read the element field by another path.");
+                        field = reference.getValue().contains(".") ? elementPath(element, reference.getValue()) : element.getField(head);
+                        if (reference.getValue().contains(".")) service.filterPaths.add(reference.getValue());
                         ref.filterReceiver = filter.elementName;
                         break;
                     }
@@ -763,9 +776,14 @@ public final class BusinessCalculationValidator {
                 ref.dateMember = field != null && field.getName().startsWith("$date.")
                         ? field.getName().substring("$date.".length()) : null;
                 if (ref.dateMember != null) dateOnly("." + ref.dateMember);
+                if (ref.filterReceiver == null) ref.instantPath = instantPath(reference.getValue());
+                if (ref.instantPath != null) dateOnly(".date");
                 if (ref.root == null) { ref.root = service.getLocalVar(reference.getValue().split("\\.")[0]); }
             }
             if (field == null || field.getType() == null) {
+                if (reference instanceof CalculationReference ref && ref.filterReceiver != null) return Kind.UNKNOWN;
+                String instant = instantPropertyHint(reference.getValue());
+                if (instant != null) { error(instant); return Kind.UNKNOWN; }
                 error("Undefined participant attribute " + reference.getValue() + ownerCollectionHint(reference.getValue()));
                 return Kind.UNKNOWN;
             }
@@ -915,7 +933,8 @@ public final class BusinessCalculationValidator {
         Kind right = type(operation.getRight());
         Kind left = operation.getLeft() == null ? right : type(operation.getLeft());
         if (Set.of("==", "!=").contains(operator)) {
-            if (left == Kind.DATE || right == Kind.DATE) return dateOperation((OperationExpression) operation, operator, left, right);
+            if (left == Kind.DATE || right == Kind.DATE || left == Kind.INSTANT || right == Kind.INSTANT)
+                return dateOperation((OperationExpression) operation, operator, left, right);
             validateEnumLiteral(operation.getLeft(), operation.getRight());
             validateEnumLiteral(operation.getRight(), operation.getLeft());
             boolean boxedNullComparison = left == Kind.NULL && nullableReference(operation.getRight())
@@ -930,7 +949,8 @@ public final class BusinessCalculationValidator {
             ((Expression)value).setReturnType(new SppCompilationUnit("decimal"));
             return Kind.NUMBER;
         }
-        if (Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN).contains(left) || Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN).contains(right)) {
+        var calendar = Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN, Kind.INSTANT, Kind.INSTANT_SPAN);
+        if (calendar.contains(left) || calendar.contains(right)) {
             if (!(operator.equals("+") && (left == Kind.STRING || right == Kind.STRING)))
                 return dateOperation((OperationExpression) operation, operator, left, right);
         }
@@ -951,7 +971,10 @@ public final class BusinessCalculationValidator {
         }
         if (operator.equals("+") && operation.getLeft() != null && (left == Kind.STRING || right == Kind.STRING)) {
             for (var side : List.of(Map.entry(left, operation.getLeft()), Map.entry(right, operation.getRight()))) {
-                if (!Set.of(Kind.STRING, Kind.NUMBER, Kind.NULL, Kind.CHAR, Kind.DATE).contains(side.getKey()) || dimensions(side.getValue()) != 0)
+                if (side.getKey() == Kind.INSTANT)
+                    error("String + does not take a DateTime: an instant has no display text in S++; "
+                            + "return the DateTime itself (replies carry it as text) or write t.date.");
+                else if (!Set.of(Kind.STRING, Kind.NUMBER, Kind.NULL, Kind.CHAR, Kind.DATE).contains(side.getKey()) || dimensions(side.getValue()) != 0)
                     error("String + requires scalar String, number, char or date operands.");
             }
             ((Expression)value).setReturnType(new SppCompilationUnit("String"));
@@ -971,6 +994,15 @@ public final class BusinessCalculationValidator {
         if (left == Kind.DATE && right == Kind.DATE) {
             dateOnly(operator);
             operation.ordering = OperationExpression.Ordering.DATE;
+            return;
+        }
+        if (left == Kind.INSTANT && right == Kind.INSTANT) {
+            dateOnly(operator);
+            operation.ordering = OperationExpression.Ordering.INSTANT;
+            return;
+        }
+        if (left == Kind.INSTANT && right == Kind.DATE || left == Kind.DATE && right == Kind.INSTANT) {
+            error("Operator " + operator + " cannot order a Date and a DateTime. " + MIXED);
             return;
         }
         if (left == Kind.STRING && right == Kind.STRING) {
@@ -1028,6 +1060,7 @@ public final class BusinessCalculationValidator {
         if (name.equals("String")) return Kind.STRING;
         if (name.equals("char")) return Kind.CHAR;
         if (name.equals("Date") && field.getType().getType() == null) return Kind.DATE;
+        if (name.equals("DateTime")) return Kind.INSTANT;
         if (field.getType() instanceof SppEnum) return Kind.ENUM;
         return Kind.OBJECT;
     }
@@ -1055,6 +1088,25 @@ public final class BusinessCalculationValidator {
     }
 
     private Kind arrayType(ArrayExpression array) {
+        if (array.member != null && !(array.source instanceof Reference)
+                && (array.member.equals("date") || DATE_PROPERTIES.contains(array.member) || INSTANT_REFUSED.contains(array.member))) {
+            Kind source = type(array.source);
+            if (source == Kind.INSTANT && dimensions(array.source) == 0) {
+                if (!array.member.equals("date")) {
+                    error(Set.of("hour", "minute", "second", "millisecond").contains(array.member)
+                            ? "DateTime has no property ." + array.member + ": an instant has no clock fields in S++; the time since "
+                            + "midnight UTC is (t - DateTime(t.date)) / 1 " + (array.member.equals("millisecond") ? "second" : array.member) + "."
+                            : "DateTime has no property ." + array.member + ": an instant has no calendar fields in S++; write "
+                            + "(...).date." + array.member + " for the UTC day.");
+                    return Kind.UNKNOWN;
+                }
+                dateOnly(".date");
+                array.instantDate = true;
+                array.setReturnType(new SppCompilationUnit("Date"));
+                array.field = new SppLocalVar(array.getReturnType(), "date");
+                return Kind.DATE;
+            }
+        }
         if (array.member != null && DATE_PROPERTIES.contains(array.member) && !(array.source instanceof Reference)) {
             Kind source = type(array.source);
             if (source == Kind.DATE && dimensions(array.source) == 0) {
@@ -1234,6 +1286,11 @@ public final class BusinessCalculationValidator {
                     && "Date".equals(current.getType().getName()) && current.getType().getType() == null
                     && DATE_PROPERTIES.contains(parts[i]))
                 return new SppLocalVar(new SppCompilationUnit(dateProperty(parts[i])), "$date." + parts[i]);
+            if (current.getArrayDimension() == 0 && current.getType() != null && "DateTime".equals(current.getType().getName())) {
+                if (!parts[i].equals("date")) return null;
+                current = new SppLocalVar(domainDate(), "$instant.date");
+                continue;
+            }
             if (current.getArrayDimension() == 1 && i == parts.length - 1 && COLLECTION_MEMBERS.contains(parts[i])) {
                 if (AGGREGATES.contains(parts[i]) && !NumericBinding.isNumeric(current.getType().getName())) return null;
                 return new SppLocalVar(switch (parts[i]) {
@@ -1720,6 +1777,8 @@ public final class BusinessCalculationValidator {
     static final Set<String> DATE_PROPERTIES = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear", "isLeapYear",
             "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
     private static final Set<String> DATE_FUNCTIONS = Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_DAYS,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_HOURS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MINUTES,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_SECONDS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATETIME_OF,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MONTHS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_YEARS,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID);
@@ -1732,17 +1791,111 @@ public final class BusinessCalculationValidator {
         };
     }
 
+    static final String MIXED = "Date and DateTime do not mix: write t.date to work with the UTC day of an instant, "
+            + "or DateTime(d) for midnight UTC of a Date.";
+    /** Calendar fields that an instant does not have: t.date.year is the spelling. */
+    static final Set<String> INSTANT_REFUSED = Set.of("year", "month", "day", "hour", "minute", "second", "millisecond",
+            "dayOfWeek", "dayOfYear", "isLeapYear", "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
+
+    private SppCompilationUnit domainDate() {
+        var date = service.getDeclaringDomain() == null ? null : service.getDeclaringDomain().getSppClass(null, "Date");
+        return date != null ? date : new SppCompilationUnit("Date");
+    }
+
+    /** The path of the DateTime whose UTC day the reference reads (t.at for t.at.date or t.at.date.year), or null. */
+    private String instantPath(String path) {
+        String[] parts = path.split("\\.");
+        for (int i = parts.length - 1; i >= 1; i--) {
+            if (!parts[i].equals("date")) continue;
+            String receiver = String.join(".", java.util.Arrays.copyOf(parts, i));
+            var resolved = resolve(receiver);
+            if (resolved != null && resolved.getArrayDimension() == 0 && resolved.getType() != null
+                    && "DateTime".equals(resolved.getType().getName()))
+                return receiver;
+        }
+        return null;
+    }
+
+    /** t.at.year and the like: a calendar field asked of an instant. */
+    private String instantPropertyHint(String path) {
+        int dot = path.lastIndexOf('.');
+        if (dot < 0) return null;
+        var receiver = resolve(path.substring(0, dot));
+        String name = path.substring(dot + 1);
+        if (receiver == null || receiver.getArrayDimension() != 0 || receiver.getType() == null
+                || !"DateTime".equals(receiver.getType().getName())) return null;
+        String shown = Character.toLowerCase(path.charAt(0)) + path.substring(1, dot);
+        if (Set.of("hour", "minute", "second", "millisecond").contains(name))
+            return "DateTime has no property ." + name + ": an instant has no clock fields in S++; the time since midnight UTC is "
+                    + "(" + shown + " - DateTime(" + shown + ".date)) / 1 " + (name.equals("millisecond") ? "second" : name) + ".";
+        return "DateTime has no property ." + name + ": an instant has no calendar fields in S++; write "
+                + shown + ".date" + (name.equals("date") ? "" : "." + name) + " for the UTC day.";
+    }
+
+    /**
+     * A path inside a filter, slot.room.code: every segment is a single-valued participant field of the element, read like
+     * the same path in a loop. A segment that is an array, or a property at the end (slot.on.year), is refused.
+     */
+    private SppLocalVar elementPath(SppClass element, String path) {
+        String[] parts = path.split("\\.");
+        SppLocalVar current = element.getField(parts[0]);
+        for (int i = 1; i < parts.length; i++) {
+            String walked = String.join(".", java.util.Arrays.copyOf(parts, i));
+            if (current.getArrayDimension() != 0) {
+                error("The path " + path + " in a filter [...] goes through " + walked + ", an array: a filter reads single-valued "
+                        + "participant fields only. Loop over " + walked + " with for, or filter " + walked + " itself.");
+                return null;
+            }
+            if (!(current.getType() instanceof SppClass type) || current.getType() instanceof SppEnum) {
+                error("The path " + path + " in a filter [...] reads ." + parts[i] + " of " + walked + ", which is not a participant: "
+                        + "a filter path ends at a field; properties such as .year, .length or .lower of a path are not supported in a filter.");
+                return null;
+            }
+            current = type.getField(parts[i]);
+            if (current == null) {
+                error("Undefined participant attribute " + path + " (in a filter [...], " + parts[i] + " is not a field of "
+                        + type.getName() + ").");
+                return null;
+            }
+        }
+        if (current.getArrayDimension() != 0 && parts.length > 1) {
+            error("The path " + path + " in a filter [...] ends at " + path + ", an array: a filter reads single-valued participant "
+                    + "fields only; array members and filters of a path are not supported in a filter.");
+            return null;
+        }
+        return current;
+    }
+
     /** Date operators compute in ordinary calculations; quantum transfers and quantum services move amounts only. */
     private void dateOnly(String spelling) {
         if (inTransferAmount) error("Date operator " + spelling + " is not allowed in a quantum transfer amount. Compute the amount in a calculate.");
         else if (service.isDeclaredQuantumService()) error("Date operator " + spelling + " is not allowed in a quantum service. Compute it in a calculate.");
     }
 
-    /** {@code n days} (also months, years) and {@code d in [a, b]}. */
+    /** {@code n days} (also months, years, hours, minutes, seconds), {@code d in [a, b]}, Date(...), DateTime(...). */
     private Kind dateFunction(CalculationFunction function) {
         String name = function.getName();
         String where = function.sourceLocation == null ? "" : function.sourceLocation + " ";
         var args = function.getArguments();
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATETIME_OF)) {
+            dateOnly("DateTime(...)");
+            function.setReturnType(new SppCompilationUnit("DateTime"));
+            if (args.size() != 1) {
+                error(where + "DateTime takes one argument: DateTime(\"2026-12-10T10:00:00Z\") or DateTime(d) of a Date d; "
+                        + "an instant is not built from parts.");
+                return Kind.INSTANT;
+            }
+            Kind kind = type(args.get(0));
+            if (dimensions(args.get(0)) != 0 || kind != Kind.STRING && kind != Kind.DATE) {
+                error(where + "DateTime(x) needs an ISO UTC text, DateTime(\"2026-12-10T10:00:00Z\"), or a Date d (midnight UTC of d).");
+                return Kind.INSTANT;
+            }
+            if (args.get(0) instanceof Literal literal && literal.getValue().startsWith("\"")) {
+                String problem = com.servpp.lang.general.expr.InstantText.problem(literal.getValue().substring(1, literal.getValue().length() - 1));
+                if (problem != null) error(where + "SPP_DATETIME_INVALID: " + problem);
+            }
+            return Kind.INSTANT;
+        }
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF)
                 || name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID)) {
             boolean valid = name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID);
@@ -1758,9 +1911,14 @@ public final class BusinessCalculationValidator {
         }
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN)) {
             dateOnly("in [a, b]");
-            boolean dates = true;
-            for (IExpression argument : args) dates &= type(argument) == Kind.DATE && dimensions(argument) == 0;
-            if (!dates) error(where + "d in [a, b] requires three scalar Date values.");
+            var kinds = new java.util.ArrayList<Kind>();
+            boolean scalars = true;
+            for (IExpression argument : args) { kinds.add(type(argument)); scalars &= dimensions(argument) == 0; }
+            if (scalars && kinds.stream().allMatch(k -> k == Kind.INSTANT)) { function.instant = true; return Kind.BOOLEAN; }
+            if (scalars && kinds.stream().allMatch(k -> k == Kind.DATE)) return Kind.BOOLEAN;
+            if (scalars && kinds.stream().allMatch(k -> k == Kind.DATE || k == Kind.INSTANT))
+                error(where + "x in [a, b] cannot mix Date and DateTime. " + MIXED);
+            else error(where + "d in [a, b] requires three scalar Date values, or three scalar DateTime values.");
             return Kind.BOOLEAN;
         }
         String unit = name.substring(1, name.length() - 1);
@@ -1772,10 +1930,40 @@ public final class BusinessCalculationValidator {
         return Kind.QUANTITY;
     }
 
+    /** The unit of a quantity operand (days, months, years, hours, minutes, seconds), or null. */
+    private static String quantityUnit(IExpression value) {
+        if (value instanceof OperationExpression operation && "(".equals(operation.getOperation().getOperator()))
+            return quantityUnit(operation.getRight());
+        if (value instanceof CalculationFunction function && function.getName().startsWith("@")
+                && QUANTITY_UNITS.contains(function.getName().substring(1))) return function.getName().substring(1);
+        return null;
+    }
+
+    static final Set<String> QUANTITY_UNITS = Set.of("days", "months", "years", "hours", "minutes", "seconds");
+    private static final Set<String> CLOCK_UNITS = Set.of("hours", "minutes", "seconds");
+
     private Kind dateOperation(OperationExpression operation, String operator, Kind left, Kind right) {
         dateOnly(operator);
         operation.dateOp = null;
+        operation.instant = false;
+        String unit = quantityUnit(operation.getRight());
+        boolean instants = left == Kind.INSTANT || right == Kind.INSTANT || left == Kind.INSTANT_SPAN;
         if (operation.getLeft() != null) {
+            if ((left == Kind.INSTANT || left == Kind.INSTANT_SPAN) && right == Kind.QUANTITY && unit != null
+                    && Set.of("months", "years").contains(unit) && Set.of("+", "-", "/").contains(operator)) {
+                error("A DateTime moves by fixed units only (days, hours, minutes, seconds): the length of a month or a year "
+                        + "varies. Write t.date + n " + unit + " for calendar arithmetic on the UTC day.");
+                return Kind.UNKNOWN;
+            }
+            if ((left == Kind.DATE || left == Kind.SPAN) && right == Kind.QUANTITY && unit != null && CLOCK_UNITS.contains(unit)) {
+                error("A Date moves by days, months and years: " + unit + " belong to a DateTime. Write DateTime(d) + n " + unit + ".");
+                return Kind.UNKNOWN;
+            }
+            if ((left == Kind.DATE && right == Kind.INSTANT || left == Kind.INSTANT && right == Kind.DATE)
+                    && Set.of("-", "==", "!=").contains(operator)) {
+                error("Operator " + operator + " cannot combine a Date and a DateTime. " + MIXED);
+                return Kind.UNKNOWN;
+            }
             switch (operator) {
                 case "+", "-" -> {
                     if (left == Kind.DATE && right == Kind.QUANTITY) {
@@ -1783,14 +1971,31 @@ public final class BusinessCalculationValidator {
                         operation.setReturnType(new SppCompilationUnit("Date"));
                         return Kind.DATE;
                     }
+                    if (left == Kind.INSTANT && right == Kind.QUANTITY) {
+                        operation.dateOp = operator.equals("+") ? OperationExpression.DateOp.PLUS : OperationExpression.DateOp.MINUS;
+                        operation.instant = true;
+                        operation.setReturnType(new SppCompilationUnit("DateTime"));
+                        return Kind.INSTANT;
+                    }
                     if (operator.equals("-") && left == Kind.DATE && right == Kind.DATE) {
                         operation.dateOp = OperationExpression.DateOp.DIFFERENCE;
                         return Kind.SPAN;
+                    }
+                    if (operator.equals("-") && left == Kind.INSTANT && right == Kind.INSTANT) {
+                        operation.dateOp = OperationExpression.DateOp.DIFFERENCE;
+                        operation.instant = true;
+                        return Kind.INSTANT_SPAN;
                     }
                 }
                 case "/" -> {
                     if (left == Kind.SPAN && right == Kind.QUANTITY) {
                         operation.dateOp = OperationExpression.DateOp.DIVIDE;
+                        return Kind.NUMBER;
+                    }
+                    if (left == Kind.INSTANT_SPAN && right == Kind.QUANTITY) {
+                        operation.dateOp = OperationExpression.DateOp.DIVIDE;
+                        operation.instant = true;
+                        operation.setReturnType(new SppCompilationUnit("long"));
                         return Kind.NUMBER;
                     }
                 }
@@ -1800,9 +2005,22 @@ public final class BusinessCalculationValidator {
                         operation.dateOp = OperationExpression.DateOp.EQUALITY;
                         return Kind.BOOLEAN;
                     }
+                    if (left == Kind.INSTANT && (right == Kind.INSTANT || right == Kind.NULL)
+                            || right == Kind.INSTANT && left == Kind.NULL) {
+                        operation.dateOp = OperationExpression.DateOp.EQUALITY;
+                        operation.instant = true;
+                        return Kind.BOOLEAN;
+                    }
                 }
                 default -> { }
             }
+        }
+        if (instants) {
+            error("Operator " + operator + " cannot combine " + left.name().toLowerCase(Locale.ROOT).replace("instant_span", "duration")
+                    .replace("instant", "DateTime") + " and " + right.name().toLowerCase(Locale.ROOT).replace("instant_span", "duration")
+                    .replace("instant", "DateTime") + ". A DateTime supports t + n hours (minutes, seconds, days), t - n hours, "
+                    + "(b - a) / n minutes, == != < <= > >=, t in [a, b] and t.date; a duration b - a is only divided by a quantity.");
+            return Kind.UNKNOWN;
         }
         error("Operator " + operator + " cannot combine " + left.name().toLowerCase(Locale.ROOT) + " and "
                 + right.name().toLowerCase(Locale.ROOT) + ". Dates support d + n days, d - n months, d - d, (d - d) / 1 day, == != < <= > >=, d in [a, b] and the properties "

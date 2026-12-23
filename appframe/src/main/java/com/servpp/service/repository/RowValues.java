@@ -33,6 +33,7 @@ public final class RowValues {
         if (value == null || targetType.isInstance(value)) return value;
         if (targetType == LocalDate.class && value instanceof java.sql.Date date) return date.toLocalDate();
         if (targetType == Instant.class && value instanceof Timestamp time) return time.toInstant();
+        if (targetType == Instant.class && value instanceof java.time.OffsetDateTime time) return time.toInstant();
         if (targetType == java.time.LocalDateTime.class && value instanceof Timestamp time) return time.toLocalDateTime();
         if (targetType == String.class) return value.toString();
         if (targetType == BigDecimal.class && (value instanceof Number || value instanceof String)) return new BigDecimal(value.toString());
@@ -59,7 +60,8 @@ public final class RowValues {
         if (value instanceof WireMappedEnum mapped) return mapped.getValue();
         if (value instanceof Enum<?> item) return item.name();
         if (value instanceof LocalDate date) return java.sql.Date.valueOf(date);
-        if (value instanceof Instant instant) return Timestamp.from(instant);
+        // A DateTime column is TIMESTAMP WITH TIME ZONE: bind the instant at offset zero, never through the JVM time zone.
+        if (value instanceof Instant instant) return java.time.OffsetDateTime.ofInstant(instant, java.time.ZoneOffset.UTC);
         return value.toString();
     }
 
@@ -76,6 +78,17 @@ public final class RowValues {
 
     public static String objectId(List<Object> keys) {
         return keys.size() == 1 ? String.valueOf(keys.get(0)) : CompositeObjectId.encode(keys);
+    }
+
+    /** A stored instant (TIMESTAMP WITH TIME ZONE read back, or the image's text), compared as an instant. */
+    public static Instant storedInstant(Object value) {
+        if (value instanceof Instant instant) return instant;
+        if (value instanceof java.time.OffsetDateTime time) return time.toInstant();
+        if (value instanceof Timestamp time) return time.toInstant();
+        if (value instanceof String text) {
+            try { return com.servpp.service.runtime.SppDateTimes.parse(text); } catch (RuntimeException invalid) { return null; }
+        }
+        return null;
     }
 
     /** A stored image may hold a Date as ISO text or as Jackson's [year, month, day] array; compare it as a date. */

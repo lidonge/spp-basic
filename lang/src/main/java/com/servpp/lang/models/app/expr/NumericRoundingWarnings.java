@@ -35,6 +35,8 @@ final class NumericRoundingWarnings {
         if (value instanceof ConditionalExpression choice)
             return join(scale(choice.getWhenTrue()), scale(choice.getWhenFalse()));
         if (value instanceof CalculationFunction function) return functionScale(function);
+        // (b - a) / n unit of two DateTimes is a whole number (floor of the millisecond distance)
+        if (value instanceof OperationExpression date && date.instant && date.isDateDivision()) return new Scale(0L, false, false);
         if (value instanceof IOperationExpression operation) {
             Scale right = scale(operation.getRight());
             if (operation.getLeft() == null || "(".equals(operation.getOperation().getOperator())) return right;

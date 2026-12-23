@@ -379,6 +379,9 @@ public final class BusinessCalculationCompiler {
     /** Date(text) / Date(y, m, d) builds a date; isDate(y, m, d) tests whether y-m-d is a real calendar day. */
     public static final String DATE_OF = "@date", DATE_VALID = "@isDate";
 
+    /** {@code n hours}, {@code n minutes}, {@code n seconds} (DateTime only) and DateTime(text) / DateTime(d). */
+    public static final String DATE_HOURS = "@hours", DATE_MINUTES = "@minutes", DATE_SECONDS = "@seconds", DATETIME_OF = "@datetime";
+
     /** Internal name prefix of {@code period.months}: the value an enum member carries (Enum Period(int months)). */
     public static final String ENUM_VALUE = ".enum.";
 
@@ -518,13 +521,18 @@ public final class BusinessCalculationCompiler {
                         .map(element -> expression(element,domain)).toList());
             }
             var function = p.calculationFunction();
-            String name = function.Identifier().getText();
+            String name = function.getChild(0).getText();
             var arguments = function.expression().stream().map(argument -> expression(argument, domain)).toList();
             if (domain != null && domain.getSppClass(name) instanceof SppEnum enumeration) {
                 if (arguments.size() != 1) {
                     throw new IllegalArgumentException("Enum " + name + " requires one String argument.");
                 }
                 return new EnumConstruction(enumeration, arguments.get(0));
+            }
+            if (name.equals("DateTime")) {
+                var instant = new CalculationFunction(DATETIME_OF, arguments);
+                instant.sourceLocation = sourceLocation(function.getStart());
+                return instant;
             }
             if (name.equals("Date") || name.equals("isDate") && arguments.size() == 3) {
                 var date = new CalculationFunction(name.equals("Date") ? DATE_OF : DATE_VALID, arguments);

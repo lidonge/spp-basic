@@ -18,6 +18,14 @@ public final class JavaProjectWriter {
     /** OpenAPI Generator 6.5.0 uses this Spring hook solely for the donation banner. */
     public static final class QuietSpringCodegen extends SpringCodegen {
         @Override
+        public void processOpts() {
+            super.processOpts();
+            // format date-time is only an S++ DateTime: an instant (the pojo template binds its strict UTC JSON)
+            typeMapping.put("DateTime", "Instant");
+            importMapping.put("Instant", "java.time.Instant");
+        }
+
+        @Override
         public void postProcess() {
             // Omit the console banner. Attribution is packaged with the SDK.
         }

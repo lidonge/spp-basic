@@ -342,7 +342,6 @@ public final class LegacySpelling {
                 return i;
             }
             case "BigInteger" -> { if (!prev.equals("as")) report(i, "BigInteger is not an S++ type: use long, or decimal(p,0) for wide integers.", "Use long or decimal(p,0).", false); }
-            case "DateTime" -> { if (!next.equals("(")) report(i, "DateTime has no defined semantics yet: use Date.", "Use Date.", false); }
             case "short" -> {
                 if (Set.of(";", "{", "}", "(", ",", "const", "").contains(prev))
                     report(i, "short is not an S++ type: use int.", "Use int.", false);
@@ -447,7 +446,7 @@ public final class LegacySpelling {
         };
     }
 
-    private static final Set<String> TYPE_WORDS = Set.of("BigDecimal", "float", "double", "char", "BigInteger", "DateTime", "short");
+    private static final Set<String> TYPE_WORDS = Set.of("BigDecimal", "float", "double", "char", "BigInteger", "short");
     private static final Set<String> AFTER_NAME = Set.of(";", "=", ",", ".", "+=", "-=", "*=", "/=", "%=", "==", "!=", "<=", ">=",
             "<", ">", "+", "-", "*", "/", "%", "}", ":", "?", "&&", "||", ")", "]", "[");
 
