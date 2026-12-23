@@ -43,6 +43,11 @@ public abstract class AbstractJournaledCollection<E> extends AbstractList<E> imp
         return true;
     }
 
+    /** Retires every member through the journal, so a rollback of an open checkpoint puts them all back in order. */
+    @Override public void clear() {
+        for (E element : new ArrayList<>(this)) removeIdentity(element);
+    }
+
     @Override public final Rollback checkpoint() {
         if (journal != null) throw new IllegalStateException("Collection already has a checkpoint");
         journal = new ArrayList<>();

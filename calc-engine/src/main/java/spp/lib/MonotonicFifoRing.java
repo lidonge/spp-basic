@@ -1,6 +1,5 @@
 package spp.lib;
 
-import java.util.Arrays;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -95,11 +94,5 @@ public final class MonotonicFifoRing<E> extends AbstractJournaledCollection<E> i
         var copy = new MonotonicFifoRing<E>();
         copy.slots = new Object[slots.length];
         return copy;
-    }
-
-    @Override public void clear() {
-        Arrays.fill(slots, null);
-        head = 0;
-        size = 0;
     }
 }

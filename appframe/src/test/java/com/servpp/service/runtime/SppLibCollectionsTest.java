@@ -130,6 +130,36 @@ public class SppLibCollectionsTest {
                     SppLibCollectionsTest::anyKey, false);
     }
 
+    /** The restore path of a failed transaction: remove, add, clear(), addAll(originals) inside a checkpoint, then rollback. */
+    @Test public void clearInsideACheckpointIsUndoneByTheRollback() {
+        List<SppCollection<Item>> collections = List.of(new LinkedOrderedQueue<Item>(), new MonotonicFifoRing<Item>(),
+                new SteppedOrderedMap<Item>());
+        for (var collection : collections) {
+            String name = collection.getClass().getSimpleName();
+            var a = new Item(BigDecimal.ONE, 1);
+            var b = new Item(BigDecimal.valueOf(2), 2);
+            var c = new Item(BigDecimal.valueOf(3), 3);
+            collection.insertOrdered(a, KEY, true);
+            collection.insertOrdered(b, KEY, true);
+            var mark = collection.checkpoint();
+            collection.removeIdentity(a);
+            collection.insertOrdered(c, KEY, true);
+            collection.clear();
+            assertEquals(name, 0, collection.size());
+            assertFalse(name, collection.containsIdentity(b));
+            collection.insertOrdered(a, KEY, true);
+            collection.insertOrdered(b, KEY, true);
+            mark.finish(false);
+            assertSameMembers(List.of(a, b), collection, name + " after rollback");
+            assertTrue(name, collection.containsIdentity(a) && collection.containsIdentity(b));
+            assertFalse(name, collection.containsIdentity(c));
+            var commit = collection.checkpoint();
+            collection.clear();
+            commit.finish(true);
+            assertEquals(name + " cleared and committed", 0, collection.size());
+        }
+    }
+
     @Test public void checkpointRollbackRestoresTheExactOrder() {
         for (String type : new String[]{"spp.lib.MonotonicFifoRing", "spp.lib.SteppedOrderedMap", "spp.lib.LinkedOrderedQueue"}) {
             boolean fifo = type.endsWith("Ring");

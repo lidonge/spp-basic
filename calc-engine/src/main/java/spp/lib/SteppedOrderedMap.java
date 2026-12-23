@@ -154,12 +154,4 @@ public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> i
             }
         };
     }
-
-    @Override public void clear() {
-        java.util.Arrays.fill(direct, null);
-        occupied.clear();
-        fallback.clear();
-        keys.clear();
-        size = 0;
-    }
 }
