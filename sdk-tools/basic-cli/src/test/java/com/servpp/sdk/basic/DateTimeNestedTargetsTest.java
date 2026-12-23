@@ -29,9 +29,9 @@ public class DateTimeNestedTargetsTest {
     static final Path MEMBERS = Path.of("src/test/resources/ngr-gaps/members").toAbsolutePath();
     static final int SUITE_TESTS = 3;
     /** Tests of the class this test adds to the generated Spring project. */
-    static final int SPRING_EXTRA_TESTS = 3;
+    static final int SPRING_EXTRA_TESTS = 4;
     /** Tests of the file this test adds to the generated TypeScript project. */
-    static final int TS_EXTRA_TESTS = 3;
+    static final int TS_EXTRA_TESTS = 4;
 
     private Path source(String datasource, String driver) throws Exception {
         Path source = temporary.newFolder().toPath();
@@ -188,6 +188,39 @@ public class DateTimeNestedTargetsTest {
         assertTrue(chain, chain.contains("shared member storage") && chain.contains("DateTime"));
     }
 
+    static final Path CROSS_DOMAIN = Path.of("src/test/resources/datetime-crossdomain").toAbsolutePath();
+
+    /*
+     * A consumer domain (b) whose field-less Role plays another domain's entity with a DateTime fact: b declares no
+     * DateTime itself. The played fact still reaches b's reply as canonical text on every target. A request of b can
+     * only carry a DateTime in a type b declares (a Contract or model field of its own), which makes b use DateTime,
+     * or in a model that holds one, like the played role here; on Spring either one gives b's controllers the local
+     * DateTime handler, so an invalid instant keeps its reject code without the removed global handler.
+     */
+    @Test public void nativeConsumerDomainRepliesAPlayedDateTimeAsCanonicalText() throws Throwable {
+        assertEquals(1, TakeValueCopyTest.runNativeSuite(temporary, CROSS_DOMAIN, CROSS_DOMAIN.resolve("crossdomain.spptest")));
+    }
+
+    @Test public void springConsumerDomainRepliesAPlayedDateTimeAsCanonicalText() throws Exception {
+        Path out = temporary.getRoot().toPath().resolve("spring-crossdomain");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", CROSS_DOMAIN.toString(), "--tests",
+                CROSS_DOMAIN.toString(), "--environment", "testing", "--out", out.toString()});
+        String payer = Files.readString(out.resolve("src/main/java/com/servpp/generated/b/Payer.java"));
+        assertTrue(payer, payer.contains("@JsonSerialize(using = SppDateTimes.Writer.class)")
+                && payer.contains("@JsonDeserialize(using = SppDateTimes.Reader.class)"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
+            assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "a"));
+        }
+    }
+
+    @Test public void typeScriptConsumerDomainRepliesAPlayedDateTimeAsCanonicalText() throws Exception {
+        Path out = temporary.getRoot().toPath().resolve("ts-crossdomain");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", CROSS_DOMAIN.toString(), "--tests",
+                CROSS_DOMAIN.toString(), "--environment", "testing", "--out", out.toString()});
+        TakeValueCopyTest.runTs(out);
+    }
+
     /** Adds the storage and HTTP checks of {@link #SPRING_CHECKS} to a generated Spring project. */
     private static void addSpringChecks(Path project) throws Exception {
         Path test = project.resolve("src/test/java/com/servpp/generated/crew/CrewStorageChecksTest.java");
@@ -197,9 +230,10 @@ public class DateTimeNestedTargetsTest {
 
     /**
      * Runs inside the generated Spring project. The JSON columns hold canonical text; an invalid DateTime is refused on
-     * the envelope route with 400 {"error": code} (like any unreadable envelope body, also pinned here) and on the REST
-     * route with problem+json and the status the route gives any business rejection without a declared status (400, as
-     * native); nothing is stored.
+     * the envelope route with 400 {"error": code} (like any unreadable envelope body, also pinned here), and with
+     * problem+json and the status the route gives any business rejection without a declared status: 400 on the
+     * APP-declared route (/crew/rosters/{id}), 422 on the derived resource routes (POST /rosters, GET /rosters/{code},
+     * GET /crew/read-from with the instant in the query); nothing is stored. The derived routes answer canonical text.
      */
     static final String SPRING_CHECKS = """
             package com.servpp.generated.crew;
@@ -278,6 +312,48 @@ public class DateTimeNestedTargetsTest {
                     assertEquals("2027-01-01T00:00:00.000Z", json.readTree(accepted.getContentAsString()).path("starts").asText());
                 }
 
+                private MvcResult get(String path) throws Exception {
+                    return http.perform(MockMvcRequestBuilders.get(java.net.URI.create(path))).andReturn();
+                }
+
+                private void assertDateTimeRefused(MvcResult result, String what) throws Exception {
+                    var response = result.getResponse();
+                    assertEquals(422, response.getStatus(), what + " " + response.getContentAsString());
+                    assertTrue(String.valueOf(response.getContentType()).startsWith("application/problem+json"), what);
+                    JsonNode problem = json.readTree(response.getContentAsString());
+                    assertEquals("SPP_DATETIME_INVALID", problem.path("code").asText(), what + " " + response.getContentAsString());
+                    assertEquals(422, problem.path("status").asInt(), what);
+                    assertEquals("Business rejection", problem.path("title").asText(), what);
+                }
+
+                @Test void derivedRoutesTakeStrictTextAndAnswerCanonicalText() throws Exception {
+                    for (String roster : new String[] { "\\"code\\":\\"p1\\",\\"starts\\":\\"2026-12-10T10:00:00+08:00\\"",
+                            "\\"code\\":\\"p2\\",\\"starts\\":\\"2026-12-10T10:00:00Z\\",\\"legs\\":[{\\"code\\":\\"a\\",\\"dep\\":5}]",
+                            "\\"code\\":\\"p3\\",\\"starts\\":\\"2026-12-10T10:00:00Z\\",\\"marks\\":[\\"x\\"]",
+                            "\\"code\\":\\"p5\\",\\"starts\\":\\"2026-12-10T10:00:00.123456789Z\\"" })
+                        assertDateTimeRefused(post("/rosters", "{\\"roster\\":{" + roster + "}}"), roster);
+                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM ROSTERS", Integer.class));
+                    var created = post("/rosters", "{\\"roster\\":{\\"code\\":\\"p4\\",\\"starts\\":\\"2026-12-10T10:00:00Z\\","
+                            + "\\"legs\\":[{\\"code\\":\\"a\\",\\"dep\\":\\"2026-12-10T09:00:00.5Z\\",\\"arr\\":\\"2026-12-10T11:00:00Z\\"}],"
+                            + "\\"lead\\":{\\"code\\":\\"L\\",\\"dep\\":\\"2026-12-10T08:00:00Z\\",\\"arr\\":\\"2026-12-10T12:00:00Z\\"},"
+                            + "\\"marks\\":[\\"2026-12-10T09:00:00Z\\"]}}").getResponse();
+                    assertEquals(201, created.getStatus(), created.getContentAsString());
+                    for (var reply : new JsonNode[] { json.readTree(created.getContentAsString()),
+                            json.readTree(get("/rosters/p4").getResponse().getContentAsString()) }) {
+                        assertEquals("2026-12-10T10:00:00.000Z", reply.path("roster").path("starts").asText(), reply.toString());
+                        assertEquals("2026-12-10T09:00:00.500Z", reply.path("roster").path("legs").path(0).path("dep").asText(), reply.toString());
+                        assertEquals("2026-12-10T08:00:00.000Z", reply.path("roster").path("lead").path("dep").asText(), reply.toString());
+                        assertEquals("2026-12-10T09:00:00.000Z", reply.path("roster").path("marks").path(0).asText(), reply.toString());
+                    }
+                    for (String low : new String[] { "2026-12-10T18:00:00%2B08:00", "5", "2026-12-10T10:00:00.123456789Z" })
+                        assertDateTimeRefused(get("/crew/read-from?low=" + low), low);
+                    var read = get("/crew/read-from?low=2026-12-10T10:00:00Z").getResponse();
+                    assertEquals(200, read.getStatus(), read.getContentAsString());
+                    JsonNode window = json.readTree(read.getContentAsString());
+                    assertEquals("2026-12-10T10:00:00.000Z", window.path("window").path("low").asText(), window.toString());
+                    assertEquals("2026-12-10T10:00:00.000Z", window.path("results").path(0).path("starts").asText(), window.toString());
+                }
+
                 @Test void anUnreadableEnvelopeBodyIsMalformed() throws Exception {
                     for (String body : new String[] { "{\\"roster\\":", "{\\"roster\\":{\\"code\\":\\"x4\\",\\"late\\":\\"many\\"}}" }) {
                         var envelope = post("/api/crew.plan", body).getResponse();
@@ -290,10 +366,11 @@ public class DateTimeNestedTargetsTest {
 
     /**
      * Runs inside the generated TypeScript project (vitest, the generated database harness). The JSON columns hold
-     * canonical text; an invalid DateTime is refused on the envelope route with 400 {"error": code} and on the REST route
-     * with problem+json 422, the status this target gives every business rejection without a declared status (native
-     * and Spring give 400: a difference of the targets, not of DateTime); a reply turns only instants into text, every
-     * other fact keeps the shared wire form.
+     * canonical text; an invalid DateTime is refused on the envelope route with 400 {"error": code} and on the REST
+     * routes (APP-declared and derived) with problem+json 422, the status this target gives every business rejection
+     * without a declared status (native and the Spring APP-declared route give 400, Spring derived routes 422: a
+     * difference of the targets, not of DateTime); a reply turns only instants into text, every other fact keeps the
+     * shared wire form.
      */
     static final String TS_CHECKS = """
             import { expect, test } from "vitest";
@@ -353,6 +430,51 @@ public class DateTimeNestedTargetsTest {
                 const accepted = await post(t.address, "/crew/rosters/x3", JSON.stringify({ starts: "2027-01-01T00:00:00Z" }));
                 expect(accepted.status, accepted.text).toBe(200);
                 expect(JSON.parse(accepted.text).starts).toBe("2027-01-01T00:00:00.000Z");
+              }, false, "crew");
+            });
+
+            async function refused(reply: { status: number; type: string; text: string }, what: string) {
+              expect(reply.status, what + " " + reply.text).toBe(422);
+              expect(reply.type).toContain("application/problem+json");
+              expect(JSON.parse(reply.text)).toMatchObject({ code: "SPP_DATETIME_INVALID", status: 422, title: "Business rejection" });
+            }
+
+            async function get(address: string, path: string) {
+              const response = await fetch(address + path);
+              return { status: response.status, type: response.headers.get("content-type") ?? "", text: await response.text() };
+            }
+
+            test("Derived routes take strict text and answer canonical text", async () => {
+              await databaseCase(async (t) => {
+                const bad: Array<Record<string, unknown>> = [
+                  { code: "p1", starts: "2026-12-10T10:00:00+08:00" },
+                  { code: "p2", starts: "2026-12-10T10:00:00Z", legs: [{ code: "a", dep: 5 }] },
+                  { code: "p3", starts: "2026-12-10T10:00:00Z", marks: ["x"] },
+                  { code: "p5", starts: "2026-12-10T10:00:00.123456789Z" },
+                ];
+                for (const roster of bad) await refused(await post(t.address, "/rosters", JSON.stringify({ roster })), JSON.stringify(roster));
+                const stored = await sql<{ n: string }>`SELECT COUNT(*) AS n FROM "ROSTERS"`.execute(t.db);
+                expect(Number(stored.rows[0].n)).toBe(0);
+                const created = await post(t.address, "/rosters", JSON.stringify({ roster: {
+                  code: "p4", starts: "2026-12-10T10:00:00Z",
+                  legs: [{ code: "a", dep: "2026-12-10T09:00:00.5Z", arr: "2026-12-10T11:00:00Z" }],
+                  lead: { code: "L", dep: "2026-12-10T08:00:00Z", arr: "2026-12-10T12:00:00Z" },
+                  marks: ["2026-12-10T09:00:00Z"] } }));
+                expect(created.status, created.text).toBe(201);
+                for (const text of [created.text, (await get(t.address, "/rosters/p4")).text]) {
+                  const reply = JSON.parse(text);
+                  expect(reply.roster.starts, text).toBe("2026-12-10T10:00:00.000Z");
+                  expect(reply.roster.legs[0].dep, text).toBe("2026-12-10T09:00:00.500Z");
+                  expect(reply.roster.lead.dep, text).toBe("2026-12-10T08:00:00.000Z");
+                  expect(reply.roster.marks[0], text).toBe("2026-12-10T09:00:00.000Z");
+                }
+                for (const low of ["2026-12-10T18:00:00%2B08:00", "5", "2026-12-10T10:00:00.123456789Z"])
+                  await refused(await get(t.address, "/crew/read-from?low=" + low), low);
+                const read = await get(t.address, "/crew/read-from?low=2026-12-10T10:00:00Z");
+                expect(read.status, read.text).toBe(200);
+                const window = JSON.parse(read.text);
+                expect(window.window.low, read.text).toBe("2026-12-10T10:00:00.000Z");
+                expect(window.results[0].starts, read.text).toBe("2026-12-10T10:00:00.000Z");
               }, false, "crew");
             });
 

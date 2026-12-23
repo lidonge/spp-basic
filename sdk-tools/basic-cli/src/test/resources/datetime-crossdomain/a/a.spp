@@ -1,0 +1,7 @@
+domain a;
+// owner domain: an Entity with a DateTime fact
+Entity Pocket { String account; DateTime opened; }
+Contract Open { String account; DateTime opened; }
+take Open as Pocket { String account = account; DateTime opened = opened; }
+Scenario openPocket(Open, Pocket) { transaction { insertPocket; } }
+readonly Scenario showPocket(Open, Pocket) { findPocket by open; }

@@ -184,4 +184,63 @@ public class HttpRouteServerRequestDecodingTest {
         assertEquals("the service never ran", 0, serviceCalls);
         assertEquals(200, post("{\"at\":\"2026-12-10T10:00:00Z\"}").statusCode());
     }
+    /**
+     * The generated binding and reply of an APP payload route (CrewInterface-style): a DateTime from the query or the
+     * body is read as {@code Instant.class} by the route's mapper, and the reply projects the Instant itself. Both go
+     * through the strict DateTime rules even when the application mapper carries Jackson's lenient java.time module:
+     * an offset, a number or more than three fraction digits is refused with SPP_DATETIME_INVALID (problem+json, the
+     * catalog status: 400 here), and the reply text is always YYYY-MM-DDTHH:MM:SS.SSSZ.
+     */
+    @Test public void aPayloadRouteReadsAndRepliesDateTimeStrictly() throws Exception {
+        Probe probe = new Probe() {
+            @Override public Object execute(Object... role) { serviceCalls++; return "ok"; }
+        };
+        HttpPayloadRoute.Request bind = (json, path, query, body) -> {
+            var request = new Request();
+            var fromQuery = query.get("at");
+            if (fromQuery != null)
+                request.at = json.readValue(json.getNodeFactory().textNode(fromQuery).traverse(json), java.time.Instant.class);
+            var fromBody = body == null ? null : body.at("/at");
+            if (fromBody != null && !fromBody.isMissingNode() && !fromBody.isNull())
+                request.at = json.readValue(fromBody.traverse(json), java.time.Instant.class);
+            return request;
+        };
+        HttpPayloadRoute.Reply reply = (request, language) -> {
+            var out = com.servpp.service.interfaces.ReplyRendering.payload();
+            com.servpp.service.interfaces.ReplyRendering.project(out, "at", ((Request) request).at);
+            return out;
+        };
+        var lenient = new HttpRouteServer(Map.of(), new ObjectMapper().findAndRegisterModules(),
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+        lenient.registerPayload(new HttpPayloadRoute("POST", "/stamp", new HttpRouteServer.Route(Request.class, probe, null),
+                new com.servpp.service.interfaces.InterfaceCatalog(java.util.List.of(), Map.of(), null), bind, reply));
+        lenient.start();
+        lenient.markReady();
+        try {
+            java.util.function.BiFunction<String, String, HttpResponse<String>> send = (query, body) -> {
+                try {
+                    return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + lenient.port() + "/stamp" + query))
+                            .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+                } catch (Exception e) { throw new IllegalStateException(e); }
+            };
+            for (String[] item : new String[][] { { "?at=2026-12-10T18:00:00%2B08:00", "" }, { "?at=5", "" },
+                    { "?at=2026-12-10T10:00:00.123456789Z", "" }, { "", "{\"at\":\"2026-12-10T10:00:00+08:00\"}" },
+                    { "", "{\"at\":5}" } }) {
+                var problem = send.apply(item[0], item[1]);
+                assertEquals(item[0] + item[1] + " " + problem.body(), 400, problem.statusCode());
+                assertEquals("application/problem+json", problem.headers().firstValue("Content-Type").orElse(""));
+                JsonNode body = new ObjectMapper().readTree(problem.body());
+                assertEquals(problem.body(), "SPP_DATETIME_INVALID", body.get("code").asText());
+                assertEquals(problem.body(), 400, body.get("status").asInt());
+            }
+            assertEquals("the service never ran", 0, serviceCalls);
+            for (String[] item : new String[][] { { "?at=2026-12-10T10:00:00Z", "" }, { "", "{\"at\":\"2026-12-10T10:00:00Z\"}" } }) {
+                var accepted = send.apply(item[0], item[1]);
+                assertEquals(accepted.body(), 200, accepted.statusCode());
+                assertEquals("{\"at\":\"2026-12-10T10:00:00.000Z\"}", accepted.body());
+            }
+        } finally {
+            lenient.close();
+        }
+    }
 }

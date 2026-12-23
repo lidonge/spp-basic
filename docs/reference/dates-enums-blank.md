@@ -62,10 +62,12 @@ works, `legs[dep.date == d]` is refused (a property such as `.date` at the end o
 A DateTime column can be a repository query condition (`repository rows where (starts >= window.low) first 10 fromLow;`,
 with an APP index on the column); every target compares it as an instant, never through a session or JVM time zone.
 
-A request whose DateTime text is not a UTC instant is refused before the scenario runs, in the shape the route gives any
-body it cannot read: the `/api` envelope answers 400 `{"error": "SPP_DATETIME_INVALID"}` (native adds a `"detail"`), an
-APP REST route answers problem+json with the code and the route's status for a business rejection (a status declared in
-the APP, else 400 on native and Spring and 422 on TypeScript).
+A request whose DateTime text is not a UTC instant, in the body, the path or the query, is refused before the scenario
+runs, in the shape the route gives any body it cannot read: the `/api` envelope answers 400
+`{"error": "SPP_DATETIME_INVALID"}` (native adds a `"detail"`); a REST route answers problem+json with the code and the
+status that route gives a business rejection. That status is the one declared in the APP; without one it is 400 on a
+native REST route and on a Spring route declared in the APP, 422 on a Spring resource route derived from the scenario,
+and 422 on every TypeScript REST route. Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
 
 ## Enum with values
 

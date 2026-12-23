@@ -674,6 +674,7 @@ final class SpringDomainEmitter {
             if (entry.getValue().startsWith("java.time.Instant") || entry.getValue().equals("java.util.List<java.time.Instant>")) {
                 // a DateTime: strict UTC text in (SPP_DATETIME_INVALID), canonical YYYY-MM-DDTHH:MM:SS.SSSZ out
                 project.domainUtility("SppDateTimes", false);
+                instantModels = true;
                 String using = field.getArrayDimension() == 0 ? "using" : "contentUsing";
                 line(java, 1, "@com.fasterxml.jackson.databind.annotation.JsonSerialize(" + using + " = " + project.basePackage()
                         + ".SppDateTimes.Writer.class)");
@@ -1873,6 +1874,8 @@ final class SpringDomainEmitter {
     }
 
     private final Set<String> emittedJsonHandlers = new HashSet<>();
+    /** Some model of this domain carries a DateTime, also one it plays from another domain (models come before routes). */
+    private boolean instantModels;
     /** Tables whose rows read by primary key without a lock are served from the shared read cache (readCache: caffeine). */
     private final Set<Table> readCached = new HashSet<>();
     private final Set<Table> invocationCached = new HashSet<>();
@@ -6379,7 +6382,7 @@ final class SpringDomainEmitter {
             line(java, 2, "return controller." + name + "(request" + (header == null ? "" : ", http, response")
                     + (localized ? ", language" : "") + ");");
             line(java, 1, "}");
-            if (domain.usesDateTime()) {
+            if (domain.usesDateTime() || instantModels) {
                 // an unreadable envelope body answers like the native envelope route: 400 {"error": code}, the DateTime
                 // rejection when a DateTime text is not a UTC instant
                 line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)");
@@ -6471,10 +6474,10 @@ final class SpringDomainEmitter {
         // A key reached through a reference binds like any key; its field is the leaf (membershipNumber).
         for (var fact : pathFacts) args.add((fact.field().apiDescription() == null ? ""
                 : "@io.swagger.v3.oas.annotations.Parameter(description = " + quote(fact.field().apiDescription()) + ") ")
-                + "@PathVariable(" + quote(fact.name()) + ") " + fact.type() + " $" + fact.name());
+                + "@PathVariable(" + quote(fact.name()) + ") " + parameterType(fact) + " $" + fact.name());
         if (queryParameters) {
             for (var fact : input) args.add("@RequestParam(name = " + quote(fact.name())
-                    + ", required = false) " + fact.type() + " $" + fact.name());
+                    + ", required = false) " + parameterType(fact) + " $" + fact.name());
         } else if (!input.isEmpty()) args.add("@RequestBody " + requestType + " body");
         if (hasHeader && (!localized || coordinates)) {
             args.add("HttpServletRequest http");
@@ -6496,10 +6499,10 @@ final class SpringDomainEmitter {
                 line(java, 2, "var " + local + " = " + modelValue + ";");
                 for (var fact : pathFacts)
                     if (fact.participant() == participant && fact.through().isEmpty())
-                        line(java, 2, local + ".set" + upper(fact.field().getName()) + "($" + fact.name() + ");");
+                        line(java, 2, local + ".set" + upper(fact.field().getName()) + "(" + parameterValue(fact) + ");");
                 if (queryParameters) for (var fact : input)
                     if (fact.participant() == participant)
-                        line(java, 2, local + ".set" + upper(fact.field().getName()) + "($" + fact.name() + ");");
+                        line(java, 2, local + ".set" + upper(fact.field().getName()) + "(" + parameterValue(fact) + ");");
                 // Written last, so the path wins over the same fact in the body or the query.
                 for (var fact : pathFacts) {
                     if (fact.participant() != participant || fact.through().isEmpty()) continue;
@@ -6510,13 +6513,13 @@ final class SpringDomainEmitter {
                                 + "(new " + javaType(step) + "());");
                         owner = value;
                     }
-                    line(java, 2, owner + ".set" + upper(fact.field().getName()) + "($" + fact.name() + ");");
+                    line(java, 2, owner + ".set" + upper(fact.field().getName()) + "(" + parameterValue(fact) + ");");
                 }
                 callArguments.add(local);
             } else {
                 var fact = input.stream().filter(field -> field.participant() == participant).findFirst().orElse(null);
                 if (fact == null) callArguments.add("null");
-                else if (queryParameters) callArguments.add("$" + fact.name());
+                else if (queryParameters) callArguments.add(parameterValue(fact));
                 else {
                     String value = "body." + participant.getParticipantWireName() + "()";
                     if (participant.getType() instanceof SppClass model && model.getType() != null)
@@ -6574,7 +6577,7 @@ final class SpringDomainEmitter {
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({"
                 + "org.springframework.http.converter.HttpMessageNotReadableException.class, "
                 + "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})");
-        if (domain.usesDateTime()) {
+        if (domain.usesDateTime() || instantModels) {
             // a body that is unreadable only because a DateTime text is not a UTC instant rejects with that code
             line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest(Exception unreadable) {");
             line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
@@ -6651,8 +6654,8 @@ final class SpringDomainEmitter {
 
     // Emit context-specific record shapes so the same model can have different required facts per route.
     // {@code records} holds the record names already used in the controller; the final name is returned.
-    private static String emitResourceRecord(StringBuilder java, String name, List<RestFact> projection,
-                                             Set<String> requiredInputs, Set<String> excluded, Set<String> records)
+    private String emitResourceRecord(StringBuilder java, String name, List<RestFact> projection,
+                                      Set<String> requiredInputs, Set<String> excluded, Set<String> records)
             throws CompilationException {
         name = recordName(records, name);
         boolean request = requiredInputs != null;
@@ -6669,14 +6672,14 @@ final class SpringDomainEmitter {
                     String memberType = request ? requestType(java, type + upper(field.getName()), field,
                             fact.sourcePath(), requiredInputs, excluded, records, new HashSet<>()) : fact.type();
                     members.add(schema(field, request ? fact.required() : !field.isNullableNumeric())
-                            + memberType + " " + identifier(field.getName()));
+                            + instantJson(memberType) + memberType + " " + identifier(field.getName()));
                 }
                 line(java, 1, "public record " + type + "(" + String.join(", ", members) + ") {}");
             } else if (request) {
                 type = requestType(java, name + upper(role), group.getKey(),
                         facts.getFirst().sourcePath(), requiredInputs, excluded, records, new HashSet<>());
             }
-            components.add(schema(null, !request || facts.stream().anyMatch(RestFact::required)) + type + " " + role);
+            components.add(schema(null, !request || facts.stream().anyMatch(RestFact::required)) + instantJson(type) + type + " " + role);
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
         return name;
@@ -6691,9 +6694,9 @@ final class SpringDomainEmitter {
     }
 
     /** {@code excluded}: facts the path supplies (cart.buyer.membershipNumber); they are not request members. */
-    private static String requestType(StringBuilder java, String name, SppParameter parameter, String path,
-                                      Set<String> inputs, Set<String> excluded, Set<String> records,
-                                      Set<SppClass> ancestors) throws CompilationException {
+    private String requestType(StringBuilder java, String name, SppParameter parameter, String path,
+                               Set<String> inputs, Set<String> excluded, Set<String> records,
+                               Set<SppClass> ancestors) throws CompilationException {
         if (!(parameter.getType() instanceof SppClass model) || model.getType() == null || !ancestors.add(model))
             return qualifiedType(parameter);
         name = recordName(records, name);
@@ -6709,11 +6712,41 @@ final class SpringDomainEmitter {
                     "notify", "notifyAll", "toString", "wait").contains(property);
             String jsonName = renamed ? "@com.fasterxml.jackson.annotation.JsonProperty(" + quote(wireName) + ") " : "";
             members.add(schema(field, ParticipantFactFlow.requires(inputs, memberPath, field))
-                    + jsonName + type + " " + (renamed ? "$request_" + wireName : property));
+                    + jsonName + instantJson(type) + type + " " + (renamed ? "$request_" + wireName : property));
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", members) + ") {}");
         ancestors.remove(model);
         return parameter.isParticipantCollection() ? "java.util.List<" + name + ">" : name + parameter.getArrayString();
+    }
+
+    /**
+     * The strict DateTime JSON of a derived REST record component (request or response): strict UTC text in
+     * (SPP_DATETIME_INVALID), canonical text out, on a DateTime and on every element of a DateTime[]. Empty for any
+     * other type, so a project without DateTime is unchanged.
+     */
+    private String instantJson(String type) {
+        String using = switch (type) {
+            case "java.time.Instant" -> "using";
+            case "java.time.Instant[]", "java.util.List<java.time.Instant>" -> "contentUsing";
+            default -> null;
+        };
+        if (using == null) return "";
+        instantHelper();
+        return "@com.fasterxml.jackson.databind.annotation.JsonSerialize(" + using + " = " + project.basePackage()
+                + ".SppDateTimes.Writer.class) @com.fasterxml.jackson.databind.annotation.JsonDeserialize(" + using + " = "
+                + project.basePackage() + ".SppDateTimes.Reader.class) ";
+    }
+
+    /** A path or query DateTime arrives as text and is read with the strict rule; any other fact keeps its type. */
+    private String parameterType(RestFact fact) throws CompilationException {
+        return "java.time.Instant".equals(fact.type()) ? "String" : fact.type();
+    }
+
+    private String parameterValue(RestFact fact) throws CompilationException {
+        String raw = "$" + fact.name();
+        if (!"java.time.Instant".equals(fact.type())) return raw;
+        instantHelper();
+        return "(" + raw + " == null ? null : " + project.basePackage() + ".SppDateTimes.parse(" + raw + "))";
     }
 
     private static String appendHeader(String parameters) {

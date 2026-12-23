@@ -62,7 +62,8 @@ public final class HttpRouteServer implements AutoCloseable {
     public void register(com.servpp.service.extension.WebServerExtension extension) { extension.register(server, mapper); }
     /** Adds generated APP operations before the server starts. */
     public void registerPayload(HttpPayloadRoute route) {
-        if (payloadMapper == null) payloadMapper = DecimalJson.configure(mapper);
+        // A DateTime path, query or body value is read by the strict reader, as a model field is (SPP_DATETIME_INVALID).
+        if (payloadMapper == null) payloadMapper = DecimalJson.configure(mapper).registerModule(SppDateTimeJson.module());
         payloads.add(new HttpPayloadRoute.Template(route));
         payloads.sort(Comparator.comparingInt(template -> template.names().size()));
     }
@@ -155,7 +156,8 @@ public final class HttpRouteServer implements AutoCloseable {
                     request = operation.request().bind(payloadMapper, path, query(exchange),
                             data.length == 0 ? null : payloadMapper.readTree(data));
                 }
-            } catch (IOException | IllegalArgumentException invalid) {
+            } catch (IOException | IllegalArgumentException | DateRejection invalid) {
+                // a DateTime read alone (a path, query or body value) throws the DateRejection itself, unwrapped
                 var instant = SppDateTimeJson.rejection(invalid);
                 if (instant != null) { problem(exchange, operation.catalog().statusOf(instant.code()), instant.code()); return true; }
                 problem(exchange, 400, "MALFORMED_REQUEST");

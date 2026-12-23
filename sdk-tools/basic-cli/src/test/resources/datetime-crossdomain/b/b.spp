@@ -1,0 +1,6 @@
+domain b;
+// consumer domain: plays the owner's Entity through a Role without fields of its own
+Role Payer;
+Contract Ask { String account; }
+take Ask as Payer { String account = account; }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }
