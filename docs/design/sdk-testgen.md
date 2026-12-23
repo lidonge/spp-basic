@@ -123,7 +123,8 @@ Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
 - 6 rule-derived conservation tests dropped (the current build disagrees): `payOrderFunds`, `refundCancellationFunds`,
   `refundReturnFunds` move funds of `Merchant`, whose APP table has a platform primary key (`merchantRowId`) that a
   unit test cannot supply (the runner rejects the field: it is not a participant fact). This is a runner gap, not a
-  business defect: unit tests of quantum updates need the runner to assign technical identity itself.
+  business defect: unit tests of quantum updates need the runner to assign technical identity itself (done: the native
+  runner now gives such participants a test key; `merchant-funds.spptest` of the petstore demo runs the three services).
 - Not generated (30 services, reasons in the report): checks with loops or locals (4), participant identity
   (`checkCart`, `checkOrderOwner`, `checkNewCustomer`), quantum updates over `StockLine[]` (6), calculates over
   participant collections or with no scalar output.
@@ -145,8 +146,9 @@ Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
    checks. Needs the key paths from APP and a fake shape from the provider's signature.
 2. **Interface and integration kinds** need the E2 syntax (`interface test`, `integration test ... deploy (...)`)
    in the `.spptest` grammar and runner; that is appframe/runner work, deferred until the NGR rewrite lands.
-3. **Collections**: checks and quantum updates that loop over participant collections (`StockLine[]`) are skipped;
-   unit `given` takes one object per participant today.
+3. **Collections**: checks and quantum updates that loop over participant collections (`StockLine[]`) are skipped by the
+   generator. The runner side is done: unit `given xs [ { .. }, { .. } ]` gives the elements of a collection participant
+   (native, Spring, TypeScript); the generator still has to emit it.
 4. **Participant identity** (`cart.buyer == buyer`): needs the key fields from APP to build equal/unequal pairs.
 5. **Survivor triage**: equivalent mutants are not detected automatically; survivors are listed for review.
 6. **Billing by content hash** (C18) and a `spp testgen` subcommand in `basic-cli` once main reopens.
@@ -182,9 +184,10 @@ generated negative test, by test kind, and which have none.
 
 ### 7.2 Collection participants and nested participants
 
-Unit tests can `given` a participant whose *fields* hold collections or other participants; they cannot `given` a
-participant that is itself an array (`StockLine[] stockLines`): the `.spptest` grammar takes an object, and the runner
-binds that object to a list parameter only by default (empty list). So:
+Unit tests can `given` a participant whose *fields* hold collections or other participants. A participant that is itself
+an array (`StockLine[] stockLines`) takes `given stockLines [ { .. }, { .. } ]` (the demos' `collections.spptest` run
+the services this way); when this phase was written the grammar took only an object there, and the runner bound it to
+a list parameter only by default (empty list). So:
 
 - New profile C for calculates and recorded checks: nested participants repeat the top-level values (identity such as
   `cart.buyer == buyer` holds) and every collection gets one element built the same way; profile D (checks only) makes the
@@ -202,7 +205,7 @@ binds that object to a list parameter only by default (empty list). So:
 | bank-deposit, `bankdeposit` | 305: 128 boundary, 2 conservation, 66 calculation, 24 recorded-check, 32 functional, 53 functional-recorded | 60 of 73 | 27 of 27 | 42 of 61 |
 
 Run time of generate, record and validate: about 3 min per domain (mutation analysis excluded). The demos are not
-changed; the harness copies the pom (and, for bank-deposit which has no native-test wiring, adds the `spptestcompile`
+changed; the harness copies the pom (and, for a demo without native-test wiring, adds the `spptestcompile`
 goal and the JUnit Jupiter dependency in the scratch copy only).
 
 Still not generated, with the reason (petshop, 15 services):
@@ -217,11 +220,12 @@ Still not generated, with the reason (petshop, 15 services):
 
 ### 7.4 Proposals (not implemented; need the owner or the runner)
 
-1. **Array participants in unit tests**: `given stockLines [ { .. }, { .. } ]` (or an object with `items = [..]`)
-   so a collection parameter can be set. Would cover the 12 petshop services above and the 13 bank-deposit ones.
+1. ~~**Array participants in unit tests**~~ (done): `given stockLines [ { .. }, { .. } ]` sets a collection parameter.
+   The petshop and bank-deposit demos run the parked services with it; one of them (`initializeCatalog`) still needs a
+   cross-domain fake, which a unit test cannot take.
 2. **Interface and integration tests** (E2): `interface test` against the generated OpenAPI, `integration test ... deploy (...)`.
    Unchanged from phase 1; needs the grammar and runner.
 3. **Seeding from APP keys**: give the generator the entity key paths of each `given Entity key` (from APP) and the typed shape
    of cross-domain replies (from the provider's signature) so the remaining codes get a negative test, and `identify`
    steps can be satisfied. Reads only existing model data; no new syntax.
-4. **Unit-test identity for quantum participants** (`merchantRowId` platform keys), as in phase 1.
+4. ~~**Unit-test identity for quantum participants** (`merchantRowId` platform keys), as in phase 1.~~ (done in the native runner.)

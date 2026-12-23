@@ -1,0 +1,17 @@
+domain bands;
+application bandsDemo;
+
+unit test "Two bands in the array pass the check" for requireTwoBands {
+    given bands [ { code = "A"; rate = 1.35 }, { code = "B"; rate = 1.50 } ];
+    expect accepted;
+}
+
+unit test "One band in the array is too few" for requireTwoBands {
+    given bands [ { code = "A"; rate = 1.35 } ];
+    expect rejected TOO_FEW_BANDS;
+}
+
+unit test "An empty array is too few" for requireTwoBands {
+    given bands [];
+    expect rejected TOO_FEW_BANDS;
+}

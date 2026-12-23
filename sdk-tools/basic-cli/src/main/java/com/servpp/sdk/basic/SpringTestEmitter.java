@@ -369,6 +369,30 @@ final class SpringTestEmitter {
         return count;
     }
 
+    /** The unit-test defaults of a participant: zero, false and the empty text for the unset plain facts. */
+    private com.fasterxml.jackson.databind.node.ObjectNode unitDefaults(SppClass participant) {
+        var input = json.createObjectNode();
+        for (var field : participant.getSppFieldList()) {
+            if (field.getArrayDimension() != 0) continue;
+            switch (field.getType().getName()) {
+                case "int", "long", "decimal", "BigDecimal" -> input.put(field.getName(), 0);
+                case "boolean" -> input.put(field.getName(), false);
+                case "String" -> input.put(field.getName(), "");
+                default -> { }
+            }
+        }
+        return input;
+    }
+
+    private JsonNode array(ArrayContext array) throws IOException, CompilationException {
+        var values = json.createArrayNode();
+        for (var item : array.value()) {
+            if (item.object() == null) throw limitation(item, "A given array holds objects");
+            values.add(value(item));
+        }
+        return values;
+    }
+
     private int unitParticipant(List<SppLocalVar> parameters, String name, ParserRuleContext location)
             throws CompilationException {
         int match = -1;
@@ -391,8 +415,15 @@ final class SpringTestEmitter {
             if (!(step instanceof GivenContext given)) continue;
             String supplied = given.identifier().getText();
             var parameter = parameters.get(unitParticipant(parameters, supplied, given));
+            if (given.array() != null) {
+                if (!parameter.isParticipantCollection())
+                    throw limitation(given, "participant " + supplied + " is not a collection");
+                if (given.key() != null || bodies.putIfAbsent(parameter.getName(), array(given.array())) != null)
+                    throw limitation(given, "repeated given " + supplied);
+                continue;
+            }
             if (parameter.isParticipantCollection())
-                throw limitation(given, "object supplied for collection participant " + supplied);
+                throw limitation(given, "participant " + supplied + " is a collection: use [ ... ]");
             if (given.key() != null || bodies.putIfAbsent(parameter.getName(), object(given.object())) != null)
                 throw limitation(given, "unresolved or repeated unit participant " + supplied);
         }
@@ -407,19 +438,16 @@ final class SpringTestEmitter {
             args.add(variable);
             if (parameter.isParticipantCollection()) {
                 line(javaCase, 2, "var " + variable + " = new java.util.ArrayList<" + parameter.getType().getName() + ">();");
+                if (bodies.get(parameter.getName()) instanceof com.fasterxml.jackson.databind.node.ArrayNode elements)
+                    for (var element : elements) {
+                        var item = unitDefaults((SppClass) parameter.getType());
+                        if (element instanceof com.fasterxml.jackson.databind.node.ObjectNode given) item.setAll(given);
+                        line(javaCase, 2, variable + ".add(json.readValue(" + quote(item.toString()) + ", "
+                                + parameter.getType().getName() + ".class));");
+                    }
                 continue;
             }
-            var input = json.createObjectNode();
-            var participant = (SppClass) parameter.getType();
-            for (var field : participant.getSppFieldList()) {
-                if (field.getArrayDimension() != 0) continue;
-                switch (field.getType().getName()) {
-                    case "int", "long", "decimal", "BigDecimal" -> input.put(field.getName(), 0);
-                    case "boolean" -> input.put(field.getName(), false);
-                    case "String" -> input.put(field.getName(), "");
-                    default -> { }
-                }
-            }
+            var input = unitDefaults((SppClass) parameter.getType());
             if (bodies.get(parameter.getName()) instanceof com.fasterxml.jackson.databind.node.ObjectNode given)
                 input.setAll(given);
             String payload = input.toString();
@@ -630,6 +658,7 @@ final class SpringTestEmitter {
     }
 
     private void seed(StringBuilder java, GivenContext given) throws IOException, CompilationException {
+        if (given.array() != null) throw limitation(given, "Functional given takes one object per key");
         var table = table(given.identifier().getText(), given);
         var facts = object(given.object());
         var keys = given.key() == null ? List.<JsonNode>of() : keyParts(table, given.key(), given);

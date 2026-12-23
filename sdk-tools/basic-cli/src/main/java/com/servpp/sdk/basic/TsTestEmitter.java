@@ -269,15 +269,42 @@ final class TsTestEmitter {
                 .filter(candidate -> name.equals(candidate.getFuncName()) && !(candidate instanceof SppScenario))
                 .findFirst().orElseThrow(() -> unsupported("unknown atomic test service " + name));
         var given = new LinkedHashMap<String, String>();
+        var givenArrays = new HashSet<String>();
+        var givenName = new HashMap<String, String>();
         var assertions = new ArrayList<StatementContext>();
         for (var statement : test.statement()) {
             if (statement instanceof GivenContext input && input.key() == null) {
-                given.put(input.identifier().getText().toLowerCase(Locale.ROOT), object(input.object()));
+                String participant = input.identifier().getText().toLowerCase(Locale.ROOT);
+                givenName.put(participant, input.identifier().getText());
+                if (input.array() != null) {
+                    if (given.containsKey(participant)) throw unsupported("repeated given " + input.identifier().getText());
+                    var items = new ArrayList<String>();
+                    for (var item : input.array().value()) {
+                        if (item.object() == null) throw unsupported("A given array holds objects");
+                        items.add(value(item, false));
+                    }
+                    given.put(participant, "[" + String.join(",", items) + "]");
+                    givenArrays.add(participant);
+                } else {
+                    if (givenArrays.contains(participant)) throw unsupported("repeated given " + input.identifier().getText());
+                    given.put(participant, object(input.object()));
+                }
             } else assertions.add(statement);
         }
         var args = new ArrayList<String>();
         for (var formal : TsScenarios.parameters(service)) {
-            String payload = given.remove(formal.getName().toLowerCase(Locale.ROOT));
+            String participantKey = given.containsKey(formal.getName().toLowerCase(Locale.ROOT)) || formal.getParticipantWireName() == null
+                    ? formal.getName().toLowerCase(Locale.ROOT) : formal.getParticipantWireName().toLowerCase(Locale.ROOT);
+            String payload = given.remove(participantKey);
+            boolean givenArray = givenArrays.remove(participantKey);
+            if (givenArray && formal.getArrayDimension() == 0)
+                throw unsupported("participant " + givenName.get(participantKey) + " is not a collection");
+            if (payload != null && !givenArray && formal.getArrayDimension() != 0)
+                throw unsupported("participant " + givenName.get(participantKey) + " is a collection: use [ ... ]");
+            if (givenArray) {
+                args.add(decode(formal, "t.payload(" + quote(payload) + ")", "model."));
+                continue;
+            }
             var defaults = new LinkedHashMap<String, String>();
             if (formal.getArrayDimension() == 0 && formal.getType() instanceof SppClass participant) {
                 for (var field : participant.getSppFieldList()) {
@@ -427,6 +454,7 @@ final class TsTestEmitter {
     }
 
     private String seed(GivenContext given) throws CompilationException {
+        if (given.array() != null) throw unsupported("Functional given takes one object per key");
         String model = given.identifier().getText();
         var binding = testTable(model);
         if (binding == null) throw unsupported("test seed without a table for " + model);

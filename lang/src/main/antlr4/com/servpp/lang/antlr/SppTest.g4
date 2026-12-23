@@ -7,7 +7,7 @@ test : ('unit' 'test' STRING 'for' qualified | 'test' STRING 'scenario' qualifie
 cases : 'cases' '(' ID (',' ID)* ')' '{' row (';'? row)* ';'? '}' ';'?;
 row : '(' value (',' value)* ')';
 statement
-    : 'given' identifier key? object ';'?                           # Given
+    : 'given' identifier key? (object | array) ';'?                 # Given
     | 'fake' qualified 'returns' object ';'?                        # Fake
     | 'request' qualified? object ({"as".equals(getCurrentToken().getText())}? ID alias=ID)? ';'?                              # Request
     | {"locale".equals(getCurrentToken().getText())}? ID STRING ';'? # Locale

@@ -15,10 +15,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -158,6 +160,7 @@ public final class SppTestCompiler {
         if (!unit && test.cases() != null) throw error(test.cases(), "Cases are available in unit tests");
         boolean request = false;
         boolean expect = false;
+        var givenForms = new HashMap<String, Boolean>();
         for (var statement : statements) {
             switch (statement) {
                 case LocaleContext ignored -> { }
@@ -166,6 +169,19 @@ public final class SppTestCompiler {
                         throw error(given, "Unit tests set participants before expectations using given <participant> { ... }");
                     if (!unit && given.key() == null)
                         throw error(given, "Functional tests seed data using given <entity> <key> { ... }");
+                    if (given.array() != null) {
+                        if (!unit) throw error(given, "Functional given takes one object per key");
+                        for (var element : given.array().value())
+                            if (element.object() == null) throw error(element, "A given array holds objects");
+                    }
+                    if (unit) {
+                        String participant = given.identifier().getText().toLowerCase(Locale.ROOT);
+                        boolean array = given.array() != null;
+                        Boolean previous = givenForms.put(participant, array);
+                        // An object given of the same name merges field by field; an array is never merged.
+                        if (previous != null && (array || previous))
+                            throw error(given, "repeated given " + given.identifier().getText());
+                    }
                 }
                 case RequestContext ignored -> {
                     if (unit) throw error(statement, "Unit tests invoke their atomic service automatically");
@@ -186,7 +202,9 @@ public final class SppTestCompiler {
     private String statement(StatementContext statement, String service, Map<String, String> parameters) {
         return switch (statement) {
             case LocaleContext locale -> call("locale", literal(locale.STRING().getText()));
-            case GivenContext given -> given.key() == null
+            case GivenContext given -> given.array() != null
+                    ? call("givenParticipant", quote(given.identifier().getText()), array(given.array(), parameters))
+                    : given.key() == null
                     ? call("givenParticipant", quote(given.identifier().getText()), object(given.object(), parameters))
                     : call("given", quote(given.identifier().getText()), key(given.key()), object(given.object(), parameters));
             case FakeContext fake -> {
@@ -273,11 +291,14 @@ public final class SppTestCompiler {
             catch (NumberFormatException bad) { throw error(value, "Invalid decimal " + text); }
         }
         if (value.object() != null) return object(value.object(), parameters);
-        if (value.array() != null)
-            return "list(" + value.array().value().stream().map(item -> value(item, parameters))
-                    .collect(Collectors.joining(", ")) + ")";
+        if (value.array() != null) return array(value.array(), parameters);
         if (value.identifier() != null) return parameters.getOrDefault(text, quote(text));
         return text.equals("null") ? "(Object) null" : text;
+    }
+
+    private String array(ArrayContext array, Map<String, String> parameters) {
+        return "list(" + array.value().stream().map(item -> value(item, parameters))
+                .collect(Collectors.joining(", ")) + ")";
     }
 
     private IllegalArgumentException error(ParserRuleContext node, String message) {

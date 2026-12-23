@@ -5,6 +5,8 @@
   <artifactId>bank-deposit-demo</artifactId>
   <name>Bank Deposit SPP Demo</name>
   <dependencies>
+    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.10.2</version><scope>test</scope></dependency>
+    <dependency><groupId>org.junit.vintage</groupId><artifactId>junit-vintage-engine</artifactId><version>5.10.2</version><scope>test</scope></dependency>
     <dependency><groupId>org.mybatis</groupId><artifactId>mybatis</artifactId><version>3.5.15</version></dependency>
     <dependency><groupId>com.servpp</groupId><artifactId>generator</artifactId><version>${spp.sdk.version}</version></dependency>
     <dependency><groupId>com.servpp</groupId><artifactId>appframe</artifactId><version>${spp.sdk.version}</version></dependency>
@@ -31,7 +33,7 @@
           <javaOutputDirectory>${project.build.directory}/generated-sources/openapi/src/main/java</javaOutputDirectory>
           <basePackage>com.servpp.bankdeposit.generated</basePackage>
         </configuration>
-        <executions><execution><goals><goal>sppcompile</goal></goals></execution></executions>
+        <executions><execution><goals><goal>sppcompile</goal><goal>spptestcompile</goal></goals></execution></executions>
       </plugin>
       <plugin>
         <groupId>org.openapitools</groupId><artifactId>openapi-generator-maven-plugin</artifactId><version>7.1.0</version>

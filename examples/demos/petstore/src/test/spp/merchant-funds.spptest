@@ -1,0 +1,28 @@
+domain petshop;
+application petstore;
+
+// The merchant's table has a technical primary key (merchantRowId): a unit test names no key, the runner gives one.
+
+unit test "Paying an order moves the amount from the buyer wallet to the merchant cash" for payOrderFunds {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { };
+    given paymentAgreement { paymentAmount = 45.50 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 45.50;
+}
+
+unit test "Refunding a paid cancellation moves the amount back to the buyer" for refundCancellationFunds {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { };
+    given paidCancellationAgreement { refundAmount = 30 };
+    expect accepted;
+    expect transfer Merchant "T1".cash -> Buyer "B-100".wallet : 30;
+}
+
+unit test "Refunding a return moves the amount back to the buyer" for refundReturnFunds {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { };
+    given returnRefundAgreement { refundAmount = 12.25 };
+    expect accepted;
+    expect transfer Merchant "T1".cash -> Buyer "B-100".wallet : 12.25;
+}

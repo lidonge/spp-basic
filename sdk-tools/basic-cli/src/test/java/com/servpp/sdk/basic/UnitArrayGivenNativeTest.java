@@ -29,6 +29,10 @@ public class UnitArrayGivenNativeTest {
         assertEquals(4, runNativeSuite(fixture(), fixture().resolve("array.spptest"), "testing"));
     }
 
+    @Test public void aCheckSeesTheNumberOfGivenElements() throws Throwable {
+        assertEquals(3, runNativeSuite(fixture(), fixture().resolve("array-check.spptest"), "testing"));
+    }
+
     @Test public void anObjectForACollectionParticipantIsRefused() throws Throwable {
         var failure = assertThrows(Throwable.class,
                 () -> runNativeSuite(fixture(), fixture().resolve("object-for-collection.spptest"), "testing"));

@@ -1,0 +1,119 @@
+domain bankdeposit;
+application bankDeposit;
+
+// Services whose participant is a collection: the unit test gives the elements as an array.
+
+fixture postings {
+    given depositPostingLines [
+        { deposit = { depositNumber = "D1" }; slot = 1; subject = "Cash"; side = "Debit"; amount = 100 },
+        { deposit = { depositNumber = "D1" }; slot = 2; subject = "Deposit decrease"; side = "Debit"; amount = 0 },
+        { deposit = { depositNumber = "D1" }; slot = 3; subject = "Deposit increase"; side = "Credit"; amount = 100 },
+        { deposit = { depositNumber = "D1" }; slot = 4; subject = "Interest"; side = "Credit"; amount = 0 },
+        { deposit = { depositNumber = "D1" }; slot = 5; subject = "Tax"; side = "Credit"; amount = 0 },
+        { deposit = { depositNumber = "D1" }; slot = 6; subject = "Penalty"; side = "Credit"; amount = 0 },
+        { deposit = { depositNumber = "D1" }; slot = 7; subject = "Fee"; side = "Debit"; amount = 0 },
+        { deposit = { depositNumber = "D1" }; slot = 8; subject = "Fee income"; side = "Credit"; amount = 0 }
+    ];
+}
+
+unit test "Eight posting lines in order and sides pass the posting rules" for checkPostingRules {
+    use postings;
+    given depositFeePlan { fee = 0 };
+    expect accepted;
+}
+
+unit test "A posting line out of order is refused" for checkPostingRules {
+    given depositPostingLines [ { slot = 2; subject = "Deposit decrease"; side = "Debit"; amount = 0 } ];
+    given depositFeePlan { fee = 0 };
+    expect rejected INVALID_DEPOSIT_POSTING_RULES;
+}
+
+unit test "Posting lines are attached to their deposit" for attachDepositPostings {
+    given cashDepositAgreement { depositNumber = "D1" };
+    given depositPostingLines [ { slot = 1; subject = "Cash"; side = "Debit"; amount = 100 } ];
+    expect accepted;
+}
+
+unit test "Posting evidence keeps one entry per posting line" for preserveDepositPostingEvidence {
+    given cashDepositAgreement { depositNumber = "D1" };
+    given depositPostingLines [ { slot = 1; subject = "Cash"; side = "Debit"; amount = 100 }, { slot = 3; subject = "Deposit increase"; side = "Credit"; amount = 100 } ];
+    expect accepted;
+    expect cashDepositAgreement.postingEvidence.size == 2;
+}
+
+unit test "Deposit postings take their amounts from the accounting" for calculateDepositPostings {
+    use postings;
+    given depositAccounting { transactionAmount = 100; depositIncrease = 100 };
+    given depositFeePlan { fee = 0 };
+    expect accepted;
+    expect depositPostingTotals.debit == 100;
+    expect depositPostingTotals.credit == 100;
+}
+
+unit test "Original postings of the deposit without ledger evidence are refused" for checkOriginalDepositPostings {
+    use postings;
+    given cashDepositAgreement { depositNumber = "D1" };
+    expect rejected ORIGINAL_DEPOSIT_LEDGER_EVIDENCE_MISMATCH;
+}
+
+unit test "Original deposit postings of another deposit are refused" for checkOriginalDepositPostings {
+    use postings;
+    given cashDepositAgreement { depositNumber = "D2" };
+    expect rejected ORIGINAL_DEPOSIT_POSTING_OWNER_MISMATCH;
+}
+
+unit test "Reversal postings take the opposite side" for prepareCashReversalPostings {
+    given depositPostingLines [ { slot = 1; subject = "Cash"; side = "Debit"; amount = 100 }, { slot = 3; subject = "Deposit increase"; side = "Credit"; amount = 100 } ];
+    given cashReversalAgreement { refundAmount = 100 };
+    expect accepted;
+    expect cashReversalPostingLines.size == 2;
+    expect depositPostingTotals.debit == 100;
+    expect depositPostingTotals.credit == 100;
+}
+
+unit test "Reversal postings are attached to their reversal" for attachCashReversalPostings {
+    given cashReversalAgreement { reversalNumber = "R1" };
+    given cashReversalPostingLines [ { slot = 1; subject = "Cash"; side = "Credit"; amount = 100 } ];
+    expect accepted;
+}
+
+unit test "Agreement bands counting down from slot 5 pass the input check" for checkAgreementProductInput {
+    given normal { amount = 1000; unit = 100; days = 30 };
+    given overlap { amount = 1000; unit = 100; days = 10 };
+    given agreementBands [ { slot = 5; threshold = 500 }, { slot = 4; threshold = 400 }, { slot = 3; threshold = 300 }, { slot = 2; threshold = 200 }, { slot = 1; threshold = 100 } ];
+    expect accepted;
+}
+
+unit test "Too few agreement bands are refused" for checkAgreementProductInput {
+    given normal { amount = 1000; unit = 100; days = 30 };
+    given overlap { amount = 1000; unit = 100; days = 10 };
+    given agreementBands [ { slot = 5; threshold = 500 } ];
+    expect rejected INVALID_AGREEMENT_BANDS;
+}
+
+unit test "The agreement product runs over the given bands" for calculateAgreementProduct {
+    given normal { amount = 1000; unit = 100; days = 30 };
+    given overlap { amount = 1000; unit = 100; days = 10 };
+    given agreementPolicy { mode = "1"; currency = "CNY" };
+    given agreementBands [ { slot = 5; threshold = 500 }, { slot = 4; threshold = 400 }, { slot = 3; threshold = 300 }, { slot = 2; threshold = 200 }, { slot = 1; threshold = 100 } ];
+    expect accepted;
+}
+
+unit test "The accrual dates check runs over the given bands" for checkAccrualDates {
+    given depositAccrualState { lastProductDate = 20260101 };
+    given businessDay { date = 20260102 };
+    given interestCalendar { convention = "ACT" };
+    given agreementTerm { effectiveDate = 0; cancelDate = 0 };
+    given agreementBands [ { slot = 5; threshold = 500 }, { slot = 4; threshold = 400 }, { slot = 3; threshold = 300 }, { slot = 2; threshold = 200 }, { slot = 1; threshold = 100 } ];
+    expect accepted;
+}
+
+unit test "The deposit accrual runs over the given bands" for calculateDepositAccrual {
+    given depositAccount { accountNumber = "A1"; interestBase = 1000 };
+    given depositInterestPolicy { normalEnabled = true; normalUnit = 100; overdraftUnit = 100 };
+    given businessDay { date = 20260102 };
+    given depositAccrualState { lastProductDate = 20260101 };
+    given interestCalendar { convention = "ACT" };
+    given agreementBands [ { slot = 5; threshold = 500 }, { slot = 4; threshold = 400 }, { slot = 3; threshold = 300 }, { slot = 2; threshold = 200 }, { slot = 1; threshold = 100 } ];
+    expect accepted;
+}

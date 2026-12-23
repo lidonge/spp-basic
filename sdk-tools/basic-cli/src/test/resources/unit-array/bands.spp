@@ -1,5 +1,7 @@
 domain bands;
 
+Enum RejectionCode { TOO_FEW_BANDS }
+
 Role Band { String code; decimal(10,2) rate; }
 Contract Quote { decimal(10,2) total; long count; String firstCode; }
 
@@ -9,4 +11,12 @@ atomic calculate sumBands(Band[], Quote) {
         quote.total += b.rate;
         quote.count += 1;
     }
+}
+
+Scenario priceBands = sumBands;
+
+atomic check requireTwoBands(Band[]) {
+    int counted = 0;
+    for (Band b : bands) { counted += 1; }
+    require(counted >= 2, RejectionCode.TOO_FEW_BANDS);
 }

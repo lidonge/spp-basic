@@ -43,6 +43,31 @@ public abstract class TableOps {
     private static final int BY_KEY = 0, BY_KEY_LOCKED = 1, ALL = 2;
     private String[] selects;
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, TableOps> BY_TYPE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A platform (APP-only) key column of a table: its name, whether it holds numbers, the longest text it holds. */
+    public record PlatformKey(String column, boolean numeric, int length) { }
+
+    /**
+     * The platform key columns of the table of a business type (read-only metadata of the attached generated table;
+     * test tooling gives such participants a key of their own). Empty when the type has no table or no platform key.
+     */
+    public static List<PlatformKey> platformKeyColumns(String businessType) {
+        TableOps table = BY_TYPE.get(businessType);
+        if (table == null) return List.of();
+        var result = new java.util.ArrayList<PlatformKey>();
+        String create = table.ddl(false).length == 0 ? "" : table.ddl(false)[0];
+        for (String key : table.platformKeys()) {
+            int index = java.util.Arrays.asList(table.columns()).indexOf(key);
+            String type = index < 0 ? "VARCHAR" : table.types()[index].toUpperCase(Locale.ROOT);
+            boolean numeric = !(type.contains("CHAR") || type.contains("TEXT") || type.contains("CLOB") || type.contains("UUID"));
+            var length = java.util.regex.Pattern.compile("\"?" + java.util.regex.Pattern.quote(key) + "\"?\\s+(?:var)?char\\s*\\((\\d+)\\)",
+                    java.util.regex.Pattern.CASE_INSENSITIVE).matcher(create);
+            result.add(new PlatformKey(key, numeric, length.find() ? Integer.parseInt(length.group(1)) : Integer.MAX_VALUE));
+        }
+        return result;
+    }
+
     public final TableOps attach(NativeUpdateExecutor updates, String snapshotTable) {
         this.updates = updates == null ? NativeUpdateExecutor.jdbc() : updates;
         String[] emitted = selects();
@@ -51,6 +76,7 @@ public abstract class TableOps {
         var keys = new java.util.HashSet<String>();
         for (String key : platformKeys()) keys.add(key.toLowerCase(Locale.ROOT));
         PLATFORM_KEYS.put(businessType(), keys);
+        BY_TYPE.put(businessType(), this);
         return this;
     }
 

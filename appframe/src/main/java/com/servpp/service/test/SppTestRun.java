@@ -68,7 +68,8 @@ public final class SppTestRun implements AutoCloseable {
 
     public void locale(String locale) { this.locale = locale; }
     private List<QuantumJournalEntry> lastJournal = List.of();
-    private final Map<String, Map<String, Object>> unitParticipants = new LinkedHashMap<>();
+    /** A participant given as an object (merged field by field) or as an array of objects (a collection participant). */
+    private final Map<String, Object> unitParticipants = new LinkedHashMap<>();
     private boolean unitExecuted;
 
     private SppTestRun(SppTestApp app, String file, String testName, boolean unit, String unitService) {
@@ -366,7 +367,7 @@ public final class SppTestRun implements AutoCloseable {
             String property = declared.stream().filter(d -> d.equalsIgnoreCase(entry.getKey())).findFirst()
                     .orElse(entry.getKey().equalsIgnoreCase("appHeader") ? "AppHeader" : null);
             if (property != null) {
-                arguments.put(property, entry.getValue());
+                arguments.put(property, unit ? unitGiven(type, property, entry.getValue()) : entry.getValue());
                 continue;
             }
             String field = entry.getKey();
@@ -406,6 +407,30 @@ public final class SppTestRun implements AutoCloseable {
         }
         try { return app.mapper.convertValue(arguments, type); }
         catch (IllegalArgumentException bad) { throw fail("bad request for " + qualified, "values matching the participant fields", rootMessage(bad)); }
+    }
+
+    /**
+     * The value of a {@code given} of a unit test for the declared participant: an array fits a collection participant
+     * (each element gets the unit-test defaults), an object fits a scalar one; the other way round is an error.
+     */
+    private Object unitGiven(Class<?> requestType, String property, Object given) {
+        var getter = java.util.Arrays.stream(requestType.getMethods())
+                .filter(method -> method.getName().equalsIgnoreCase("get" + property) && method.getParameterCount() == 0)
+                .findFirst();
+        boolean collection = getter.isPresent() && List.class.isAssignableFrom(getter.get().getReturnType());
+        if (given instanceof List<?> elements) {
+            if (!collection) throw fail("participant " + property + " is not a collection", null, null);
+            if (getter.get().getGenericReturnType() instanceof java.lang.reflect.ParameterizedType generic
+                    && generic.getActualTypeArguments()[0] instanceof Class<?> element) {
+                var withDefaults = new ArrayList<Object>();
+                for (Object item : elements)
+                    withDefaults.add(item instanceof Map<?, ?> fields ? unitDefaults(element, fields) : item);
+                return withDefaults;
+            }
+            return elements;
+        }
+        if (collection) throw fail("participant " + property + " is a collection: use [ ... ]", null, null);
+        return given;
     }
 
     private Map<String, Object> unitDefaults(Class<?> participant, Map<?, ?> fields) {
@@ -571,7 +596,51 @@ public final class SppTestRun implements AutoCloseable {
     public void givenParticipant(String participant, Map<String, Object> values) {
         if (!unit) throw fail("given <participant> { ... } is for unit tests; a functional test seeds stored entities: "
                 + "given <Entity> <key> { ... }", null, null);
-        unitParticipants.merge(participant, new LinkedHashMap<>(values), (a, b) -> { a.putAll(b); return a; });
+        Object previous = unitParticipants.get(participant);
+        if (previous instanceof List<?>) throw fail("repeated given " + participant, null, null);
+        if (previous instanceof Map<?, ?> existing) {
+            @SuppressWarnings("unchecked") var merged = (Map<String, Object>) existing;
+            merged.putAll(values);
+        } else unitParticipants.put(participant, new LinkedHashMap<>(values));
+    }
+
+    /** {@code given <participant> [ { ... }, { ... } ]} of a unit test: the elements of a collection participant. */
+    public void givenParticipant(String participant, List<Object> elements) {
+        if (!unit) throw fail("given <participant> [ ... ] is for unit tests", null, null);
+        if (unitParticipants.containsKey(participant)) throw fail("repeated given " + participant, null, null);
+        unitParticipants.put(participant, new ArrayList<>(elements));
+    }
+
+    /**
+     * Test tooling: a participant of a quantum update whose APP table has a technical (platform) primary key gets a test
+     * key, in the order of the service signature, so the test writes no technical key. One sequence per test.
+     */
+    private void assignPlatformKeys(String qualified, Object request) {
+        if (!(app.application.services().get(qualified) instanceof ScopeMetadataProvider metadata)) return;
+        var keys = new SppTestPlatformKeys();
+        var participants = new LinkedHashMap<String, Object>();
+        for (String declared : metadata.getServiceParameterNames()) {
+            var getter = java.util.Arrays.stream(request.getClass().getMethods())
+                    .filter(method -> method.getName().equalsIgnoreCase("get" + declared) && method.getParameterCount() == 0)
+                    .findFirst();
+            if (getter.isEmpty()) continue;
+            Object participant;
+            try { participant = getter.get().invoke(request); }
+            catch (ReflectiveOperationException failure) { throw fail("cannot read participant " + declared, null, null); }
+            if (participant instanceof com.servpp.service.repository.StorageIdentified held && held.sppStorageIdentity() != null)
+                keys.taken(held.sppStorageIdentity());
+            else if (participant instanceof com.servpp.service.repository.StorageIdentified) participants.put(declared, participant);
+        }
+        participants.forEach((declared, participant) -> {
+            String type = participant.getClass().getSimpleName();
+            var columns = com.servpp.service.repository.TableOps.platformKeyColumns(type);
+            if (columns.size() != 1) return;
+            String key = keys.next(columns.getFirst());
+            if (key == null)
+                throw fail("the platform key column " + columns.getFirst().column() + " of " + type
+                        + " is too short for a test key", null, null);
+            com.servpp.service.repository.RepositoryParticipantSnapshots.attachIdentity(participant, type, key);
+        });
     }
 
     /** Runs the atomic service once on the given participants; later calls are no-ops. */
@@ -583,6 +652,8 @@ public final class SppTestRun implements AutoCloseable {
         if (kind == GeneratedServiceKind.SCENARIO || kind == GeneratedServiceKind.UNKNOWN)
             throw fail("Unit tests invoke an atomic service", "atomic service " + qualified, kind.toString());
         Object request = buildRequest(qualified, new LinkedHashMap<String, Object>(unitParticipants));
+        if (app.application.services().get(qualified) instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider)
+            assignPlatformKeys(qualified, request);
         lastRequestLine = line;
         var before = quantumValues();
         markJournalSeen();
