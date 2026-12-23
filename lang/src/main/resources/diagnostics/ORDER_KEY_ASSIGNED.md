@@ -22,6 +22,12 @@ fact of `item` (a take writes the facts it maps, by name or by expression), incl
 holds and of the elements of its collections. If any of them is an order key, the same rule applies; an element of a
 held collection has no name to remove, so that assignment is always an error.
 
+There is no exemption for a participant fact that "never holds a member" (`settle.hold = h;` where `settle` is a
+scratch participant). The compiler cannot prove it: a stored collection identifies its members by their storage key,
+so a copy held in such a fact is the same member to it, and the fact may already hold an object when the assignment
+runs. To keep a reference to a member for later services, select it again in each service
+(`Hold h = payer.holds[eventNo == settle.eventNo].first;`) instead of assigning it to a participant fact.
+
 A Role reached through a chain of players (a Role taken from a Role, or from an element type that is itself played by
 another type) is checked at every link of the chain.
 
