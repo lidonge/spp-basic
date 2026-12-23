@@ -37,6 +37,15 @@ public class MemberSnapshotNativeTest {
         assertEquals(1, runNativeSuite(temporary, fixture, fixture.resolve("racks.spptest")));
     }
 
+    /**
+     * A DateTime in a snapshot member row and in a top-level snapshot table (datetime-snapshot): updated twice (the
+     * second update checks the stored image), removed, added again and updated, it reads back as the canonical text.
+     */
+    @Test public void snapshotRowsKeepTheirDateTimeOnNative() throws Throwable {
+        Path fixture = Path.of("src", "test", "resources", "datetime-snapshot").toAbsolutePath();
+        assertEquals(2, runNativeSuite(temporary, fixture, fixture.resolve("racks.spptest")));
+    }
+
     static int runNativeSuite(TemporaryFolder temporary, Path source, Path suite) throws Throwable {
         var output = temporary.newFolder().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),

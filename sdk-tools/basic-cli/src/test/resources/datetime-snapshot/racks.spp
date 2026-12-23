@@ -1,0 +1,27 @@
+domain racks;
+// A DateTime in rows of tables with APP concurrency: snapshot (no version column; the revision mirror lives in the
+// snapshot store): a member Role of a stored member collection, and a top-level entity.
+Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; DateTime placed; }
+Contract Batch { String id; }
+Role Pick { String shelf; }
+take Pick as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
+readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }
+const long ONE = 1;
+Role Tag { String shelf; String no; }
+take Tag as Shelf { String code = shelf; }
+take Tag as Block { String blockNo = no; }
+atomic calculate bump(Block) { block.amount = block.amount + ONE; block.placed = block.placed + 1 hours; }
+atomic calculate dropBlock(Shelf, Tag) { Block old = shelf.blocks[blockNo == tag.no].first; shelf.blocks -= old; }
+Scenario bumpBlock(Batch, Tag, Block) { findBlock by tag; transaction { bump; updateBlock; } }
+Scenario removeBlock(Batch, Tag, Shelf) { findShelf by tag; transaction { dropBlock; updateShelf; } }
+Entity Crate { String code; long n; DateTime at; }
+Role Lid { String code; }
+take Lid as Crate { String code = code; }
+atomic calculate turn(Crate) { crate.n = crate.n + ONE; crate.at = crate.at + 30 minutes; }
+Scenario openCrate(Batch, Crate) { transaction { insertCrate; } }
+Scenario turnCrate(Batch, Lid, Crate) { findCrate by lid; transaction { turn; updateCrate; } }
+readonly Scenario showCrate(Batch, Lid, Crate) { findCrate by lid; }

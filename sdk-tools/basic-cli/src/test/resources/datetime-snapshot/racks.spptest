@@ -1,0 +1,39 @@
+domain racks;
+application racksApp;
+test "A snapshot member keeps its DateTime through updates, removal and re-adding" scenario addBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 5; placed = "2026-12-10T09:00:00.5Z" } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks[0].amount == 7;
+    expect reply.shelf.blocks[0].placed == "2026-12-10T11:00:00.500Z";
+    request removeBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 9; placed = "0001-01-01T00:00:00Z" } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 10;
+    expect reply.shelf.blocks[0].placed == "0001-01-01T01:00:00.000Z";
+}
+test "A snapshot table keeps its DateTime through updates" scenario turnCrate {
+    request openCrate { batch = { id = "B" }; crate = { code = "C"; n = 1; at = "2026-12-10T09:00:00Z" } }
+    expect accepted;
+    request turnCrate { batch = { id = "B" }; lid = { code = "C" } }
+    expect accepted;
+    request turnCrate { batch = { id = "B" }; lid = { code = "C" } }
+    expect accepted;
+    request showCrate { batch = { id = "B" }; lid = { code = "C" } }
+    expect accepted;
+    expect reply.crate.n == 3;
+    expect reply.crate.at == "2026-12-10T10:00:00.000Z";
+}
