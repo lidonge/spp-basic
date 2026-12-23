@@ -79,7 +79,7 @@ final class TsRepository {
 
     /** The DateTime helpers of a storage, query or service file of a domain that has a DateTime. */
     static String instantImport(SppDomain domain, String from) {
-        return domain.usesDateTime() ? "import { readInstantColumn, writeInstantColumn, writeStoredInstantJson } from '" + from + "datetimes';\n" : "";
+        return domain.usesDateTime() ? "import { readInstantColumn, writeInstantColumn, writeInstantJson, writeStoredInstantJson } from '" + from + "datetimes';\n" : "";
     }
 
     /** Whether stored facts of this field hold a DateTime (a DateTime[] field, or a participant with one inside). */
@@ -89,6 +89,12 @@ final class TsRepository {
         if (!(field.getType() instanceof com.servpp.lang.models.SppClass type) || !seen.add(type)) return false;
         for (var member : type.getSppFieldList()) if (instantsInside(member, seen)) return true;
         return false;
+    }
+
+    /** The writer of an inline performer column: the DateTime-aware one when the performer holds a DateTime. */
+    private static String performerJson(Table table) {
+        return instantsInside(table.model().getField(table.performer().property()), new java.util.HashSet<>())
+                ? "writeInstantJson" : "JSON.stringify";
     }
 
     String selectRevision(Table table) {
@@ -341,8 +347,8 @@ final class TsRepository {
             ts.append("      ").append(column.name()).append(": ").append(encode(table, column, required)).append(",\n");
         }
         if (table.performer() != null)
-            ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
-                    .append(table.performer().property()).append("),\n");
+            ts.append("      ").append(table.performer().column()).append(": ").append(performerJson(table))
+                    .append("(value.").append(table.performer().property()).append("),\n");
         ts.append("    };\n    const query = db.insertInto(").append(table.name()).append(").values(values);\n");
         // A linked table accepts only a plain insert (guard above), so mode is already narrowed to 'insert':
         // comparing it with 'upsert' or 'insertIfAbsent' again is TS2367 under strict tsc.
@@ -396,8 +402,8 @@ final class TsRepository {
                 ts.append(encode(table, column, column.required())).append(",\n");
             }
             if (table.performer() != null)
-                ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
-                        .append(table.performer().property()).append("),\n");
+                ts.append("      ").append(table.performer().column()).append(": ").append(performerJson(table))
+                        .append("(value.").append(table.performer().property()).append("),\n");
             if (revision && versioned(table)) ts.append("      spp_version: sql<string>`spp_version + 1`,\n");
             ts.append("    })\n").append(where(table)).append(";\n");
             if (revision) {

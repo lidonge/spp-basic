@@ -1,0 +1,12 @@
+domain seats;
+Entity Person { business("Person key") String pid; DateTime joined; }
+Role Seat { Person; int row; }
+Contract Booking { String code; Seat seat; }
+Contract Stamp { String code; DateTime at; long times; }
+atomic calculate bump(Stamp) { stamp.times = stamp.times + 1; }
+Contract Hire { String pid; }
+take Hire as Person { String pid = pid; }
+Scenario storePerson(Hire, Person) { transaction { insertPerson; } }
+Scenario storeSeat(Booking) { transaction { insertSeat(booking.seat); } }
+readonly Scenario readSeat(Seat) { findSeat; }
+Scenario mark(Stamp) { transaction { bump; insertStamp; } }

@@ -160,6 +160,12 @@ export function writeStoredInstantJson(value: unknown): string {
   });
 }
 
+// An inline performer column: the plain JSON of the performer (no storage identity, as JSON.stringify writes it there),
+// with every instant as its text. Same premise: a plain number among the facts is an instant.
+export function writeInstantJson(value: unknown): string {
+  return JSON.stringify(value, (_key, fact: unknown) => (typeof fact === "number" ? instantText(fact) : fact));
+}
+
 // Replies: every instant fact leaves as its text; everything else as the shared wire form. The same rule as above: a plain
 // number among the facts is an instant (a guard test in basic-cli keeps every other kind of fact out of this path).
 function instantFacts(value: unknown): unknown {

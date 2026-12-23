@@ -261,7 +261,8 @@ final class TsNestEmitter {
         if (namespaced())
             for (String name : List.of("decimal", "problem", "wire", "dates", "text", "collections"))
                 write("src/" + name + ".ts", "export * from '../../" + name + "';\n");
-        if (TsRequests.needed(domain)) copy("src/requests.ts");
+        if (TsRequests.needed(domain) && domain.usesDateTime()) requestsWithInstants();
+        else if (TsRequests.needed(domain)) copy("src/requests.ts");
         if (TsTrace.enabled(domain)) copy("src/trace.ts");
         if (namespaced() && repository.members().present())
             write("src/member-transactions.ts", "export * from '../../member-transactions';\n");
@@ -489,6 +490,24 @@ final class TsNestEmitter {
         Path path = output.resolve(file);
         Files.createDirectories(path.getParent());
         Files.writeString(path, header(file) + body);
+    }
+
+    /**
+     * requests.ts of a domain with a DateTime: a stored result (replayed for the same request) keeps every instant as its
+     * canonical text, as stored facts do, so the strict reader of the replay accepts it.
+     */
+    private void requestsWithInstants() throws IOException {
+        try (var contents = TsNestEmitter.class.getResourceAsStream("/ts-nest/src/requests.ts")) {
+            if (contents == null) throw new IOException("Missing ts-nest template src/requests.ts");
+            String body = new String(contents.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            String anchor = "import { inputAt } from \"./wire\";\n";
+            int stored = body.split("JSON\\.stringify\\((result|receipt)\\)", -1).length - 1;
+            if (!body.contains(anchor) || stored != 3)
+                throw new IllegalStateException("requests.ts no longer has the stored results this emitter rewrites");
+            write("src/requests.ts", body.replace(anchor, anchor + "import { writeInstantJson } from \"./datetimes\";\n")
+                    .replace("JSON.stringify(result)", "writeInstantJson(result)")
+                    .replace("JSON.stringify(receipt)", "writeInstantJson(receipt)"));
+        }
     }
 
     private void copy(String file) throws IOException {

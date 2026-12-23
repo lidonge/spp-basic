@@ -1,0 +1,11 @@
+domain seats;
+application seatsApp;
+test "An inline performer keeps its DateTime" scenario readSeat {
+    given Person "P1" { pid = "P1"; joined = "2026-12-10T09:00:00.5Z" }
+    request storeSeat { booking = { code = "b1"; seat = { person = { pid = "P1"; joined = "2026-12-10T09:00:00.5Z" }; row = 3 } } }
+    expect accepted;
+    request readSeat { seat = { person = { pid = "P1" } } }
+    expect accepted;
+    expect reply.seat.person.joined == "2026-12-10T09:00:00.500Z";
+    expect reply.seat.row == 3;
+}

@@ -208,18 +208,248 @@ public class DateTimeNestedTargetsTest {
         String payer = Files.readString(out.resolve("src/main/java/com/servpp/generated/b/Payer.java"));
         assertTrue(payer, payer.contains("@JsonSerialize(using = SppDateTimes.Writer.class)")
                 && payer.contains("@JsonDeserialize(using = SppDateTimes.Reader.class)"));
+        Path check = out.resolve("src/test/java/com/servpp/generated/b/ConsumerEnvelopeChecksTest.java");
+        Files.createDirectories(check.getParent());
+        Files.writeString(check, SPRING_CONSUMER_CHECKS);
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
             assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "a"));
+            assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "b"));
         }
     }
+
+    /** b's envelope route refuses an invalid instant in the played role with the reject code (Spring). */
+    static final String SPRING_CONSUMER_CHECKS = """
+            package com.servpp.generated.b;
+
+            import static org.junit.jupiter.api.Assertions.*;
+
+            import com.fasterxml.jackson.databind.ObjectMapper;
+            import org.junit.jupiter.api.Test;
+            import org.springframework.beans.factory.annotation.Autowired;
+            import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+            import org.springframework.boot.test.context.SpringBootTest;
+            import org.springframework.test.web.servlet.MockMvc;
+            import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+
+            @SpringBootTest(classes = com.servpp.generated.Application.class,
+                    properties = {"spp.web-startup.enabled=false", "spp.web.envelope-enabled=true"})
+            @AutoConfigureMockMvc
+            class ConsumerEnvelopeChecksTest {
+                @Autowired MockMvc http;
+
+                @Test void anInvalidPlayedDateTimeKeepsItsRejectCode() throws Exception {
+                    for (String opened : new String[] { "\\"2026-12-10T10:00:00+08:00\\"", "5" }) {
+                        var reply = http.perform(MockMvcRequestBuilders.post("/api/b.showPayer").contentType("application/json")
+                                .content("{\\"ask\\":{\\"account\\":\\"P1\\"},\\"payer\\":{\\"account\\":\\"P1\\",\\"opened\\":" + opened + "}}"))
+                                .andReturn().getResponse();
+                        assertEquals(400, reply.getStatus(), reply.getContentAsString());
+                        assertEquals(new ObjectMapper().readTree("{\\"error\\":\\"SPP_DATETIME_INVALID\\"}"),
+                                new ObjectMapper().readTree(reply.getContentAsString()));
+                    }
+                }
+            }
+            """;
 
     @Test public void typeScriptConsumerDomainRepliesAPlayedDateTimeAsCanonicalText() throws Exception {
         Path out = temporary.getRoot().toPath().resolve("ts-crossdomain");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", CROSS_DOMAIN.toString(), "--tests",
                 CROSS_DOMAIN.toString(), "--environment", "testing", "--out", out.toString()});
+        Files.writeString(out.resolve("test/consumer-envelope-checks.test.ts"), TS_CONSUMER_CHECKS);
         TakeValueCopyTest.runTs(out);
     }
+
+    /** b's envelope route refuses an invalid instant in the played role with the reject code (TypeScript). */
+    static final String TS_CONSUMER_CHECKS = """
+            import { expect, test } from "vitest";
+            import { databaseCase } from "./database-case";
+
+            test("An invalid played DateTime keeps its reject code", async () => {
+              await databaseCase(async (t) => {
+                for (const opened of ["2026-12-10T10:00:00+08:00", 5]) {
+                  const body = JSON.stringify({ ask: { account: "P1" }, payer: { account: "P1", opened } });
+                  const response = await fetch(t.address + "/api/b.showPayer", { method: "POST", headers: { "content-type": "application/json" }, body });
+                  const text = await response.text();
+                  expect(response.status, text).toBe(400);
+                  expect(JSON.parse(text)).toEqual({ error: "SPP_DATETIME_INVALID" });
+                }
+              }, false, "b");
+            });
+            """;
+
+    static final Path STORED = Path.of("src/test/resources/datetime-stored").toAbsolutePath();
+
+    /*
+     * Two more places that keep facts as JSON: an inline performer column (APP performers inline: the Person of a Seat
+     * row in SPP_PERFORMER_PERSON) and the stored result of an idempotent request (APP requests idempotency), replayed
+     * for the same request. Each reads back the DateTime text it was given: the performer through seats.spptest on every
+     * target, the replay through HTTP (one caller, one request serial) in the checks added to the Spring and TypeScript
+     * projects, whose suite runner gives every request a caller of its own. Native keeps only the performer's key in that
+     * column and reads the Person from its own table; native request replay is an optional provider outside Basic.
+     */
+    private Path stored(String datasource, String driver) throws Exception {
+        Path source = temporary.newFolder().toPath();
+        for (String name : List.of("seats.spp", "seats.app", "seats.spptest")) Files.copy(STORED.resolve(name), source.resolve(name));
+        Files.writeString(source.resolve("seats.phy"), Files.readString(STORED.resolve("seats.phy"))
+                .replace("jdbc:h2:mem:seats;DB_CLOSE_DELAY=-1", datasource).replace("org.h2.Driver", driver));
+        return source;
+    }
+
+    @Test public void nativeInlinePerformerKeepsItsDateTime() throws Throwable {
+        TimeZone previous = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
+        try {
+            Path source = stored("jdbc:h2:mem:seats;DB_CLOSE_DELAY=-1", "org.h2.Driver");
+            assertEquals(1, TakeValueCopyTest.runNativeSuite(temporary, source, source.resolve("seats.spptest")));
+        } finally {
+            TimeZone.setDefault(previous);
+        }
+    }
+
+    @Test public void springInlinePerformerAndReplayedResultKeepTheirDateTimeOnH2AndPostgres() throws Exception {
+        Path out = temporary.getRoot().toPath().resolve("spring-seats");
+        Path source = stored("jdbc:h2:mem:seats;DB_CLOSE_DELAY=-1", "org.h2.Driver");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", out.toString()});
+        addSeatsChecks(out);
+        if (!Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) return;
+        DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
+        assertEquals(1 + 2, DateTimeTargetsTest.springSuiteTests(out, "seats"));
+        String pg = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (pg == null) return;
+        Class.forName("org.postgresql.Driver");
+        String name = "spp_seats_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String admin = DateTimeTargetsTest.jdbcUrl(pg);
+        try (var connection = java.sql.DriverManager.getConnection(admin); var statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE \"" + name + "\"");
+        }
+        try {
+            var base = java.net.URI.create(pg);
+            String database = new java.net.URI(base.getScheme(), base.getUserInfo(), base.getHost(), base.getPort(), "/" + name,
+                    base.getQuery(), null).toString();
+            Path pgOut = temporary.getRoot().toPath().resolve("spring-seats-pg");
+            Path pgSource = stored(DateTimeTargetsTest.jdbcUrl(database), "org.postgresql.Driver");
+            Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", pgSource.toString(), "--tests", pgSource.toString(),
+                    "--environment", "testing", "--out", pgOut.toString()});
+            addSeatsChecks(pgOut);
+            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai");
+            assertEquals(1 + 2, DateTimeTargetsTest.springSuiteTests(pgOut, "seats"));
+        } finally {
+            try (var connection = java.sql.DriverManager.getConnection(admin); var statement = connection.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS \"" + name + "\" WITH (FORCE)");
+            }
+        }
+    }
+
+    @Test public void typeScriptInlinePerformerAndReplayedResultKeepTheirDateTimeOnPostgres() throws Exception {
+        Path out = temporary.getRoot().toPath().resolve("ts-seats");
+        Path source = stored("jdbc:postgresql://localhost/seats", "org.postgresql.Driver");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", out.toString()});
+        Files.writeString(out.resolve("test/suite-seats-checks.test.ts"), TS_SEATS_CHECKS);
+        String database = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (database == null) return;
+        String log = DateTimeTargetsTest.runTs(out, "suite-seats", database, "America/Chicago", "Asia/Tokyo");
+        assertTrue(log, log.replaceAll("\u001B\\[[0-9;]*m", "").matches("(?s).*Tests\\s+" + (1 + 2) + " passed.*"));
+    }
+
+    private static void addSeatsChecks(Path project) throws Exception {
+        Path test = project.resolve("src/test/java/com/servpp/generated/seats/SeatsStorageChecksTest.java");
+        Files.createDirectories(test.getParent());
+        Files.writeString(test, SPRING_SEATS_CHECKS);
+    }
+
+    /** The inline performer column itself holds the canonical text (Spring). */
+    static final String SPRING_SEATS_CHECKS = """
+            package com.servpp.generated.seats;
+
+            import static org.junit.jupiter.api.Assertions.*;
+
+            import org.junit.jupiter.api.Test;
+            import org.springframework.beans.factory.annotation.Autowired;
+            import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+            import org.springframework.boot.test.context.SpringBootTest;
+            import org.springframework.jdbc.core.JdbcTemplate;
+            import org.springframework.test.annotation.DirtiesContext;
+            import org.springframework.test.web.servlet.MockMvc;
+            import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+
+            @SpringBootTest(classes = com.servpp.generated.Application.class,
+                    properties = {"spp.web-startup.enabled=false", "spp.web.envelope-enabled=true"})
+            @AutoConfigureMockMvc
+            @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+            class SeatsStorageChecksTest {
+                @Autowired MockMvc http;
+                @Autowired JdbcTemplate db;
+
+                @Test void theInlinePerformerColumnHoldsCanonicalText() throws Exception {
+                    var reply = http.perform(MockMvcRequestBuilders.post("/api/seats.storeSeat").contentType("application/json")
+                            .content("{\\"booking\\":{\\"code\\":\\"b9\\",\\"seat\\":{\\"person\\":{\\"pid\\":\\"P9\\","
+                                    + "\\"joined\\":\\"2026-12-10T09:00:00.5Z\\"},\\"row\\":1}}}")).andReturn().getResponse();
+                    assertEquals(200, reply.getStatus(), reply.getContentAsString());
+                    var found = new StringBuilder();
+                    for (var row : db.queryForList("SELECT * FROM SEATS"))
+                        for (var entry : row.entrySet()) {
+                            Object value = entry.getValue();
+                            if (value instanceof java.sql.Clob clob) value = clob.getSubString(1, (int) clob.length());
+                            if (entry.getKey().equalsIgnoreCase("SPP_PERFORMER_PERSON")) found.append(value);
+                        }
+                    String column = found.toString();
+                    assertTrue(column.contains("\\"joined\\":\\"2026-12-10T09:00:00.500Z\\""), column);
+                }
+
+                @Test void aReplayedResultKeepsItsDateTime() throws Exception {
+                    var json = new com.fasterxml.jackson.databind.ObjectMapper();
+                    for (boolean replayed : new boolean[] { false, true }) {
+                        var reply = http.perform(MockMvcRequestBuilders.post("/api/seats.mark").contentType("application/json")
+                                .cookie(new jakarta.servlet.http.Cookie("spp-client", "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"))
+                                .header("X-SPP-Request-Serial", "replay-1")
+                                .content("{\\"stamp\\":{\\"code\\":\\"s1\\",\\"at\\":\\"2026-12-10T09:00:00.5Z\\"}}"))
+                                .andReturn().getResponse();
+                        assertEquals(200, reply.getStatus(), reply.getContentAsString());
+                        var body = json.readTree(reply.getContentAsString());
+                        assertEquals(replayed, body.path("replayed").asBoolean(), body.toString());
+                        assertEquals("2026-12-10T09:00:00.500Z", body.path("participants").path("stamp").path("at").asText(), body.toString());
+                        assertEquals(1, body.path("participants").path("stamp").path("times").asInt(), body.toString());
+                    }
+                }
+            }
+            """;
+
+    /** The inline performer column itself holds the canonical text (TypeScript, PostgreSQL). */
+    static final String TS_SEATS_CHECKS = """
+            import { expect, test } from "vitest";
+            import { sql } from "kysely";
+            import { databaseCase } from "./database-case";
+
+            test("The inline performer column holds canonical text", async () => {
+              await databaseCase(async (t) => {
+                const body = JSON.stringify({ booking: { code: "b9", seat: { person: { pid: "P9", joined: "2026-12-10T09:00:00.5Z" }, row: 1 } } });
+                const response = await fetch(t.address + "/api/seats.storeSeat", { method: "POST", headers: { "content-type": "application/json" }, body });
+                const text = await response.text();
+                expect(response.status, text).toBe(200);
+                const rows = await sql<Record<string, unknown>>`SELECT "SPP_PERFORMER_PERSON" AS person FROM "SEATS"`.execute(t.db);
+                expect(String(rows.rows[0].person)).toContain('"joined":"2026-12-10T09:00:00.500Z"');
+              }, false, "seats");
+            });
+
+            test("A replayed result keeps its DateTime", async () => {
+              await databaseCase(async (t) => {
+                const body = JSON.stringify({ stamp: { code: "s1", at: "2026-12-10T09:00:00.5Z" } });
+                for (const replayed of [false, true]) {
+                  const response = await fetch(t.address + "/api/seats.mark", { method: "POST", body, headers: {
+                    "content-type": "application/json", cookie: "spp-client=6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+                    "X-SPP-Request-Serial": "replay-1" } });
+                  const text = await response.text();
+                  expect(response.status, text).toBe(200);
+                  const reply = JSON.parse(text);
+                  expect(reply.replayed, text).toBe(replayed);
+                  expect(reply.participants.stamp.at, text).toBe("2026-12-10T09:00:00.500Z");
+                  expect(Number(reply.participants.stamp.times), text).toBe(1);
+                }
+              }, false, "seats");
+            });
+            """;
 
     /** Adds the storage and HTTP checks of {@link #SPRING_CHECKS} to a generated Spring project. */
     private static void addSpringChecks(Path project) throws Exception {
