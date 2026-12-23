@@ -2084,6 +2084,13 @@ public final class BusinessCalculationValidator {
             // be an element that was removed under another name.
             endFresh(change == null ? right : element, flow);
             if (id != null) flow.removed().values().forEach(collections -> collections.remove(id));
+            // A whole collection parameter replaced (rows = xs;) takes the new elements' facts into its existing elements,
+            // by position: those elements may be members, and they have no name to remove.
+            if (report && change == null && compound == null && !path.contains(".") && lookupLocal(path) == null
+                    && !(right instanceof Literal literal && "null".equals(literal.getValue()))
+                    && resolved.getType() instanceof SppClass elementType && !orderKeys.isEmpty())
+                wholeKeyWrite(assignment instanceof AssignExpression source && source.sourceLocation != null ? source.sourceLocation : "",
+                        path + "[]", elementType, null, true, flow, new HashSet<>());
             return;
         }
         int dot = path.lastIndexOf('.');

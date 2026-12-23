@@ -11,8 +11,8 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Programs that, compiled, would rekey a member in place and leave its ordered collection out of order: a member added
- * on a path that continues or breaks out of a loop, and a whole element written through a take expression. Native
- * generation refuses each with ORDER_KEY_ASSIGNED.
+ * on a path that continues or breaks out of a loop, a whole element written through a take expression, and a
+ * collection parameter replaced over elements already added. Native generation refuses each with ORDER_KEY_ASSIGNED.
  */
 public class OrderKeyFlowRejectedTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -86,5 +86,17 @@ public class OrderKeyFlowRejectedTest {
                 atomic calculate add(Board, Entry) { board.entries += entry; }
                 atomic calculate remap(Entry, Patch) { entry = patch; }
                 """, "readonly Scenario run(Board, Entry, Patch) { add; remap; }");
+    }
+
+    @Test public void aCollectionParameterReplacedOverMembers() throws Exception {
+        refused("okcollparam", """
+                Role Row short row { String code; long rank; }
+                Contract Board short board { Row[] queue ordered by rank; Row[] src; String order; }
+                """, """
+                atomic calculate bad(Board, Row[]) {
+                    for (Row x : rows) { board.queue += x; }
+                    rows = board.src;
+                }
+                """, "readonly Scenario run(Board, Row[]) { bad; }");
     }
 }

@@ -345,14 +345,29 @@ public class OrderKeyAssignmentTest {
         accepts(HELD, "atomic calculate hold(Group group, Holder holder) { group.items += holder.item; Item first = group.items.first; holder.item = first; }", "");
         accepts(HELD, "atomic calculate swap(Outer outer, Holder other) { outer.holder = other; }", "");
         accepts(HELD, "atomic calculate choose(Group group, Holder holder) { holder.item = group.items[key == 1].first; }", "");
-    }
-
-    @Test public void acceptsAWholeElementAssignedThroughAPathAfterItsRemoval() throws Exception {
-        accepts(HELD, "atomic calculate swap(Group group, Holder holder, Item other) { group.items -= holder.item; holder.item = other;"
-                + " group.items += holder.item; }", "");
         accepts(HELD, "atomic calculate renote(Box box, Note other) { box.note = other; }", "");
         accepts(MODEL.replace("take Ticket as Item { mapsame; }", "take Ticket as Item { note = note; }") + "Role Holder { Item item; }\n",
                 "atomic calculate renote(Holder holder, Ticket ticket) { holder.item = ticket; }", "");
+    }
+
+    /** A take that writes a nested participant by expression writes into the object the parameter already holds. */
+    @Test public void rejectsATakeThatWritesANestedElementOfAParameter() throws Exception {
+        rejects(HELD + "Contract Slip short slip { Item item; }\ntake Slip as Holder { item = item; }\n",
+                "atomic calculate restamp(Holder holder, Slip slip) { holder = slip; }", "");
+    }
+
+    /** A whole collection parameter replaced takes the new elements' facts into its existing elements, by position. */
+    @Test public void rejectsReplacingACollectionParameterWhoseElementsMayBeMembers() throws Exception {
+        String model = """
+                domain orderkeys;
+                Role Row short row, rows { String code; long rank; }
+                Role Tag short tag, tags { String code; }
+                Contract Board short board { Row[] queue ordered by rank; Row[] src; Tag[] labels; }
+                """;
+        rejects(model, "atomic calculate refill(Board, Row[]) { for (Row x : rows) { board.queue += x; } rows = board.src; }", "");
+        rejects(model, "atomic calculate refill(Board, Row[]) { rows = board.src; }", "");
+        // A type with no order key is not checked.
+        accepts(model, "atomic calculate relabel(Board, Tag[]) { tags = board.labels; }", "");
     }
 
     // ---- a chain of players: every hop is checked

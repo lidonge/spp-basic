@@ -17,17 +17,17 @@ Every path counts: a path that leaves a loop by `break` carries what it did to t
 that `continue`s carries it into the next iteration, and a switch case that does not end with `break` falls into the
 next case.
 
-Assigning a whole participant parameter writes into the existing object: `item = other;` writes every fact of `item` (a
-take writes the facts it maps, by name or by expression), including the facts of the participants it holds and of the
-elements of its collections. If any of them is an order key, the same rule applies; an element of a held collection has
-no name to remove, so that assignment is always an error.
+Assigning a whole participant parameter through a take (`item = ticket;`) writes the facts the take maps, by name or by
+expression, into the existing object, including the participants it holds and the elements of its collections.
+Replacing a whole collection parameter (`rows = board.src;`) writes the new elements' facts into the existing elements,
+by position. If any fact written this way is an order key, the same rule applies; an element of a collection has no
+name to remove, so those assignments are always an error.
 
 Known limitation: a participant fact assigned through a path (`holder.item = other;`) is not checked. This is how a
-selected member is kept for later services (select it into a fact, then transfer or remove it through that fact). In
-native code the assignment stores a copy when the fact is empty but writes into the object the fact already holds; if
-that object is a member, its key changes in place. Do not assign a path fact that may already hold a member of an
-ordered collection. What such an assignment means (a new reference or a write into the held object) is still to be
-settled.
+selected member is kept for later services (select it into a fact, then transfer or remove it through that fact).
+Depending on the element type and the target, such an assignment stores a reference, stores a copy, or writes into the
+object the fact already holds; in the last case a member's key changes in place. Do not assign a path fact that may
+already hold a member of an ordered collection. What such an assignment means is still to be settled.
 
 A Role reached through a chain of players (a Role taken from a Role, or from an element type that is itself played by
 another type) is checked at every link of the chain.
