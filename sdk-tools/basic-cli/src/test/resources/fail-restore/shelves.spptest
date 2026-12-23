@@ -1,0 +1,26 @@
+domain shelves;
+application shelvesApp;
+test "control: no failure keeps the tally" scenario applyPlain {
+    given Account "A1" { status = "A"; uses = 0 }
+    request { batch = { id = "B" }; line = { account = "A1"; amount = 5 } }
+    expect accepted;
+    expect reply.batch.visited == 1;
+    expect reply.batch.total == 5;
+    expect Account "A1".uses == 1;
+}
+test "a failure after a tally: the fail block sees the request values of the contract participant" scenario applyOrNote {
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B" }; line = { account = "F1"; amount = 1 } }
+    expect accepted;
+    expect reply.batch.visited == 0;
+    expect reply.batch.total == 2000;
+    expect Account "F1".uses == 0;
+}
+test "request values that are not zero are restored, not reset" scenario applyOrNote {
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; visited = 3; total = 100 }; line = { account = "F1"; amount = 7 } }
+    expect accepted;
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 2100;
+    expect Account "F1".uses == 0;
+}

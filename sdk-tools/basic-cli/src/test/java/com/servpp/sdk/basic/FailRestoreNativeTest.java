@@ -1,0 +1,79 @@
+package com.servpp.sdk.basic;
+
+import com.servpp.lang.test.SppTestCompiler;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import javax.tools.ToolProvider;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Defect native-fail-restore: a plain transaction tallies a contract participant, then a check fails and the transaction
+ * rolls back into its fail block. The fail block must see the contract participants as they were in the request
+ * (LOCAL rollback = database rollback + request-object snapshot restore, L-1216-qsem). Shared suite: resources/fail-restore.
+ */
+public class FailRestoreNativeTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    static Path fixture() { return Path.of("src", "test", "resources", "fail-restore").toAbsolutePath(); }
+
+    @Test public void failBlockSeesTheRequestValuesOnTheNativeTarget() throws Throwable {
+        assertEquals(3, runNativeSuite(fixture(), fixture().resolve("shelves.spptest")));
+    }
+
+    private int runNativeSuite(Path source, Path suite) throws Throwable {
+        var output = temporary.newFolder().toPath().resolve("generated");
+        Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
+                "--environment", "develop"});
+        var generated = SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
+        var testJava = temporary.newFile(generated.className() + ".java").toPath();
+        Files.writeString(testJava, generated.javaSource());
+        var classes = temporary.newFolder().toPath();
+        String classpath = System.getProperty("java.class.path");
+        var arguments = new ArrayList<>(List.of("-classpath", classpath, "-d", classes.toString(), testJava.toString()));
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            files.filter(file -> file.toString().endsWith(".java")).map(Object::toString).sorted().forEach(arguments::add);
+        }
+        var diagnostics = new ByteArrayOutputStream();
+        int compiled = ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, arguments.toArray(String[]::new));
+        assertEquals(diagnostics.toString(), 0, compiled);
+        var urls = new ArrayList<>(List.of(classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()));
+        for (String entry : classpath.split(File.pathSeparator)) urls.add(new File(entry).toURI().toURL());
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
+        try (var loader = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
+            thread.setContextClassLoader(loader);
+            var testClass = loader.loadClass(SppTestCompiler.PACKAGE + "." + generated.className());
+            var nativeTest = loader.loadClass("org.junit.jupiter.api.Test").asSubclass(java.lang.annotation.Annotation.class);
+            var test = testClass.getConstructor().newInstance();
+            int executed = 0;
+            var failures = new ArrayList<String>();
+            for (var method : testClass.getDeclaredMethods()) {
+                if (!method.isAnnotationPresent(nativeTest)) continue;
+                method.setAccessible(true);
+                try {
+                    method.invoke(test);
+                } catch (InvocationTargetException failure) {
+                    failures.add(method.getName() + ": " + failure.getCause());
+                }
+                executed++;
+            }
+            assertTrue(String.join("\n", failures), failures.isEmpty());
+            return executed;
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+    }
+}

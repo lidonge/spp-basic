@@ -1,0 +1,26 @@
+domain shelves;
+// A plain transaction that writes a contract participant (tally), then fails a check and rolls back into its fail block.
+// The fail block sees the contract participants as they were in the request (LOCAL rollback = database rollback +
+// request-object snapshot restore, L-1216-qsem).
+const long FAILURE_MARK = 2000;
+const String ACTIVE = "A";
+Enum Rej { FROZEN_ACCOUNT }
+Entity Account { String code; String status; long uses; }
+Role Line { String account; long amount; }
+Contract Batch { String id; long visited; long total; }
+take Line as Account { String code = account; }
+atomic check checkActive(Account) { require(account.status == ACTIVE, Rej.FROZEN_ACCOUNT); }
+atomic calculate countUse(Account) { account.uses = account.uses + 1; }
+atomic calculate tally(Line, Batch) { batch.visited = batch.visited + 1; batch.total = batch.total + line.amount; }
+atomic calculate noteFailure(Batch) { batch.total = batch.total + FAILURE_MARK; }
+// Tally writes the contract participant, then the check on the frozen account fails: the fail block must see the request values.
+Scenario applyOrNote(Batch, Line, Account) {
+    transaction {
+        findAccount by line; identify(account); countUse; updateAccount; tally(line, batch); checkActive;
+    } fail(batch) { noteFailure; }
+}
+// Control: no failure, the tally stays.
+Scenario applyPlain(Batch, Line, Account) {
+    transaction { findAccount by line; identify(account); countUse; updateAccount; tally(line, batch); checkActive; }
+}
+Scenario openAccount(Batch, Account) { transaction { insertAccount; } }
