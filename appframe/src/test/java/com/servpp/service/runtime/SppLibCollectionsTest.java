@@ -160,6 +160,23 @@ public class SppLibCollectionsTest {
         }
     }
 
+    /** clear() + addAll(originals) (the participant restore) keeps the key order and is undone by a rollback. */
+    @Test public void steppedMapAddAllReusesTheOrderKeyAndStaysJournaled() {
+        var map = new SteppedOrderedMap<Item>();
+        var a = new Item(BigDecimal.ONE, 1);
+        var b = new Item(BigDecimal.valueOf(2), 2);
+        map.insertOrdered(b, KEY, true);
+        map.insertOrdered(a, KEY, true);
+        var mark = map.checkpoint();
+        map.clear();
+        assertTrue(map.addAll(List.of(b, a)));
+        assertSameMembers(List.of(a, b), map, "after addAll");
+        mark.finish(false);
+        assertSameMembers(List.of(a, b), map, "after rollback");
+        assertSameMembers(List.of(a, b), map.copy(), "copy");
+        assertTrue(map.copy().addAll(List.of(new Item(BigDecimal.TEN, 3))));
+    }
+
     @Test public void checkpointRollbackRestoresTheExactOrder() {
         for (String type : new String[]{"spp.lib.MonotonicFifoRing", "spp.lib.SteppedOrderedMap", "spp.lib.LinkedOrderedQueue"}) {
             boolean fifo = type.endsWith("Ring");

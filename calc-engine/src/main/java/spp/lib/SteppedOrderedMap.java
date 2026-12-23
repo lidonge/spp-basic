@@ -51,6 +51,8 @@ public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> i
     @Override public int size() { return size; }
 
     @Override protected int doInsert(E element, Function<E, ?> key, boolean unique) {
+        // add/addAll (a participant restore) carry no key: reuse the one the members were inserted with
+        if (key == null) key = keyFn;
         if (key == null) throw new IllegalStateException("SteppedOrderedMap needs an order key");
         keyFn = key;
         var k = (BigDecimal) key.apply(element);
@@ -108,6 +110,7 @@ public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> i
 
     @Override public SppCollection<E> copy() {
         var result = (SteppedOrderedMap<E>) emptyLike();
+        result.keyFn = keyFn;
         for (var entry : keys.entrySet()) result.put(entry.getValue(), entry.getKey());
         return result;
     }

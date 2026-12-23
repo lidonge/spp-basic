@@ -69,6 +69,27 @@ public class ArgumentRestoreTest {
         assertSame(b, holder.queue.get(1));
     }
 
+    public static class Priced extends TestModel { public BigDecimal price; }
+    public static class Book extends TestModel { public List<Priced> levels = new spp.lib.SteppedOrderedMap<>(); }
+
+    private static Priced priced(String price) { Priced p = new Priced(); p.price = new BigDecimal(price); return p; }
+
+    /** A SteppedOrderedMap whose members changed gets them back in key order (addAll used to throw "needs an order key"). */
+    @Test public void aSteppedOrderedMapWhoseMembersChangedGetsItsOriginalMembersBack() {
+        Book book = new Book();
+        spp.lib.SteppedOrderedMap<Priced> map = (spp.lib.SteppedOrderedMap<Priced>) book.levels;
+        Priced a = priced("1"), b = priced("2"), c = priced("0.5");
+        java.util.function.Function<Priced, Object> key = p -> p.price;
+        map.insertOrdered(a, key, true); map.insertOrdered(b, key, true);
+        Runnable restore = ArgumentRestore.capture(book);
+        map.removeIdentity(a); map.insertOrdered(c, key, true);
+        restore.run();
+        assertEquals(2, map.size());
+        assertSame(a, map.get(0));
+        assertSame(b, map.get(1));
+        assertSame(a, map.findByKey(new BigDecimal("1"), key));
+    }
+
     @Test public void aReorderedListOfTheSameLengthGetsItsMembersBackInTheirPlaces() {
         Order order = new Order();
         Line a = line("a", 1), b = line("b", 2);
