@@ -55,6 +55,7 @@ public class FailRestoreTsTargetTest {
         String text = Files.readString(log);
         text.lines().filter(line -> line.contains("Tests") && line.contains("passed"))
                 .forEach(line -> System.out.println("[" + label + " ts-nest on PostgreSQL] " + line.replaceAll("\u001B\\[[0-9;]*m", "").strip()));
-        assertTrue(text, Pattern.compile("\\b" + passed + " passed").matcher(text).find());
+        String plain = text.replaceAll("\u001B\\[[0-9;]*m", "");
+        assertTrue(text, Pattern.compile("(?<![0-9])" + passed + " passed").matcher(plain).find());
     }
 }
