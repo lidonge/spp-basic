@@ -54,6 +54,21 @@ public class ArgumentRestoreTest {
         assertEquals(Integer.valueOf(2), b.quantity);
     }
 
+    public static class Queued extends TestModel { public List<Line> queue = new spp.lib.LinkedOrderedQueue<>(); }
+
+    /** A LinkedOrderedQueue whose members changed in the failed transaction gets them back (clear() must not throw). */
+    @Test public void aLinkedOrderedQueueWhoseMembersChangedGetsItsOriginalMembersBack() {
+        Queued holder = new Queued();
+        Line a = line("a", 1), b = line("b", 2);
+        holder.queue.add(a); holder.queue.add(b);
+        Runnable restore = ArgumentRestore.capture(holder);
+        holder.queue.remove(a); holder.queue.add(line("c", 3));
+        restore.run();
+        assertEquals(2, holder.queue.size());
+        assertSame(a, holder.queue.get(0));
+        assertSame(b, holder.queue.get(1));
+    }
+
     @Test public void aReorderedListOfTheSameLengthGetsItsMembersBackInTheirPlaces() {
         Order order = new Order();
         Line a = line("a", 1), b = line("b", 2);

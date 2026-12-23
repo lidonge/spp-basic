@@ -81,6 +81,17 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
 
     @Override public boolean add(E value) { insertOrdered(value, null, false); return true; }
     @Override public boolean remove(Object value) { return removeIdentity(value); }
+    @Override public void clear() {
+        for (var node = root.next; node != root; node = node.next) {
+            members.remove(node.value);
+            var unlinked = node;
+            if (undo != null) undo.add(() -> members.put(unlinked.value, unlinked));
+        }
+        // relink order on undo: links of the nodes themselves are untouched, only the root is reset
+        var first = root.next; var last = root.prev;
+        root.next = root.prev = root;
+        if (undo != null && first != root) undo.add(() -> { root.next = first; root.prev = last; });
+    }
     @Override public boolean containsIdentity(Object value) { return members.containsKey(value); }
 
     @Override public boolean removeIdentity(Object value) {
