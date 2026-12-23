@@ -84,12 +84,18 @@ final class TsMembers {
 
     /**
      * Whether the owner's update writes changed members of {@code layout} back (L-1223-member-writeback): a member row
-     * with ordinary columns and a row revision. A member row with quantum columns carries no revision on ts-nest, so the
-     * version compare-and-set of an ordinary update (A-370) is not available for it: not written back (listed gap).
+     * with ordinary columns. A member row with quantum columns carries no row revision on ts-nest, and its update<Member>
+     * has no version compare-and-set (A-370 applies to rows without quantum columns): its image is carried by a
+     * revision-less storage revision of its own, replaced on every write, and its write has no concurrency check (gap).
      */
     private boolean writesBack(MemberStorage layout) {
         var member = repository.table(layout.element().getName());
-        return member != null && !member.ordinary().isEmpty() && !member.hasQuantum();
+        return member != null && !member.ordinary().isEmpty();
+    }
+
+    /** Whether the owner's update writes back members of at least one of its stored collections. */
+    boolean writesBack(SppClass owner) {
+        return of(owner).stream().anyMatch(this::writesBack);
     }
 
     /** After the owner's built-in update: the write-back of each of its stored collections that has one. */
@@ -162,8 +168,12 @@ final class TsMembers {
                     columns.add(TsRepository.encodeValue(member, column, TsRepository.fact("value", column.property()), true));
                 ts.append(String.join(", ", columns)).append("]);\n}\n\n")
                         .append("function remember").append(type).append("(value: model.").append(type).append(") {\n")
-                        .append("  const revision = storageRevision(value);\n")
-                        .append("  if (revision !== null) memberImages.set(revision, { key: memberKey(").append(encodedKey)
+                        .append("  ").append(member.hasQuantum() ? "let" : "const").append(" revision = storageRevision(value);\n");
+                if (member.hasQuantum())
+                    ts.append("  if (revision === null) {\n")
+                            .append("    revision = { key: JSON.stringify([").append(table).append(", memberKey(").append(encodedKey).append(")]), revision: '' };\n")
+                            .append("    rememberStorageRevision(value, revision);\n  }\n");
+                ts.append("  if (revision !== null) memberImages.set(revision, { key: memberKey(").append(encodedKey)
                         .append("), image: image").append(type).append("(value) });\n}\n\n");
             }
             if (writesBack(layout)) {
@@ -178,6 +188,7 @@ final class TsMembers {
                         .append(")) throw new Rejection('MEMBER_KEY_CHANGED');\n")
                         .append("    if (baseline !== undefined && baseline.image === image").append(type).append("(value)) continue;\n")
                         .append("    await repository.update").append(type).append("(trx, value);\n")
+                        .append(member.hasQuantum() ? "    rememberStorageRevision(value, null);\n" : "")
                         .append("    remember").append(type).append("(value);\n  }\n}\n\n");
             }
 
@@ -199,8 +210,8 @@ final class TsMembers {
                 // The baseline of an added member is the stored row as this transaction holds it.
                 ts.append("    const $stored = model.read").append(type).append("({});\n")
                         .append("    repository.hydrate").append(type).append("($stored, row.rows[0]);\n")
-                        .append("    rememberStorageRevision(value, storageRevision($stored));\n")
-                        .append("    remember").append(type).append("($stored);\n");
+                        .append("    remember").append(type).append("($stored);\n")
+                        .append("    rememberStorageRevision(value, storageRevision($stored));\n");
             ts.append("    await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key)\n")
                     .append("      VALUES (${id}, ${key}, ${value.").append(layout.order()).append("?.toString() ?? null})`.execute(trx);\n")
                     .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)

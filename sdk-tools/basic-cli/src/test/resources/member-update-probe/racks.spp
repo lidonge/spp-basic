@@ -5,6 +5,7 @@ domain racks;
 const long BUMP = 100;
 const String OLD_BLOCK = "1";
 const String NEW_BLOCK = "2";
+const String MOVED_BLOCK = "9";
 Enum Rej { NOT_POSITIVE }
 Entity Shelf { String code; long revs; Block[] blocks ordered by blockNo unique; }
 // A second owner of the same member rows (its own links).
@@ -29,6 +30,11 @@ atomic calculate bumpNew(Shelf) {
 atomic calculate dropOld(Shelf) {
     Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
     shelf.blocks -= old;
+}
+// T10 (A-1223-mwb Q1): the key of a stored member changed; there is no row to write it by.
+atomic calculate rekey(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.blockNo = MOVED_BLOCK;
 }
 // Reads the shelf's members before any transaction, so their baselines are taken then.
 atomic calculate peek(Shelf, Batch) {
@@ -71,5 +77,6 @@ Scenario untouchedStale(Batch, Line, Shelf, Rack) {
     transaction { rackBump; updateRack; }
     transaction { bump; updateShelf; }
 }
+Scenario rekeyBlock(Batch, Line, Shelf) { findShelf by line; transaction { rekey; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
 readonly Scenario showRack(Batch, Line, Rack) { findRack by line; }

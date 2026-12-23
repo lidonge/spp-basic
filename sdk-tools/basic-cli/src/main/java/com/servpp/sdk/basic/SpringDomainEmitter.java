@@ -4387,8 +4387,14 @@ final class SpringDomainEmitter {
         }
         if (!writable.equals("true") || !Set.of("insert", "update", "delete").contains(operation))
             throw unsupported("write without a source transaction in " + callee.getFuncName());
-        if ("update".equals(operation) && table.ordinary().isEmpty())
-            throw unsupported("update with no ordinary fields in " + callee.getFuncName());
+        if ("update".equals(operation) && table.ordinary().isEmpty()) {
+            // An owner whose only stored facts beside its key are member collections: its update writes back the
+            // changed members and issues no owner UPDATE (native accepts the same S++, L-1223-member-writeback S13).
+            if (table.relationships() != null || table.performer() != null || !writesBackMembers(table.model()))
+                throw unsupported("update with no ordinary fields in " + callee.getFuncName());
+            emitMemberWriteBack(java, table.model(), argument);
+            return;
+        }
         if ("delete".equals(operation) && table.hasQuantum())
             throw unsupported("deletion of a row containing quantum balances on " + callee.getFuncName());
         if ("insert".equals(operation) && callee.isImplicitParticipantCrud() && callee.getScopeItem() != null && !proceeding(callee))
@@ -4894,6 +4900,20 @@ final class SpringDomainEmitter {
                 + " return $image; }";
     }
 
+    /** The member table of a stored collection field whose changed members the owner's update writes back, else null. */
+    private Table writtenBackMembers(SppField field) {
+        var layout = field.memberStorage();
+        if (layout == null) return null;
+        var member = tables.get(layout.element().getName());
+        if (member == null || member.ordinary().isEmpty() || !member.hasRevision()) return null;
+        var binding = domain.boundCollection(field);
+        return binding != null && project.residentBoundCollections(domain) ? null : member;
+    }
+
+    private boolean writesBackMembers(SppClass owner) {
+        return owner.getSppFieldList().stream().anyMatch(field -> writtenBackMembers(field) != null);
+    }
+
     /**
      * L-1223-member-writeback: after the built-in update of {@code owner}'s row, each changed existing member of its
      * stored collections is written (book ch.15: the update saves the complete facts; A-580). Per member: the baseline
@@ -4904,12 +4924,8 @@ final class SpringDomainEmitter {
      */
     private void emitMemberWriteBack(StringBuilder java, SppClass owner, String argument) throws CompilationException {
         for (var field : owner.getSppFieldList()) {
-            var layout = field.memberStorage();
-            if (layout == null) continue;
-            var member = tables.get(layout.element().getName());
-            if (member == null || member.ordinary().isEmpty() || !member.hasRevision()) continue;
-            var binding = domain.boundCollection(field);
-            if (binding != null && project.residentBoundCollections(domain)) continue;
+            var member = writtenBackMembers(field);
+            if (member == null) continue;
             String value = "$member" + queryOrdinal++;
             String image = value + "Image";
             String type = member.model().getName();

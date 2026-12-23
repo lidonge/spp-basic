@@ -1,0 +1,14 @@
+domain racks;
+application racksApp;
+test "the update of an owner without ordinary facts writes back its changed members" scenario bumpBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+}

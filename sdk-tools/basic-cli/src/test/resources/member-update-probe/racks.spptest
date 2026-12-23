@@ -95,3 +95,16 @@ test "an untouched member is not written by the owner's update" scenario untouch
     expect reply.rack.uses == 1;
     expect reply.rack.blocks[0].amount == 105;
 }
+test "a changed member key is refused, nothing is written" scenario rekeyBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request rekeyBlock { batch = { id = "B" }; line = { shelf = "S" } }
+    expect rejected MEMBER_KEY_CHANGED;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].blockNo == "1";
+    expect reply.shelf.blocks[0].amount == 5;
+}

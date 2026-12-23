@@ -28,6 +28,10 @@ atomic calculate stack(Shelf, Line) {
     old.amount = old.amount + BUMP;
     shelf.revs = shelf.revs + 1;
 }
+atomic calculate bump(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+}
 atomic calculate addThird(Shelf, Line) {
     shelf.blocks += { blockNo: THIRD_BLOCK, amount: line.amount };
 }
@@ -50,6 +54,14 @@ Scenario stackThenAdd(Batch, Line, Shelf, Account) {
         findAccount by line; identify(account); countUse; updateAccount; stack; updateShelf; checkActive;
     } fail(batch) { noteFailure; }
     transaction { addThird; updateShelf; }
+}
+// A second transaction after the fail block changes the member the rolled-back write had changed (member baselines reset, S9).
+Scenario stackThenBump(Batch, Line, Shelf, Account) {
+    findShelf by line;
+    transaction {
+        findAccount by line; identify(account); countUse; updateAccount; stack; updateShelf; checkActive;
+    } fail(batch) { noteFailure; }
+    transaction { bump; updateShelf; }
 }
 // Control for stackThenAdd: the same write with no fail block before it.
 Scenario addOnly(Batch, Line, Shelf) {

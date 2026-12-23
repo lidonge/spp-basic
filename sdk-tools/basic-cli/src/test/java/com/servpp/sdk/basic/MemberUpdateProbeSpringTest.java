@@ -14,7 +14,7 @@ import static org.junit.Assert.assertTrue;
  */
 public class MemberUpdateProbeSpringTest {
     /** The cases of resources/member-update-probe/racks.spptest. */
-    static final int CASES = 6;
+    static final int CASES = 7;
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 

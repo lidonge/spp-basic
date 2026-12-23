@@ -140,7 +140,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             if (member == null) member = loaded.get(id);
             if (member == null) continue;
             Object current = key.apply((T) member);
-            if (current == null || !current.toString().equals(id)) throw new IllegalStateException("MEMBER_KEY_CHANGED: " + table.name() + " " + id);
+            if (current == null || !current.toString().equals(id)) throw new IllegalStateException("MEMBER_KEY_CHANGED");
             var baseline = identities.get(List.of(BASELINE, store, table.name(), id)) instanceof Baseline b && b.member() == member ? b : null;
             if (baseline != null && table.changedColumns(member, baseline.row().columns()).isEmpty()) continue;
             if (tx == null) {

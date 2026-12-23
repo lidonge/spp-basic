@@ -1,0 +1,17 @@
+domain hold;
+application holdApp;
+test "the owner's update writes back the ordinary fact of a quantum member and leaves its position" scenario noteHold {
+    request seed { account = { code = "A" }; request = { code = "A" } }
+    expect accepted;
+    request openHold { request = { code = "A"; eventNo = "E1"; amount = 30 } }
+    expect accepted;
+    request noteHold { request = { code = "A"; eventNo = "E1"; note = 7 } }
+    expect accepted;
+    request inspect { request = { code = "A" } }
+    expect accepted;
+    expect reply.account.uses == 1;
+    expect reply.account.free == -30;
+    expect reply.account.holds.size == 1;
+    expect reply.account.holds[0].note == 7;
+    expect reply.account.holds[0].reserved == 30;
+}
