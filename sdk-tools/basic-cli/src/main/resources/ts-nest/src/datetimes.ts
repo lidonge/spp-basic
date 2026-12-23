@@ -1,6 +1,6 @@
 import { decimal, type Decimal } from "./decimal";
 import { Rejection } from "./problem";
-import { projectReply as wireReply, wireFact as wireValue } from "./wire";
+import { projectReply as wireReply, storageIdentity, wireFact as wireValue } from "./wire";
 
 // DateTime: an instant in UTC as whole epoch milliseconds (a plain number), from 0001-01-01T00:00:00.000Z to
 // 9999-12-31T23:59:59.999Z. JSON in and out is always text, YYYY-MM-DDTHH:MM:SS(.S{1,3})?Z in and
@@ -148,7 +148,20 @@ export function readInstantColumn(value: unknown): number | null {
   return checked(BigInt(String(value)));
 }
 
-// Replies: every instant fact leaves as its text; everything else as the shared wire form.
+// Stored facts (a JSON column: a participant array, a DateTime[] field) keep every instant as its text, as writeStoredJson
+// in wire.ts does otherwise. Like the replies below this relies on one rule of the generated model: a fact that is a
+// plain number is an instant (numbers are Decimal values, which serialise to text before this replacer sees them).
+export function writeStoredInstantJson(value: unknown): string {
+  return JSON.stringify(value, (_key, fact: unknown) => {
+    if (typeof fact === "number") return instantText(fact);
+    if (fact === null || typeof fact !== "object") return fact;
+    const identity = storageIdentity(fact);
+    return identity === null ? fact : { ...fact, sppStorageIdentity: identity };
+  });
+}
+
+// Replies: every instant fact leaves as its text; everything else as the shared wire form. The same rule as above: a plain
+// number among the facts is an instant (a guard test in basic-cli keeps every other kind of fact out of this path).
 function instantFacts(value: unknown): unknown {
   if (typeof value === "number") return instantText(value);
   if (Array.isArray(value)) return value.map(instantFacts);

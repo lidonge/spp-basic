@@ -343,6 +343,7 @@ public final class BusinessCalculationValidator {
             return;
         }
         call.callee = target;
+        service.calledCalculations.add(target);
         if (service.getServiceType() != IConstance.ServiceType.calculate || target instanceof SppScenario
                 || target.getServiceType() != IConstance.ServiceType.calculate || target.isQuantumService()) {
             rejectCall(call, target.getServiceType() == IConstance.ServiceType.query);
@@ -701,6 +702,12 @@ public final class BusinessCalculationValidator {
     }
 
     private Kind type(IExpression value) {
+        Kind kind = kindOf(value);
+        if (kind == Kind.INSTANT || kind == Kind.INSTANT_SPAN) service.usesInstants = true;
+        return kind;
+    }
+
+    private Kind kindOf(IExpression value) {
         if (value instanceof ArrayExpression array) return arrayType(array);
         if (value instanceof BlankLiteral) {
             error("BLANK requires assignment to or comparison with a scalar String.");
@@ -1892,7 +1899,7 @@ public final class BusinessCalculationValidator {
             }
             if (args.get(0) instanceof Literal literal && literal.getValue().startsWith("\"")) {
                 String problem = com.servpp.lang.general.expr.InstantText.problem(literal.getValue().substring(1, literal.getValue().length() - 1));
-                if (problem != null) error(where + "SPP_DATETIME_INVALID: " + problem);
+                if (problem != null) error(where + (problem.startsWith("SPP_DATE_RANGE") ? problem : "SPP_DATETIME_INVALID: " + problem));
             }
             return Kind.INSTANT;
         }

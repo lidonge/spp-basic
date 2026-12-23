@@ -52,6 +52,21 @@ them depends on the JVM, Node or database session zone. The column is `timestamp
 override. A DateTime cannot be a primary key, a unique index, a business number or an ordering key, and is refused in
 quantum services and push groups.
 
+A DateTime inside an array element or a nested participant (`Leg[] legs` with `DateTime dep`, `Leg lead`, a
+`DateTime[]` field) is stored in the participant's JSON facts as the same canonical text on every target, so a value
+read back equals the value written. Inside a filter a path must end on the compared field itself: `legs[dep >= cutoff]`
+works, `legs[dep.date == d]` is refused (a property such as `.date` at the end of a filter path). Compute it in a loop
+(`for (Leg l : roster.legs) { if (l.dep.date == d) ... }`) or compare an instant range
+(`legs[dep >= DateTime(d) && dep < DateTime(d) + 1 days]`).
+
+A DateTime column can be a repository query condition (`repository rows where (starts >= window.low) first 10 fromLow;`,
+with an APP index on the column); every target compares it as an instant, never through a session or JVM time zone.
+
+A request whose DateTime text is not a UTC instant is refused before the scenario runs, in the shape the route gives any
+body it cannot read: the `/api` envelope answers 400 `{"error": "SPP_DATETIME_INVALID"}` (native adds a `"detail"`), an
+APP REST route answers problem+json with the code and the route's status for a business rejection (a status declared in
+the APP, else 400 on native and Spring and 422 on TypeScript).
+
 ## Enum with values
 
 ```spp

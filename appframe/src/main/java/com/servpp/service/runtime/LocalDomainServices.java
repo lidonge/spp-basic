@@ -12,7 +12,8 @@ import java.util.Map;
 
 /** APP-bound local delegation to an actual generated provider, with explicit fact projection. */
 public final class LocalDomainServices {
-    private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules();
+    // A DateTime fact crosses a projection as its canonical text (SppDateTimeJson), never as epoch seconds.
+    private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules().registerModule(SppDateTimeJson.module());
     private static final ThreadLocal<java.util.Map<Object,java.util.Map<String,Object>>> PROJECTIONS = ThreadLocal.withInitial(LocalDomainServices::newScope);
     private static java.util.Map<Object,java.util.Map<String,Object>> newScope() {
         return java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());

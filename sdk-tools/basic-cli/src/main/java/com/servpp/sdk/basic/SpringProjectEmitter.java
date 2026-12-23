@@ -1013,6 +1013,12 @@ final class SpringProjectEmitter {
                 String registrations = storageIdentities.stream()
                         .map(model -> "        json.addMixIn(" + model + ".class, StorageIdentity.class);")
                         .collect(java.util.stream.Collectors.joining("\n"));
+                if (domainUtilities.contains("SppDateTimes"))
+                    // a DateTime in stored facts (a DateTime[] field, an element of a participant array): canonical text
+                    registrations += (registrations.isEmpty() ? "" : "\n")
+                            + "        json.registerModule(new com.fasterxml.jackson.databind.module.SimpleModule(\"SppDateTime\")\n"
+                            + "                .addSerializer(java.time.Instant.class, new SppDateTimes.Writer())\n"
+                            + "                .addDeserializer(java.time.Instant.class, new SppDateTimes.Reader()));";
                 body = body.replace("        // SPP_STORAGE_MIXINS", registrations);
             }
             if ("SppTxRows".equals(name)) {

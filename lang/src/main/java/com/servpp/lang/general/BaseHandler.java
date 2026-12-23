@@ -57,7 +57,9 @@ public abstract class BaseHandler implements
         if (ctx.typeWord.getText().equals("DateTime") && ctx.callWord.getText().equals("DateTime")) {
             String problem = com.servpp.lang.general.expr.InstantText.problem(day.substring(1, day.length() - 1));
             if (problem != null) {
-                logSppError(ctx, "SPP_DATETIME_INVALID: const DateTime " + name + " needs a UTC instant, DateTime(\"2026-12-10T10:00:00Z\"): " + problem);
+                logSppError(ctx, problem.startsWith("SPP_DATE_RANGE")
+                        ? problem.replaceFirst("^SPP_DATE_RANGE: ", "SPP_DATE_RANGE: const DateTime " + name + ": ")
+                        : "SPP_DATETIME_INVALID: const DateTime " + name + " needs a UTC instant, DateTime(\"2026-12-10T10:00:00Z\"): " + problem);
                 return;
             }
             var constant = new com.servpp.lang.models.SppConstant(getSppDomain().getSppClass(null, "DateTime"), name, getSppDomain().getName(), day);

@@ -269,4 +269,16 @@ public class DateTimeOperatorsTest {
                 + "atomic calculate c(T) { t.flag = t.start >= DAY; }");
         assertTrue(mixed.toString(), mixed.stream().anyMatch(e -> e.contains("DAY") && e.contains("do not mix")));
     }
+
+    /** An out-of-range literal names only the range rule, in a calculation and in a constant. */
+    @Test public void anOutOfRangeLiteralNamesOnlyTheRangeRule() {
+        var literal = errors("t.other = DateTime(\"0000-12-31T23:59:59.999Z\");");
+        var constant = compile(TYPES + "const DateTime EARLY = DateTime(\"0000-12-31T23:59:59.999Z\");\n"
+                + "atomic calculate c(T) { t.flag = t.at >= EARLY; }");
+        for (var found : List.of(literal, constant)) {
+            assertTrue(found.toString(), found.stream().anyMatch(e -> e.contains("SPP_DATE_RANGE")));
+            assertTrue(found.toString(), found.stream().noneMatch(e -> e.contains("SPP_DATETIME_INVALID")));
+        }
+        assertTrue(constant.toString(), constant.stream().anyMatch(e -> e.contains("EARLY")));
+    }
 }

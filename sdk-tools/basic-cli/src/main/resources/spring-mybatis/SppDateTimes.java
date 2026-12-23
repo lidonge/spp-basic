@@ -144,19 +144,6 @@ public final class SppDateTimes {
         return null;
     }
 
-    /** A scenario request whose body is unreadable only because a DateTime text is not a UTC instant: that rejection. */
-    @org.springframework.web.bind.annotation.RestControllerAdvice
-    @org.springframework.core.annotation.Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
-    public static class UnreadableInstants {
-        @org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
-        public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> unreadable(
-                org.springframework.http.converter.HttpMessageNotReadableException failure) {
-            String code = rejection(failure);
-            if (code == null) throw failure;
-            return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of("error", code));
-        }
-    }
-
     /** A TIMESTAMP WITH TIME ZONE column. */
     public static final class Column extends org.apache.ibatis.type.BaseTypeHandler<Instant> {
         @Override public void setNonNullParameter(PreparedStatement statement, int index, Instant value,

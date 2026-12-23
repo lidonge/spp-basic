@@ -20,7 +20,9 @@ public final class JavaProjectWriter {
         @Override
         public void processOpts() {
             super.processOpts();
-            // format date-time is only an S++ DateTime: an instant (the pojo template binds its strict UTC JSON)
+            // Premise: every format date-time in a generated OpenAPI comes from an S++ DateTime, so the mapping to Instant is
+            // unconditional. The emitter writes date-time for nothing else (a Date is format date); a hand-written
+            // date-time would also become an Instant with the strict UTC JSON that the pojo template binds.
             typeMapping.put("DateTime", "Instant");
             importMapping.put("Instant", "java.time.Instant");
         }

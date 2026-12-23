@@ -671,7 +671,7 @@ final class SpringDomainEmitter {
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
             line(java, 1, schema(field, !field.isNullableNumeric() && !field.isSystemResult()));
-            if (entry.getValue().startsWith("java.time.Instant")) {
+            if (entry.getValue().startsWith("java.time.Instant") || entry.getValue().equals("java.util.List<java.time.Instant>")) {
                 // a DateTime: strict UTC text in (SPP_DATETIME_INVALID), canonical YYYY-MM-DDTHH:MM:SS.SSSZ out
                 project.domainUtility("SppDateTimes", false);
                 String using = field.getArrayDimension() == 0 ? "using" : "contentUsing";
@@ -6379,6 +6379,15 @@ final class SpringDomainEmitter {
             line(java, 2, "return controller." + name + "(request" + (header == null ? "" : ", http, response")
                     + (localized ? ", language" : "") + ");");
             line(java, 1, "}");
+            if (domain.usesDateTime()) {
+                // an unreadable envelope body answers like the native envelope route: 400 {"error": code}, the DateTime
+                // rejection when a DateTime text is not a UTC instant
+                line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)");
+                line(java, 1, "public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> unreadable(Exception unreadable) {");
+                line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
+                line(java, 2, "return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(\"error\", code == null ? \"MALFORMED_REQUEST\" : code));");
+                line(java, 1, "}");
+            }
             line(java, 0, "}");
         }
         project.javaFile(pkg, controller, java.toString());
@@ -6927,8 +6936,10 @@ final class SpringDomainEmitter {
                 if (!rendered.add(pointer)) continue;
                 String value = "$fact" + index++;
                 line(java, depth, "var " + value + " = " + replyGetter(scenario, fact) + ";");
+                boolean instant = "java.time.Instant".equals(qualifiedType(replyAccess(scenario, fact).field()));
                 line(java, depth, "if (" + value + " != null) " + replyOwner("formatFacts", pointer)
-                        + ".set(" + quote(lastSegment(fact, '.')) + ", json.valueToTree(" + value + "));");
+                        + (instant ? ".put(" + quote(lastSegment(fact, '.')) + ", " + project.basePackage() + ".SppDateTimes.text(" + value + "));"
+                        : ".set(" + quote(lastSegment(fact, '.')) + ", json.valueToTree(" + value + "));"));
             }
             line(java, depth, "var formatted = " + renderReply(scenario, "formatFacts", formats) + ";");
             rendered.clear();
@@ -6953,6 +6964,8 @@ final class SpringDomainEmitter {
                 String type = qualifiedType(replyAccess(scenario, path).field());
                 String assignment = switch (type) {
                     case "String", "Integer", "Long", "Boolean" -> ".put(" + key + ", " + value + ")";
+                    // a DateTime leaves as its canonical text, as in every other reply
+                    case "java.time.Instant" -> ".put(" + key + ", " + project.basePackage() + ".SppDateTimes.text(" + value + "))";
                     default -> ".set(" + key + ", json.valueToTree(" + value + "))";
                 };
                 line(java, depth, "if (" + condition + ") " + target + assignment + ";");

@@ -1,0 +1,79 @@
+domain crew;
+application crewApp;
+test "Repository queries select by a DateTime bound: the lower one inclusive, the upper one exclusive" scenario readFrom {
+    request plan { roster = { code = "q1"; starts = "2025-06-01T09:59:59.999Z" } }
+    expect accepted;
+    request plan { roster = { code = "q2"; starts = "2025-06-01T10:00:00Z" } }
+    expect accepted;
+    request plan { roster = { code = "q3"; starts = "2025-06-01T10:59:59.999Z" } }
+    expect accepted;
+    request plan { roster = { code = "q4"; starts = "2025-06-01T11:00:00Z" } }
+    expect accepted;
+    request readFrom { window = { low = "2025-06-01T10:00:00Z" } }
+    expect accepted;
+    expect reply.results.size == 2;
+    expect reply.results[0].code == "q2";
+    expect reply.results[0].starts == "2025-06-01T10:00:00.000Z";
+    expect reply.results[1].code == "q3";
+    expect reply.results[1].starts == "2025-06-01T10:59:59.999Z";
+    request readBefore { window = { high = "2025-06-01T11:00:00Z" } }
+    expect accepted;
+    expect reply.results.size == 2;
+    expect reply.results[0].code == "q3";
+    expect reply.results[1].code == "q2";
+}
+test "A filter on a DateTime element field equals the loop at the boundary" scenario plan {
+    request { roster = { code = "r2"; starts = "2026-12-10T09:00:00.500Z";
+        legs = [ { code = "a"; dep = "2026-12-10T09:00:00.499Z" }, { code = "b"; dep = "2026-12-10T09:00:00.500Z" }, { code = "c"; dep = "2026-12-10T09:00:00.501Z" } ] } }
+    expect accepted;
+    expect reply.roster.late == 2;
+    expect reply.roster.loopLate == 2;
+    expect reply.roster.ok == true;
+    request { roster = { code = "r3"; starts = "2026-12-10T09:00:00Z"; legs = []; marks = [] } }
+    expect accepted;
+    expect reply.roster.late == 0;
+    expect reply.roster.loopLate == 0;
+    request readRoster { roster = { code = "r3" } }
+    expect accepted;
+    expect reply.roster.legs.size == 0;
+    expect reply.roster.marks.size == 0;
+    request { roster = { code = "r4"; starts = "2026-12-10T09:00:00Z"; marks = [ "2026-12-10T10:00:00+08:00" ] } }
+    expect rejected SPP_DATETIME_INVALID;
+    request { roster = { code = "r5"; starts = "2026-12-10T09:00:00Z"; legs = [ { code = "a"; dep = 1796893200000 } ] } }
+    expect rejected SPP_DATETIME_INVALID;
+}
+test "DateTime facts in array elements, a nested participant and a DateTime array read back as written" scenario plan {
+    request { roster = { code = "r1"; starts = "2026-12-10T10:00:00Z";
+        legs = [
+            { code = "a"; dep = "2026-12-10T09:00:00.5Z"; arr = "2026-12-10T11:00:00Z" },
+            { code = "b"; dep = "2026-12-10T10:00:00Z"; arr = "2026-12-10T12:30:00.250Z" },
+            { code = "c"; dep = "2026-03-08T02:30:00Z"; arr = "0001-01-01T00:00:00Z" },
+            { code = "d"; dep = "9999-12-31T23:59:59.999Z" }
+        ];
+        lead = { code = "L"; dep = "2026-11-01T01:30:00Z"; arr = "9999-12-31T23:59:59.999Z" };
+        marks = [ "2026-12-10T09:00:00Z", "2026-11-01T01:30:00.001Z" ] } }
+    expect accepted;
+    expect reply.roster.late == 2;
+    expect reply.roster.loopLate == 2;
+    expect reply.roster.legs[0].dep == "2026-12-10T09:00:00.500Z";
+    request readRoster { roster = { code = "r1" } }
+    expect accepted;
+    expect reply.roster.legs.size == 4;
+    expect reply.roster.legs[0].dep == "2026-12-10T09:00:00.500Z";
+    expect reply.roster.legs[0].arr == "2026-12-10T11:00:00.000Z";
+    expect reply.roster.legs[1].dep == "2026-12-10T10:00:00.000Z";
+    expect reply.roster.legs[1].arr == "2026-12-10T12:30:00.250Z";
+    expect reply.roster.legs[2].dep == "2026-03-08T02:30:00.000Z";
+    expect reply.roster.legs[2].arr == "0001-01-01T00:00:00.000Z";
+    expect reply.roster.legs[3].dep == "9999-12-31T23:59:59.999Z";
+    expect reply.roster.legs[3].arr == null;
+    expect reply.roster.lead.dep == "2026-11-01T01:30:00.000Z";
+    expect reply.roster.lead.arr == "9999-12-31T23:59:59.999Z";
+    expect reply.roster.marks.size == 2;
+    expect reply.roster.marks[0] == "2026-12-10T09:00:00.000Z";
+    expect reply.roster.marks[1] == "2026-11-01T01:30:00.001Z";
+    expect reply.roster.starts == "2026-12-10T10:00:00.000Z";
+    expect reply.roster.late == 2;
+    expect reply.roster.loopLate == 2;
+    expect Roster "r1".starts == "2026-12-10T10:00:00.000Z";
+}

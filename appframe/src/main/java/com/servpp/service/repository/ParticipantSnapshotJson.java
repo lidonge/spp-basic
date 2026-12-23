@@ -4,7 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 /** JDBC representation for APP-declared historical participant facts. */
 final class ParticipantSnapshotJson {
-    private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules();
+    // A DateTime inside stored facts (an element of a participant array, a DateTime[] field) is stored as its canonical
+    // text and read back with the same strict rule as a request, whatever annotations the generated model carries.
+    private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules()
+            .registerModule(com.servpp.service.runtime.SppDateTimeJson.module());
     private ParticipantSnapshotJson() { }
     static String encode(Object value) {
         if (value == null) return null;

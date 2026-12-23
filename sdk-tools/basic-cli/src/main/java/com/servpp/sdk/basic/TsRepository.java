@@ -79,7 +79,16 @@ final class TsRepository {
 
     /** The DateTime helpers of a storage, query or service file of a domain that has a DateTime. */
     static String instantImport(SppDomain domain, String from) {
-        return domain.usesDateTime() ? "import { readInstantColumn, writeInstantColumn } from '" + from + "datetimes';\n" : "";
+        return domain.usesDateTime() ? "import { readInstantColumn, writeInstantColumn, writeStoredInstantJson } from '" + from + "datetimes';\n" : "";
+    }
+
+    /** Whether stored facts of this field hold a DateTime (a DateTime[] field, or a participant with one inside). */
+    static boolean instantsInside(com.servpp.lang.models.SppLocalVar field, java.util.Set<Object> seen) {
+        if (field == null || field.getType() == null) return false;
+        if ("DateTime".equals(field.getType().getName())) return true;
+        if (!(field.getType() instanceof com.servpp.lang.models.SppClass type) || !seen.add(type)) return false;
+        for (var member : type.getSppFieldList()) if (instantsInside(member, seen)) return true;
+        return false;
     }
 
     String selectRevision(Table table) {
@@ -545,7 +554,7 @@ final class TsRepository {
 
     static String encodeValue(Table table, Column column, String value, boolean nullable) {
         if (encodesJdbcText(table, column)) return "encodeStoredText(" + value + ")";
-        if (snapshot(column)) return "writeStoredJson(" + value + ")";
+        if (snapshot(column)) return (instantsInside(column.field(), new java.util.HashSet<>()) ? "writeStoredInstantJson(" : "writeStoredJson(") + value + ")";
         if (instant(column)) return "writeInstantColumn(" + value + ")" + (nullable ? "" : "!");
         if (column.type().equals("DATE"))
             return "writeDateColumn(" + value + ")" + (nullable ? "" : "!");

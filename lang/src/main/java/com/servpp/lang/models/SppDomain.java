@@ -736,7 +736,7 @@ public class SppDomain {
         } else if (key != null) {
             SppField instant = field.getType() instanceof SppClass element ? element.getField(key) : null;
             if (instant != null && "DateTime".equals(instant.getType().getName())) {
-                errors.add("Array ordering by " + name + "." + key + " is refused: a DateTime key would order the legs by instant;"
+                errors.add("Array ordering by " + name + "." + key + " is refused: a DateTime field is not an ordering key in this version;"
                         + " order by a Date, number or String key instead.");
                 return;
             }

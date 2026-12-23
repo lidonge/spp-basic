@@ -50,6 +50,10 @@ public class SppService extends SppClass{
     public SppConstant getBusinessConstant(String name) { return businessConstants.get(name); }
     /** Paths such as slot.start read inside a filter [...] (recorded by the calculation validator). */
     public final java.util.Set<String> filterPaths = new java.util.LinkedHashSet<>();
+    /** Set by the calculation validator when a body computes with a DateTime value (a local, literal or fact). */
+    public boolean usesInstants;
+    /** Calculations this calculation calls (calculate to calculate), recorded by the calculation validator. */
+    public final java.util.Set<SppService> calledCalculations = new java.util.LinkedHashSet<>();
     public SppDomain declaringDomain;
     public void setDeclaringDomain(SppDomain domain) { declaringDomain = domain; }
     public SppDomain getDeclaringDomain() { return declaringDomain; }

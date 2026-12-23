@@ -16,8 +16,8 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * A push group member that reads a path inside a filter (items[tag.code == input.code]) or carries a DateTime field
- * is refused with a compile diagnostic that names it; the hosted unit and the push wire never fall back silently.
+ * A push group member that reads a path inside a filter (items[tag.code == input.code]), carries a DateTime field or
+ * computes with a DateTime (also in a calculation it calls) is refused with a compile diagnostic that names it; the hosted unit and the push wire never fall back silently.
  * The same programs compile and run on the local target.
  */
 public class HostedLanguageGapsTest {
@@ -86,6 +86,34 @@ public class HostedLanguageGapsTest {
         } catch (Exception | AssertionError e) { failure = e; }
         assertTrue("expected a diagnostic", failure != null);
         assertTrue(chain(failure), chain(failure).contains("Item.placed") && chain(failure).contains("DateTime")
+                && chain(failure).contains("push group"));
+    }
+
+    /** A member that computes only with a DateTime literal (no DateTime fact anywhere) is refused as well. */
+    @Test public void aDateTimeLiteralInAPushGroupMemberIsADiagnostic() throws Exception {
+        Throwable failure = null;
+        try {
+            hosted("    if (item != null) { account.items -= item; queue.items -= item; }",
+                    "    DateTime opened = DateTime(\"2026-12-10T10:00:00Z\");\n"
+                            + "    if (item != null && opened + 1 hour > opened) { account.items -= item; queue.items -= item; }");
+        } catch (Exception | AssertionError e) { failure = e; }
+        assertTrue("expected a diagnostic", failure != null);
+        assertTrue(chain(failure), chain(failure).contains("computes with a DateTime") && chain(failure).contains("closeItem")
+                && chain(failure).contains("push group"));
+    }
+
+    /** A filter path inside a calculation that a member calls (calculate to calculate) is refused like one in the member. */
+    @Test public void aFilterPathInACalledCalculationIsADiagnostic() throws Exception {
+        Throwable failure = null;
+        try {
+            hosted("Role Item { String code; long due; quantum long held; }\u0000atomic calculate closeItem(Account, Queue, Input) {\n    Item item",
+                    "Role Tag { String code; }\nRole Item { String code; long due; Tag tag; quantum long held; }\u0000"
+                            + "atomic calculate pickDue(Account, Input) {\n    Item tagged = account.items[tag.code == input.code].first;\n"
+                            + "    if (tagged != null) { input.due = tagged.due; }\n}\n"
+                            + "atomic calculate closeItem(Account, Queue, Input) {\n    pickDue(account, input);\n    Item item");
+        } catch (Exception | AssertionError e) { failure = e; }
+        assertTrue("expected a diagnostic", failure != null);
+        assertTrue(chain(failure), chain(failure).contains("tag.code") && chain(failure).contains("filter")
                 && chain(failure).contains("push group"));
     }
 }

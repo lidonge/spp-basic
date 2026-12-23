@@ -15,9 +15,9 @@ public class FilterPathTest {
     private static final String TYPES = """
             domain filters;
             Role Room short room { String code; int seats; }
-            Role Slot short slot { int day; int start; int end; Room room; Room[] rooms; Date on; String name; }
-            Role Lesson short lesson { String code; int day; Slot slot; Slot[] slots; decimal(12,2) hours; }
-            Role Plan short plan { Lesson[] lessons; Slot[] slots; int n; boolean ok; decimal(12,2) total; String code; }
+            Role Slot short slot { int day; int start; int end; Room room; Room[] rooms; Date on; String name; DateTime at; }
+            Role Lesson short lesson { String code; int day; Slot slot; Slot[] slots; decimal(12,2) hours; DateTime dep; }
+            Role Plan short plan { Lesson[] lessons; Slot[] slots; int n; boolean ok; decimal(12,2) total; String code; DateTime cutoff; Date day; }
             """;
 
     private static List<String> compile(String signature, String body) {
@@ -111,5 +111,14 @@ public class FilterPathTest {
         accepts("plan.n = plan.lessons[plan.slots[room.seats > slot.room.seats].exists].length;");
         accepts("plan.n = plan.lessons[plan.slots[day == 1].exists].length;");
         rejects("plan.n = plan.lessons[slots[day == 1].exists].length;", "one-dimensional array");
+    }
+
+    /** A DateTime compares on the element and at the end of a path; a property after it is refused (compare a range). */
+    @Test public void aDateTimeComparesButHasNoPropertyInAFilter() {
+        accepts("plan.n = plan.lessons[dep >= plan.cutoff].length;");
+        accepts("plan.n = plan.lessons[slot.at >= plan.cutoff && slot.at < plan.cutoff + 1 hours].length;");
+        accepts("plan.n = plan.lessons[dep >= DateTime(plan.day) && dep < DateTime(plan.day) + 1 days].length;");
+        rejects("plan.n = plan.lessons[dep.date == plan.day].length;", "date");
+        rejects("plan.n = plan.lessons[slot.at.date == plan.day].length;", "date");
     }
 }

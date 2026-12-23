@@ -1,0 +1,377 @@
+package com.servpp.sdk.basic;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.TimeZone;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * A DateTime inside stored participant facts: elements of a participant array (Leg[] legs with DateTime dep and arr), a
+ * nested participant (Leg lead) and a DateTime[] field. One suite (src/test/resources/datetime-nested, crew.spptest)
+ * writes them, reads them back and compares the text on native, Spring (H2 and PostgreSQL) and TypeScript (PostgreSQL),
+ * in zones other than UTC; it also compares a filter on a DateTime element field with the loop and selects rows by a
+ * DateTime range through an APP repository query. On Spring and TypeScript a test of our own, added to the generated
+ * project, reads the JSON column itself (canonical text, never a number) and pins the answer to an invalid DateTime on
+ * each entry; native reads the facts back through the strict DateTime reader, which refuses anything but the text.
+ * Shared member storage with a DateTime member field: native and Spring store and read it back, TypeScript refuses it
+ * at compile time (shared member storage has a scalar-only member row there).
+ */
+public class DateTimeNestedTargetsTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    static final Path FIXTURE = Path.of("src/test/resources/datetime-nested").toAbsolutePath();
+    static final Path MEMBERS = Path.of("src/test/resources/ngr-gaps/members").toAbsolutePath();
+    static final int SUITE_TESTS = 3;
+    /** Tests of the class this test adds to the generated Spring project. */
+    static final int SPRING_EXTRA_TESTS = 3;
+    /** Tests of the file this test adds to the generated TypeScript project. */
+    static final int TS_EXTRA_TESTS = 3;
+
+    private Path source(String datasource, String driver) throws Exception {
+        Path source = temporary.newFolder().toPath();
+        for (String name : List.of("crew.spp", "crew.app", "crew.spptest")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
+        Files.writeString(source.resolve("crew.phy"), """
+                domain crew;
+                phy { environment testing {
+                    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "%1$s"; config driverClassName = "%2$s"; config table = "records"; }
+                    backend crewDb { adapter localJdbc; at crewResource; repository records;
+                        config datasourceUrl = "%1$s"; config driverClassName = "%2$s"; }
+                } }
+                """.formatted(datasource, driver));
+        return source;
+    }
+
+    @Test public void nativeReadsNestedInstantsBackInAZoneOtherThanUtc() throws Throwable {
+        TimeZone previous = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
+        try {
+            Path source = source("jdbc:h2:mem:crew;DB_CLOSE_DELAY=-1", "org.h2.Driver");
+            assertEquals(SUITE_TESTS, TakeValueCopyTest.runNativeSuite(temporary, source, source.resolve("crew.spptest")));
+        } finally {
+            TimeZone.setDefault(previous);
+        }
+    }
+
+    @Test public void springStoresNestedInstantsAsTextOnH2AndPostgres() throws Exception {
+        Path out = temporary.getRoot().toPath().resolve("spring");
+        Path source = source("jdbc:h2:mem:crew;DB_CLOSE_DELAY=-1", "org.h2.Driver");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", out.toString()});
+        addSpringChecks(out);
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
+            assertEquals(SUITE_TESTS + SPRING_EXTRA_TESTS, DateTimeTargetsTest.springSuiteTests(out, "crew"));
+        }
+        String pg = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (pg == null || !Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) return;
+        String name = "spp_crew_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String admin = DateTimeTargetsTest.jdbcUrl(pg);
+        try (var connection = java.sql.DriverManager.getConnection(admin); var statement = connection.createStatement()) {
+            statement.execute("CREATE DATABASE \"" + name + "\"");
+        }
+        try {
+            var base = java.net.URI.create(pg);
+            String database = new java.net.URI(base.getScheme(), base.getUserInfo(), base.getHost(), base.getPort(), "/" + name,
+                    base.getQuery(), null).toString();
+            Path pgOut = temporary.getRoot().toPath().resolve("spring-pg");
+            Path pgSource = source(DateTimeTargetsTest.jdbcUrl(database), "org.postgresql.Driver");
+            Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", pgSource.toString(), "--tests", pgSource.toString(),
+                    "--environment", "testing", "--out", pgOut.toString()});
+            addSpringChecks(pgOut);
+            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai");
+            assertEquals(SUITE_TESTS + SPRING_EXTRA_TESTS, DateTimeTargetsTest.springSuiteTests(pgOut, "crew"));
+        } finally {
+            try (var connection = java.sql.DriverManager.getConnection(admin); var statement = connection.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS \"" + name + "\" WITH (FORCE)");
+            }
+        }
+    }
+
+    @Test public void typeScriptStoresNestedInstantsAsTextOnPostgres() throws Exception {
+        Path out = temporary.getRoot().toPath().resolve("ts");
+        Path source = source("jdbc:postgresql://localhost/crew", "org.postgresql.Driver");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", out.toString()});
+        String storage;
+        try (var files = Files.walk(out.resolve("src"))) {
+            storage = files.filter(file -> file.toString().endsWith(".ts")).map(file -> {
+                try { return Files.readString(file); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+            }).filter(text -> text.contains("ROSTERS") || text.contains("Roster")).reduce("", String::concat);
+        }
+        assertTrue("the legs, lead and marks columns are written with the DateTime-aware JSON writer",
+                storage.contains("writeStoredInstantJson("));
+        Files.writeString(out.resolve("test/suite-crew-checks.test.ts"), TS_CHECKS);
+        String database = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (database == null) return;
+        String log = DateTimeTargetsTest.runTs(out, "suite-crew", database, "America/Chicago", "Asia/Tokyo");
+        assertTrue(log, log.contains("PROBE TimeZone=Asia/Tokyo"));
+        assertTrue(log, log.replaceAll("\u001B\\[[0-9;]*m", "").matches("(?s).*Tests\\s+" + (SUITE_TESTS + TS_EXTRA_TESTS) + " passed.*"));
+    }
+
+    /** Shared member storage (one Hold row reached from two arrays) with a DateTime member field. */
+    private Path members() throws Exception {
+        Path source = temporary.newFolder().toPath();
+        for (String name : List.of("book.spp", "book.app", "book.phy")) Files.copy(MEMBERS.resolve(name), source.resolve(name));
+        String spp = Files.readString(source.resolve("book.spp"));
+        spp = replaceOnce(spp, "Role Hold { business(\"Reservation number\") String eventNo; long expiresAt; quantum long reserved; }",
+                "Role Hold { business(\"Reservation number\") String eventNo; long expiresAt; DateTime placedAt; quantum long reserved; }");
+        spp = replaceOnce(spp, "Contract Request { String code; String eventNo; long amount; long until; }",
+                "Contract Request { String code; String eventNo; long amount; long until; DateTime at; }");
+        spp = replaceOnce(spp, "    h.expiresAt = request.until;\n", "    h.expiresAt = request.until;\n    h.placedAt = request.at;\n");
+        Files.writeString(source.resolve("book.spp"), spp);
+        Files.writeString(source.resolve("book.spptest"), """
+                domain book;
+                application bookApp;
+                test "A DateTime member field reads back the same through both arrays" scenario inspectBook {
+                    given Account "A" { code = "A"; free = 10 }
+                    given Schedule "Q" { code = "Q" }
+                    request openHold { request = { code = "A"; eventNo = "A1"; amount = 2; until = 30; at = "2026-11-01T01:30:00.5Z" } }
+                    expect accepted;
+                    request openHold { request = { code = "A"; eventNo = "A2"; amount = 3; until = 10; at = "0001-01-01T00:00:00Z" } }
+                    expect accepted;
+                    request inspectBook { request = { code = "A" } }
+                    expect accepted;
+                    expect reply.account.holds[0].placedAt == "2026-11-01T01:30:00.500Z";
+                    expect reply.account.holds[1].placedAt == "0001-01-01T00:00:00.000Z";
+                    expect reply.expiry.queue[0].placedAt == "0001-01-01T00:00:00.000Z";
+                    expect reply.expiry.queue[1].placedAt == "2026-11-01T01:30:00.500Z";
+                }
+                """);
+        return source;
+    }
+
+    private static String replaceOnce(String text, String from, String to) {
+        assertTrue(from, text.contains(from));
+        return text.replace(from, to);
+    }
+
+    @Test public void nativeSharedMemberStorageKeepsADateTimeMemberField() throws Throwable {
+        TimeZone previous = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
+        try {
+            Path source = members();
+            assertEquals(1, TakeValueCopyTest.runNativeSuite(temporary, source, source.resolve("book.spptest")));
+        } finally {
+            TimeZone.setDefault(previous);
+        }
+    }
+
+    @Test public void springSharedMemberStorageKeepsADateTimeMemberField() throws Exception {
+        Path source = members();
+        Path out = temporary.getRoot().toPath().resolve("spring-members");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", out.toString()});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
+            assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "book"));
+        }
+    }
+
+    @Test public void typeScriptRefusesSharedMemberStorageWithADateTimeMemberField() throws Exception {
+        Path source = members();
+        Path out = temporary.getRoot().toPath().resolve("ts-members");
+        Throwable failure = null;
+        try {
+            Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--out", out.toString(),
+                    "--environment", "testing"});
+        } catch (Exception | AssertionError e) { failure = e; }
+        assertTrue("expected a diagnostic", failure != null);
+        String chain = "";
+        for (Throwable t = failure; t != null; t = t.getCause()) chain += t + "\n";
+        assertTrue(chain, chain.contains("shared member storage") && chain.contains("DateTime"));
+    }
+
+    /** Adds the storage and HTTP checks of {@link #SPRING_CHECKS} to a generated Spring project. */
+    private static void addSpringChecks(Path project) throws Exception {
+        Path test = project.resolve("src/test/java/com/servpp/generated/crew/CrewStorageChecksTest.java");
+        Files.createDirectories(test.getParent());
+        Files.writeString(test, SPRING_CHECKS);
+    }
+
+    /**
+     * Runs inside the generated Spring project. The JSON columns hold canonical text; an invalid DateTime is refused on
+     * the envelope route with 400 {"error": code} (like any unreadable envelope body, also pinned here) and on the REST
+     * route with problem+json and the status the route gives any business rejection without a declared status (400, as
+     * native); nothing is stored.
+     */
+    static final String SPRING_CHECKS = """
+            package com.servpp.generated.crew;
+
+            import static org.junit.jupiter.api.Assertions.*;
+
+            import com.fasterxml.jackson.databind.JsonNode;
+            import com.fasterxml.jackson.databind.ObjectMapper;
+            import org.junit.jupiter.api.Test;
+            import org.springframework.beans.factory.annotation.Autowired;
+            import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+            import org.springframework.boot.test.context.SpringBootTest;
+            import org.springframework.jdbc.core.JdbcTemplate;
+            import org.springframework.test.annotation.DirtiesContext;
+            import org.springframework.test.web.servlet.MockMvc;
+            import org.springframework.test.web.servlet.MvcResult;
+            import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+
+            @SpringBootTest(classes = com.servpp.generated.Application.class,
+                    properties = {"spp.web-startup.enabled=false", "spp.web.envelope-enabled=true"})
+            @AutoConfigureMockMvc
+            @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+            class CrewStorageChecksTest {
+                @Autowired MockMvc http;
+                @Autowired JdbcTemplate db;
+                private final ObjectMapper json = new ObjectMapper();
+
+                private MvcResult post(String path, String body) throws Exception {
+                    return http.perform(MockMvcRequestBuilders.post(path).contentType("application/json").content(body)).andReturn();
+                }
+
+                private java.util.List<String> texts(String code) throws Exception {
+                    var found = new java.util.ArrayList<String>();
+                    for (var row : db.queryForList("SELECT * FROM ROSTERS WHERE CODE = ?", code))
+                        for (Object value : row.values()) {
+                            if (value instanceof java.sql.Clob clob) value = clob.getSubString(1, (int) clob.length());
+                            if (value instanceof String text) found.add(text);
+                        }
+                    return found;
+                }
+
+                @Test void jsonColumnsHoldCanonicalText() throws Exception {
+                    var reply = post("/api/crew.plan", "{\\"roster\\":{\\"code\\":\\"s1\\",\\"starts\\":\\"2027-01-01T00:00:00Z\\","
+                            + "\\"legs\\":[{\\"code\\":\\"a\\",\\"dep\\":\\"2026-12-10T09:00:00.5Z\\",\\"arr\\":\\"0001-01-01T00:00:00Z\\"}],"
+                            + "\\"lead\\":{\\"code\\":\\"L\\",\\"dep\\":\\"2026-11-01T01:30:00Z\\",\\"arr\\":\\"9999-12-31T23:59:59.999Z\\"},"
+                            + "\\"marks\\":[\\"2026-12-10T09:00:00Z\\"]}}");
+                    assertEquals(200, reply.getResponse().getStatus(), reply.getResponse().getContentAsString());
+                    var texts = texts("s1");
+                    String all = String.join("\\n", texts);
+                    assertTrue(all.contains("\\"dep\\":\\"2026-12-10T09:00:00.500Z\\""), all);
+                    assertTrue(all.contains("\\"arr\\":\\"0001-01-01T00:00:00.000Z\\""), all);
+                    assertTrue(all.contains("[\\"2026-12-10T09:00:00.000Z\\"]"), all);
+                    assertFalse(java.util.regex.Pattern.compile("\\"(dep|arr)\\":\\\\s*-?[0-9]").matcher(all).find(), all);
+                    for (String text : texts)
+                        if (text.contains("\\"code\\":\\"L\\"")) assertTrue(text.contains("\\"arr\\":\\"9999-12-31T23:59:59.999Z\\""), text);
+                }
+
+                @Test void anInvalidDateTimeIsRefusedInTheShapeOfEachEntry() throws Exception {
+                    String[][] cases = { { "\\"2026-12-10T10:00:00+08:00\\"", "SPP_DATETIME_INVALID" },
+                            { "1796292000000", "SPP_DATETIME_INVALID" }, { "\\"0000-12-31T23:59:59Z\\"", "SPP_DATE_RANGE" } };
+                    for (String[] item : cases) {
+                        var envelope = post("/api/crew.plan", "{\\"roster\\":{\\"code\\":\\"x1\\",\\"starts\\":" + item[0] + "}}").getResponse();
+                        assertEquals(400, envelope.getStatus(), envelope.getContentAsString());
+                        assertEquals(json.readTree("{\\"error\\":\\"" + item[1] + "\\"}"), json.readTree(envelope.getContentAsString()));
+                        var rest = post("/crew/rosters/x2", "{\\"starts\\":" + item[0] + "}").getResponse();
+                        assertEquals(400, rest.getStatus(), rest.getContentAsString());
+                        assertTrue(String.valueOf(rest.getContentType()).startsWith("application/problem+json"), rest.getContentType());
+                        JsonNode problem = json.readTree(rest.getContentAsString());
+                        assertEquals(item[1], problem.path("code").asText(), rest.getContentAsString());
+                        assertEquals(400, problem.path("status").asInt(), rest.getContentAsString());
+                        assertEquals("Business rejection", problem.path("title").asText(), rest.getContentAsString());
+                    }
+                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM ROSTERS WHERE CODE IN ('x1', 'x2')", Integer.class));
+                    var accepted = post("/crew/rosters/x3", "{\\"starts\\":\\"2027-01-01T00:00:00Z\\"}").getResponse();
+                    assertEquals(200, accepted.getStatus(), accepted.getContentAsString());
+                    assertEquals("2027-01-01T00:00:00.000Z", json.readTree(accepted.getContentAsString()).path("starts").asText());
+                }
+
+                @Test void anUnreadableEnvelopeBodyIsMalformed() throws Exception {
+                    for (String body : new String[] { "{\\"roster\\":", "{\\"roster\\":{\\"code\\":\\"x4\\",\\"late\\":\\"many\\"}}" }) {
+                        var envelope = post("/api/crew.plan", body).getResponse();
+                        assertEquals(400, envelope.getStatus(), envelope.getContentAsString());
+                        assertEquals(json.readTree("{\\"error\\":\\"MALFORMED_REQUEST\\"}"), json.readTree(envelope.getContentAsString()));
+                    }
+                }
+            }
+            """;
+
+    /**
+     * Runs inside the generated TypeScript project (vitest, the generated database harness). The JSON columns hold
+     * canonical text; an invalid DateTime is refused on the envelope route with 400 {"error": code} and on the REST route
+     * with problem+json 422, the status this target gives every business rejection without a declared status (native
+     * and Spring give 400: a difference of the targets, not of DateTime); a reply turns only instants into text, every
+     * other fact keeps the shared wire form.
+     */
+    static final String TS_CHECKS = """
+            import { expect, test } from "vitest";
+            import { sql } from "kysely";
+            import { databaseCase } from "./database-case";
+            import { decimal } from "../src/decimal";
+            import { projectReply as instantReply, wireFact as instantFact } from "../src/datetimes";
+            import { projectReply, wireFact } from "../src/wire";
+
+            async function post(address: string, path: string, body: string) {
+              const response = await fetch(address + path, { method: "POST", headers: { "content-type": "application/json" }, body });
+              return { status: response.status, type: response.headers.get("content-type") ?? "", text: await response.text() };
+            }
+
+            const roster = {
+              roster: {
+                code: "s1", starts: "2027-01-01T00:00:00Z",
+                legs: [{ code: "a", dep: "2026-12-10T09:00:00.5Z", arr: "0001-01-01T00:00:00Z" }],
+                lead: { code: "L", dep: "2026-11-01T01:30:00Z", arr: "9999-12-31T23:59:59.999Z" },
+                marks: ["2026-12-10T09:00:00Z"],
+              },
+            };
+
+            test("JSON columns hold DateTime facts as canonical text", async () => {
+              await databaseCase(async (t) => {
+                const reply = await post(t.address, "/api/crew.plan", JSON.stringify(roster));
+                expect(reply.status, reply.text).toBe(200);
+                const rows = await sql<Record<string, unknown>>`SELECT * FROM "ROSTERS" WHERE "CODE" = 's1'`.execute(t.db);
+                const texts = rows.rows.flatMap((row) => Object.values(row)).filter((value): value is string => typeof value === "string");
+                const all = texts.join("\\n");
+                expect(all).toContain('"dep":"2026-12-10T09:00:00.500Z"');
+                expect(all).toContain('"arr":"0001-01-01T00:00:00.000Z"');
+                expect(all).toContain('["2026-12-10T09:00:00.000Z"]');
+                expect(all).not.toMatch(/"(dep|arr)":\\s*-?[0-9]/);
+                for (const text of texts) if (text.includes('"code":"L"')) expect(text).toContain('"arr":"9999-12-31T23:59:59.999Z"');
+              }, false, "crew");
+            });
+
+            test("An invalid DateTime is refused in the shape of each entry", async () => {
+              await databaseCase(async (t) => {
+                const cases: Array<[unknown, string]> = [
+                  ["2026-12-10T10:00:00+08:00", "SPP_DATETIME_INVALID"],
+                  [1796292000000, "SPP_DATETIME_INVALID"],
+                  ["0000-12-31T23:59:59Z", "SPP_DATE_RANGE"],
+                ];
+                for (const [starts, code] of cases) {
+                  const envelope = await post(t.address, "/api/crew.plan", JSON.stringify({ roster: { code: "x1", starts } }));
+                  expect(envelope.status, envelope.text).toBe(400);
+                  expect(JSON.parse(envelope.text)).toEqual({ error: code });
+                  const rest = await post(t.address, "/crew/rosters/x2", JSON.stringify({ starts }));
+                  expect(rest.status, rest.text).toBe(422);
+                  expect(rest.type).toContain("application/problem+json");
+                  expect(JSON.parse(rest.text)).toMatchObject({ code, status: 422, title: "Business rejection" });
+                }
+                const stored = await sql<{ n: string }>`SELECT COUNT(*) AS n FROM "ROSTERS"`.execute(t.db);
+                expect(Number(stored.rows[0].n)).toBe(0);
+                const accepted = await post(t.address, "/crew/rosters/x3", JSON.stringify({ starts: "2027-01-01T00:00:00Z" }));
+                expect(accepted.status, accepted.text).toBe(200);
+                expect(JSON.parse(accepted.text).starts).toBe("2027-01-01T00:00:00.000Z");
+              }, false, "crew");
+            });
+
+            test("A reply turns only instants into text", async () => {
+              const facts = { late: decimal("3"), legCount: decimal("2"), hours: decimal("1.50"), ok: true, status: "OPEN",
+                legs: [{ code: "a", ok: false }], marks: [], none: null };
+              expect(JSON.stringify(instantReply([[["roster"], facts]]))).toBe(JSON.stringify(projectReply([[["roster"], facts]])));
+              expect(JSON.stringify(instantFact(facts))).toBe(JSON.stringify(wireFact(facts)));
+              await databaseCase(async (t) => {
+                const reply = await post(t.address, "/api/crew.plan", JSON.stringify({ roster: { ...roster.roster, code: "s2" } }));
+                expect(reply.status, reply.text).toBe(200);
+                expect(reply.text).toMatch(/"late":0[,}]/);
+                expect(reply.text).toMatch(/"loopLate":0[,}]/);
+                expect(reply.text).toMatch(/"legCount":1[,}]/);
+                expect(reply.text).toMatch(/"hours":1\\.50?[,}]/);
+                expect(reply.text).toMatch(/"ok":true[,}]/);
+                expect(reply.text).toMatch(/"status":"OPEN"[,}]/);
+                expect(reply.text).toContain('"dep":"2026-12-10T09:00:00.500Z"');
+              }, false, "crew");
+            });
+            """;
+}

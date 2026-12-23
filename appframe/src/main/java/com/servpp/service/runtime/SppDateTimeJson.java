@@ -33,6 +33,17 @@ public final class SppDateTimeJson {
         }
     }
 
+    /**
+     * The Writer and the Reader for every Instant a mapper meets, whatever annotations a model carries: for the runtime's
+     * own mappers (stored facts, role projections), where Jackson's default would write epoch seconds that the strict
+     * Reader of a generated model refuses.
+     */
+    public static com.fasterxml.jackson.databind.Module module() {
+        return new com.fasterxml.jackson.databind.module.SimpleModule("SppDateTime")
+                .addSerializer(Instant.class, new Writer())
+                .addDeserializer(Instant.class, new Reader());
+    }
+
     /** The DateTime rejection behind a decoding failure, or null when the request failed for another reason. */
     public static DateRejection rejection(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause())

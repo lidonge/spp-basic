@@ -285,9 +285,16 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         String format = "@com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING";
         // date-time is only a DateTime (an instant): strict UTC text in, canonical text out, rejections as SPP_DATETIME_INVALID
         if (!instants) return pojo.replace(date, format + ", pattern = \"yyyy-MM-dd\")").replace(dateTime, format + ")");
+        // a DateTime[] field: the same Writer and Reader on every element (the template marks only scalar date-times)
+        String container = "  {{#isContainer}}\n  {{#useBeanValidation}}@Valid{{/useBeanValidation}}";
+        if (!pojo.contains(container)) throw new IllegalStateException("Pinned OpenAPI JavaSpring pojo template changed");
         return pojo.replace(date, format + ", pattern = \"yyyy-MM-dd\")").replace(dateTime,
                 "@com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.servpp.service.runtime.SppDateTimeJson.Writer.class) "
-                        + "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.servpp.service.runtime.SppDateTimeJson.Reader.class)");
+                        + "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.servpp.service.runtime.SppDateTimeJson.Reader.class)")
+                .replace(container, "  {{#isContainer}}\n  {{#items.isDateTime}}"
+                        + "@com.fasterxml.jackson.databind.annotation.JsonSerialize(contentUsing = com.servpp.service.runtime.SppDateTimeJson.Writer.class) "
+                        + "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(contentUsing = com.servpp.service.runtime.SppDateTimeJson.Reader.class) "
+                        + "{{/items.isDateTime}}{{#useBeanValidation}}@Valid{{/useBeanValidation}}");
     }
 
     private void writeJavaSpringEnumTemplate(java.nio.file.Path templates) throws IOException {

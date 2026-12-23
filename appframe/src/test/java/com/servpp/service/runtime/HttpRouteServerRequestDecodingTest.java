@@ -54,6 +54,9 @@ public class HttpRouteServerRequestDecodingTest {
         public Open open;
         public Plain plain;
         public int count;
+        @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = SppDateTimeJson.Writer.class)
+        @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = SppDateTimeJson.Reader.class)
+        public java.time.Instant at;
     }
 
     private abstract static class Probe implements Scenario {
@@ -153,5 +156,32 @@ public class HttpRouteServerRequestDecodingTest {
             assertNull(response.headers().firstValue("Retry-After").orElse(null));
         }
         assertEquals(0, serviceCalls);
+    }
+
+    /**
+     * A DateTime text that is not a UTC instant is refused while decoding, before the service runs, in the shape the
+     * entry gives every undecodable body: /api answers 400 {"error": code, "detail": reason} like MALFORMED_REQUEST,
+     * the REST route answers problem+json with the status its catalog gives the code (400 here: no declared status, no
+     * fallback), like a business rejection on that route.
+     */
+    @Test public void anInvalidDateTimeIsRefusedInTheShapeOfEachEntry() throws Exception {
+        for (String[] item : new String[][] { { "{\"at\":\"2026-12-10T10:00:00+08:00\"}", "SPP_DATETIME_INVALID" },
+                { "{\"at\":1796292000000}", "SPP_DATETIME_INVALID" }, { "{\"at\":\"0000-12-31T23:59:59Z\"}", "SPP_DATE_RANGE" } }) {
+            var envelope = post(item[0]);
+            assertEquals(envelope.body(), 400, envelope.statusCode());
+            JsonNode json = new ObjectMapper().readTree(envelope.body());
+            assertEquals(envelope.body(), item[1], json.get("error").asText());
+            assertNotNull(json.get("detail"));
+            assertEquals(envelope.body(), 2, json.size());
+            var problem = rest(item[0]);
+            assertEquals(problem.body(), 400, problem.statusCode());
+            assertEquals("application/problem+json", problem.headers().firstValue("Content-Type").orElse(""));
+            JsonNode body = new ObjectMapper().readTree(problem.body());
+            assertEquals(problem.body(), item[1], body.get("code").asText());
+            assertEquals(problem.body(), "Business rejection", body.get("title").asText());
+            assertEquals(problem.body(), 400, body.get("status").asInt());
+        }
+        assertEquals("the service never ran", 0, serviceCalls);
+        assertEquals(200, post("{\"at\":\"2026-12-10T10:00:00Z\"}").statusCode());
     }
 }

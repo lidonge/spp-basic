@@ -3585,16 +3585,30 @@ public final class HostedPushJava {
     static String quote(String value) { return EnumValue.javaLiteral(value); }
     /**
      * A filter that reads a path (items[tag.code == x]) and a DateTime fact have no hosted or push wire form yet: a
-     * member that uses either is refused here instead of falling back. A DateTime field of a member participant is
-     * refused even when the service never reads it, because the participant's facts cross the push wire as a whole.
+     * member that uses either is refused here instead of falling back. A member, a scheduled step or a calculation they call
+     * (transitively) that computes with a DateTime local or literal is refused too. A DateTime field of a member
+     * participant is refused even when the service never reads it, because the participant's facts cross the push wire as a whole.
      */
     private static void refuseLanguageGaps(String group, SppService service, PushSchedulePlan plan) {
-        var paths = new java.util.LinkedHashSet<>(service.filterPaths);
-        for (var step : plan.steps()) paths.addAll(step.service().filterPaths);
+        var reached = new java.util.LinkedHashSet<SppService>();
+        var open = new java.util.ArrayDeque<SppService>();
+        open.add(service);
+        for (var step : plan.steps()) open.add(step.service());
+        while (!open.isEmpty()) {
+            var next = open.poll();
+            if (reached.add(next)) open.addAll(next.calledCalculations);
+        }
+        var paths = new java.util.LinkedHashSet<String>();
+        for (var reachedService : reached) paths.addAll(reachedService.filterPaths);
         if (!paths.isEmpty())
             throw unsupported("push group " + group + " member " + service.getFuncName() + " reads "
                     + String.join(", ", paths) + " inside a filter [...]; a path in a filter has no hosted form."
                     + " Keep the member out of the push group, or filter on a field of the element itself.");
+        for (var reachedService : reached)
+            if (reachedService.usesInstants)
+                throw unsupported("push group " + group + " member " + service.getFuncName() + " computes with a DateTime"
+                        + (reachedService == service ? "" : " in " + reachedService.getFuncName())
+                        + "; a DateTime has no push wire form yet. Keep the member out of the push group.");
         var seen = new java.util.HashSet<SppClass>();
         var pending = new java.util.ArrayDeque<SppClass>();
         for (var parameter : service.getServiceBody().getSppLocalVarList())

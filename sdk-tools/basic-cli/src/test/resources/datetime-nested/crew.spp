@@ -1,0 +1,39 @@
+domain crew;
+Enum Status { OPEN, CLOSED }
+Role Leg { String code; DateTime dep; DateTime arr; }
+Contract Roster short roster {
+    String code;
+    Leg[] legs;
+    Leg lead;
+    DateTime[] marks;
+    DateTime starts;
+    long late;
+    long loopLate;
+    long legCount;
+    decimal(12,2) hours;
+    boolean ok;
+    Status status;
+}
+Role RosterView short result { String code; DateTime starts; long late; }
+take Roster as RosterView { mapsame; }
+Role Window { DateTime low; DateTime high; }
+atomic calculate countLate(Roster) {
+    roster.late = roster.legs[dep >= roster.starts].length;
+    long n = 0;
+    for (Leg l : roster.legs) { if (l.dep >= roster.starts) { n += 1; } }
+    roster.loopLate = n;
+    roster.legCount = roster.legs.length;
+    roster.hours = 1.5;
+    roster.ok = roster.late == roster.loopLate;
+    roster.status = Status.OPEN;
+}
+atomic query fromLow(Window window, RosterView[] rows);
+atomic query beforeHigh(Window window, RosterView[] rows);
+Scenario plan(Roster) { transaction { countLate; insertRoster; } }
+Scenario keep(Roster) { transaction { insertRoster; } }
+readonly Scenario readRoster(Roster) {
+    findRoster;
+    identify(roster);
+}
+readonly Scenario readFrom(Window, RosterView[]) { fromLow; }
+readonly Scenario readBefore(Window, RosterView[]) { beforeHigh; }
