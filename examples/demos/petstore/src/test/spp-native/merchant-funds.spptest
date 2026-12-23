@@ -1,6 +1,10 @@
 domain petshop;
 application petstore;
 
+// The T<n> test keys are assigned by the native runner only. Spring and TypeScript unit tests key quantum participants
+// by performer identity, so these expectations hold on native only. This directory is not given to the Spring or
+// TypeScript builds; the petstore pom compiles it as native tests only.
+
 // The merchant's table has a technical primary key (merchantRowId): a unit test names no key, the runner gives one.
 
 unit test "Paying an order moves the amount from the buyer wallet to the merchant cash" for payOrderFunds {

@@ -1,0 +1,55 @@
+domain petshop;
+application petstore;
+
+// Unit tests that assert fields of an output participant (expect shopOrder.subtotal == 120, expect goodss.size == 1).
+// The TypeScript target does not support such assertions (build error TS_TARGET_UNSUPPORTED); the Spring target does.
+// This directory is not given to the Spring or TypeScript builds; the petstore pom compiles it as native tests only.
+
+unit test "Quoting an order prices every cart line from the selected goods" for quoteOrder {
+    given buyer { address = "1 Main Street" };
+    given cart { lines = [ { goods = { sku = "CAT-001" }; quantity = 2 }, { goods = { sku = "FOOD-001" }; quantity = 1 } ] };
+    given goodss [ { sku = "CAT-001"; name = "British Shorthair"; price = 50 }, { sku = "FOOD-001"; name = "Cat food"; price = 20 } ];
+    expect accepted;
+    expect shopOrder.subtotal == 120;
+    expect shopOrder.shipping == 0;
+    expect shopOrder.total == 120;
+}
+
+unit test "A reservation for more than the available stock is rejected with the stock reason" for rejectPetReservation {
+    given stockLines [ { goods = { sku = "CAT-001" }; available = 1 } ];
+    given petReservationAgreement { goods = { sku = "CAT-001" }; quantity = 3 };
+    expect accepted;
+    expect petReservationAgreement.status == REJECTED;
+    expect petReservationAgreement.rejectionReason == INSUFFICIENT_STOCK;
+}
+
+unit test "Filtering products by category keeps the matching goods" for filterProducts {
+    given goods { category = "Cats" };
+    given goodss [ { sku = "CAT-001"; category = "Cats" }, { sku = "FOOD-001"; category = "Food" } ];
+    expect accepted;
+    expect goodss.size == 1;
+}
+
+unit test "Selecting inventory makes one stock line per goods" for prepareInventorySelection {
+    given goodss [ { sku = "CAT-001" }, { sku = "DOG-001" } ];
+    expect accepted;
+    expect stockLines.size == 2;
+}
+
+unit test "Preparing the order inventory lists each ordered goods once" for prepareOrderInventory {
+    given shopOrder { lines = [ { goods = { sku = "CAT-001" }; quantity = 1 }, { goods = { sku = "CAT-001" }; quantity = 2 }, { goods = { sku = "FOOD-001" }; quantity = 1 } ] };
+    expect accepted;
+    expect stockLines.size == 2;
+}
+
+unit test "Capturing the cart lines copies them out of the cart" for captureCartLines {
+    given cart { lines = [ { goods = { sku = "CAT-001" }; quantity = 2 } ] };
+    expect accepted;
+    expect cartLines.size == 1;
+}
+
+unit test "Preparing the reservation inventory starts one stock line for the goods" for prepareReservationInventory {
+    given goods { sku = "CAT-001" };
+    expect accepted;
+    expect stockLines.size == 1;
+}

@@ -124,7 +124,7 @@ Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
   `refundReturnFunds` move funds of `Merchant`, whose APP table has a platform primary key (`merchantRowId`) that a
   unit test cannot supply (the runner rejects the field: it is not a participant fact). This is a runner gap, not a
   business defect: unit tests of quantum updates need the runner to assign technical identity itself (done: the native
-  runner now gives such participants a test key; `merchant-funds.spptest` of the petstore demo runs the three services). The `T<n>` test keys are native-only: Spring and TypeScript key such participants by performer identity, so expectations naming `T<n>` pass on native only; and a technical key wins over an index field when naming the quantum key.
+  runner now gives such participants a test key; `merchant-funds.spptest` of the petstore demo (`src/test/spp-native`) runs the three services). The `T<n>` test keys are native-only: Spring and TypeScript key such participants by performer identity, so expectations naming `T<n>` pass on native only; and a technical key wins over an index field when naming the quantum key.
 - Not generated (30 services, reasons in the report): checks with loops or locals (4), participant identity
   (`checkCart`, `checkOrderOwner`, `checkNewCustomer`), quantum updates over `StockLine[]` (6), calculates over
   participant collections or with no scalar output.
@@ -185,7 +185,7 @@ generated negative test, by test kind, and which have none.
 ### 7.2 Collection participants and nested participants
 
 Unit tests can `given` a participant whose *fields* hold collections or other participants. A participant that is itself
-an array (`StockLine[] stockLines`) takes `given stockLines [ { .. }, { .. } ]` (the demos' `collections.spptest` run
+an array (`StockLine[] stockLines`) takes `given stockLines [ { .. }, { .. } ]` (the demos' `collections.spptest` and, for assertions on output participants, the petstore `spp-native/collection-results.spptest` run
 the services this way); when this phase was written the grammar took only an object there, and the runner bound it to
 a list parameter only by default (empty list). So:
 

@@ -84,8 +84,12 @@ fixtures, requests, scalar stored and reply assertions, and committed transfer
 journal assertions. Invoicing and Wallet Ledger exercise these paths.
 
 General APP queries and payload projections, date operators, computed roles,
-multi-leg net settlement, APP request coordination, and unit or parameterized
-`.spptest` cases remain follow-up work. The public routes follow phase 1i
+multi-leg net settlement, APP request coordination, and parameterized `.spptest`
+cases remain follow-up work. Unit tests run: `given` (objects and arrays),
+`expect accepted` / `expect rejected`, `reply` assertions and keyed stored-row
+assertions work; an assertion on a field of an output participant
+(`expect shopOrder.subtotal == 120`, `expect goodss.size == 1`) is rejected at
+build time with `TS_TARGET_UNSUPPORTED`. The public routes follow phase 1i
 without generating the Swagger UI.
 
 ## Community key and storage shapes (TSGAP, 2026-12-16)
