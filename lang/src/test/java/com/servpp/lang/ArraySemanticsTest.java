@@ -209,7 +209,7 @@ public class ArraySemanticsTest {
         String model = RESIDENT_MODEL + """
                 Role Holder { String code; }
                 quantum update record(Group group, Holder holder) { group.ordinary = 1; }
-                quantum update lone(Item item) { item.key = 1; }
+                quantum update lone(Item item) { int seen = item.key; }
                 quantum update spare(Reserve reserve) { decimal amount = reserve.amount; }
                 """;
         String app = RESIDENT_SCHEDULE.replace("primary { Group.ordinary; Reserve.id; }",
