@@ -60,6 +60,7 @@ public interface ScheduledServices {
         private Scope() { Invocation.SCOPE.set(this); }
 
         public <T> void bind(String domain, String group, Class<T> type, Object key, T value) {
+            if (key == null) throw new IllegalArgumentException("SCHEDULE_GROUP_KEY_MISSING: " + domain + "." + group + "." + type.getSimpleName());
             residents.put(new Address(domain, group, type, key), java.util.Objects.requireNonNull(value));
         }
 
