@@ -80,19 +80,30 @@ public final class JdbcMembers<T> extends AbstractList<T> {
 
     @SuppressWarnings("unchecked")
     private T load(Connection connection, String id) {
-        return loaded.computeIfAbsent(id, k -> {
-            var member = (T) identities.computeIfAbsent(List.of(store, table.name(), k), ignored -> {
-                var value = (T) table.create();
-                var row = table.rowsByKey(connection, List.of(k), false).getFirst();
-                table.populate(row, value);
-                hydrate.accept(value, store.findCurrentValues(attributes, k));
+        var known = loaded.get(id);
+        if (known != null) return known;
+        // No computeIfAbsent on the identity map: remembering the baseline writes into the same map, and a write
+        // from inside the mapping function breaks a ConcurrentHashMap (Recursive update) or a HashMap
+        // (L-1223-member-writeback).
+        var identity = List.of(store, table.name(), id);
+        var member = (T) identities.get(identity);
+        if (member == null) {
+            var value = (T) table.create();
+            var row = table.rowsByKey(connection, List.of(id), false).getFirst();
+            table.populate(row, value);
+            hydrate.accept(value, store.findCurrentValues(attributes, id));
+            var shared = (T) identities.putIfAbsent(identity, value);
+            if (shared == null) {
                 ReadIdentityCache.memberRead(value);
-                remember(k, value, row);
-                return value;
-            });
-            candidates().add(k);
-            return member;
-        });
+                remember(id, value, row);
+                member = value;
+            } else {
+                member = shared;
+            }
+        }
+        candidates().add(id);
+        loaded.put(id, member);
+        return member;
     }
 
     // ----- write-back of changed members (L-1223-member-writeback; book ch.15: the built-in update saves complete facts, A-580)

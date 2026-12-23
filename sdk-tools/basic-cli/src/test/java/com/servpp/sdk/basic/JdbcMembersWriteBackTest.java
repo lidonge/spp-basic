@@ -66,9 +66,14 @@ public class JdbcMembersWriteBackTest {
     }
 
     @Before
-    public void setUp() throws Throwable {
-        var source = Path.of("src", "test", "resources", "ngr-gaps", "member-owner-keys-single").toAbsolutePath();
-        var output = temporary.getRoot().toPath().resolve("generated");
+    public void setUp() throws Throwable { generate(Path.of("src", "test", "resources", "ngr-gaps", "member-owner-keys-single")); }
+
+    /** Generates and compiles the fixture's tables and starts on a fresh H2 database. */
+    private void generate(Path fixture) throws Throwable {
+        tearDown();
+        previousStore = null;
+        var source = fixture.toAbsolutePath();
+        var output = temporary.newFolder().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(), "--environment", "testing"});
         var classes = temporary.newFolder().toPath();
         var arguments = new ArrayList<>(List.of("-proc:none", "-nowarn", "-classpath", System.getProperty("java.class.path"), "-d", classes.toString()));
@@ -127,8 +132,9 @@ public class JdbcMembersWriteBackTest {
 
     /** {@code [amount, spp_version]} of the stored member row, or null when the row is gone. */
     private long[] row(String number) {
+        String version = blockTable.versioned() ? "spp_version" : "0";
         try (var connection = ds.getConnection();
-             var statement = connection.prepareStatement("SELECT \"AMOUNT\", spp_version FROM \"SPP_BLOCK\" WHERE \"BLOCKNO\" = ?")) {
+             var statement = connection.prepareStatement("SELECT \"AMOUNT\", " + version + " FROM \"SPP_BLOCK\" WHERE \"BLOCKNO\" = ?")) {
             statement.setString(1, number);
             try (var rows = statement.executeQuery()) { return rows.next() ? new long[]{rows.getLong(1), rows.getLong(2)} : null; }
         } catch (SQLException failure) { throw new IllegalStateException(failure); }
@@ -266,5 +272,111 @@ public class JdbcMembersWriteBackTest {
             JdbcMembers.writeBack(shelf);
         });
         assertEquals(null, row("1"));
+    }
+
+    // ----- Fable diff review B1: reading many members in one invocation (the baseline is remembered outside the
+    // identity map's computeIfAbsent; a nested write broke the map once it resized, at about 12 entries)
+
+    private static String[] numbers(int count) {
+        var values = new String[count];
+        for (int i = 0; i < count; i++) values[i] = String.format("%02d", i);
+        return values;
+    }
+
+    /** B1 in the invocation scope (ConcurrentHashMap): 30 members read in business code, one changed, one row written. */
+    @Test public void manyMembersAreReadInOneInvocationAndOnlyTheChangedOneIsWritten() {
+        seed(numbers(30));
+        inTransaction(none -> {
+            var shelf = owner("A");
+            assertEquals(30, shelf.size());
+            int before = statements.get();
+            JdbcMembers.writeBack(shelf);
+            assertEquals("no statement when nothing changed", before, statements.get());
+            add(shelf.findByKey("17"), 100);
+            JdbcMembers.writeBack(shelf);
+        });
+        assertEquals(105, row("17")[0]);
+        assertEquals(1, row("17")[1]);
+        for (String number : numbers(30)) if (!number.equals("17")) assertEquals(number, 0, row(number)[1]);
+    }
+
+    /** B1 outside an invocation scope (a plain map per view): the same read and write-back. */
+    @Test public void manyMembersAreReadOutsideAnInvocationScope() {
+        seed(numbers(30));
+        transaction(ds, none -> {
+            var shelf = owner("A");
+            assertEquals(30, shelf.size());
+            add(shelf.findByKey("03"), 100);
+            JdbcMembers.writeBack(shelf);
+        });
+        assertEquals(105, row("03")[0]);
+        assertEquals(0, row("04")[1]);
+    }
+
+    // ----- Fable diff review condition 3: a member table without a version column (APP concurrency: snapshot):
+    // the row lock and the image check of the baseline (as prepareMappedUpdate)
+
+    private void snapshotTable() throws Throwable {
+        generate(Path.of("src", "test", "resources", "member-writeback-snapshot"));
+        assertTrue("the fixture's member table has no version column", !blockTable.versioned());
+        // JdbcMembers attaches its table with the member table itself as the snapshot table (since before this
+        // defect fix), so on a real snapshot member table every member read fails ("Cannot query APP DDL table";
+        // reported as a separate pre-existing defect). The snapshot columns are added here so that the write-back
+        // branch itself, the row lock and the baseline image check, is exercised; the revision read is then null.
+        try (var connection = ds.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE \"SPP_BLOCK\" ADD COLUMN revision_token varchar(64)");
+            statement.execute("ALTER TABLE \"SPP_BLOCK\" ADD COLUMN object_type varchar(256)");
+            statement.execute("ALTER TABLE \"SPP_BLOCK\" ADD COLUMN object_id varchar(256)");
+        }
+    }
+
+    @Test public void aSnapshotMemberTableWritesAChangedMember() throws Throwable {
+        snapshotTable();
+        seed("1", "2");
+        inTransaction(none -> {
+            var shelf = owner("A");
+            add(shelf.findByKey("1"), 100);
+            JdbcMembers.writeBack(shelf);
+        });
+        assertEquals(105, row("1")[0]);
+        assertEquals(5, row("2")[0]);
+    }
+
+    /** A row changed by another invocation after this one read it no longer matches the baseline image: a conflict. */
+    @Test public void aSnapshotMemberTableRefusesAStaleBaseline() throws Throwable {
+        snapshotTable();
+        seed("1");
+        var refused = assertThrows(IllegalStateException.class, () -> inTransaction(none -> {
+            var shelf = owner("A");
+            add(shelf.findByKey("1"), 100);
+            var other = new Thread(() -> inTransaction(c -> {
+                var concurrent = owner("A");
+                add(concurrent.findByKey("1"), 1);
+                JdbcMembers.writeBack(concurrent);
+            }));
+            other.start();
+            try { other.join(); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            JdbcMembers.writeBack(shelf);
+        }));
+        assertTrue(refused.getMessage(), String.valueOf(refused.getMessage()).contains("PERSISTENCE_VERSION_CONFLICT"));
+        assertEquals("the concurrent write stands", 6, row("1")[0]);
+    }
+
+    /**
+     * The baseline of a member inserted in this transaction is its inserted image (no row id); changed and written
+     * back twice in the same transaction, neither write is taken for a conflict.
+     */
+    @Test public void aSnapshotMemberInsertedThenChangedTwiceIsNotAConflict() throws Throwable {
+        snapshotTable();
+        inTransaction(none -> {
+            var shelf = owner("A");
+            Object member = block("3", 5);
+            attach(shelf, member);
+            add(member, 100);
+            JdbcMembers.writeBack(shelf);
+            add(member, 100);
+            JdbcMembers.writeBack(shelf);
+        });
+        assertEquals(205, row("3")[0]);
     }
 }
