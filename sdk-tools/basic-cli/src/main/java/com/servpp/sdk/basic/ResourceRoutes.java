@@ -155,7 +155,7 @@ final class ResourceRoutes {
                 && (identified.contains(primary) || lookedUp.contains(primary) || !read);
         String operation = kebab(scenarioName);
         String path = primary == null ? "/" + kebab(domain.getName()) : "/" + collection(primary.model().getName());
-        if (keyed) for (String key : primary.keys()) path += "/{" + key + "}";
+        if (keyed) for (String key : primary.keys()) path += "/{" + pathVariable(key) + "}";
         if (!read && !createsRoot) {
             String model = primary == null ? "" : "-" + kebab(primary.model().getName());
             if (!model.isEmpty() && operation.endsWith(model)) operation = operation.substring(0, operation.length() - model.length());
@@ -274,6 +274,17 @@ final class ResourceRoutes {
         String unique = prefixed;
         for (int suffix = 2; !names.add(unique); suffix++) unique = prefixed + suffix;
         return unique;
+    }
+
+    /** A key reached through a reference (buyer.membershipNumber) becomes buyerMembershipNumber: Spring rejects '.' in a
+     *  captured variable name and path-to-regexp would read ":buyer" followed by the literal ".membershipNumber". */
+    static String pathVariable(String key) {
+        var name = new StringBuilder();
+        for (String part : key.split("\\.")) {
+            if (part.isEmpty()) continue;
+            name.append(name.isEmpty() ? part : Character.toUpperCase(part.charAt(0)) + part.substring(1));
+        }
+        return name.toString();
     }
 
     private static String kebab(String name) {

@@ -44,10 +44,9 @@ async function startSpring(t) {
 }
 
 async function preview(baseUrl) {
+  // preview is a readonly Scenario with no request facts (3efbbad2), so both targets derive GET /ledger/preview.
   const response = await fetch(baseUrl + "/ledger/preview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
+    method: "GET",
     signal: AbortSignal.timeout(10_000),
   });
   return { status: response.status, body: await response.json() };
@@ -74,5 +73,6 @@ test("the emitted tutorial returns the same HTTP result in NestJS and Spring", a
     preview(await app.getUrl()),
   ]);
   assert.deepEqual(nest, spring);
-  assert.deepEqual(nest, { status: 200, body: { amount: 14 } });
+  // Replies nest each participant under its wire name (f8ca822e).
+  assert.deepEqual(nest, { status: 200, body: { facts: { amount: 14 } } });
 });

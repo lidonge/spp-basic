@@ -29,7 +29,7 @@ scripts/ts-parity/verify-tutorial.sh \
 
 The runner emits the tutorial using `--target ts` and `--target spring-mybatis`,
 starts NestJS and Spring on ephemeral loopback ports, and compares the complete
-HTTP status and JSON reply for `POST /ledger/preview`. It also runs both targets'
+HTTP status and JSON reply for `GET /ledger/preview`. It also runs both targets'
 native translations of the same SDK cases for repository queries, decimal
 calculation, and LOCAL quantum settlement. The transfer cases assert both
 persisted balances after a commit and after each bounds rejection.

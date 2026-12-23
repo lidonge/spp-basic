@@ -51,6 +51,19 @@ public class SpringDeterministicOutputTest {
         }
     }
 
+    @Test public void routePathVariablesAreSimpleNames() throws Exception {
+        // SHOP_CARTS is keyed by Cart.buyer (a reference), i.e. buyer.membershipNumber: that must not become
+        // {buyer.membershipNumber}, which Spring rejects (PatternParseException) so the context never starts.
+        var pattern = java.util.regex.Pattern.compile("Mapping\\((?:[^\"]*path = )?\"([^\"]*\\{[^}]*\\.[^}]*}[^\"]*)\"");
+        var bad = new ArrayList<String>();
+        for (var entry : files(generate("routes")).entrySet()) {
+            if (!entry.getKey().endsWith(".java")) continue;
+            var matcher = pattern.matcher(entry.getValue());
+            while (matcher.find()) bad.add(entry.getKey() + ": " + matcher.group(1));
+        }
+        assertTrue(String.join("\n", bad), bad.isEmpty());
+    }
+
     @Test public void crossDomainProviderViewFollowsDeclarationOrder() throws Exception {
         var text = files(generate("order")).get("src/main/java/com/servpp/generated/petshop/RegisterShopCustomerService.java");
         int previous = -1;

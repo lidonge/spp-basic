@@ -99,6 +99,18 @@ public class TsStorageGapsTest {
         ConcurrentSettleTsTargetTest.runPostgres(output, "suite-booking-1-booking-spptest.test.ts", false);
     }
 
+    @Test public void linkedInsertDoesNotCompareTheNarrowedMode() throws Exception {
+        // Petstore SHOP_CART_LINES is a linked (relationship) table: insert rejects every mode but 'insert'.
+        // Comparing the narrowed mode with 'upsert'/'insertIfAbsent' afterwards failed strict tsc (TS2367).
+        Path output = build(Path.of("../../examples/demos/petstore/src/main/spp").toAbsolutePath().normalize());
+        String storage = Files.readString(output.resolve("src/domains/petshop/storage/CartLine.ts")).replace('"', '\'');
+        String insert = storage.substring(storage.indexOf("export async function insertCartLine("));
+        insert = insert.substring(0, insert.indexOf("\n}\n"));
+        assertTrue(insert, insert.contains("PERSISTENCE_RELATIONSHIP_INSERT_REQUIRED"));
+        assertFalse(insert, insert.contains("mode !== 'upsert'"));
+        assertFalse(insert, insert.contains("mode === 'insertIfAbsent'"));
+    }
+
     private Path persistenceSource() throws Exception {
         Path source = temporary.newFolder().toPath();
         for (String file : List.of("receipts.spp", "receipts.app", "receipts.phy"))

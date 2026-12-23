@@ -28,10 +28,10 @@ npm start
 In another terminal, send the preview request:
 
 ```sh
-curl -sS -H 'Content-Type: application/json' -d '{}' http://localhost:8080/ledger/preview
+curl -sS http://localhost:8080/ledger/preview
 ```
 
-The response is `{"amount":14}`. The tutorial has no database schema to apply.
+The response is `{"facts":{"amount":14}}`. The tutorial has no database schema to apply.
 The [tutorial parity runner](../../../scripts/ts-parity/README.md) compares
 this response with generated Spring and checks LOCAL queries and settlement
 using the SDK's database fixtures.
