@@ -301,8 +301,11 @@ final class TsRepository {
         if (table.performer() != null)
             ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
                     .append(table.performer().property()).append("),\n");
-        ts.append("    };\n    const query = db.insertInto(").append(table.name()).append(").values(values);\n")
-                .append("    if (mode !== 'upsert') {\n")
+        ts.append("    };\n    const query = db.insertInto(").append(table.name()).append(").values(values);\n");
+        // A linked table accepts only a plain insert (guard above), so mode is already narrowed to 'insert':
+        // comparing it with 'upsert' or 'insertIfAbsent' again is TS2367 under strict tsc.
+        if (linked) ts.append("    {\n      const insert = query;\n");
+        else ts.append("    if (mode !== 'upsert') {\n")
                 .append("      const insert = mode === 'insertIfAbsent' ? query.onConflict((conflict) => conflict.doNothing()) : query;\n");
         if (revision) {
             // A skipped insert keeps any earlier read baseline. A new row starts its own baseline.
@@ -313,7 +316,9 @@ final class TsRepository {
         } else ts.append("      await insert.execute();\n");
         ts.append("    }\n");
         var ordinary = table.ordinary();
-        if (ordinary.isEmpty() && table.performer() == null)
+        if (linked) {
+            // no upsert branch: the guard above already rejected every other mode
+        } else if (ordinary.isEmpty() && table.performer() == null)
             ts.append("    else await query.onConflict((conflict) => conflict.columns([")
                     .append(table.keys().stream().map(Column::name).collect(Collectors.joining(", ")))
                     .append("]).doNothing()).execute();\n");
