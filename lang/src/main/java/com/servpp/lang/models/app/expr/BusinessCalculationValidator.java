@@ -2111,10 +2111,11 @@ public final class BusinessCalculationValidator {
                 return;
             }
         }
-        if (compound == null && resolved != null && resolved.getArrayDimension() == 0 && resolved.getType() instanceof SppClass type) {
-            // A whole participant assigned (a parameter, or a participant fact through a path): the existing object takes
-            // the value's facts in place, nested participants and collection elements included. A value of its own type
-            // writes every fact; a take writes the facts it maps, by name or by expression.
+        if (dot < 0 && compound == null && resolved != null && resolved.getArrayDimension() == 0 && resolved.getType() instanceof SppClass type) {
+            // A whole participant parameter assigned: the existing object takes the value's facts in place, nested
+            // participants and collection elements included. A value of its own type writes every fact; a take writes the
+            // facts it maps, by name or by expression. A participant fact assigned through a path (p.f = v) is not checked:
+            // it is the documented way to keep a selected member for later services.
             if (right instanceof Literal literal && "null".equals(literal.getValue())) return;
             Set<String> written = null;
             var take = right.getReturnType() == null || right.getReturnType().getName().equals(type.getName()) ? null : takeMapping(right, type);

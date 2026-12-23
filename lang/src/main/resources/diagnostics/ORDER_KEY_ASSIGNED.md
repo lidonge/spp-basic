@@ -17,16 +17,17 @@ Every path counts: a path that leaves a loop by `break` carries what it did to t
 that `continue`s carries it into the next iteration, and a switch case that does not end with `break` falls into the
 next case.
 
-Assigning a whole participant writes into the existing object: `item = other;` or `holder.item = other;` writes every
-fact of `item` (a take writes the facts it maps, by name or by expression), including the facts of the participants it
-holds and of the elements of its collections. If any of them is an order key, the same rule applies; an element of a
-held collection has no name to remove, so that assignment is always an error.
+Assigning a whole participant parameter writes into the existing object: `item = other;` writes every fact of `item` (a
+take writes the facts it maps, by name or by expression), including the facts of the participants it holds and of the
+elements of its collections. If any of them is an order key, the same rule applies; an element of a held collection has
+no name to remove, so that assignment is always an error.
 
-There is no exemption for a participant fact that "never holds a member" (`settle.hold = h;` where `settle` is a
-scratch participant). The compiler cannot prove it: a stored collection identifies its members by their storage key,
-so a copy held in such a fact is the same member to it, and the fact may already hold an object when the assignment
-runs. To keep a reference to a member for later services, select it again in each service
-(`Hold h = payer.holds[eventNo == settle.eventNo].first;`) instead of assigning it to a participant fact.
+Known limitation: a participant fact assigned through a path (`holder.item = other;`) is not checked. This is how a
+selected member is kept for later services (select it into a fact, then transfer or remove it through that fact). In
+native code the assignment stores a copy when the fact is empty but writes into the object the fact already holds; if
+that object is a member, its key changes in place. Do not assign a path fact that may already hold a member of an
+ordered collection. What such an assignment means (a new reference or a write into the held object) is still to be
+settled.
 
 A Role reached through a chain of players (a Role taken from a Role, or from an element type that is itself played by
 another type) is checked at every link of the chain.

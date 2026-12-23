@@ -331,17 +331,20 @@ public class OrderKeyAssignmentTest {
             Role Box { Note note; }
             """;
 
-    /** A participant fact assigned through a path takes the value's facts in place: the existing element is rekeyed. */
-    @Test public void rejectsAWholeElementAssignedThroughAPath() throws Exception {
-        rejects(HELD, "atomic calculate hold(Group group, Holder holder) { group.items += holder.item; Item first = group.items.first; holder.item = first; }", "");
-        rejects(HELD, "atomic calculate place(Holder holder, Ticket ticket) { holder.item = ticket; }", "");
-    }
-
-    /** The in-place assignment reaches nested participants and the elements of held collections. */
+    /** The in-place assignment of a whole parameter reaches nested participants and the elements of held collections. */
     @Test public void rejectsAWholeParticipantAssignedOverAnElementItHolds() throws Exception {
-        rejects(HELD, "atomic calculate swap(Outer outer, Holder other) { outer.holder = other; }", "");
         rejects(HELD, "atomic calculate swap(Holder holder, Holder other) { holder = other; }", "");
         rejects(HELD, "atomic calculate swap(Shelf shelf, Shelf other) { shelf = other; }", "");
+    }
+
+    /**
+     * Known limitation: a participant fact assigned through a path ({@code p.f = v}) is not checked. It is how a selected
+     * member is kept for later services (select, then transfer or remove through the fact).
+     */
+    @Test public void aParticipantFactAssignedThroughAPathIsNotChecked() throws Exception {
+        accepts(HELD, "atomic calculate hold(Group group, Holder holder) { group.items += holder.item; Item first = group.items.first; holder.item = first; }", "");
+        accepts(HELD, "atomic calculate swap(Outer outer, Holder other) { outer.holder = other; }", "");
+        accepts(HELD, "atomic calculate choose(Group group, Holder holder) { holder.item = group.items[key == 1].first; }", "");
     }
 
     @Test public void acceptsAWholeElementAssignedThroughAPathAfterItsRemoval() throws Exception {
