@@ -49,12 +49,12 @@ return deep copies, so a scenario never changes a shared member.
 
 | Class | Use | Parameters |
 | --- | --- | --- |
-| `LinkedOrderedQueue` | doubly linked queue with stable ordering, tail insertion and unlink by identity | none |
+| `LinkedOrderedQueue` | doubly linked queue with stable ordering, tail insertion, unlink by identity and a key index for `findByKey` (keys do not change while an element is a member) | none |
 | `MonotonicFifoRing` | order key only grows; every insert is an append; a lower key fails with `SPP_COLLECTION_NOT_MONOTONIC` | `capacity` (hint) |
 | `SteppedOrderedMap` | unique decimal key; keys on the grid `low + n*step` are addressed directly, any other key goes to a sorted fallback; correct for any keys | `step`, `low`, `slots` (hints) |
 | `LongColumnStore` | fixed-capacity 64-bit fields with reusable row positions (a `LongRowStore`) | `columns`, `capacity` for hosted rows (below) |
 
-`LinkedOrderedQueue` keeps a key index so `findByKey` is O(1) on average; with a member added without a key, or with a key type the index cannot hash exactly, `findByKey` is linear.
+`LinkedOrderedQueue` keeps a key index so `findByKey` is O(1) on average. It relies on the language rule that an element's order key is not assigned while the element is a member (`ORDER_KEY_ASSIGNED`). `findByKey` falls back to linear scanning after a keyless member was ever added, until the queue empties, and for a key type the index cannot hash exactly. A lookup that hits a member whose key changed while it was a member (possible only for an element that is also in another owner's collection) fails with `ORDER_KEY_CHANGED`; this is partial detection, since a lookup by the new key simply misses.
 
 `SppLibCollectionsTest` checks the collection implementations against the default ring and the column store against a row model.
 

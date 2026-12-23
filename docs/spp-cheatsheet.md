@@ -144,6 +144,7 @@ Quantum updates and their delegates reject interception by default, including gl
 | String | `s<i>` one char `s<i:j>` i inclusive to j exclusive `s<:j>` `s<i:>` `s.length` `a + b` `s.isDigital` `#s` (text as number) `s.isBlank` `s.lower` `s.upper` (ASCII A-Z/a-z only, like `~=`; other characters unchanged; unset text is ""); `isAsciiDigits(s)` and `parseUnsignedInteger(s)` are `SPP_LEGACY_SYNTAX` (use `s.isDigital`, `#s`) |
 | Date | `d + 5 days` `d - 2 months` `d + 1 year` `(b - a) / 1 day` (or `month`, `year`) `d.monthEnd` `d.monthStart` `d.yearEnd` `d.daysInMonth` `d.year` `d.month` `d.day` `d.dayOfWeek` `d.isLeapYear` `"on " + d` |
 | Array | `xs.length` `xs += {amount: 5, code: "FEE"}` (new element, other fields default, quantum 0) `xs += x` `xs -= x` `x.copy` (snapshot; `copy(x)` and `append(xs, x)` are `SPP_LEGACY_SYNTAX`) `for (Line l : xs) { }` |
+| Ordered element key | The order key of an element is fixed while it is in an ordered collection: `xs -= x; x.key = k; xs += x;`, in one body. Assigning it otherwise is `ORDER_KEY_ASSIGNED` (checked by the receiver's type, since the compiler cannot see which collection holds an element). Allowed: a new element before it is added (`Item m = new Item(); m.key = k; xs += m;`, or `xs += {key: k}`), and the take source of an added copy. A Role played by the element type counts as the element. A key the storage allocates on `+=` (APP `number(T.key, ...) place`) is not an assignment. |
 | Flow in a calculate | `long n = 0;` `Line l = new Line();` `if else while for switch break continue` |
 
 `s<i>` and `s<i:j>` are **String substring operators** (zero-based code points; out of range rejects `SPP_TEXT_RANGE`; strings are not arrays and arrays have
@@ -248,6 +249,7 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | field-by-field copy between participants | `take ... { mapsame; }` and `View v = account;` |
 | `Line l = new Line(); ..; xs += l` for a literal line | `xs += {f: v};` |
 | `a -> b : x` in a calculate or a scenario | put it in a `quantum update` |
+| `x.key = k;` on an element of `T[] xs ordered by key` | `xs -= x; x.key = k; xs += x;` in one body |
 | `account.cash += 5;` / `= 5;` | `a.cash -> b.cash : 5;` |
 | scenario calls scenario; check/update calls a service | one scenario composes atomics; only calculate calls calculate |
 | query in a loop; loop or `while` in a scenario | array query in the scenario, loop in a calculate |
