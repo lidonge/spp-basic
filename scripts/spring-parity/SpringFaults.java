@@ -140,7 +140,10 @@ final class SpringFaults implements AutoCloseable {
         var fault = ACTIVE.get();
         String name = method.getDeclaringClass().getSimpleName() + "." + method.getName();
         var disposition = DISPOSITION_FAULT.get();
-        if (disposition != null && name.equals("CashFailureRecordMapper.insert")) {
+        // The store inserts through sppInsert (default method keeping the insert image, 9deaef91); a JDK proxy
+        // only sees the interface call, so match both entry points.
+        if (disposition != null && (name.equals("CashFailureRecordMapper.insert")
+                || name.equals("CashFailureRecordMapper.sppInsert"))) {
             disposition.incrementAndGet();
             throw new IllegalStateException("TEST_FAILURE_RECORD_UNAVAILABLE");
         }
@@ -159,7 +162,8 @@ final class SpringFaults implements AutoCloseable {
 
     private boolean matches(String mapperMethod, Object[] args) {
         return switch (service) {
-            case "petshop.findBuyer" -> mapperMethod.equals("BuyerMapper.findById");
+            // A read-only find goes through the default method sppRead (row cache / merged quantum rows / insert images).
+            case "petshop.findBuyer" -> mapperMethod.equals("BuyerMapper.findById") || mapperMethod.equals("BuyerMapper.sppRead");
             case "petshop.insertShopOrder" -> mapperMethod.equals("ShopOrderMapper.insert");
             case "petshop.payOrderFunds" -> mapperMethod.equals("BuyerMapper.recordTransfer")
                     && args[0].equals("Buyer.wallet") && args[2].equals("Merchant.cash");
