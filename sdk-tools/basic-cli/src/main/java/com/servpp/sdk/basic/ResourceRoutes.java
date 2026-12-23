@@ -14,9 +14,11 @@ import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 
 /** The APP resource route and transport projection shared by standalone targets. */
 final class ResourceRoutes {
+    /** {@code pathSources} are the facts below a participant field that the path supplies (cart.buyer.membershipNumber):
+     *  they are left out of the request shape of that field. */
     record Endpoint(String method, String path, boolean queryParameters, boolean createsRoot,
                     List<RestFact> pathFacts, List<RestFact> input, List<RestFact> response,
-                    Set<String> requiredInputs, Endpoint legacyGet) { }
+                    Set<String> requiredInputs, Set<String> pathSources, Endpoint legacyGet) { }
 
     @FunctionalInterface
     interface FieldUsage {
@@ -36,15 +38,36 @@ final class ResourceRoutes {
         this.fieldUsage = fieldUsage;
     }
 
-    private record ResourceParticipant(SppParameter parameter, SppClass model, List<String> keys) { }
+    /** {@code chains} holds, per key, the fields from the participant to the key (one field, or buyer then membershipNumber). */
+    private record ResourceParticipant(SppParameter parameter, SppClass model, List<String> keys, List<List<SppField>> chains) { }
 
-    record RestFact(SppParameter participant, SppField field, String name, boolean required) {
+    /** {@code through} is empty unless the fact is a key reached through a reference: then it holds the fields before
+     *  {@code field} (buyer for cart.buyer.membershipNumber) and the fact only ever binds a path variable. */
+    record RestFact(SppParameter participant, SppField field, String name, boolean required, List<SppField> through) {
+        RestFact(SppParameter participant, SppField field, String name, boolean required) {
+            this(participant, field, name, required, List.of());
+        }
+
         String wirePath() {
+            direct();
             return participant.getParticipantWireName() + (field == null ? "" : "." + field.getName());
         }
 
         String sourcePath() {
+            direct();
             return participant.getName() + (field == null ? "" : "." + field.getName());
+        }
+
+        /** participant.buyer.membershipNumber: where the path value is written. */
+        String throughPath() {
+            var path = new StringBuilder(participant.getName());
+            for (var step : through) path.append('.').append(step.getName());
+            return path.append('.').append(field.getName()).toString();
+        }
+
+        private void direct() {
+            if (!through.isEmpty())
+                throw new IllegalStateException("a key reached through a reference is a path variable only: " + throughPath());
         }
 
         String type() throws CompilationException {
@@ -101,18 +124,21 @@ final class ResourceRoutes {
         if (table == null) return null;
         var mapping = player == model ? null : SharedPlayerBinding.resolve(domain, player, model);
         var keys = new ArrayList<String>();
+        var chains = new ArrayList<List<SppField>>();
         for (String key : table) {
             String property = key;
             if (mapping != null) property = mapping.fields().entrySet().stream()
                     .filter(field -> field.getValue().equals(key)).map(Map.Entry::getKey)
                     .findFirst().orElse(property);
             // A key reached through a reference (Cart.buyer -> buyer.membershipNumber) keeps the resource keyed.
-            var field = model.getFieldPath(property);
+            var chain = model.fieldChain(property);
+            var field = chain == null ? null : chain.getLast();
             if (field == null || field.getArrayDimension() != 0
                     || field.getType() instanceof SppClass nested && nested.getType() != null) return null;
             keys.add(property);
+            chains.add(chain);
         }
-        return new ResourceParticipant(parameter, player, List.copyOf(keys));
+        return new ResourceParticipant(parameter, player, List.copyOf(keys), List.copyOf(chains));
     }
 
     Endpoint derive(SppScenario scenario, InterfaceDeclarations.Operation override)
@@ -156,7 +182,8 @@ final class ResourceRoutes {
                 && (identified.contains(primary) || lookedUp.contains(primary) || !read);
         String operation = kebab(scenarioName);
         String path = primary == null ? "/" + kebab(domain.getName()) : "/" + collection(primary.model().getName());
-        if (keyed) for (String key : primary.keys()) path += "/{" + pathVariable(key) + "}";
+        // Placeholders are named once the path facts have their final names (below).
+        if (keyed) for (int index = 0; index < primary.keys().size(); index++) path += "/{" + placeholderMark(index) + "}";
         if (!read && !createsRoot) {
             String model = primary == null ? "" : "-" + kebab(primary.model().getName());
             if (!model.isEmpty() && operation.endsWith(model)) operation = operation.substring(0, operation.length() - model.length());
@@ -172,14 +199,29 @@ final class ResourceRoutes {
             overriddenKeys = new LinkedHashSet<>();
             var placeholders = Pattern.compile("\\{([^}]+)}").matcher(path);
             while (placeholders.find()) overriddenKeys.add(placeholders.group(1));
-            if (!overriddenKeys.isEmpty() && (primary == null || !primary.keys().containsAll(overriddenKeys)))
-                throw unsupported("APP REST path must use primary key names on " + scenarioName
-                        + " or declare @payload request mappings");
+            if (!overriddenKeys.isEmpty()) explicitPlaceholders(scenarioName, primary, overriddenKeys);
             paths.reserveResourcePath(method, path);
         } else path = paths.resourcePath(method, path, kebab(scenarioName), kebab(domain.getName()));
 
+        // A key reached through a reference is in the path exactly when a direct key would be (keyed, or named by
+        // the APP path). Its leaf then comes only from the path, so it no longer makes the reference a request input.
+        var throughKeys = new LinkedHashMap<String, List<SppField>>();
+        if (primary != null) for (int index = 0; index < primary.keys().size(); index++) {
+            String key = primary.keys().get(index);
+            if (primary.chains().get(index).size() > 1
+                    && (overriddenKeys == null ? keyed : overriddenKeys.contains(pathVariable(key))))
+                throughKeys.put(key, primary.chains().get(index));
+        }
+        var pathSources = new LinkedHashSet<String>();
+        if (primary != null) for (String key : throughKeys.keySet()) pathSources.add(primary.parameter().getName() + "." + key);
         var requiredInputs = ParticipantFactFlow.requestInputs(scenario);
+        if (!pathSources.isEmpty()) {
+            var remaining = new LinkedHashSet<>(requiredInputs);
+            remaining.removeAll(pathSources);
+            requiredInputs = Set.copyOf(remaining);
+        }
         var pathFacts = new ArrayList<RestFact>();
+        var keyFacts = new LinkedHashMap<String, RestFact>();
         var input = new ArrayList<RestFact>();
         var response = new ArrayList<RestFact>();
         var names = new HashSet<String>();
@@ -201,7 +243,18 @@ final class ResourceRoutes {
                             participant.getName() + "." + field.getName(), field);
                     var fact = new RestFact(participant, field, field.getName(), inPath || required);
                     response.add(fact);
-                    if (inPath) pathFacts.add(fact);
+                    if (resource == primary) for (var entry : throughKeys.entrySet()) {
+                        var chain = entry.getValue();
+                        if (chain.getFirst() != field) continue;
+                        var through = new RestFact(participant, chain.getLast(), pathVariable(entry.getKey()), true,
+                                chain.subList(0, chain.size() - 1));
+                        pathFacts.add(through);
+                        keyFacts.put(entry.getKey(), through);
+                    }
+                    if (inPath) {
+                        pathFacts.add(fact);
+                        keyFacts.put(field.getName(), fact);
+                    }
                     else if (required || key || !identified.contains(resource) && !initializedByRules(scenario, participant, field))
                         input.add(fact);
                 }
@@ -216,12 +269,28 @@ final class ResourceRoutes {
         for (var group : List.of(pathFacts, input)) {
             for (var fact : group) {
                 if (!renamed.containsKey(fact))
-                    renamed.put(fact, new RestFact(fact.participant(), fact.field(), factName(names, fact.participant(), fact.name()), fact.required()));
+                    renamed.put(fact, new RestFact(fact.participant(), fact.field(), factName(names, fact.participant(), fact.name()),
+                            fact.required(), fact.through()));
             }
         }
         pathFacts.replaceAll(renamed::get);
         input.replaceAll(renamed::get);
-        var original = new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response, requiredInputs, null);
+        keyFacts.replaceAll((key, fact) -> renamed.get(fact));
+        if (overriddenKeys == null && keyed) {
+            for (int index = 0; index < primary.keys().size(); index++) {
+                String key = primary.keys().get(index);
+                var fact = keyFacts.get(key);
+                // A key field the loop skips (a synthetic performer) keeps the name it always had.
+                path = path.replace("{" + placeholderMark(index) + "}", "{" + (fact == null ? pathVariable(key) : fact.name()) + "}");
+            }
+        } else if (overriddenKeys != null) {
+            // An APP path is used as written: each path fact keeps the placeholder name the APP wrote.
+            for (var fact : pathFacts)
+                if (!overriddenKeys.contains(fact.name()))
+                    throw unsupported("APP REST path on " + scenarioName + " cannot bind {" + fact.name() + "}");
+        }
+        var original = new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response, requiredInputs,
+                Set.copyOf(pathSources), null);
         if (!read || override != null && override.method() != null) return original;
         // The old GET could not carry participant arrays. A calculation may consume them,
         // while a collection populated by a query is normally an output.
@@ -240,7 +309,8 @@ final class ResourceRoutes {
             if (primary != null && !keyed && !postPath.endsWith(suffix)) postPath += suffix;
             postPath = paths.resourcePath("POST", postPath, kebab(scenarioName), kebab(domain.getName()));
         }
-        return new Endpoint("POST", postPath, false, false, pathFacts, body, response, requiredInputs, original);
+        return new Endpoint("POST", postPath, false, false, pathFacts, body, response, requiredInputs,
+                Set.copyOf(pathSources), original);
     }
 
     static Map<SppParameter, List<RestFact>> byParticipant(List<RestFact> facts) {
@@ -275,6 +345,33 @@ final class ResourceRoutes {
         String unique = prefixed;
         for (int suffix = 2; !names.add(unique); suffix++) unique = prefixed + suffix;
         return unique;
+    }
+
+    /** A temporary placeholder; it never contains '.', so route reservation sees an ordinary variable. */
+    private static String placeholderMark(int index) {
+        return "\u0000" + index;
+    }
+
+    /** The placeholders an APP path may use are the keys' path variable names (buyerMembershipNumber), as written. */
+    private static void explicitPlaceholders(String scenario, ResourceParticipant primary, Set<String> placeholders)
+            throws CompilationException {
+        for (String placeholder : placeholders)
+            if (primary != null && placeholder.contains(".") && primary.keys().contains(placeholder))
+                throw unsupported("APP REST path placeholder {" + placeholder + "} on " + scenario
+                        + "; write {" + pathVariable(placeholder) + "}, a path variable cannot contain '.'");
+        if (primary == null) throw unsupported("APP REST path must use primary key names on " + scenario
+                + " or declare @payload request mappings");
+        var names = new LinkedHashMap<String, String>();
+        for (String key : primary.keys()) {
+            String name = pathVariable(key);
+            String other = names.putIfAbsent(name, key);
+            if (other != null && placeholders.contains(name))
+                throw unsupported("APP REST path placeholder {" + name + "} on " + scenario + " is ambiguous: keys "
+                        + other + " and " + key + " both have that name");
+        }
+        if (!names.keySet().containsAll(placeholders))
+            throw unsupported("APP REST path must use primary key names on " + scenario
+                    + " or declare @payload request mappings");
     }
 
     /** A key reached through a reference (buyer.membershipNumber) becomes buyerMembershipNumber: Spring rejects '.' in a

@@ -1,0 +1,22 @@
+domain keys;
+Entity Member { business("Member number") String memberNo; String name; }
+Entity Store { long storeNo; String city; }
+Role Basket { Member member; String note; }
+Role Locker { Store store; String label; }
+Role Shelf { String aisle; Member member; int size; }
+atomic calculate copyName(Basket) { basket.note = basket.member.name; }
+readonly Scenario readBasket(Basket) { findBasket; identify(basket); }
+readonly Scenario showBasket(Basket) { copyName; findBasket; identify(basket); }
+readonly Scenario readLocker(Locker) { findLocker; identify(locker); }
+readonly Scenario readShelf(Shelf) { findShelf; identify(shelf); }
+Contract Rename { String note; }
+atomic calculate setNote(Basket, Rename) { basket.note = rename.note; }
+Scenario renameBasket(Basket, Rename) { findBasket; identify(basket); setNote; transaction { updateBasket; } }
+Role Bin { Member member; String memberMemberNo; int size; }
+readonly Scenario readBin(Bin) { findBin; identify(bin); }
+Scenario openBasket(Basket, Rename) { setNote; transaction { insertBasket; } }
+Scenario joinMember(Member, Rename) { transaction { insertMember; } }
+Scenario openStore(Store, Rename) { transaction { insertStore; } }
+Contract Labeling { String label; }
+atomic calculate setLabel(Locker, Labeling) { locker.label = labeling.label; }
+Scenario openLocker(Locker, Labeling) { setLabel; transaction { insertLocker; } }

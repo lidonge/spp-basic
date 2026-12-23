@@ -62,7 +62,8 @@ final class TsOpenApi {
                 var field = fact.field() == null ? fact.participant() : fact.field();
                 if (route.queryParameters()) types.parameter(operation, "query", fact.name(), field);
                 else types.property(input, fact.wirePath(),
-                        types.requestSchema(field, fact.sourcePath(), route.requiredInputs(), new HashSet<>()), fact.required());
+                        types.requestSchema(field, fact.sourcePath(), route.requiredInputs(), route.pathSources(), new HashSet<>()),
+                        fact.required());
             }
         }
         if (input.has("properties")) {
@@ -132,7 +133,9 @@ final class TsOpenApi {
             names.add(name);
         }
 
-        private ObjectNode requestSchema(SppParameter parameter, String path, Set<String> inputs, Set<SppClass> ancestors) {
+        /** {@code excluded}: facts the path supplies (cart.buyer.membershipNumber); they are not body properties. */
+        private ObjectNode requestSchema(SppParameter parameter, String path, Set<String> inputs, Set<String> excluded,
+                                         Set<SppClass> ancestors) {
             if (!(parameter.getType() instanceof SppClass model) || model.getType() == null || !ancestors.add(model))
                 return schema(parameter);
             var result = JsonNodeFactory.instance.objectNode();
@@ -144,7 +147,8 @@ final class TsOpenApi {
             for (var field : model.getSppFieldList()) {
                 if (field.isSyntheticRolePerformer()) continue;
                 String member = path + "." + field.getName();
-                property(item, field.getName(), requestSchema(field, member, inputs, ancestors),
+                if (excluded.contains(member)) continue;
+                property(item, field.getName(), requestSchema(field, member, inputs, excluded, ancestors),
                         ParticipantFactFlow.requires(inputs, member, field));
             }
             ancestors.remove(model);

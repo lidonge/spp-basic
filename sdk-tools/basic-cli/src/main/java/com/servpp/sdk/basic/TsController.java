@@ -138,17 +138,24 @@ final class TsController {
                 continue;
             }
             ts.append("      model.read").append(participant.getType().getName()).append("({\n");
+            var through = new ArrayList<ResourceRoutes.RestFact>();
             for (var fact : endpoint.pathFacts()) {
-                if (fact.participant() == participant)
-                    ts.append("        ").append(fact.field().getName()).append(": path.").append(fact.name()).append(",\n");
+                if (fact.participant() != participant) continue;
+                if (!fact.through().isEmpty()) through.add(fact);
+                else ts.append("        ").append(fact.field().getName()).append(": path.").append(fact.name()).append(",\n");
             }
+            var heads = new LinkedHashSet<SppField>();
+            for (var fact : through) heads.add(fact.through().getFirst());
             for (var fact : endpoint.input()) {
                 if (fact.participant() != participant) continue;
                 String field = fact.field().getName();
                 String value = endpoint.queryParameters() ? "fields." + fact.name()
                         : "inputAt(fields, " + json(List.of(participant.getParticipantWireName(), field)) + ")";
+                if (heads.remove(fact.field())) value = throughValue(through, fact.field(), 0, value);
                 ts.append("        ").append(field).append(": ").append(value).append(",\n");
             }
+            for (var head : heads)
+                ts.append("        ").append(head.getName()).append(": ").append(throughValue(through, head, 0, null)).append(",\n");
             ts.append("      }),\n");
         }
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
@@ -177,6 +184,23 @@ final class TsController {
             ts.append("    };\n");
         }
         ts.append("  }\n");
+    }
+
+    /**
+     * The value of a reference whose key comes from the path (buyer for cart.buyer.membershipNumber): the request's
+     * object when it is also an input, with the path value written last so the path wins.
+     */
+    private static String throughValue(List<ResourceRoutes.RestFact> facts, SppField step, int depth, String input) {
+        var entries = new ArrayList<String>();
+        if (input != null) entries.add("...inputObject(" + input + ")");
+        var nested = new LinkedHashSet<SppField>();
+        for (var fact : facts) {
+            if (fact.through().size() <= depth || fact.through().get(depth) != step) continue;
+            if (fact.through().size() == depth + 1) entries.add(fact.field().getName() + ": path." + fact.name());
+            else nested.add(fact.through().get(depth + 1));
+        }
+        for (var next : nested) entries.add(next.getName() + ": " + throughValue(facts, next, depth + 1, null));
+        return "{ " + String.join(", ", entries) + " }";
     }
 
     private static boolean hasProjectedRequest(SppScenario scenario) {
