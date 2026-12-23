@@ -270,6 +270,103 @@ public class OrderKeyAssignmentTest {
             assertTrue(text, text.contains("-=") && text.contains("+="));
         }
     }
+    // ---- break and continue: a path that leaves the loop or starts the next iteration early carries its facts there
+
+    @Test public void continueCarriesAnAddedElementIntoTheNextIteration() throws Exception {
+        // The local is renewed only at the end of the body; the path that continues keeps the member it added.
+        rejects("atomic calculate fill(Group group) { Item m = new Item(); for (Item x : group.plain) { m.key = x.key;"
+                + " if (x.note != \"skip\") { group.items += m; continue; } m = new Item(); } }");
+        // The same with a classic for loop and with the loop inside another loop.
+        rejects("atomic calculate count(Group group) { Item m = new Item(); for (int i = 0; i < 3; i += 1) { m.key = i;"
+                + " if (i > 0) { group.items += m; continue; } m = new Item(); } }");
+        rejects("atomic calculate nested(Group group) { for (Item y : group.plain) { Item m = new Item(); for (Item x : group.plain) {"
+                + " m.key = x.key; if (x.key > 0) { group.items += m; continue; } m = new Item(); } } }");
+    }
+
+    @Test public void breakCarriesAnAddedElementOutOfTheLoop() throws Exception {
+        rejects("atomic calculate first(Group group) { Item m = new Item(); for (Item x : group.plain) {"
+                + " if (x.key > 0) { group.items += m; break; } m = new Item(); } m.key = 9; }");
+        rejects("atomic calculate untilFull(Group group) { Item m = new Item(); while (group.ordinary > 0) {"
+                + " if (group.ordinary > 5) { group.items += m; break; } m = new Item(); } m.key = 9; }");
+    }
+
+    @Test public void breakCarriesAnElementAddedBackOutOfTheLoop() throws Exception {
+        rejects("atomic calculate back(Group group, Item item) { group.items -= item; for (Item x : group.plain) {"
+                + " if (x.key > 0) { group.items += item; break; } group.items -= item; } item.key = 9; }");
+    }
+
+    @Test public void switchCasesFallThrough() throws Exception {
+        rejects("atomic calculate pick(Group group) { Item m = new Item(); switch (group.ordinary) {"
+                + " case 1: group.items += m; case 2: m.key = 1; break; } }");
+        accepts("atomic calculate pick(Group group) { Item m = new Item(); switch (group.ordinary) {"
+                + " case 1: group.items += m; break; default: m.key = 1; group.items += m; break; } }");
+    }
+
+    @Test public void breakAndContinueOnPathsThatAddNothingAreAccepted() throws Exception {
+        accepts("atomic calculate skip(Group group) { for (Item x : group.plain) { if (x.key < 0) continue;"
+                + " Item m = new Item(); m.key = x.key; group.items += m; } }");
+        accepts("atomic calculate renew(Group group) { Item m = new Item(); for (Item x : group.plain) {"
+                + " if (x.key < 0) { continue; } m.key = x.key; group.items += m; m = new Item(); } }");
+        accepts("atomic calculate stop(Group group) { Item m = new Item(); for (Item x : group.plain) { if (x.key > 0) break; }"
+                + " m.key = 1; group.items += m; }");
+    }
+
+    // ---- whole participants assigned: every fact the assignment writes into the existing object
+
+    /** A take writes its expression targets too: {@code key = key + 100;} and the untyped {@code key = key;} are expressions. */
+    @Test public void rejectsAWholeElementAssignedThroughATakeExpressionThatWritesTheKey() throws Exception {
+        rejects(MODEL.replace("take Ticket as Item { mapsame; }", "take Ticket as Item { key = key + 100; note = note; }"),
+                "atomic calculate remap(Group group, Item item, Ticket ticket) { item = ticket; }", "");
+        rejects(MODEL.replace("take Ticket as Item { mapsame; }", "take Ticket as Item { key = key; }"),
+                "atomic calculate remap(Group group, Item item, Ticket ticket) { item = ticket; }", "");
+        rejects(MODEL.replace("take Ticket as Item { mapsame; }", "take Ticket as Item { int key = key; }"),
+                "atomic calculate remap(Group group, Item item, Ticket ticket) { item = ticket; }", "");
+    }
+
+    private static final String HELD = MODEL + """
+            Role Holder { Item item; String label; }
+            Role Outer { Holder holder; }
+            Role Shelf { Item[] loose; }
+            Role Note { String text; }
+            Role Box { Note note; }
+            """;
+
+    /** A participant fact assigned through a path takes the value's facts in place: the existing element is rekeyed. */
+    @Test public void rejectsAWholeElementAssignedThroughAPath() throws Exception {
+        rejects(HELD, "atomic calculate hold(Group group, Holder holder) { group.items += holder.item; Item first = group.items.first; holder.item = first; }", "");
+        rejects(HELD, "atomic calculate place(Holder holder, Ticket ticket) { holder.item = ticket; }", "");
+    }
+
+    /** The in-place assignment reaches nested participants and the elements of held collections. */
+    @Test public void rejectsAWholeParticipantAssignedOverAnElementItHolds() throws Exception {
+        rejects(HELD, "atomic calculate swap(Outer outer, Holder other) { outer.holder = other; }", "");
+        rejects(HELD, "atomic calculate swap(Holder holder, Holder other) { holder = other; }", "");
+        rejects(HELD, "atomic calculate swap(Shelf shelf, Shelf other) { shelf = other; }", "");
+    }
+
+    @Test public void acceptsAWholeElementAssignedThroughAPathAfterItsRemoval() throws Exception {
+        accepts(HELD, "atomic calculate swap(Group group, Holder holder, Item other) { group.items -= holder.item; holder.item = other;"
+                + " group.items += holder.item; }", "");
+        accepts(HELD, "atomic calculate renote(Box box, Note other) { box.note = other; }", "");
+        accepts(MODEL.replace("take Ticket as Item { mapsame; }", "take Ticket as Item { note = note; }") + "Role Holder { Item item; }\n",
+                "atomic calculate renote(Holder holder, Ticket ticket) { holder.item = ticket; }", "");
+    }
+
+    // ---- a chain of players: every hop is checked
+
+    /** A Role taken from the element type, which is itself played by an Entity: the Role's fact is the element's key. */
+    @Test public void rejectsAssigningTheKeyThroughARoleTakenFromAPlayedElementType() throws Exception {
+        String model = """
+                domain orderkeys;
+                Entity Lot { String lotNo; long weight; }
+                Role Mid { String code; long weight; }
+                Entity Shelf { String name; Mid[] mids ordered by code unique; }
+                Role Tag { String code; }
+                take Mid as Tag { mapsame; }
+                """;
+        rejects(model, "atomic calculate relabel(Tag tag) { tag.code = \"L9\"; }", "play Mid by orderkeys.Lot { code = lotNo; weight = weight; }\n");
+    }
+
     /** A selected local removed, assigned and added back; {@code e} is also a function name, so it reaches the checks wrapped. */
     @Test public void acceptsRemoveAssignAddOnASelectedLocal() throws Exception {
         String model = "domain orderkeys;\nEntity Entry { String name; long rank; }\nContract Board short board { Entry[] entries ordered by rank; String target; long newRank; }\n";

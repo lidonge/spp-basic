@@ -1828,16 +1828,26 @@ public final class BusinessCalculationValidator {
     private record OrderKey(Set<String> collections, List<String> names, String alias) { }
 
     /** Flow facts: locals bound to a new element not yet added anywhere; receivers removed from collections (ids). */
-    private record KeyFlow(Set<SppLocalVar> fresh, Map<String, Set<String>> removed) {
-        static KeyFlow empty() { return new KeyFlow(Collections.newSetFromMap(new IdentityHashMap<>()), new HashMap<>()); }
+    /**
+     * Flow facts: locals bound to a new element not yet added anywhere; receivers removed from collections (ids). A path
+     * that left by break or continue is ended: it joins where it jumps to, and adds nothing where the statements go on.
+     */
+    private static final class KeyFlow {
+        final Set<SppLocalVar> fresh = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Map<String, Set<String>> removed = new HashMap<>();
+        boolean ended;
+        static KeyFlow empty() { return new KeyFlow(); }
+        Set<SppLocalVar> fresh() { return fresh; }
+        Map<String, Set<String>> removed() { return removed; }
         KeyFlow copy() {
             var result = empty();
-            result.fresh.addAll(fresh);
-            removed.forEach((receiver, collections) -> result.removed.put(receiver, new HashSet<>(collections)));
+            result.set(this);
             return result;
         }
-        /** Keeps what holds on both paths. */
+        /** Keeps what holds on both paths; an ended path holds everything. */
         void retain(KeyFlow other) {
+            if (other.ended) return;
+            if (ended) { set(other); return; }
             fresh.retainAll(other.fresh);
             removed.entrySet().removeIf(entry -> {
                 var kept = other.removed.get(entry.getKey());
@@ -1849,9 +1859,28 @@ public final class BusinessCalculationValidator {
         void set(KeyFlow other) {
             fresh.clear(); fresh.addAll(other.fresh);
             removed.clear(); other.removed.forEach((receiver, collections) -> removed.put(receiver, new HashSet<>(collections)));
+            ended = other.ended;
         }
         void clear() { fresh.clear(); removed.clear(); }
+        @Override public boolean equals(Object other) {
+            return other instanceof KeyFlow flow && ended == flow.ended && fresh.equals(flow.fresh) && removed.equals(flow.removed);
+        }
+        @Override public int hashCode() { return Objects.hash(fresh, removed, ended); }
     }
+
+    /** Where break and continue lead from inside a loop or switch: the paths that took them, joined. */
+    private static final class KeyJumps {
+        final boolean loop;
+        KeyFlow breaks, continues;
+        KeyJumps(boolean loop) { this.loop = loop; }
+        static KeyFlow join(KeyFlow joined, KeyFlow path) {
+            if (joined == null) return path.copy();
+            joined.retain(path);
+            return joined;
+        }
+    }
+
+    private final Deque<KeyJumps> keyJumps = new ArrayDeque<>();
 
     /** Order key facts of this domain by receiver type name, then fact name. */
     private Map<String, Map<String, OrderKey>> orderKeys = Map.of();
@@ -1875,22 +1904,33 @@ public final class BusinessCalculationValidator {
         }
         if (keys.isEmpty()) return keys;
         // A Role played by an element type reads and writes the player's facts: its fact mapped to the order key is the
-        // order key. One direction only: a take source is copied by value, so its facts are not the element's.
-        Map<String, Map<String, OrderKey>> aliases = new HashMap<>();
-        for (var unit : domain.getMapsOfClass().values()) {
-            if (!(unit instanceof SppClass role) || unit instanceof SppService || role.getType() != IConstance.CompilationUnitType.role) continue;
-            var player = SharedPlayerBinding.playerFacts(domain, role);
-            if (player == null || keys.get(player.getKey().getName()) == null || keys.containsKey(role.getName())) continue;
-            var playerKeys = keys.get(player.getKey().getName());
-            player.getValue().forEach((roleFact, playerFact) -> {
-                var key = playerKeys.get(playerFact);
-                if (key != null) aliases.computeIfAbsent(role.getName(), name -> new LinkedHashMap<>()).put(roleFact,
-                        new OrderKey(key.collections(), key.names(), role.getName() + "." + roleFact + " is "
-                                + player.getKey().getName() + "." + playerFact + " (" + role.getName() + " is played by "
-                                + player.getKey().getName() + ")"));
-            });
+        // order key. One direction only: a take source is copied by value, so its facts are not the element's. Every hop
+        // of a chain of players counts (a Role taken from a Role played by an element type, or from an element type that
+        // is itself played by another type), so this repeats until no Role gains a key.
+        var roles = domain.getMapsOfClass().values().stream().filter(unit -> unit instanceof SppClass && !(unit instanceof SppService)
+                && ((SppClass) unit).getType() == IConstance.CompilationUnitType.role).map(SppClass.class::cast).toList();
+        for (int round = 0, changed = 1; changed > 0 && round < 16; round++) {
+            changed = 0;
+            for (var role : roles)
+                for (var player : Arrays.asList(SharedPlayerBinding.playerFacts(domain, role), SharedPlayerBinding.playerHop(domain, role))) {
+                    if (player == null || player.getKey() == role || keys.get(player.getKey().getName()) == null) continue;
+                    var playerKeys = keys.get(player.getKey().getName());
+                    for (var mapped : player.getValue().entrySet()) {
+                        var key = playerKeys.get(mapped.getValue());
+                        if (key == null) continue;
+                        var roleKeys = keys.computeIfAbsent(role.getName(), name -> new LinkedHashMap<>());
+                        var known = roleKeys.get(mapped.getKey());
+                        if (known != null && known.collections().containsAll(key.collections())) continue;
+                        var collections = new LinkedHashSet<String>(known == null ? Set.of() : known.collections());
+                        var names = new ArrayList<String>(known == null ? List.of() : known.names());
+                        for (String id : key.collections()) if (collections.add(id)) names.add(key.names().get(new ArrayList<>(key.collections()).indexOf(id)));
+                        roleKeys.put(mapped.getKey(), new OrderKey(collections, names, known != null ? known.alias()
+                                : role.getName() + "." + mapped.getKey() + " is " + player.getKey().getName() + "." + mapped.getValue()
+                                + " (" + role.getName() + " is played by " + player.getKey().getName() + ")"));
+                        changed++;
+                    }
+                }
         }
-        keys.putAll(aliases);
         return keys;
     }
 
@@ -1952,7 +1992,8 @@ public final class BusinessCalculationValidator {
             case WHILE, FOR, EACH -> {
                 scopes.push(new HashMap<>());
                 keyStatements(control.init, flow, report);
-                // What holds at the start of every iteration: the entry facts minus what one iteration can undo.
+                // What holds at the start of every iteration: the entry facts minus what one iteration (including a path
+                // that continues) can undo.
                 var entry = flow.copy();
                 for (int pass = 0; ; pass++) {
                     var end = entry.copy();
@@ -1963,35 +2004,61 @@ public final class BusinessCalculationValidator {
                     entry = next;
                     if (pass > 64) { entry.clear(); break; }
                 }
-                keyIteration(control, entry.copy(), report);
+                var breaks = keyIteration(control, entry.copy(), report).breaks;
+                // After the loop: the loop ended at its head, or a path broke out of it.
+                if (breaks != null) entry.retain(breaks);
                 flow.set(entry);
                 scopes.pop();
             }
             case SWITCH -> {
-                KeyFlow merged = null;
+                // Cases fall through: a case starts from the switch entry or from the end of the case before it. The
+                // switch ends after the last case, at a break, or (without default) at the entry.
+                scopes.push(new HashMap<>());
+                var jumps = new KeyJumps(false);
+                keyJumps.push(jumps);
+                KeyFlow previous = null;
                 boolean exhaustive = false;
                 for (IJavaStatement caseStatement : control.body) {
                     if (!(caseStatement instanceof CalculationControl entry)) continue;
                     if (entry.condition == null) exhaustive = true;
                     var path = flow.copy();
-                    keyScoped(entry.body, path, report);
-                    if (merged == null) merged = path; else merged.retain(path);
+                    if (previous != null) path.retain(previous);
+                    keyStatements(entry.body, path, report);
+                    previous = path;
                 }
-                if (merged != null) {
-                    if (!exhaustive) merged.retain(flow);
-                    flow.set(merged);
-                }
+                keyJumps.pop();
+                scopes.pop();
+                var after = previous == null ? flow.copy() : previous;
+                if (jumps.breaks != null) after.retain(jumps.breaks);
+                if (!exhaustive) after.retain(flow);
+                flow.set(after);
+            }
+            case BREAK -> {
+                var target = keyJumps.peek();
+                if (target != null) target.breaks = KeyJumps.join(target.breaks, flow);
+                flow.ended = true;
+            }
+            case CONTINUE -> {
+                var target = keyJumps.stream().filter(jumps -> jumps.loop).findFirst().orElse(null);
+                if (target != null) target.continues = KeyJumps.join(target.continues, flow);
+                flow.ended = true;
             }
             default -> { }
         }
     }
 
-    private void keyIteration(CalculationControl control, KeyFlow flow, boolean report) {
+    /** One pass over a loop body; a path that continues rejoins before the update. */
+    private KeyJumps keyIteration(CalculationControl control, KeyFlow flow, boolean report) {
         scopes.push(new HashMap<>());
+        var jumps = new KeyJumps(true);
+        keyJumps.push(jumps);
         if (control.kind == CalculationControl.Kind.EACH && control.local != null) keyDeclare(control.local, false, flow);
         keyStatements(control.body, flow, report);
+        if (jumps.continues != null) flow.retain(jumps.continues);
         keyStatements(control.update, flow, report);
+        keyJumps.pop();
         scopes.pop();
+        return jumps;
     }
 
     private void keyAssignment(IOperationExpression assignment, IAssignOperation operator, Reference target, KeyFlow flow, boolean report) {
@@ -2036,24 +2103,59 @@ public final class BusinessCalculationValidator {
         if (dot > 0) {
             String receiver = path.substring(0, dot);
             var owner = resolve(receiver);
-            if (owner == null || owner.getArrayDimension() != 0 || owner.getType() == null) return;
-            var facts = orderKeys.get(owner.getType().getName());
+            var facts = owner == null || owner.getArrayDimension() != 0 || owner.getType() == null ? null : orderKeys.get(owner.getType().getName());
             var key = facts == null ? null : facts.get(path.substring(dot + 1));
-            if (key != null && !keyExempt(receiver, key, flow))
-                orderKeyAssigned(location, owner.getType().getName() + "." + path.substring(dot + 1), receiver, key);
+            if (key != null) {
+                if (!keyExempt(receiver, key, flow))
+                    orderKeyAssigned(location, owner.getType().getName() + "." + path.substring(dot + 1), receiver, key);
+                return;
+            }
+        }
+        if (compound == null && resolved != null && resolved.getArrayDimension() == 0 && resolved.getType() instanceof SppClass type) {
+            // A whole participant assigned (a parameter, or a participant fact through a path): the existing object takes
+            // the value's facts in place, nested participants and collection elements included. A value of its own type
+            // writes every fact; a take writes the facts it maps, by name or by expression.
+            if (right instanceof Literal literal && "null".equals(literal.getValue())) return;
+            Set<String> written = null;
+            var take = right.getReturnType() == null || right.getReturnType().getName().equals(type.getName()) ? null : takeMapping(right, type);
+            if (take != null) {
+                written = new HashSet<>();
+                for (var fact : take.valueFields().keySet()) written.add(fact.getName());
+                for (var fact : type.getSppFieldList()) if (take.hasExpression(fact.getName())) written.add(fact.getName());
+            }
+            wholeKeyWrite(location, path, type, written, false, flow, new HashSet<>());
             return;
         }
-        // A whole participant assigned: a value of its own type writes every fact, a take writes the facts it maps.
-        if (compound != null || resolved == null || resolved.getArrayDimension() != 0 || !(resolved.getType() instanceof SppClass type)) return;
-        var facts = orderKeys.get(type.getName());
-        if (facts == null) return;
-        Set<String> written = new LinkedHashSet<>();
-        var take = right.getReturnType() == null || right.getReturnType().getName().equals(type.getName()) ? null : takeMapping(right, type);
-        if (take == null) written.addAll(facts.keySet());
-        else take.valueFields().keySet().forEach(fact -> { if (facts.containsKey(fact.getName())) written.add(fact.getName()); });
-        for (String fact : written) {
-            var key = facts.get(fact);
-            if (!keyExempt(path, key, flow)) { orderKeyAssigned(location, type.getName() + "." + fact, path, key); return; }
+    }
+
+    /**
+     * Reports the first order key a whole-object write of {@code type} at {@code receiver} reaches and does not exempt:
+     * its own key facts ({@code written}, or all when null), then those of the participants it holds, recursively. An
+     * element of a held collection has no name here, so its key is never exempt. Returns whether it reported.
+     */
+    private boolean wholeKeyWrite(String location, String receiver, SppClass type, Set<String> written, boolean element,
+                                  KeyFlow flow, Set<String> visiting) {
+        if (!visiting.add(type.getName())) return false;
+        try {
+            var facts = orderKeys.get(type.getName());
+            if (facts != null) for (var fact : facts.entrySet()) {
+                if (written != null && !written.contains(fact.getKey())) continue;
+                if (element || !keyExempt(receiver, fact.getValue(), flow)) {
+                    orderKeyAssigned(location, type.getName() + "." + fact.getKey(), receiver, fact.getValue());
+                    return true;
+                }
+            }
+            for (SppField field : type.getSppFieldList()) {
+                if (written != null && !written.contains(field.getName())) continue;
+                if (field.isQuantum() || field.isSyntheticRolePerformer() || field.getArrayDimension() > 1
+                        || !(field.getType() instanceof SppClass nested)) continue;
+                boolean many = field.getArrayDimension() == 1;
+                if (wholeKeyWrite(location, receiver + "." + field.getName() + (many ? "[]" : ""), nested, null,
+                        element || many, flow, visiting)) return true;
+            }
+            return false;
+        } finally {
+            visiting.remove(type.getName());
         }
     }
 

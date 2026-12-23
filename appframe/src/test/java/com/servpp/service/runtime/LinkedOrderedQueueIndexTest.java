@@ -279,4 +279,43 @@ public class LinkedOrderedQueueIndexTest {
             }
         }
     }
+
+    /** A member whose key the caller can change and restore, as a participant row's fact is. */
+    static final class Row {
+        BigDecimal key;
+        Row(String key) { this.key = new BigDecimal(key); }
+    }
+
+    static final Function<Row, Object> ROW_KEY = row -> row.key;
+
+    /**
+     * Remove, rekey and add back inside a checkpoint, then roll back. The queue restores the node under the key it was
+     * registered with; the caller restores the member's fact (a quantum update's write undo runs before the rings roll
+     * back). Restored, the member is found by its old key again and not by the new one, in its old place.
+     */
+    @Test public void rollbackOfRemoveRekeyAddFindsTheOldKeyOnceTheFactIsRestored() {
+        var q = new LinkedOrderedQueue<Row>();
+        var a = new Row("1"); var b = new Row("2"); var c = new Row("3");
+        q.insertOrdered(a, ROW_KEY, true); q.insertOrdered(b, ROW_KEY, true); q.insertOrdered(c, ROW_KEY, true);
+        assertSame(b, q.findByKey(new BigDecimal("2"), ROW_KEY));
+        Rollback cp = q.checkpoint();
+        q.removeIdentity(b);
+        b.key = new BigDecimal("9");
+        q.insertOrdered(b, ROW_KEY, true);
+        assertSame(b, q.findByKey(new BigDecimal("9"), ROW_KEY));
+        assertNull(q.findByKey(new BigDecimal("2"), ROW_KEY));
+        b.key = new BigDecimal("2");
+        cp.finish(false);
+        assertEquals(List.of(a, b, c), new ArrayList<>(q));
+        assertSame(b, q.findByKey(new BigDecimal("2"), ROW_KEY));
+        assertNull(q.findByKey(new BigDecimal("9"), ROW_KEY));
+        // Without the caller's restore the registered key and the fact disagree: a lookup by the old key says so.
+        cp = q.checkpoint();
+        q.removeIdentity(b);
+        b.key = new BigDecimal("9");
+        q.insertOrdered(b, ROW_KEY, true);
+        cp.finish(false);
+        var failure = assertThrows(IllegalStateException.class, () -> q.findByKey(new BigDecimal("2"), ROW_KEY));
+        assertEquals("ORDER_KEY_CHANGED", failure.getMessage());
+    }
 }

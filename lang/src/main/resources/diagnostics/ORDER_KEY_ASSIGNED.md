@@ -13,6 +13,18 @@ The check follows the static type of the receiver. A new element stops being new
 handed on by reference (`n = m;`, `o.item = m;`) or after any service call. A removed element counts as back once
 anything is added to that collection or after any service call. Remove, assign and add back in one body.
 
+Every path counts: a path that leaves a loop by `break` carries what it did to the statements after the loop, a path
+that `continue`s carries it into the next iteration, and a switch case that does not end with `break` falls into the
+next case.
+
+Assigning a whole participant writes into the existing object: `item = other;` or `holder.item = other;` writes every
+fact of `item` (a take writes the facts it maps, by name or by expression), including the facts of the participants it
+holds and of the elements of its collections. If any of them is an order key, the same rule applies; an element of a
+held collection has no name to remove, so that assignment is always an error.
+
+A Role reached through a chain of players (a Role taken from a Role, or from an element type that is itself played by
+another type) is checked at every link of the chain.
+
 ## Example
 
 ```spp
