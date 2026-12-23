@@ -1,0 +1,34 @@
+domain shop;
+
+// A shop whose merchants and partners are played by registered people (as in the petstore demo): their tables have a
+// technical (platform) primary key, so a unit test of a quantum update names them by the test keys T1, T2, ...
+
+Reference Person from people.Person { business("Registration number") String customerNumber; String name; }
+
+Role Buyer { String membershipNumber; quantum decimal(19, 2) wallet; }
+Role Merchant { quantum decimal(19, 2) cash; business("Registration number") String customerNumber; String name; }
+Role Partner { quantum decimal(19, 2) cash; business("Registration number") String customerNumber; String name; }
+Contract Payment { decimal(19, 2) amount; }
+
+take Merchant as Person { mapsame; }
+take Partner as Person { mapsame; }
+
+quantum update pay(Buyer, Merchant, Payment) {
+    buyer.wallet -> merchant.cash : payment.amount;
+}
+
+quantum update settle(Merchant, Partner, Payment) {
+    merchant.cash -> partner.cash : payment.amount;
+}
+
+quantum update payUnnamed(Buyer, Merchant, Payment) {
+    if (merchant.customerNumber == BLANK) {
+        buyer.wallet -> merchant.cash : payment.amount;
+    }
+}
+
+atomic calculate nameMerchant(Merchant) {
+    merchant.name = "Acme";
+}
+
+readonly Scenario showBuyer(Buyer) { findBuyer; }

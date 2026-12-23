@@ -1,0 +1,11 @@
+domain shop;
+application keyShop;
+
+// A calculation is no quantum update: the runner keys nothing, the merchant's identity field stays unset.
+
+unit test "A calculation keys no participant" for nameMerchant {
+    given merchant { };
+    expect accepted;
+    expect merchant.name == "Acme";
+    expect merchant.customerNumber == "";
+}

@@ -1,0 +1,22 @@
+domain shop;
+application keyShop;
+
+// The identity field of a keyed merchant stays as the test gives it: unset here (native leaves it unset), M-1 below.
+
+unit test "A test that reads the identity field sees it unset" for pay {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { };
+    given payment { amount = 2 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 2;
+    expect merchant.customerNumber == "";
+}
+
+unit test "A test that reads an identity it gives sees that identity" for pay {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { customerNumber = "M-1" };
+    given payment { amount = 2 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 2;
+    expect merchant.customerNumber == "M-1";
+}

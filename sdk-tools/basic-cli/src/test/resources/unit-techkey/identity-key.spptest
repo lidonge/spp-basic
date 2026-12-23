@@ -1,0 +1,12 @@
+domain shop;
+application keyShop;
+
+// Fails on every target: the merchant's key in a unit test is its test key T1, not an identity the test never gave.
+
+unit test "Naming the merchant by an identity fails" for pay {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { };
+    given payment { amount = 45.50 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "M-1".cash : 45.50;
+}

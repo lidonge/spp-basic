@@ -1,0 +1,65 @@
+domain shop;
+application keyShop;
+
+// Unit tests of quantum updates name the merchants and partners (tables with a technical primary key) by the test keys
+// the runner assigns: T1, T2, ... in the order of the service signature, one sequence per test. The same text holds
+// on native, Spring and TypeScript.
+
+fixture paid {
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 5;
+}
+
+unit test "Paying names the merchant by its test key" for pay {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { };
+    given payment { amount = 45.50 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 45.50;
+}
+
+unit test "A merchant the test gives an identity is still named by its test key" for pay {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { customerNumber = "M-1" };
+    given payment { amount = 45.50 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 45.50;
+}
+
+unit test "A merchant the test does not give still gets a test key" for pay {
+    given buyer { membershipNumber = "B-100" };
+    given payment { amount = 3 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 3;
+}
+
+unit test "Keys follow the signature and a one-character column takes the bare number" for settle {
+    given merchant { };
+    given partner { };
+    given payment { amount = 7 };
+    expect accepted;
+    expect transfer Merchant "T1".cash -> Partner "2".cash : 7;
+}
+
+unit test "Every case row starts again at one" for pay {
+    cases (amount) { (1) (2) }
+    given buyer { membershipNumber = "B-100" };
+    given payment { amount = amount };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant T1.cash : amount;
+}
+
+unit test "A transfer expectation in a fixture names the test key" for pay {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { };
+    given payment { amount = 5 };
+    expect accepted;
+    use paid;
+}
+
+unit test "A fixture names the test key of a merchant the test gives an identity" for pay {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { customerNumber = "M-7" };
+    given payment { amount = 5 };
+    expect accepted;
+    use paid;
+}

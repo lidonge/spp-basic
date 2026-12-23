@@ -1,0 +1,22 @@
+domain shop;
+application keyShop;
+
+// The service reads the identity field of the keyed merchant: it sees it as the test gives it (unset here, as native
+// leaves it), so the transfer happens and the leg still names the test key. Spring has no unit dispatch for a
+// conditional transfer (an existing limitation of that target); native and TypeScript run these tests.
+
+unit test "A service that reads the identity field sees it unset, as on native" for payUnnamed {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { };
+    given payment { amount = 4 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 4;
+}
+
+unit test "A service that reads an identity the test gives sees that identity" for payUnnamed {
+    given buyer { membershipNumber = "B-100" };
+    given merchant { customerNumber = "" };
+    given payment { amount = 4 };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : 4;
+}

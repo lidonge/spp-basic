@@ -1,0 +1,3 @@
+domain people;
+
+Entity Person { business("Registration number") String customerNumber; String name; }

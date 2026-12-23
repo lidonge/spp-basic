@@ -1,0 +1,21 @@
+domain keyshapes;
+
+// Table shapes for the test-key rule: which tables have a technical (platform) primary key, and what it holds.
+
+Role Plain { quantum decimal(19, 2) cash; String label; }
+Role Short { quantum decimal(19, 2) cash; String label; }
+Role Pair { quantum decimal(19, 2) cash; String label; }
+Role Counted { quantum decimal(19, 2) cash; String label; }
+Role Noted { quantum decimal(19, 2) cash; String label; }
+Role Independent { quantum decimal(19, 2) cash; String label; }
+Entity Owner { String ownerCode; String label; }
+Role Owned { quantum decimal(19, 2) cash; Owner owner; }
+Role Business { quantum decimal(19, 2) cash; String code; }
+Role Composite { quantum decimal(19, 2) cash; String code; long line; }
+Contract Payment { decimal(19, 2) amount; }
+
+quantum update movePlain(Plain, Short, Payment) {
+    plain.cash -> short.cash : payment.amount;
+}
+
+readonly Scenario showBusiness(Business) { findBusiness; }
