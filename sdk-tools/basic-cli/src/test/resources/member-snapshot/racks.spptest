@@ -1,0 +1,15 @@
+domain racks;
+application racksApp;
+test "members of a snapshot-concurrency table are added and read" scenario addBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "2"; amount = 7 } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].amount == 7;
+}

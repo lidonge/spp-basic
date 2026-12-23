@@ -1,0 +1,23 @@
+domain racks;
+application racksApp;
+test "member added, updated through its table, removed, added again and updated" scenario addBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks[0].amount == 6;
+    request removeBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 9 } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 10;
+}

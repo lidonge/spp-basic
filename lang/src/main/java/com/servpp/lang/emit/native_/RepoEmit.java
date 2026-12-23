@@ -301,6 +301,13 @@ public final class RepoEmit {
                                 MemberStorage.played(self.declaringDomain).stream())
                         .filter(other -> other != null && other.element() == member).map(MemberStorage::links).toList();
                 String table = self.getBasePackage() + "." + self.getDomainName() + ".repo." + tableClassName(member.getName());
+                // A member table with APP concurrency: snapshot reads its revisions from the snapshot store of the repository
+                // that serves the read (A-370, explicit per-table key); the default version-column table passes nothing.
+                boolean snapshot = self.declaringDomain.getRuleBlock().getAllTables().values().stream()
+                        .anyMatch(t -> t.getEntity() != null && t.getEntity().getName().equals(member.getName()) && !t.isVersioned());
+                if (snapshot && !self.hasRepositoryHydrationRules())
+                    throw new IllegalStateException("SPP_SNAPSHOT_MEMBER_NEEDS_REPOSITORY_READS: " + self.getDomainName() + "." + self.getName()
+                            + " reads the stored members of " + member.getName() + " (APP concurrency: snapshot) without a repository read of its own");
                 String key = NameUtil.getNameCall(arg.getName() + "." + layout.ownerKey());
                 code.append("\n        if (").append(key).append(" != null) ")
                         .append(NameUtil.getNameCall(arg.getName() + "." + field.getName(), true))
@@ -319,7 +326,7 @@ public final class RepoEmit {
                 var binding = self.declaringDomain.boundCollection(field);
                 code.append("}, ").append(qualifier).append(QuantumEmit.javaStringList(links)).append(", ")
                         .append(binding == null ? "null" : "\"" + RoleEmit.escapeJava(self, binding.descriptor()) + "\"")
-                        .append(", ").append(field.isArrayUnique()).append("));");
+                        .append(", ").append(field.isArrayUnique()).append(snapshot ? ", $sppReads.repository()" : "").append("));");
             }
         }
         return code.toString();
