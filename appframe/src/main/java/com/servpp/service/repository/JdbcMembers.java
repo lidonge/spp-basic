@@ -139,6 +139,52 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         if (list instanceof JdbcMembers<T> members) members.writeBack();
     }
 
+    /**
+     * The owner's built-in update in the generated form: {@code owner} is the object the update writes and {@code list}
+     * its stored collection. {@code view} makes a view of the owner's stored collection (null without an owner key).
+     * When the owner is a copy, its collection holds copies of the members, and they are written through that view:
+     * {@code copy} for the copy a projected update makes of the stored player, or a call-site copy of a role passed to
+     * its player's update (A-377b). The view shares the invocation's member instances and baselines (Fable condition 2),
+     * so a member read earlier in the invocation keeps its baseline (Fable diff review B2, L-1223-member-writeback).
+     */
+    public static <O, T> void writeBack(O owner, List<T> list, boolean copy, java.util.function.Function<O, List<T>> view) {
+        if (list instanceof JdbcMembers<T> || owner == null) { writeBack(list); return; }
+        // Not a copy: a plain list holds no member read from storage in this invocation.
+        if (!copy && com.servpp.service.runtime.RoleArgumentAliases.original(owner) == owner) return;
+        writeBack(view.apply(owner), list);
+    }
+
+    /**
+     * The built-in update of a played role (A-377b) writes a copy of the player: its stored collection holds copies of
+     * the members, not the members of the view the player was read with. Each copy's changed ordinary facts are carried
+     * onto the view's member of the same key, then the view writes back as above. A copy whose key no longer names a
+     * member of the view is refused as a changed key (A-1223-mwb Q1); a copy without a view to write through is refused
+     * rather than dropped (L-1223-member-writeback).
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> void writeBack(List<T> views, List<?> copies) {
+        if (views == copies) { writeBack(views); return; }
+        if (!(views instanceof JdbcMembers<T> members)) {
+            if (copies != null && !copies.isEmpty()) throw new IllegalStateException("MEMBER_WRITEBACK_VIEW_REQUIRED");
+            return;
+        }
+        if (members.remote != null) return;
+        if (copies != null) for (Object copy : copies) if (copy != null) members.adopt((T) copy);
+        members.writeBack();
+    }
+
+    private void adopt(T copy) {
+        Object current = key.apply(copy);
+        T member = current == null ? null : findByKey(current);
+        if (member == null) throw new IllegalStateException("MEMBER_KEY_CHANGED");
+        if (member == copy) return;
+        String id = current.toString();
+        var baseline = identities.get(List.of(BASELINE, store, table.name(), id)) instanceof Baseline b && b.member() == member ? b : null;
+        // An unchanged copy leaves the member as it is (a change made to the member itself is kept).
+        if (baseline != null && table.changedColumns(copy, baseline.row().columns()).isEmpty()) return;
+        table.copyFacts(copy, member);
+    }
+
     @SuppressWarnings("unchecked")
     private void writeBack() {
         // The remote member store (spp-distributed) keeps its own member state: not written here.

@@ -670,6 +670,19 @@ public abstract class TableOps {
         return new Row(previous == null ? null : previous.id(), revision, columns);
     }
 
+    /**
+     * Copies the ordinary (object-backed, non-key) facts of one model of this table onto another, encoded and decoded as
+     * a write followed by a read would carry them (L-1223-member-writeback: a played-role copy of a stored member).
+     */
+    final void copyFacts(Object source, Object target) {
+        for (int i = 0; i < columns().length; i++) {
+            if (!objectBacked()[i] || java.util.Arrays.asList(keys()).contains(columns()[i])) continue;
+            Object fact = read(source, i);
+            if (json()[i]) ParticipantSnapshotJson.hydrate(target, columns()[i], ParticipantSnapshotJson.encode(fact));
+            else write(target, i, RowValues.jdbc(fact));
+        }
+    }
+
     public final long updateChanged(Connection connection, String objectId, Object value, Set<String> paths, Long expectedVersion) {
         ReadIdentityCache.invalidate(name());
         SharedReadCaches.written(connection, this);

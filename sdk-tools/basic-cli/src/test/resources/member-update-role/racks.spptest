@@ -1,0 +1,38 @@
+domain racks;
+application racksApp;
+test "a member changed through a played role is stored by the role update" scenario bumpSlot {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "2"; amount = 7 } }
+    expect accepted;
+    request bumpSlot { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
+    expect accepted;
+    expect reply.slot.revs == 1;
+    expect reply.slot.blocks[0].amount == 105;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+    expect reply.shelf.blocks[1].amount == 7;
+    request bumpSlot { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 2;
+    expect reply.shelf.blocks[0].amount == 205;
+}
+test "a member key changed through a played role is refused, nothing is written" scenario rekeySlot {
+    request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
+    expect accepted;
+    request addBlock { batch = { id = "C" }; pick = { shelf = "T" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request rekeySlot { batch = { id = "C" }; line = { amount = 0; shelf = "T" } }
+    expect rejected MEMBER_KEY_CHANGED;
+    request showShelf { batch = { id = "C" }; pick = { shelf = "T" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].blockNo == "1";
+    expect reply.shelf.blocks[0].amount == 5;
+}

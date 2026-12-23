@@ -295,40 +295,59 @@ public final class RepoEmit {
                 var layout = field.memberStorage();
                 if (layout == null) continue;
                 var member = layout.element();
-                var attributes = member.getSppFieldList().stream().filter(SppField::isQuantum).toList();
-                var links = java.util.stream.Stream.concat(self.declaringDomain.getRuleBlock().getAllTables().values().stream()
-                        .flatMap(table -> table.getEntity().getSppFieldList().stream()).map(SppField::memberStorage),
-                                MemberStorage.played(self.declaringDomain).stream())
-                        .filter(other -> other != null && other.element() == member).map(MemberStorage::links).toList();
-                String table = self.getBasePackage() + "." + self.getDomainName() + ".repo." + tableClassName(member.getName());
                 // A member table with APP concurrency: snapshot reads its revisions from the snapshot store of the repository
                 // that serves the read (A-370, explicit per-table key); the default version-column table passes nothing.
-                boolean snapshot = self.declaringDomain.getRuleBlock().getAllTables().values().stream()
-                        .anyMatch(t -> t.getEntity() != null && t.getEntity().getName().equals(member.getName()) && !t.isVersioned());
+                boolean snapshot = snapshotMember(self, member);
                 if (snapshot && !self.hasRepositoryHydrationRules())
                     throw new IllegalStateException("SPP_SNAPSHOT_MEMBER_NEEDS_REPOSITORY_READS: " + self.getDomainName() + "." + self.getName()
                             + " reads the stored members of " + member.getName() + " (APP concurrency: snapshot) without a repository read of its own");
                 String key = NameUtil.getNameCall(arg.getName() + "." + layout.ownerKey());
                 code.append("\n        if (").append(key).append(" != null) ")
                         .append(NameUtil.getNameCall(arg.getName() + "." + field.getName(), true))
-                        .append("(new com.servpp.service.repository.JdbcMembers<").append(member.getPackageName()).append('.')
-                        .append(member.getName()).append(">(new ").append(table).append("(), \"").append(layout.links())
-                        .append("\", ").append(key).append(", $m -> ").append(NameUtil.getNameCall("$m." + layout.key()))
-                        .append(", $m -> ").append(NameUtil.getNameCall("$m." + layout.order())).append(", ")
-                        .append(qualifier).append(QuantumEmit.javaStringList(attributes.stream().map(a -> member.getName() + "." + a.getName()).toList()))
-                        .append(", ($m, $q) -> { ");
-                for (var attribute : attributes) {
-                    String value = "$q.getOrDefault(\"" + member.getName() + "." + attribute.getName() + "\", java.math.BigDecimal.ZERO)";
-                    code.append(NameUtil.getNameCall("$m." + attribute.getName(), true)).append('(')
-                            .append(QuantumEmit.fromDecimal(QuantumEmit.decimalType(attribute.getJavaType()), value)).append("); ");
-                }
-                code.append(RoleEmit.bindLoadedMember(self, member));
-                var binding = self.declaringDomain.boundCollection(field);
-                code.append("}, ").append(qualifier).append(QuantumEmit.javaStringList(links)).append(", ")
-                        .append(binding == null ? "null" : "\"" + RoleEmit.escapeJava(self, binding.descriptor()) + "\"")
-                        .append(", ").append(field.isArrayUnique()).append(snapshot ? ", $sppReads.repository()" : "").append("));");
+                        .append('(').append(memberView(self, field, key, qualifier, snapshot ? "$sppReads.repository()" : null)).append(");");
             }
         }
+        return code.toString();
+    }
+
+    /** True when the member table of {@code member} has APP {@code concurrency: snapshot} (no version column, A-370). */
+    static boolean snapshotMember(SppService self, SppClass member) {
+        return self.declaringDomain.getRuleBlock().getAllTables().values().stream()
+                .anyMatch(t -> t.getEntity() != null && t.getEntity().getName().equals(member.getName()) && !t.isVersioned());
+    }
+
+    /**
+     * The member view of one stored collection of the owner whose key is {@code key}: {@code new JdbcMembers<>(...)}.
+     * {@code snapshotRepository} is the repository expression whose snapshot store holds the revisions of a
+     * {@code concurrency: snapshot} member table, or null for a version-column member table.
+     */
+    static String memberView(SppService self, SppField field, String key, String qualifier, String snapshotRepository) {
+        var code = new StringBuilder();
+        var layout = field.memberStorage();
+        var member = layout.element();
+        var attributes = member.getSppFieldList().stream().filter(SppField::isQuantum).toList();
+        var links = java.util.stream.Stream.concat(self.declaringDomain.getRuleBlock().getAllTables().values().stream()
+                .flatMap(table -> table.getEntity().getSppFieldList().stream()).map(SppField::memberStorage),
+                        MemberStorage.played(self.declaringDomain).stream())
+                .filter(other -> other != null && other.element() == member).map(MemberStorage::links).toList();
+        String table = self.getBasePackage() + "." + self.getDomainName() + ".repo." + tableClassName(member.getName());
+        code.append("new com.servpp.service.repository.JdbcMembers<").append(member.getPackageName()).append('.')
+                .append(member.getName()).append(">(new ").append(table).append("(), \"").append(layout.links())
+                .append("\", ").append(key).append(", $m -> ").append(NameUtil.getNameCall("$m." + layout.key()))
+                .append(", $m -> ").append(NameUtil.getNameCall("$m." + layout.order())).append(", ")
+                .append(qualifier).append(QuantumEmit.javaStringList(attributes.stream().map(a -> member.getName() + "." + a.getName()).toList()))
+                .append(", ($m, $q) -> { ");
+        for (var attribute : attributes) {
+            String value = "$q.getOrDefault(\"" + member.getName() + "." + attribute.getName() + "\", java.math.BigDecimal.ZERO)";
+            code.append(NameUtil.getNameCall("$m." + attribute.getName(), true)).append('(')
+                    .append(QuantumEmit.fromDecimal(QuantumEmit.decimalType(attribute.getJavaType()), value)).append("); ");
+        }
+        code.append(RoleEmit.bindLoadedMember(self, member));
+        var binding = self.declaringDomain.boundCollection(field);
+        code.append("}, ").append(qualifier).append(QuantumEmit.javaStringList(links)).append(", ")
+                .append(binding == null ? "null" : "\"" + RoleEmit.escapeJava(self, binding.descriptor()) + "\"")
+                .append(", ").append(field.isArrayUnique())
+                .append(snapshotRepository == null ? "" : ", " + snapshotRepository).append(")");
         return code.toString();
     }
 
