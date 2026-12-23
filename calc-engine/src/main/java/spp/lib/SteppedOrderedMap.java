@@ -24,6 +24,7 @@ public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> i
     private final java.util.IdentityHashMap<E, BigDecimal> keys = new java.util.IdentityHashMap<>();
     private int size;
     private Function<E, ?> keyFn;
+    private BigDecimal retired;
 
     @Override public void configure(Map<String, String> params) {
         for (var entry : params.entrySet()) {
@@ -78,6 +79,7 @@ public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> i
         BigDecimal k = keys.get(element);
         if (k == null) return -1;
         drop(k);
+        retired = k;
         return 0;
     }
 
@@ -98,7 +100,15 @@ public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> i
 
     @Override protected void undoInsert(E element, int token) { drop(keys.get(element)); }
 
+    @Override protected Object retiredKey() { return retired; }
+
     @Override protected void undoRetire(E element, int token) { put((BigDecimal) keyFn.apply(element), element); }
+
+    /** Back under the key it was stored with: its key fields may have changed since it was retired. */
+    @Override protected void undoRetire(E element, int token, Object key) {
+        if (key == null) undoRetire(element, token);
+        else put((BigDecimal) key, element);
+    }
 
     @Override protected AbstractJournaledCollection<E> emptyLike() {
         var copy = new SteppedOrderedMap<E>();

@@ -83,12 +83,20 @@ public final class QuantumGraph {
         if (locked != null && locked.compareAndSet(true, false)) LOCK.unlock();
     }
 
-    /** At commit or rollback: the rings mutated in place keep or drop their changes. */
+    /** At commit or rollback: the rings mutated in place keep or drop their changes; one failing ring does not skip the others. */
     public static void finishRings(TransactionContext context, boolean commit) {
         Map<spp.lib.SppCollection<?>, spp.lib.Rollback> rings = context.getAttribute(RINGS);
         if (rings == null) return;
-        rings.values().forEach(checkpoint -> checkpoint.finish(commit));
-        rings.clear();
+        RuntimeException failure = null;
+        try {
+            for (var checkpoint : rings.values()) {
+                try { checkpoint.finish(commit); }
+                catch (RuntimeException e) { if (failure == null) failure = e; else failure.addSuppressed(e); }
+            }
+        } finally {
+            rings.clear();
+        }
+        if (failure != null) throw failure;
     }
 
     /** The graph of the call stays current until the next graph call or the end of the transaction (retirement runs after booking). */

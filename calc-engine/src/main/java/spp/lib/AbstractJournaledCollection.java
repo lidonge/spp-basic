@@ -26,6 +26,12 @@ public abstract class AbstractJournaledCollection<E> extends AbstractList<E> imp
 
     protected abstract void undoRetire(E element, int token);
 
+    /** The key the member last retired by {@link #doRetire} was stored under, for a collection that orders by key; else null. */
+    protected Object retiredKey() { return null; }
+
+    /** Undo of a retire with the key {@link #retiredKey} reported then; a keyed collection reinserts under it. */
+    protected void undoRetire(E element, int token, Object key) { undoRetire(element, token); }
+
     protected abstract AbstractJournaledCollection<E> emptyLike();
 
     @Override public final void insertOrdered(E element, Function<E, ?> key, boolean unique) {
@@ -39,7 +45,7 @@ public abstract class AbstractJournaledCollection<E> extends AbstractList<E> imp
         int token = doRetire(element);
         if (token == -1) return false;
         @SuppressWarnings("unchecked") E member = (E) element;
-        if (journal != null) journal.add(new Object[]{Boolean.FALSE, member, token});
+        if (journal != null) journal.add(new Object[]{Boolean.FALSE, member, token, retiredKey()});
         return true;
     }
 
@@ -60,7 +66,7 @@ public abstract class AbstractJournaledCollection<E> extends AbstractList<E> imp
                 Object[] change = mine.get(i);
                 @SuppressWarnings("unchecked") E element = (E) change[1];
                 if (change[0] == Boolean.TRUE) undoInsert(element, (Integer) change[2]);
-                else undoRetire(element, (Integer) change[2]);
+                else undoRetire(element, (Integer) change[2], change[3]);
             }
         };
     }

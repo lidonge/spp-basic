@@ -177,6 +177,30 @@ public class SppLibCollectionsTest {
         assertTrue(map.copy().addAll(List.of(new Item(BigDecimal.TEN, 3))));
     }
 
+    static final class Movable extends com.servpp.service.ngr.TestModel {
+        BigDecimal key;
+        Movable(long key) { this.key = BigDecimal.valueOf(key); }
+        @Override public String toString() { return String.valueOf(key); }
+    }
+
+    /** A member retired and then re-keyed in the same checkpoint goes back under the key it was stored with. */
+    @Test public void steppedMapRollbackReinsertsARetiredMemberUnderItsRecordedKey() {
+        Function<Movable, Object> key = m -> m.key;
+        var map = new SteppedOrderedMap<Movable>();
+        var a = new Movable(1);
+        var b = new Movable(2);
+        map.insertOrdered(a, key, true);
+        map.insertOrdered(b, key, true);
+        var mark = map.checkpoint();
+        map.removeIdentity(a);
+        a.key = BigDecimal.valueOf(2); // a's key field now equals b's: recomputing it on undo collides
+        mark.finish(false);
+        assertEquals(2, map.size());
+        assertEquals(List.of(a, b), new ArrayList<>(map));
+        assertSame(a, map.findByKey(BigDecimal.ONE, key));
+        assertSame(b, map.findByKey(BigDecimal.valueOf(2), key));
+    }
+
     @Test public void checkpointRollbackRestoresTheExactOrder() {
         for (String type : new String[]{"spp.lib.MonotonicFifoRing", "spp.lib.SteppedOrderedMap", "spp.lib.LinkedOrderedQueue"}) {
             boolean fifo = type.endsWith("Ring");
