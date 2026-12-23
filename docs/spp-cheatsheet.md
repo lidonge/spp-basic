@@ -261,6 +261,7 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | service `priceBand` next to `enum PriceBand` | a service and a type whose names differ only in the case of the first letter clash: choose distinct names |
 | `whole = total / n * n;` to round down to a multiple of `n` | a division yields a decimal, so the product does not truncate; assign the quotient to a `decimal(p,0,DOWN)` local first, then multiply |
 | aggregate as calculate over found rows | `atomic query` + APP `query .. using mybatis` |
+| APP `schedule round(group, reserve) after record;` where `Reserve` has a primary key and a quantum field but no `group value` (`RESIDENT_SOURCE_MISSING`, push and non-push alike; the old implicit form is removed) | add the line the error names: `group value Book Reserve on Group.ordinary;` (Owner = the one trigger parameter whose single primary key locates the resident; several candidates: the business chooses) |
 
 ### Native played queries
 

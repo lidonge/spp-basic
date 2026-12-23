@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 
 /** Resolves APP schedule participants to trigger arguments, group values, or fresh results. */
 public final class ServiceScheduleBindings {
@@ -23,7 +22,12 @@ public final class ServiceScheduleBindings {
 
     public sealed interface Argument permits Trigger, Resident, Fresh { }
     public record Trigger(int index) implements Argument { }
-    public record Resident(String group, String type, int ownerIndex, String key) implements Argument { }
+    /** A group-resident instance found by the value of {@code key} on trigger argument {@code ownerIndex}. */
+    public record Resident(String group, String type, int ownerIndex, String key) implements Argument {
+        public Resident {
+            if (ownerIndex < 0 || key == null) throw new IllegalArgumentException("RESIDENT_SOURCE_MISSING: " + type);
+        }
+    }
     public record Fresh() implements Argument { }
     public record Invocation(SppService target, List<Argument> bindings, boolean explicit) {
         public List<Integer> argumentIndices() {
@@ -126,11 +130,11 @@ public final class ServiceScheduleBindings {
         var bindings = new ArrayList<Argument>();
         for (var participant : target.getServiceBody().getSppLocalVarList()) {
             String type = participant.getType().getName();
+            String subject = "Schedule " + target.getFuncName() + " after " + trigger.getFuncName()
+                    + " cannot bind participant " + participant.getName() + " (" + type + ")";
             var argument = resolve(target, participant, source, group, keys,
                     group == null ? null : values.get(List.of(group.name(), type)),
-                    localValues.getOrDefault(type, List.of()), reason -> errors.add("Schedule " + target.getFuncName()
-                            + " after " + trigger.getFuncName() + " cannot bind participant " + participant.getName()
-                            + " (" + type + ")" + reason));
+                    localValues.getOrDefault(type, List.of()), subject, errors);
             if (argument == null) return null;
             bindings.add(argument);
         }
@@ -140,7 +144,7 @@ public final class ServiceScheduleBindings {
     private static Argument resolve(SppService target, SppLocalVar participant, List<SppLocalVar> source,
                                     PushGroup group, Map<String, List<String>> keys,
                                     RuleBlock.GroupValue pushedValue, List<RuleBlock.GroupValue> localValues,
-                                    Consumer<String> report) {
+                                    String subject, List<String> errors) {
         String type = participant.getType().getName();
         for (int i = 0; i < source.size(); i++) {
             var actual = source.get(i);
@@ -149,6 +153,9 @@ public final class ServiceScheduleBindings {
         }
         if (participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass model
                 && model.getType() != null) {
+            // O-1221: a keyed type with a quantum field is a group-resident instance; its source must be an explicit
+            // `group value`, in push and non-push APPs alike. No by-type lookup and no fall-through to Fresh.
+            boolean keyedQuantum = keys.containsKey(type) && model.getSppFieldList().stream().anyMatch(SppField::isQuantum);
             if (group == null) {
                 Resident match = null;
                 for (var value : localValues) {
@@ -156,7 +163,7 @@ public final class ServiceScheduleBindings {
                         var actual = source.get(i);
                         if (actual.getArrayDimension() != 0 || !actual.getType().getName().equals(value.owner())) continue;
                         if (match != null) {
-                            report.accept("; ambiguous local group value bindings: " + match.group() + " on "
+                            errors.add(subject + "; ambiguous local group value bindings: " + match.group() + " on "
                                     + source.get(match.ownerIndex()).getName() + "." + match.key() + " and "
                                     + value.group() + " on " + actual.getName() + "." + value.key());
                             return null;
@@ -170,18 +177,45 @@ public final class ServiceScheduleBindings {
                         && actual.getType().getName().equals(pushedValue.owner())).toList();
                 if (owners.size() == 1)
                     return new Resident(group.name(), type, source.indexOf(owners.getFirst()), pushedValue.key());
-            } else if (keys.containsKey(type) && model.getSppFieldList().stream().anyMatch(SppField::isQuantum)) {
-                if (localValues.isEmpty()) return new Resident(group.name(), type, -1, null);
-                report.accept(" in push group " + group.name() + "; found group value in local groups "
+            } else if (keyedQuantum && !localValues.isEmpty()) {
+                errors.add(subject + " in push group " + group.name() + "; found group value in local groups "
                         + localValues.stream().map(RuleBlock.GroupValue::group).toList());
+                return null;
+            }
+            if (keyedQuantum) {
+                errors.add("[" + RESIDENT_SOURCE_MISSING + "] " + subject + missingSource(type, source, group, keys));
                 return null;
             }
             if (ParticipantFactFlow.isOutputOnly(target, participant.getName())) return new Fresh();
         }
         String resident = group == null ? "local group value" : "resident instance in push group " + group.name();
-        report.accept("; expected (1) trigger participant of the same type and short name, (2) "
+        errors.add(subject + "; expected (1) trigger participant of the same type and short name, (2) "
                 + resident + ", or (3) output-only participant");
         return null;
+    }
+
+    public static final String RESIDENT_SOURCE_MISSING = "RESIDENT_SOURCE_MISSING";
+
+    /** The hint names Group and Type; Owner.key only when the trigger has exactly one candidate owner (A-579). */
+    private static String missingSource(String type, List<SppLocalVar> source, PushGroup group, Map<String, List<String>> keys) {
+        var counts = new LinkedHashMap<String, Integer>();
+        for (var actual : source)
+            if (actual.getArrayDimension() == 0) counts.merge(actual.getType().getName(), 1, Integer::sum);
+        var candidates = new ArrayList<String>();
+        counts.forEach((owner, count) -> {
+            var key = keys.getOrDefault(owner, List.of());
+            if (count == 1 && key.size() == 1) candidates.add(owner + "." + key.getFirst());
+        });
+        String groupName = group == null ? "<Group>" : group.name();
+        String line = "group value " + groupName + " " + type + " on "
+                + (candidates.size() == 1 ? candidates.getFirst() : "<Owner>.<key>") + ";";
+        String where = group == null ? "a local group (any name that is not a push group)" : "push group " + group.name();
+        String owners = candidates.isEmpty()
+                ? " The trigger service has no parameter that can own it (a parameter that appears once and whose type has a single primary key)."
+                : candidates.size() == 1 ? "" : " Candidate owners: " + String.join(", ", candidates) + "; choose the one the business means.";
+        return "; " + type + " has a primary key and a quantum field, so it is a resident instance"
+                + " in " + where + " and needs an explicit source. Add to APP: `" + line + "`." + owners
+                + " Run spp-basic explain " + RESIDENT_SOURCE_MISSING + ".";
     }
 
     private static SppService atomic(SppDomain domain, String name) {

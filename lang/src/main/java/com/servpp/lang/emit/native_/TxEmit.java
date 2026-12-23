@@ -76,11 +76,8 @@ public final class TxEmit {
                         value = "arguments[" + trigger.index() + "]";
                     case com.servpp.lang.models.app.ServiceScheduleBindings.Resident resident ->
                         {
-                            String key = "null";
-                            if (resident.ownerIndex() >= 0) {
-                                var owner = actuals.get(resident.ownerIndex());
-                                key = "((" + owner.getServiceJavaType() + ") arguments[" + resident.ownerIndex() + "]).get" + NameUtil.firstToLowerCase(resident.key(), false) + "()";
-                            }
+                            var owner = actuals.get(resident.ownerIndex());
+                            String key = "((" + owner.getServiceJavaType() + ") arguments[" + resident.ownerIndex() + "]).get" + NameUtil.firstToLowerCase(resident.key(), false) + "()";
                             value = "com.servpp.service.runtime.ScheduledServices.resident(\"" + self.getDomainName() + "\", \"" + resident.group() + "\", " + type + ".class, " + key + ")";
                             java.append("        var $sppSchedule").append(i).append(" = ").append(value).append(";\n");
                             value = "$sppSchedule" + i;
