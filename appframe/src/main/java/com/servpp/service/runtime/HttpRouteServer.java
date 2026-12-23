@@ -80,7 +80,16 @@ public final class HttpRouteServer implements AutoCloseable {
         try {
             byte[] body = exchange.getRequestBody().readNBytes(1024 * 1024 + 1);
             if (body.length > 1024 * 1024) { json(exchange, 413, Map.of("error", "REQUEST_TOO_LARGE")); return; }
-            Object request = mapper.readValue(body, route.requestType());
+            Object request;
+            try { request = mapper.readValue(body, route.requestType()); }
+            catch (com.fasterxml.jackson.core.JsonProcessingException undecodable) {
+                // the caller's body cannot be decoded (bad JSON, unknown enum code, wrong type): retrying the same body is pointless
+                Throwable root = undecodable;
+                while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+                json(exchange, 400, Map.of("error", "MALFORMED_REQUEST",
+                        "detail", root.getMessage() == null ? root.getClass().getSimpleName() : root.getMessage()));
+                return;
+            }
             String requestedLocale = exchange.getRequestHeaders().getFirst("Accept-Language");
             Object result = invoke(exchange, route, request, requestedLocale);
             Map<String, Object> response = new LinkedHashMap<>();
