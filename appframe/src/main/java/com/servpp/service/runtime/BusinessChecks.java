@@ -2,8 +2,6 @@ package com.servpp.service.runtime;
 
 import com.servpp.amount.AmountException;
 import com.servpp.amount.DecimalMath;
-import com.servpp.calc.CalcNumbers;
-import com.servpp.calc.CalcRejection;
 import com.servpp.service.transaction.BusinessTransactionRejection;
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
@@ -16,12 +14,12 @@ public final class BusinessChecks {
     private static final ThreadLocal<Result> LAST = ThreadLocal.withInitial(() -> new Result(true, ""));
     private static final ThreadLocal<Result> OUTCOME = ThreadLocal.withInitial(() -> new Result(true, ""));
     private BusinessChecks() { }
-    public static BigDecimal power(boolean checked, BigDecimal base, BigDecimal exponent) {
-        return numeric(() -> checked ? CalcNumbers.binary("^", base, exponent) : DecimalMath.pow(base, exponent));
+    public static BigDecimal power(BigDecimal base, BigDecimal exponent) {
+        return numeric(() -> DecimalMath.pow(base, exponent));
     }
 
-    public static BigDecimal numericProperty(boolean checked, String name, BigDecimal... args) {
-        return numeric(() -> checked ? CalcNumbers.math(name, args) : DecimalMath.apply(0, name, args));
+    public static BigDecimal numericProperty(String name, BigDecimal... args) {
+        return numeric(() -> DecimalMath.apply(0, name, args));
     }
 
     private static BigDecimal numeric(java.util.function.Supplier<BigDecimal> evaluation) {
@@ -29,8 +27,6 @@ public final class BusinessChecks {
             return evaluation.get();
         } catch (AmountException failure) {
             throw new BusinessTransactionRejection(failure.code(), failure);
-        } catch (CalcRejection failure) {
-            throw new BusinessTransactionRejection(failure.getMessage(), failure);
         }
     }
 

@@ -4,9 +4,7 @@ import com.servpp.lang.models.SppDomain;
 
 /**
  * Emits {@code <Domain>Prefabs}: each verified prefab function of a domain as a typed static method compiled from its
- * body (no runtime evaluation of the artifact text). {@code name(...)} is the plain value; {@code name$checked(...)} is
- * the value with the calculate overflow rule, kept in the generated class although the retired APP pushdown form was its
- * only caller. The canonical text is written as {@code prefabs/<name>.prefab}.
+ * body (no runtime evaluation of the artifact text). The canonical text is written as {@code prefabs/<name>.prefab}.
  */
 public final class PrefabEmit {
     private PrefabEmit() { }
@@ -14,8 +12,8 @@ public final class PrefabEmit {
     public static String className(SppDomain domain) { return AppWiringEmit.pascal(domain.getName()) + "Prefabs"; }
 
     /** The Java call of prefab {@code name} of {@code domain} with rendered decimal arguments. */
-    public static String call(SppDomain domain, String basePackage, String name, boolean checked, String arguments) {
-        return ReplyEmit.packageName(domain, basePackage) + "." + className(domain) + "." + name + (checked ? "$checked" : "")
+    public static String call(SppDomain domain, String basePackage, String name, String arguments) {
+        return ReplyEmit.packageName(domain, basePackage) + "." + className(domain) + "." + name
                 + "(" + arguments + ")";
     }
 
@@ -30,15 +28,9 @@ public final class PrefabEmit {
         for (var artifact : artifacts) {
             var parameters = artifact.parameters();
             String formal = String.join(", ", parameters.stream().map(p -> "java.math.BigDecimal p$" + p).toList());
-            String actual = String.join(", ", parameters.stream().map(p -> "p$" + p).toList());
             out.append("\n    /** {@code ").append(artifact.reference()).append("}: ").append(artifact.body().replace("*/", "* /")).append(" */\n");
             out.append("    public static java.math.BigDecimal ").append(artifact.name()).append('(').append(formal).append(") {\n");
             out.append("        return ").append(artifact.toJava(p -> "p$" + p)).append(";\n    }\n");
-            out.append("\n    public static java.math.BigDecimal ").append(artifact.name()).append("$checked(").append(formal).append(") {\n");
-            out.append("        try {\n            return com.servpp.calc.CalcNumbers.bounded(").append(artifact.name()).append('(').append(actual).append("));\n");
-            out.append("        } catch (com.servpp.amount.AmountException failure) {\n");
-            out.append("            if (failure.numericBudget()) throw new ArithmeticException(com.servpp.calc.CalcNumbers.OVERFLOW);\n");
-            out.append("            throw failure;\n        }\n    }\n");
         }
         out.append("}\n");
         return out.toString();

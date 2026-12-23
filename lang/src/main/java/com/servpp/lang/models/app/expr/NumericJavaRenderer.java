@@ -1037,7 +1037,7 @@ public final class NumericJavaRenderer {
     }
 
     private String arithmetic(String operator, String left, String right) {
-        if ("^".equals(operator)) return MATH + ".power(false, " + left + ", " + right + ")";
+        if ("^".equals(operator)) return MATH + ".power(" + left + ", " + right + ")";
         if ("/".equals(operator)) return NUMBERS + ".divide(" + left + ", " + right + ")";
         String method = arithmeticMethod(operator);
         return "(" + left + ")." + method + "(" + right + ")";
@@ -1227,14 +1227,14 @@ public final class NumericJavaRenderer {
             return adapter == null ? decimal(function.substitute()) : adapted(function.substitute(), adapter);
         if (com.servpp.amount.DecimalMath.arity(name) >= 0) {
             String arguments = args.stream().map(argument -> ", " + decimal(argument)).collect(java.util.stream.Collectors.joining());
-            String value = MATH + ".numericProperty(false, \"" + name + "\"" + arguments + ")";
+            String value = MATH + ".numericProperty(\"" + name + "\"" + arguments + ")";
             return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
         }
         var domain = service.getDeclaringDomain();
         var prefab = domain == null ? null : domain.findPrefab(name);
         if (prefab != null && prefab.artifact() != null) {
             String parameters = args.stream().map(this::decimal).collect(java.util.stream.Collectors.joining(", "));
-            String value = com.servpp.lang.emit.native_.PrefabEmit.call(domain, service.getBasePackage(), name, false, parameters);
+            String value = com.servpp.lang.emit.native_.PrefabEmit.call(domain, service.getBasePackage(), name, parameters);
             return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
         }
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER)) {

@@ -43,7 +43,7 @@ import com.servpp.lang.models.SppService.*;
 public final class QuantumEmit {
     private QuantumEmit() { }
 
-    public static String getPushdownTransferCompletion(SppService self) {
+    public static String getQuantumTransferCompletion(SppService self) {
         return straight(self) ? epilogue(self) : "";
     }
 

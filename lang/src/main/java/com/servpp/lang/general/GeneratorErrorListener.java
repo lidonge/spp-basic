@@ -36,10 +36,12 @@ public class GeneratorErrorListener implements ANTLRErrorListener, ILogable {
                 && offendingSymbol instanceof org.antlr.v4.runtime.Token token) {
             var retired = retiredPushdown(parser.getInputStream(), token.getTokenIndex());
             if (retired != null) {
-                ruleDiagnostic = file + ":" + retired.getLine() + ":" + (retired.getCharPositionInLine() + 1)
-                        + " APP `" + statementText(retired) + "` was removed together with"
-                        + " QService hosted calculate. To run these services in QService, list them in an APP"
-                        + " `push group <Name> services <service>, ...;` (hosted push); without it they run locally.";
+                ruleDiagnostic = file + ":" + retired.first().getLine() + ":" + (retired.first().getCharPositionInLine() + 1)
+                        + " APP `pushdown " + retired.service() + " to " + retired.pool() + ";` is no longer supported:"
+                        + " the form was removed together with QService hosted calculate."
+                        + " To run service `" + retired.service() + "` in QService, list it in an APP"
+                        + " `push group <Name> services " + retired.service() + ";` (hosted push);"
+                        + " a service that is in no push group runs locally.";
                 msg = ruleDiagnostic;
             }
         }
@@ -48,26 +50,35 @@ public class GeneratorErrorListener implements ANTLRErrorListener, ILogable {
         getLogger().error("{}:{}:{} {}",file , line , (charPositionInLine + 1), msg);
     }
 
-    /** The {@code pushdown} token that opens the APP statement holding {@code index}, or null for any other statement. */
-    private static org.antlr.v4.runtime.Token retiredPushdown(org.antlr.v4.runtime.TokenStream tokens, int index) {
-        org.antlr.v4.runtime.Token first = null;
-        for (int i = Math.min(index, tokens.size() - 1); i >= 0; i--) {
+    private record RetiredPushdown(org.antlr.v4.runtime.Token first, String service, String pool) { }
+
+    /**
+     * The retired APP statement {@code pushdown <service> to <pool>;} that holds the token at {@code index}, or null for any
+     * other statement. It is recognised by its first three tokens (pushdown, an identifier, to), so a missing {@code ;}
+     * neither hides it nor pulls in the next statement.
+     */
+    private static RetiredPushdown retiredPushdown(org.antlr.v4.runtime.TokenStream tokens, int index) {
+        if (tokens instanceof org.antlr.v4.runtime.BufferedTokenStream buffered) buffered.fill();
+        int size = tokens.size();
+        if (size == 0) return null;
+        int start = -1;
+        for (int i = Math.min(index, size - 1); i >= 0; i--) {
             var token = tokens.get(i);
             if (token.getChannel() != org.antlr.v4.runtime.Token.DEFAULT_CHANNEL) continue;
             if (i < index && (";".equals(token.getText()) || "}".equals(token.getText()))) break;
-            first = token;
+            start = i;
         }
-        return first != null && "pushdown".equals(first.getText()) ? first : null;
-    }
-
-    /** The source text of the statement that starts at {@code start}, through its {@code ;}, whitespace collapsed. */
-    private static String statementText(org.antlr.v4.runtime.Token start) {
-        var chars = start.getInputStream();
-        int end = Math.min(chars.size() - 1, start.getStartIndex() + 400);
-        String text = chars.getText(org.antlr.v4.runtime.misc.Interval.of(start.getStartIndex(), end));
-        int semicolon = text.indexOf(';');
-        if (semicolon >= 0) text = text.substring(0, semicolon + 1);
-        return text.replaceAll("\\s+", " ").trim();
+        if (start < 0 || !"pushdown".equals(tokens.get(start).getText())) return null;
+        var following = new java.util.ArrayList<org.antlr.v4.runtime.Token>();
+        for (int i = start + 1; i < size && following.size() < 3; i++) {
+            var token = tokens.get(i);
+            if (token.getChannel() == org.antlr.v4.runtime.Token.DEFAULT_CHANNEL) following.add(token);
+        }
+        if (following.size() < 2 || following.get(0).getType() != com.servpp.lang.antlr.AppParser.Identifier
+                || !"to".equals(following.get(1).getText())) return null;
+        String pool = following.size() == 3 && following.get(2).getType() == com.servpp.lang.antlr.AppParser.Identifier
+                ? following.get(2).getText() : "<pool>";
+        return new RetiredPushdown(tokens.get(start), following.get(0).getText(), pool);
     }
 
     @Override

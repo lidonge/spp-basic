@@ -14301,7 +14301,7 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
         assertTrue(errors.toString(), errors.isEmpty());
         var service = (SppService) domain.getSppClass("Pay");
         String java = service.getPhysicalJavaStatements().getFirst().getJavaStatement();
-        assertTrue(java, java.contains("numericProperty(false, \".root\", ($qb0_balance), new java.math.BigDecimal(\"12\"))"));
+        assertTrue(java, java.contains("numericProperty(\".root\", ($qb0_balance), new java.math.BigDecimal(\"12\"))"));
     }
 
     @Test

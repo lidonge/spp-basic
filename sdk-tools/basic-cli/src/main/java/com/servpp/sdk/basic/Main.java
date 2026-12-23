@@ -86,9 +86,6 @@ public final class Main {
         if (arguments[0].equals("i18n")) return I18nExtract.run(arguments);
         for (var extension : java.util.ServiceLoader.load(CliExtension.class))
             if (extension.command().equals(arguments[0])) return extension.run(arguments);
-        if (Set.of("calc", "prefab").contains(arguments[0]))
-            throw new CompilationException("EXTENSION_REQUIRED", arguments[0]
-                    + " deploy publishes to QService and requires spp-distributed (QService tools) on the class path.");
         boolean build = arguments[0].equals("build");
         boolean fix = arguments[0].equals("fix");
         boolean running = arguments[0].equals("run");

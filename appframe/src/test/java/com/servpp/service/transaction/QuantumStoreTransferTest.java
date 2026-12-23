@@ -78,7 +78,7 @@ public class QuantumStoreTransferTest {
     }
 
     @Test
-    public void plainAndStagedTransfersRejectDistinctObjectsWithTheSameResolvedPosition() throws SQLException {
+    public void plainTransferRejectsDistinctObjectsWithTheSameResolvedPosition() throws SQLException {
         var store = new JdbcQuantumJournalStore(database.open());
         store.seedCurrentValue("transfer", "Account.amount", "A", BigDecimal.TEN);
         var stores = jdbc(store);
@@ -88,18 +88,7 @@ public class QuantumStoreTransferTest {
             var plain = assertThrows(IllegalStateException.class, () -> QuantumStores.with(stores,
                     () -> EmittedBlock.quantumOnly(new Object[]{from, to}, "transfer",
                             tx -> QuantumCall.requireDistinct("Account.amount", "A", "Account.amount", "A"))));
-            var staged = assertThrows(IllegalStateException.class, () -> QuantumStores.with(stores,
-                    () -> EmittedBlock.quantumOnly(new Object[]{from, to}, "transfer", tx -> {
-                        var call = QuantumCall.open(tx).aggregate();
-                        for (var b : List.of(from, to))
-                            call.add("transfer", "Account.amount", "A", b, "amount", () -> b.amount,
-                                    v -> b.amount = v, false, false, false);
-                        call.lockPositions();
-                        call.stage(new com.servpp.calc.CalcBudget(100, 10), amount,
-                                call.position(from, "amount"), 10, 0, call.position(to, "amount"), 10, 0);
-                    })));
             assertTrue(plain.getMessage().contains("QUANTUM_SELF_TRANSFER"));
-            assertEquals(plain.getMessage(), staged.getMessage());
             assertEquals(10, from.value());
             assertEquals(10, to.value());
             assertEquals(10, store.findCurrentValue("Account.amount", "A").orElseThrow().intValueExact());
@@ -114,35 +103,28 @@ public class QuantumStoreTransferTest {
         var stores = jdbc(store);
         var from = new Balance(10);
         var alias = new Balance(10);
-        for (boolean staged : List.of(false, true)) {
-            for (var amount : List.of(BigDecimal.ZERO, BigDecimal.ONE)) {
-                var failure = assertThrows(IllegalStateException.class, () -> QuantumStores.with(stores,
-                        () -> EmittedBlock.quantumOnly(new Object[]{from, alias}, "transfer", tx -> {
-                            var call = QuantumCall.open(tx).aggregate();
-                            for (var b : List.of(from, alias))
-                                call.add("transfer", "Account.amount", "A", b, "amount", () -> b.amount,
-                                        v -> b.amount = v, false, false, false);
-                            call.lockPositions();
-                            var debit = call.position(from, "amount");
-                            var credit = call.position(alias, "amount");
-                            if (staged) {
-                                call.stageLeg(new com.servpp.calc.CalcBudget(100, 10), amount, debit, 10, 0, credit, 10, 0);
-                                call.applyStaged();
-                            } else {
-                                assertFalse(call.netLeg(amount, debit, credit));
-                            }
-                            call.bookPositions();
-                            call.conserve();
-                        })));
-                assertTrue(failure.getMessage().contains("QUANTUM_SELF_TRANSFER"));
-                assertEquals(10, store.findCurrentValue("Account.amount", "A").orElseThrow().intValueExact());
-                assertTrue(store.findAll().isEmpty());
-            }
+        for (var amount : List.of(BigDecimal.ZERO, BigDecimal.ONE)) {
+            var failure = assertThrows(IllegalStateException.class, () -> QuantumStores.with(stores,
+                    () -> EmittedBlock.quantumOnly(new Object[]{from, alias}, "transfer", tx -> {
+                        var call = QuantumCall.open(tx).aggregate();
+                        for (var b : List.of(from, alias))
+                            call.add("transfer", "Account.amount", "A", b, "amount", () -> b.amount,
+                                    v -> b.amount = v, false, false, false);
+                        call.lockPositions();
+                        var debit = call.position(from, "amount");
+                        var credit = call.position(alias, "amount");
+                        assertFalse(call.netLeg(amount, debit, credit));
+                        call.bookPositions();
+                        call.conserve();
+                    })));
+            assertTrue(failure.getMessage().contains("QUANTUM_SELF_TRANSFER"));
+            assertEquals(10, store.findCurrentValue("Account.amount", "A").orElseThrow().intValueExact());
+            assertTrue(store.findAll().isEmpty());
         }
     }
 
     @Test
-    public void stagedGroupNetsAliasesAndAnIntermediatePositionWithoutJournalNoise() throws SQLException {
+    public void aggregateNetsAliasesAndAnIntermediatePositionWithoutJournalNoise() throws SQLException {
         var store = new JdbcQuantumJournalStore(database.open());
         var stores = jdbc(store);
         var a = new Balance(10);
@@ -157,13 +139,13 @@ public class QuantumStoreTransferTest {
                         v -> balance.amount = v, false, false, false);
             }
             call.lockPositions();
-            var budget = new com.servpp.calc.CalcBudget(100, 10);
             var source = call.position(a, "amount");
             var middle = call.position(b, "amount");
-            call.stageLeg(budget, BigDecimal.ONE, source, 10, 0, call.position(alias, "amount"), 10, 0);
-            call.stageLeg(budget, BigDecimal.ONE, source, 10, 0, middle, 10, 0);
-            call.stageLeg(budget, BigDecimal.ONE, middle, 10, 0, call.position(c, "amount"), 10, 0);
-            call.applyStaged();
+            var one = BigDecimal.ONE;
+            // the same guarded, direct-write form the generator emits for each leg of an aggregate update
+            if (call.netLeg(one, source, call.position(alias, "amount"))) { a.amount = a.amount.subtract(one); alias.amount = alias.amount.add(one); }
+            if (call.netLeg(one, source, middle)) { a.amount = a.amount.subtract(one); b.amount = b.amount.add(one); }
+            if (call.netLeg(one, middle, call.position(c, "amount"))) { b.amount = b.amount.subtract(one); c.amount = c.amount.add(one); }
             call.bookPositions();
             call.conserve();
         }));
@@ -242,9 +224,10 @@ public class QuantumStoreTransferTest {
                                             false, false, collections);
                                 }
                                 call.lockPositions();
-                                call.stageLeg(new com.servpp.calc.CalcBudget(100, 10), BigDecimal.valueOf(2),
-                                        call.position(source, "amount"), 10, 0, call.position(target, "amount"), 10, 0);
-                                call.applyStaged();
+                                var two = BigDecimal.valueOf(2);
+                                var debit = call.position(source, "amount");
+                                var credit = call.position(target, "amount");
+                                if (call.netLeg(two, debit, credit)) { source.amount = source.amount.subtract(two); target.amount = target.amount.add(two); }
                                 call.bookPositions();
                                 call.conserve();
                             }))));

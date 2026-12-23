@@ -522,8 +522,8 @@ public class SppService extends SppClass{
         return RoleEmit.getArrayRetirementStatement(this);
     }
 
-    public String getPushdownTransferCompletion() {
-        return QuantumEmit.getPushdownTransferCompletion(this);
+    public String getQuantumTransferCompletion() {
+        return QuantumEmit.getQuantumTransferCompletion(this);
     }
 
     public List<IJavaStatement> getPhysicalJavaStatements() {

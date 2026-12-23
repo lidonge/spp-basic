@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
 
-/** Exact decimal operations and storage checks for a checked pushdown invocation. */
+/** Exact decimal operations and storage checks for hosted push groups. */
 public final class CalcNumbers {
     public static final int LIMIT = 100;
     public static final String OVERFLOW = "OVERFLOW";
@@ -71,26 +71,6 @@ public final class CalcNumbers {
         }
     }
 
-    public static BigDecimal round(BigDecimal value, BigDecimal places, RoundingMode mode) {
-        return bounded(bounded(value).setScale(places(places), mode));
-    }
-
-    public static BigDecimal divideRounded(BigDecimal left, BigDecimal right, BigDecimal places, RoundingMode mode) {
-        return bounded(bounded(left).divide(bounded(right), places(places), mode));
-    }
-
-    private static int places(BigDecimal value) {
-        long places = longExact(value);
-        if (places < 0 || places > LIMIT) throw new ArithmeticException(OVERFLOW);
-        return Math.toIntExact(places);
-    }
-
-    /** Checks a declared field without padding the operand used in subsequent arithmetic. */
-    public static BigDecimal checkedStorage(BigDecimal value, int precision, int scale) {
-        scaledStorage(value, precision, scale, false);
-        return value;
-    }
-
     public static BigDecimal storage(BigDecimal value, int precision, int scale, boolean amount) {
         return bounded(scaledStorage(value, precision, scale, amount));
     }
@@ -106,17 +86,5 @@ public final class CalcNumbers {
         }
         if (stored.precision() > precision) throw new ArithmeticException(OVERFLOW);
         return stored;
-    }
-
-    public static RoundingMode rounding(String name) {
-        return switch (name) {
-            case "roundDown" -> RoundingMode.DOWN;
-            case "roundUp" -> RoundingMode.UP;
-            case "roundHalfUp" -> RoundingMode.HALF_UP;
-            case "roundHalfEven" -> RoundingMode.HALF_EVEN;
-            case "floor" -> RoundingMode.FLOOR;
-            case "ceil" -> RoundingMode.CEILING;
-            default -> throw new IllegalArgumentException("Unknown rounding function " + name);
-        };
     }
 }

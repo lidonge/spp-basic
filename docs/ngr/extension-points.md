@@ -16,7 +16,7 @@ one class. `SppService`/`SppDomain` keep only the mustache hook getters, as one-
 
 | Slice | Class | Owns (current mustache hooks / generator areas) |
 |---|---|---|
-| S1 quantum | `QuantumEmit` | `quantumConservationImports`, `quantumConservationParticipantMethod`, `quantumServiceMetadataInterface/Method`, `quantumExecutionRequirementStatement`, `hostedPush*`, `pushdownTransferCompletion`, quantum attribute/group collection, quantum bounds expression, direct quantum method |
+| S1 quantum | `QuantumEmit` | `quantumConservationImports`, `quantumConservationParticipantMethod`, `quantumServiceMetadataInterface/Method`, `quantumExecutionRequirementStatement`, `hostedPush*`, `quantumTransferCompletion`, quantum attribute/group collection, quantum bounds expression, direct quantum method |
 | S2 tx/scenario | `TxEmit` | `scenarioBodyJava` (block executor, transaction groups, try/conditional, scheduling order), `straightScenarioMembers`, `straightCalculateMethod`, `transactionModeName`, `transactionResourceIdLiteral`, scenario/direct paths |
 | S3 repository | `RepoEmit` | `persistenceInterface`, `persistenceRuleMethods`, `persistencePreparationStatement`, `persistenceCompletionStatement`, `defaultPersistenceStatement`, `defaultQueryResponseStatement`, `objectSnapshot*`, repository hydration rules, `businessNumberAssignmentStatement`; generator `StraightTableGenerator`, `DDLGenerator` table helpers |
 | S4 roles/accessors | `RoleEmit` | `localServiceBindingStatement`, `localDelegateMetadata*`, `roleHydrationStatement`, `roleBindingCompletionStatement`, `playCodeTables`, `arrayRetirement*`, `calculationMetadata*`, `calculationAssignmentsMethod`, `SppRoleMapper` emission |
@@ -242,8 +242,7 @@ snapshot payload" check (needs APP queryService reference-only mode).
 * `HttpRouteServer.Route` carries the generated `ReplyPresenter`. `ReplyPresentation` is now only a registry that
   `<Domain>Interface.register()` fills; hosts that do not use `<App>Application` (the S8 test facade) must call
   `<Domain>Interface.register()` and `<Domain>Prefabs.install()` of the domains they run.
-* `calcs/*.calc`, `pools/*.pool`, `push-groups.json`, `prefabs/*.prefab` remain deploy payloads for QService tooling;
-  no runtime code reads them.
+* `push-groups.json` and `prefabs/*.prefab` are generated resources; no runtime code reads them.
 
 ## 9. S6 design: saga log in emitted code (implement when S2's `LocalTx` scenario structure lands)
 

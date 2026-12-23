@@ -235,9 +235,6 @@ public final class QuantumCall {
         missing.add(new MissingPlay(owner, property, logical));
     }
 
-    private record Staged(Position position, int precision, int scale, BigDecimal delta) { }
-    private java.util.Map<String, Staged> staged;
-
     private boolean aliasedLeg, distinctLeg;
 
     /**
@@ -258,52 +255,6 @@ public final class QuantumCall {
 
     private void checkAggregate() {
         if (aliasedLeg && !distinctLeg) throw selfTransfer();
-    }
-
-    /** A generated pushdown update nets its executed legs before applying any balance. */
-    public void stageLeg(com.servpp.calc.CalcBudget budget, BigDecimal amount, Position source, int sourcePrecision, int sourceScale,
-                         Position destination, int destinationPrecision, int destinationScale) {
-        if (netLeg(amount, source, destination))
-            stageMovement(budget, amount, source, sourcePrecision, sourceScale, destination, destinationPrecision, destinationScale);
-    }
-
-    /**
-     * A standalone pushdown transfer must connect distinct positions, even for a zero amount.
-     */
-    public void stage(com.servpp.calc.CalcBudget budget, BigDecimal amount, Position source, int sourcePrecision, int sourceScale,
-                      Position destination, int destinationPrecision, int destinationScale) {
-        com.servpp.service.transaction.QuantumConstraintProvider.check(amount != null && amount.signum() >= 0,
-                "QUANTUM_TRANSFER_INVALID_AMOUNT");
-        requireDistinct(source.attributeId, source.objectId, destination.attributeId, destination.objectId);
-        if (amount.signum() == 0) return;
-        stageMovement(budget, amount, source, sourcePrecision, sourceScale, destination, destinationPrecision, destinationScale);
-    }
-
-    private void stageMovement(com.servpp.calc.CalcBudget budget, BigDecimal amount, Position source, int sourcePrecision, int sourceScale,
-                               Position destination, int destinationPrecision, int destinationScale) {
-        budget.transfer();
-        com.servpp.calc.CalcNumbers.storage(amount, sourcePrecision, sourceScale, true);
-        com.servpp.calc.CalcNumbers.storage(amount, destinationPrecision, destinationScale, true);
-        if (staged == null) staged = new java.util.LinkedHashMap<>();
-        staged.merge(source.attributeId + "\u0000" + source.objectId, new Staged(source, sourcePrecision, sourceScale, amount.negate()),
-                (previous, next) -> new Staged(previous.position(), previous.precision(), previous.scale(), previous.delta().add(next.delta())));
-        staged.merge(destination.attributeId + "\u0000" + destination.objectId, new Staged(destination, destinationPrecision,
-                destinationScale, amount), (previous, next) -> new Staged(previous.position(), previous.precision(), previous.scale(),
-                previous.delta().add(next.delta())));
-    }
-
-    /** Applies the staged movements: each position takes its lock-time balance plus its net movement. */
-    public void applyStaged() {
-        checkAggregate();
-        if (staged == null) return;
-        java.util.Map<Staged, BigDecimal> values = new java.util.LinkedHashMap<>();
-        for (Staged entry : staged.values()) {
-            if (entry.delta().signum() == 0) continue;
-            values.put(entry, com.servpp.calc.CalcNumbers.storage(entry.position().before.add(entry.delta()), entry.precision(),
-                    entry.scale(), false));
-        }
-        values.forEach((entry, value) -> entry.position().writer.accept(value));
-        if (!values.isEmpty()) applied = true;
     }
 
     private boolean applied;

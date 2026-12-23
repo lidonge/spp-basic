@@ -7,8 +7,8 @@ the service call in the scenario transaction, and put debit bounds at the call.
 
 The Basic migration starts at `1691d9bdf39b58fd3b72c7024339f46c567e8edf`.
 It preserves the OPEX v0.9 locked matching and refund artifact contract
-(Extension Contracts revision 1, CORE-1) by allowing checked pushdown of a
-declared quantum update. The custom-services examples still cover repeated
+(Extension Contracts revision 1, CORE-1) by allowing a declared quantum
+update inside a push group. The custom-services examples still cover repeated
 identities and funding a new row in the same JDBC transaction as its insert.
 The distribution scenario declares the existing `HoldPayout` contract. Its
 call uses the same minimum of 2 when no contract minimum is supplied.

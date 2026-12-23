@@ -28,9 +28,49 @@ public class RetiredPushdownTest {
         var failure = assertThrows(IOException.class, () -> compile(SPP, "pushdown move to pool;"));
         String message = failure.getMessage();
         assertTrue(message, message.contains("arrays.app:1:"));
-        assertTrue(message, message.contains("pushdown move to pool;"));
+        assertTrue(message, message.contains("`pushdown move to pool;`"));
+        assertTrue(message, message.contains("no longer supported"));
         assertTrue(message, message.contains("removed"));
         assertTrue(message, message.contains("push group"));
+        assertTrue(message, message.contains("services move"));
+        assertFalse(message, message.contains("these services"));
+        assertFalse(message, message.contains("\n"));
+    }
+
+    @Test public void aMissingSemicolonDoesNotPullTheNextStatementIntoTheMessage() throws Exception {
+        var failure = assertThrows(IOException.class,
+                () -> compile(SPP, "pushdown move to pool push group Book services move;"));
+        String message = failure.getMessage();
+        assertTrue(message, message.contains("no longer supported"));
+        assertTrue(message, message.contains("`pushdown move to pool;`"));
+        assertFalse(message, message.contains("push group Book"));
+    }
+
+    @Test public void aMissingPoolIsEchoedAsAPlaceholder() throws Exception {
+        var failure = assertThrows(IOException.class, () -> compile(SPP, "pushdown move to;"));
+        String message = failure.getMessage();
+        assertTrue(message, message.contains("no longer supported"));
+        assertTrue(message, message.contains("`pushdown move to <pool>;`"));
+    }
+
+    @Test public void theStatementMayEndTheFileWithoutASemicolon() throws Exception {
+        var failure = assertThrows(IOException.class, () -> compile(SPP, "pushdown move to pool"));
+        String message = failure.getMessage();
+        assertTrue(message, message.contains("no longer supported"));
+        assertTrue(message, message.contains("`pushdown move to pool;`"));
+    }
+
+    @Test public void otherStatementsThatStartWithPushdownGetThePlainSyntaxError() throws Exception {
+        for (String statement : new String[]{"pushdown.limit = 3;", "pushdown = 3;", "pushdown move;", "pushdown move on pool;"}) {
+            try {
+                compile(SPP, statement);
+            } catch (IOException failure) {
+                String message = String.valueOf(failure.getMessage());
+                assertFalse(statement + ": " + message, message.contains("no longer supported"));
+                assertFalse(statement + ": " + message, message.contains("push group"));
+                assertFalse(statement + ": " + message, message.contains("hosted calculate"));
+            }
+        }
     }
 
     @Test public void checkPushdownStrictForPushGroupsStillParses() throws Exception {
