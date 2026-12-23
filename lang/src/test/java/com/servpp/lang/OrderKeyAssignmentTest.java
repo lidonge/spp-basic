@@ -37,6 +37,7 @@ public class OrderKeyAssignmentTest {
         var spp = Files.writeString(folder.resolve("orderkeys.spp"), model + source);
         var project = new SppProject();
         new SppCompiler(spp.toFile(), project).compile();
+        project.getDomain("orderkeys").dealEntityToRoleMaps();
         if (!app.isEmpty()) {
             var file = Files.writeString(folder.resolve("orderkeys.app"), "domain orderkeys;\n" + app);
             var appErrors = new java.util.ArrayList<com.servpp.lang.lint.RepairDiagnostic>();
@@ -152,5 +153,121 @@ public class OrderKeyAssignmentTest {
                 Role Deck { Card[] cards ordered by id unique; }
                 """;
         accepts(model, "atomic calculate deal(Deck deck, Details details) { Card c = details; deck.cards += c; details.id = c.id; }", "");
+    }
+    // ---- the new and removed states end where the compiler can no longer follow the element
+
+    /** A local assigned to another local is a reference: adding the alias adds the same element. */
+    @Test public void rejectsAssigningTheKeyAfterAnAliasWasAdded() throws Exception {
+        rejects("atomic calculate alias(Group group) { Item m = new Item(); Item n = m; group.items += n; m.key = 9; }");
+        rejects("atomic calculate rebind(Group group) { Item m = new Item(); Item n = new Item(); n = m; group.items += n; m.key = 9; }");
+    }
+
+    /** A service call binds its participants by role, so what it adds cannot be seen: a new element is no longer new. */
+    @Test public void rejectsAssigningTheKeyOfANewElementAfterACall() throws Exception {
+        rejects("atomic calculate touch(Group group) { group.ordinary = 1; }\n"
+                + "atomic calculate after(Group group) { Item m = new Item(); touch; m.key = 9; group.items += m; }");
+    }
+
+    /** Anything added to the collection may be the removed element under another name. */
+    @Test public void rejectsAssigningTheKeyAfterTheRemovedElementCameBackUnderAnotherName() throws Exception {
+        rejects("atomic calculate back(Group group, Item item) { group.items -= item; Item same = item; group.items += same; item.key = 9; }");
+    }
+
+    @Test public void rejectsAssigningTheKeyOfARemovedElementAfterACall() throws Exception {
+        rejects("atomic calculate touch(Group group) { group.ordinary = 1; }\n"
+                + "atomic calculate later(Group group, Item item) { group.items -= item; touch; item.key = 9; group.items += item; }");
+    }
+
+    /** The receiver need not be a local: a member reached by a path is checked by the static type of the path. */
+    @Test public void rejectsAssigningTheKeyThroughAPath() throws Exception {
+        String model = MODEL + "Role Holder { Item item; }\n";
+        rejects(model, "atomic calculate head(Group group) { group.items.first.key = 2; }", "");
+        rejects(model, "atomic calculate held(Holder holder) { holder.item.key = 3; }", "");
+    }
+
+    @Test public void rejectsAssigningTheKeyInAQuantumUpdate() throws Exception {
+        rejects("quantum update shift(Group group, Item item) { item.key = 2; }");
+    }
+
+    /** A whole participant assigned writes its facts: a value of the same type writes the key, a take the facts it maps. */
+    @Test public void rejectsAssigningAWholeElementWhoseValueCarriesTheKey() throws Exception {
+        rejects("atomic calculate replace(Group group, Item item, Ticket ticket) { item = ticket; }");
+        String model = MODEL.replace("take Ticket as Item { mapsame; }", "take Ticket as Item { note = note; }");
+        accepts(model, "atomic calculate renote(Group group, Item item, Ticket ticket) { item = ticket; }", "");
+    }
+
+    @Test public void loopsKeepOnlyWhatHoldsAtTheStartOfEveryIteration() throws Exception {
+        // Declared before the loop and added inside it: from the second iteration on it is a member.
+        rejects("atomic calculate repeat(Group group) { Item m = new Item(); for (Item x : group.plain) { m.key = x.key; group.items += m; } }");
+        // Declared inside the loop: a new element on every iteration.
+        accepts("atomic calculate each(Group group) { for (Item x : group.plain) { Item m = new Item(); m.key = x.key; group.items += m; } }");
+        // Removed and added back inside the loop body: the removal precedes the assignment on every iteration.
+        accepts("atomic calculate renumber(Group group) { for (Item x : group.plain) { group.items -= x; x.key = 0; group.items += x; } }");
+    }
+
+    // ---- several collections ordered by facts of one element type
+
+    private static final String BOOKS = """
+            domain orderkeys;
+            Role Lease { long seqNo; long until; long keep; }
+            Role Holder { Lease[] leases ordered by seqNo unique; Lease[] lapsed ordered by seqNo unique; }
+            Role Plan { Lease[] queue ordered by until; Lease[] kept ordered by keep; }
+            """;
+
+    @Test public void theDiagnosticNamesEveryCollectionTheKeyOrders() throws Exception {
+        var errors = errors(BOOKS, "atomic calculate renumber(Holder holder, Lease lease) { lease.seqNo = 7; }", "");
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(CODE)
+                && error.contains("Holder.leases") && error.contains("Holder.lapsed")));
+    }
+
+    @Test public void theElementMustLeaveEveryCollectionOrderedByThatKey() throws Exception {
+        rejects(BOOKS, "atomic calculate half(Holder holder, Lease lease) { holder.leases -= lease; lease.seqNo = 7; holder.leases += lease; }", "");
+        accepts(BOOKS, "atomic calculate both(Holder holder, Lease lease) { holder.leases -= lease; holder.lapsed -= lease;"
+                + " lease.seqNo = 7; holder.leases += lease; }", "");
+        // Another key orders other collections: only those need the removal.
+        accepts(BOOKS, "atomic calculate prolong(Plan plan, Lease lease) { plan.kept -= lease; lease.keep = 9; plan.kept += lease; }", "");
+        rejects(BOOKS, "atomic calculate wrong(Plan plan, Lease lease) { plan.queue -= lease; lease.keep = 9; plan.queue += lease; }", "");
+    }
+
+    // ---- an element type that is a field-less Role filled by takeall, and a Role it is one of several take sources of
+
+    /**
+     * The element type is a field-less Role whose facts come from {@code takeall}; it is also the third take source of the
+     * Role it copies from, whose player is the first take source. Assigning the element's key is checked by the static
+     * type of the receiver (not by the class that declares the fact), and the Role it is a later take source of is not
+     * the element.
+     */
+    private static final String TAKEALL = """
+            domain orderkeys;
+            Entity Station { String stationNo; long seqNo; long until; }
+            Role Subscription { String subNo; long seqNo; long until; }
+            Role Terms short terms { long seqNo; long until; String note; }
+            Role Lease;
+            take Terms as Lease { takeall; }
+            Role Holder { Lease[] leases ordered by seqNo unique; Lease[] queue ordered by until; }
+            take Station as Terms { mapsame; }
+            take Subscription as Terms { mapsame; }
+            take Lease as Terms { mapsame; }
+            """;
+
+    @Test public void rejectsAssigningTheKeyOfASelectedMemberOfAFieldlessTakeallElement() throws Exception {
+        rejects(TAKEALL, "atomic calculate renumber(Holder holder, Terms terms) { Lease h = holder.leases[seqNo == terms.seqNo].first; h.seqNo = 9; }", "");
+        rejects(TAKEALL, "atomic calculate requeue(Holder holder, Lease lease) { lease.until = 9; }", "");
+    }
+
+    @Test public void acceptsTheTakeSourceOfTheFieldlessElementAndTheRoleItIsALaterTakeSourceOf() throws Exception {
+        // The shape of a storage-numbered placement: the copy is added, its number written back to the terms.
+        accepts(TAKEALL, "atomic calculate place(Holder holder, Terms terms) { Lease h = terms; holder.leases += h; holder.queue += h;"
+                + " terms.seqNo = h.seqNo; terms.until = h.until; }", "");
+        accepts(TAKEALL, "atomic calculate note(Terms terms) { terms.seqNo = 1; terms.until = 2; terms.note = \"n\"; }", "");
+        accepts(TAKEALL, "atomic calculate fresh(Holder holder) { Lease h = new Lease(); h.seqNo = 3; h.until = 4; holder.leases += h; holder.queue += h; }", "");
+    }
+
+    @Test public void theDiagnosticHasAnExplainPage() throws Exception {
+        try (var page = OrderKeyAssignmentTest.class.getResourceAsStream("/diagnostics/" + CODE + ".md")) {
+            assertNotNull("diagnostics/" + CODE + ".md", page);
+            String text = new String(page.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(text, text.contains("-=") && text.contains("+="));
+        }
     }
 }
