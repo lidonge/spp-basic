@@ -898,6 +898,8 @@ final class TsScenarios {
             ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
                     .append(transactional ? "trx" : db).append(", $member")
                     .append(lookup && transactional ? ", true" : "").append(");\n");
+            if ("update".equals(verb))
+                repository.members().emitWriteBacks(ts, indent + "    ", "$members", table.model(), "$member");
             if (hydrate) {
                 ts.append(indent).append("    const $hydrated = $identified && ")
                         .append(roles.hydrate(callee, 0, "$member", executor, lock)).append(";\n");
@@ -916,6 +918,7 @@ final class TsScenarios {
         ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
                 .append(executor).append(", ").append(parameter)
                 .append(lookup && transactional ? ", true" : "").append(lookupEnd).append(";\n");
+        if ("update".equals(verb)) repository.members().emitWriteBacks(ts, indent, "$members", table.model(), parameter);
     }
 
     /** A role played by a fact of another domain of the same LOCAL application: read that domain's row, copy the mapped facts. */

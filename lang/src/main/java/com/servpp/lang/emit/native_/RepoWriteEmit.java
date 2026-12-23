@@ -188,6 +188,7 @@ final class RepoWriteEmit {
             case "UPDATE" -> {
                 if (version == null) {
                     j.append(indent).append(repo).append(".updateFromRead(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
+                    writeBackMembers(j, indent, cls, value);
                     carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
                     return;
                 }
@@ -200,6 +201,7 @@ final class RepoWriteEmit {
                     j.append(indent).append(repo).append(".compareAndSetPlatform(").append(type).append(", ").append(id).append(", ").append(value).append(", ")
                             .append(str(proposed.substring("@platform:".length()))).append(", ").append(expected).append(");\n");
                     j.append(indent).append(SNAP).append(".remember(").append(value).append(", ").append(repo).append(", ").append(type).append(", ").append(id).append(");\n");
+                    writeBackMembers(j, indent, cls, value);
                     carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
                     return;
                 }
@@ -207,9 +209,25 @@ final class RepoWriteEmit {
                 j.append(indent).append(repo).append(".compareAndSet(").append(type).append(", ").append(id).append(", ").append(value).append(", ")
                         .append(str(proposed)).append(", ").append(expected).append(");\n");
                 if (internalBaseline) j.append(indent).append(SNAP).append(".remember(").append(value).append(");\n");
+                writeBackMembers(j, indent, cls, value);
                 carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
             }
             default -> throw new IllegalStateException("SPP_REPOSITORY_WRITE: operation " + write.operation() + " (" + self.getFuncName() + ")");
+        }
+    }
+
+    /**
+     * L-1223-member-writeback: the built-in update of an owner also stores the changed existing members of its stored
+     * collections, right after the owner row (book ch.15: the update saves the complete facts; A-580). None for a member
+     * row without an ordinary fact. UPSERT/INSERT/DELETE do not write members back.
+     */
+    private static void writeBackMembers(StringBuilder j, String indent, SppClass cls, String value) {
+        if (cls == null) return;
+        for (var field : cls.getSppFieldList()) {
+            var layout = field.memberStorage();
+            if (layout == null || !layout.writable()) continue;
+            j.append(indent).append("com.servpp.service.repository.JdbcMembers.writeBack(").append(value).append(".get")
+                    .append(accessor(field)).append("());\n");
         }
     }
 

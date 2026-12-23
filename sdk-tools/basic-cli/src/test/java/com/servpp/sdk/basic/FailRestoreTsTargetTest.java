@@ -30,6 +30,11 @@ public class FailRestoreTsTargetTest {
     }
 
     private static void run(Path project, String url) throws Exception {
+        run(project, url, "fail-restore", 5);
+    }
+
+    /** Installs and runs the emitted vitest suite of {@code project} on PostgreSQL; {@code passed} cases must pass. */
+    static void run(Path project, String url, String label, int passed) throws Exception {
         // The emitted modules import ../<domain>/..., so a folder of the domain's name sits beside src.
         var matcher = Pattern.compile("from '\\.\\./([A-Za-z0-9_]+)/model'")
                 .matcher(Files.readString(project.resolve("src/service.ts")));
@@ -46,10 +51,10 @@ public class FailRestoreTsTargetTest {
             assertTrue("timed out: " + command, process.waitFor(5, TimeUnit.MINUTES));
             assertEquals(Files.readString(log), 0, process.exitValue());
         }
-        // vitest ran the shared suite (5 cases); the summary goes to the build log
+        // vitest ran the suite; the summary goes to the build log
         String text = Files.readString(log);
         text.lines().filter(line -> line.contains("Tests") && line.contains("passed"))
-                .forEach(line -> System.out.println("[fail-restore ts-nest on PostgreSQL] " + line.replaceAll("\u001B\\[[0-9;]*m", "").strip()));
-        assertTrue(text, text.contains("5 passed"));
+                .forEach(line -> System.out.println("[" + label + " ts-nest on PostgreSQL] " + line.replaceAll("\u001B\\[[0-9;]*m", "").strip()));
+        assertTrue(text, Pattern.compile("\\b" + passed + " passed").matcher(text).find());
     }
 }

@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -620,6 +621,16 @@ public abstract class TableOps {
     }
 
     public final void verifyImage(Object expected, Map<String, Object> current) {
+        if (!changedColumns(expected, current).isEmpty()) throw new IllegalStateException("PERSISTENCE_VERSION_CONFLICT");
+    }
+
+    /**
+     * The ordinary columns (object-backed, not a key) whose fact on {@code expected} (a model or a stored-facts map) is
+     * not the value of the stored row {@code current}. {@link #verifyImage} and the member write-back
+     * (JdbcMembers, L-1223-member-writeback) share this one comparison.
+     */
+    public final Set<String> changedColumns(Object expected, Map<String, Object> current) {
+        Set<String> changed = new LinkedHashSet<>();
         for (int i = 0; i < columns().length; i++) {
             if (!objectBacked()[i] || java.util.Arrays.asList(keys()).contains(columns()[i])) continue;
             Object previous = read(expected, i);
@@ -639,8 +650,24 @@ public abstract class TableOps {
                 } else same = java.util.Objects.equals(normalized == null ? null : normalized.toString(),
                         actual == null ? null : actual.toString());
             }
-            if (!same) throw new IllegalStateException("PERSISTENCE_VERSION_CONFLICT");
+            if (!same) changed.add(columns()[i]);
         }
+        return changed;
+    }
+
+    /**
+     * The stored image of {@code value} as a write leaves the row: {@code previous} (null for a row just inserted) with
+     * its object-backed columns taken from {@code value}, encoded as the writes encode them, at {@code revision}.
+     */
+    final Row memberImage(Object value, Row previous, String revision) {
+        var columns = previous == null ? new LinkedHashMap<String, Object>() : new LinkedHashMap<>(previous.columns());
+        for (int i = 0; i < columns().length; i++) {
+            if (!objectBacked()[i]) continue;
+            if (previous != null && java.util.Arrays.asList(keys()).contains(columns()[i])) continue;
+            Object fact = read(value, i);
+            columns.put(columns()[i], json()[i] ? ParticipantSnapshotJson.encode(fact) : RowValues.jdbc(fact));
+        }
+        return new Row(previous == null ? null : previous.id(), revision, columns);
     }
 
     public final long updateChanged(Connection connection, String objectId, Object value, Set<String> paths, Long expectedVersion) {

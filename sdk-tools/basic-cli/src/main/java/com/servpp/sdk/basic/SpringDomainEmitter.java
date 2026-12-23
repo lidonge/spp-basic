@@ -4445,6 +4445,7 @@ final class SpringDomainEmitter {
                 writtenExit(java, 2, this, table, key);
                 if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
                 rememberWritten(java, 2, mapper, argument, key);
+                emitMemberWriteBack(java, table.model(), argument);
             }
         }
     }
@@ -4587,16 +4588,23 @@ final class SpringDomainEmitter {
         rejectPersistenceIf(java, 2, current + " == null", "PERSISTENCE_NOT_FOUND");
         var stale = new ArrayList<String>();
         stale.add("!Objects.equals(" + expected + ".getSppRevision(), " + current + ".getSppRevision())");
-        for (var column : table.ordinary()) {
-            if (snapshotColumn(column)) {
-                stale.add("!$providerJson.valueToTree(" + getter(expected, column) + ").equals($providerJson.valueToTree("
-                        + getter(current, column) + "))");
-            } else {
-                stale.add("!Objects.equals(" + getter(expected, column) + ", " + getter(current, column) + ")");
-            }
-        }
+        stale.addAll(ordinaryChanged(table, expected, current));
         rejectPersistenceIf(java, 2, String.join(" ||\n        ", stale), "PERSISTENCE_VERSION_CONFLICT");
         return current;
+    }
+
+    /** One condition per ordinary column: its value differs between the two images (the optimistic check, member write-back). */
+    private List<String> ordinaryChanged(Table table, String left, String right) {
+        var changed = new ArrayList<String>();
+        for (var column : table.ordinary()) {
+            if (snapshotColumn(column)) {
+                changed.add("!$providerJson.valueToTree(" + getter(left, column) + ").equals($providerJson.valueToTree("
+                        + getter(right, column) + "))");
+            } else {
+                changed.add("!Objects.equals(" + getter(left, column) + ", " + getter(right, column) + ")");
+            }
+        }
+        return changed;
     }
 
     private void rejectPersistenceIf(StringBuilder java, int depth, String condition, String code) {
@@ -4858,12 +4866,12 @@ final class SpringDomainEmitter {
                     line(fields, 2, "if ($shape == null) " + shape + " = $shape = new SppMembers.Shape<>(" + quote(layout.links())
                             + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key()) + ", $m -> "
                             + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), $m -> " + insert
-                            + ", $m -> " + delete + ", " + materialize + ");");
+                            + ", $m -> " + delete + ", " + materialize + ", " + memberImage(member) + ");");
                     line(fields, 2, "return $shape;");
                     line(fields, 1, "}");
                 }
                 line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
-                        + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + "));");
+                        + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", $work));");
                 continue;
             }
             line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
@@ -4871,7 +4879,57 @@ final class SpringDomainEmitter {
                     + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
                     + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
                     + "$m -> " + insert + ", $m -> " + delete + ", "
-                    + materialize + "));");
+                    + materialize + ", " + memberImage(member) + ", $work));");
+        }
+    }
+
+    /**
+     * The baseline image of a member row (L-1223-member-writeback): the generated deep copy, independent of the member
+     * instance, with the stored revision (an insert stores a missing revision as '0').
+     */
+    private static String memberImage(Table member) {
+        String type = member.model().getName();
+        return "$m -> { var $image = (" + type + ") $m.sppCopyInto(null, new java.util.IdentityHashMap<>());"
+                + (member.hasRevision() ? " $image.setSppRevision(java.util.Objects.requireNonNullElse($m.getSppRevision(), \"0\"));" : "")
+                + " return $image; }";
+    }
+
+    /**
+     * L-1223-member-writeback: after the built-in update of {@code owner}'s row, each changed existing member of its
+     * stored collections is written (book ch.15: the update saves the complete facts; A-580). Per member: the baseline
+     * comparison over the ordinary columns (none changed: no statement), the optimistic check of an ordinary update
+     * against that baseline, the update of the ordinary columns and revision (quantum columns are never in it), the
+     * read-cache write exit by key (A-591, A-594) and the written baseline. A member table without ordinary columns, and a
+     * resident bound collection (A-614), have no write-back.
+     */
+    private void emitMemberWriteBack(StringBuilder java, SppClass owner, String argument) throws CompilationException {
+        for (var field : owner.getSppFieldList()) {
+            var layout = field.memberStorage();
+            if (layout == null) continue;
+            var member = tables.get(layout.element().getName());
+            if (member == null || member.ordinary().isEmpty() || !member.hasRevision()) continue;
+            var binding = domain.boundCollection(field);
+            if (binding != null && project.residentBoundCollections(domain)) continue;
+            String value = "$member" + queryOrdinal++;
+            String image = value + "Image";
+            String type = member.model().getName();
+            String mapper = member.variable();
+            String key = getter(value, member.key());
+            line(java, 2, "SppMembers.writeBack(" + getter(argument, field.getName()) + ", " + value + " -> {");
+            // A member without a baseline in this invocation (not read through a collection): the row as stored now.
+            line(java, 3, "if ($work.baseline(" + value + ") == null) $work.remember(" + value + ", " + mapper + ".sppCurrent(" + key + "));");
+            line(java, 3, "var " + image + " = (" + type + ") $work.resolvedBaseline(" + value + ");");
+            line(java, 3, "if (" + image + " != null && !(" + String.join(" || ", ordinaryChanged(member, image, value)) + ")) return false;");
+            var check = new StringBuilder();
+            emitOptimisticCheck(check, member, value, key, mapper, type, List.of(key));
+            java.append(check.toString().indent(2));
+            line(java, 3, value + ".setSppRevision(java.util.UUID.randomUUID().toString());");
+            rejectPersistenceIf(java, 3, mapper + ".update(" + value + ") != 1", "PERSISTENCE_NOT_FOUND");
+            line(java, 3, mapper + ".sppWritten(" + key + ");");
+            writtenExit(java, 3, this, member, key);
+            rememberWritten(java, 3, mapper, value, key);
+            line(java, 3, "return true;");
+            line(java, 2, "});");
         }
     }
 
