@@ -1,0 +1,10 @@
+domain rekey;
+Entity Entry { String name; long rank; }
+Contract Board short board { Entry[] entries ordered by rank; String target; long newRank; }
+atomic calculate move(Board) {
+    Entry e = board.entries[name == board.target].first;
+    board.entries -= e;
+    e.rank = board.newRank;
+    board.entries += e;
+}
+readonly Scenario reorder(Board) { move; }
