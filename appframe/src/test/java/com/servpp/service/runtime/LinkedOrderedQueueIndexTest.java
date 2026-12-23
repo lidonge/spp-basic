@@ -138,8 +138,8 @@ public class LinkedOrderedQueueIndexTest {
         var it = q.iterator();
         it.next();
         assertThrows(UnsupportedOperationException.class, it::remove);
-        assertThrows(UnsupportedOperationException.class, q::clear);
-        check(q, "1");
+        q.clear();
+        assertTrue(q.isEmpty());
         new LinkedOrderedQueue<Item>().clear();
     }
 
