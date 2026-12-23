@@ -1,0 +1,19 @@
+domain tally;
+application tallyApp;
+
+fixture counters {
+    given Counter "c1" { open = true; hits = 0; version = 0 }
+}
+
+test "A keyed settlement reads the cached counter and its commit evicts it" scenario settleKeyed {
+    use counters;
+    request { counter = { code = "c1" }; tick = { code = "c1"; open = true; amount = 5 } }
+    expect accepted;
+    expect Counter "c1".hits == 5;
+}
+
+unit test "An insert of a cached counter persists it" for insertCounter {
+    given counter { code = "u1"; open = true; hits = 0 }
+    expect accepted;
+    expect Counter "u1".hits == 0;
+}

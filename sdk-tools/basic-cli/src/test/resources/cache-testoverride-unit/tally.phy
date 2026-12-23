@@ -1,0 +1,7 @@
+domain tally;
+phy { environment testing {
+    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:tally"; config driverClassName = "org.h2.Driver"; config table = "records"; }
+    backend tallyDb { adapter localJdbc; at tallyResource; repository records;
+        config datasourceUrl = "jdbc:h2:mem:tally"; config driverClassName = "org.h2.Driver"; }
+} }

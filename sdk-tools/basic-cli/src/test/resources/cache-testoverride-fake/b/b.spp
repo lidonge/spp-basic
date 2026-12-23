@@ -1,0 +1,11 @@
+domain b;
+Enum Kind { PLAIN: "P", FRAGILE: "F" }
+Entity Tag { String name; Date day; decimal(18,2) amount; }
+Role Payer { String account; Tag tag; Kind kind; }
+Contract Ask { String account; }
+Contract Answer short answer { String before; String after; }
+take Ask as Payer { String account = account; }
+atomic calculate scrub(Payer, Answer) { answer.before = payer.tag.name; payer.tag.name = "CHANGED"; }
+atomic calculate recheck(Payer, Answer) { answer.after = payer.tag.name; }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }
+readonly Scenario scrubPayer(Ask, Payer, Answer) { findPayer by ask; scrub; findPayer by ask; recheck; }

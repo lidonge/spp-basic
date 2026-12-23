@@ -1,0 +1,8 @@
+domain b;
+application twoApp;
+
+test "a faked provider answers the cross-domain find" scenario showPayer {
+    fake a.findPocket returns { account = "P"; kind = "F" }
+    request showPayer { ask = { account = "P" } }
+    expect accepted;
+}
