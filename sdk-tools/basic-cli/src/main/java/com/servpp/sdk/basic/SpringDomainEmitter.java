@@ -1033,8 +1033,19 @@ final class SpringDomainEmitter {
 
     record Relationships(String table, List<PerformerLink> links) { }
 
+    /**
+     * How the rows of a table are read through the read-cache technical service (A-594): not cached, served from the
+     * shared Caffeine cache (readCache: caffeine), or from the per-invocation cache. Decided once when the table is
+     * built, so the production emitter and the test-service variant read the same answer from the same Table.
+     */
+    enum ReadCache { NONE, SHARED, INVOCATION }
+
     record Table(SppClass model, String name, List<Column> columns, List<Column> keys, List<Index> indexes,
-                 InlinePerformer performer, List<ForeignKey> foreignKeys, Relationships relationships, boolean mergeUpdates) {
+                 InlinePerformer performer, List<ForeignKey> foreignKeys, Relationships relationships, boolean mergeUpdates,
+                 ReadCache readCache) {
+        boolean rowCached() { return readCache != ReadCache.NONE; }
+        boolean sharedCached() { return readCache == ReadCache.SHARED; }
+        boolean invocationCached() { return readCache == ReadCache.INVOCATION; }
         String mapper() { return model.getName() + "Mapper"; }
         String variable() { return lower(mapper()); }
         Column column(String property) { return columns.stream().filter(c -> c.property().equals(property)).findFirst().orElse(null); }
@@ -1221,11 +1232,16 @@ final class SpringDomainEmitter {
                     + "whose quantum values are in an external quantum store");
             mergeUpdates = false;
         }
-        var result = new Table(table.getEntity(), sqlIdentifier(table.getName()), columns, keyColumns, indexes,
-                inline, foreignKeys, relationships, mergeUpdates);
-        if (mergeUpdates && (inline != null || relationships != null || result.ordinary().stream()
-                .anyMatch(column -> column.property().contains(".") || snapshotColumn(column))))
+        // The shape questions of the table are asked of its columns and keys before the Table exists, so that the
+        // read-cache kind is a component of the Table (one source for the production emitter and the test variant).
+        boolean hasQuantum = columns.stream().anyMatch(column -> column.field().isQuantum());
+        boolean hasOrdinary = columns.stream().anyMatch(column -> !column.field().isQuantum() && !keyColumns.contains(column));
+        boolean hasRevision = !hasQuantum || hasOrdinary;
+        if (mergeUpdates && (inline != null || relationships != null || columns.stream()
+                .anyMatch(column -> !column.field().isQuantum() && !keyColumns.contains(column)
+                        && (column.property().contains(".") || snapshotColumn(column)))))
             throw unsupported("@updateMerge requires scalar ordinary columns on " + table.getName());
+        var readCache = ReadCache.NONE;
         if (table.getReadCache() != null) {
             boolean invocation = "invocation".equals(table.getReadCache());
             if (!invocation && (!"caffeine".equals(table.getReadCache()) || "agreed".equals(table.getCacheConsistency())))
@@ -1233,16 +1249,18 @@ final class SpringDomainEmitter {
                         ? " with consistency: agreed" : "") + " on " + table.getName()
                         + " (the Spring target serves readCache: caffeine only)");
             // Participant-valued columns need more than a shallow copy; role links need more than the row.
-            if ((result.hasRevision() || result.hasQuantum()) && relationships == null && inline == null
-                    && result.keys().stream().noneMatch(key -> key.property().contains("."))
+            if ((hasRevision || hasQuantum) && relationships == null && inline == null
+                    && keyColumns.stream().noneMatch(key -> key.property().contains("."))
                     && columns.stream().noneMatch(column -> snapshotColumn(column) || column.field().isParticipantCollection())) {
-                if (!invocation) readCached.add(result);
-                else if (result.hasQuantum()) {
-                    invocationCached.add(result);
+                if (!invocation) readCache = ReadCache.SHARED;
+                else if (hasQuantum) {
+                    readCache = ReadCache.INVOCATION;
                     project.useInvocationReadCache();
                 }
             }
         }
+        var result = new Table(table.getEntity(), sqlIdentifier(table.getName()), columns, keyColumns, indexes,
+                inline, foreignKeys, relationships, mergeUpdates, readCache);
         if (result.hasRevision() && (result.column("sppRevision") != null
                 || columns.stream().anyMatch(column -> REVISION_COLUMN.equals(column.name()))))
             throw unsupported("APP table column or model property reserved for the read revision on " + table.getName());
@@ -1809,7 +1827,7 @@ final class SpringDomainEmitter {
             line(interception, 1, "}");
             line(interception, 1, "/** Exit of a write service of the table: the written key leaves the cache at commit (A-591). */");
             line(interception, 1, "public static void written(" + params + ") {");
-            line(interception, 2, cacheHelper(table) + ".written(" + name + (invocationCached.contains(table) ? "" : ", " + key) + ");");
+            line(interception, 2, cacheHelper(table) + ".written(" + name + (table.invocationCached() ? "" : ", " + key) + ");");
             line(interception, 1, "}");
             if (mergeQuantum(table) || capturesInsert(table)) {
                 String through = "sppQuery.get()";
@@ -1876,13 +1894,10 @@ final class SpringDomainEmitter {
     private final Set<String> emittedJsonHandlers = new HashSet<>();
     /** Some model of this domain carries a DateTime, also one it plays from another domain (models come before routes). */
     private boolean instantModels;
-    /** Tables whose rows read by primary key without a lock are served from the shared read cache (readCache: caffeine). */
-    private final Set<Table> readCached = new HashSet<>();
-    private final Set<Table> invocationCached = new HashSet<>();
     private static final String FRESH_SELECT = " flushCache=\"true\" useCache=\"false\"";
 
     private boolean rowCached(Table table) {
-        return readCached.contains(table) || invocationCached.contains(table);
+        return table.rowCached();
     }
 
     /** Body of the read-cache interception class of the table whose mapper is being emitted (A-594), else null. */
@@ -1901,7 +1916,7 @@ final class SpringDomainEmitter {
      */
     private void emitReadCacheInterception(Table table) throws IOException {
         String name = table.model().getName() + "ReadCacheInterception";
-        String kind = invocationCached.contains(table) ? "per invocation" : table.hasQuantum()
+        String kind = table.invocationCached() ? "per invocation" : table.hasQuantum()
                 ? "shared, ordinary columns only (quantum values are read from their store on each hit)" : "shared";
         project.javaFile(pkg, name, "/**\n * readCache technical service of " + table.name().replace("\"", "")
                 + " (A-594, " + kind + "): intercepts the query atomic\n * services of the table at entry (key lookup; a hit returns"
@@ -1927,7 +1942,7 @@ final class SpringDomainEmitter {
 
     /** Exit of an insert service: the absent entry of the key leaves the cache (a key part still unknown: the table). */
     private void insertedExit(StringBuilder java, int depth, Table table, String key) {
-        if (!capturesInsert(table) || readCached.contains(table)) writtenExit(java, depth, this, table, key);
+        if (!capturesInsert(table) || table.sharedCached()) writtenExit(java, depth, this, table, key);
     }
 
     private boolean cachedQuantum(Table table) {
@@ -2019,7 +2034,7 @@ final class SpringDomainEmitter {
 
     private String cacheHelper(Table table) {
         String helper;
-        if (invocationCached.contains(table)) helper = "SppInvocationReadCache";
+        if (table.invocationCached()) helper = "SppInvocationReadCache";
         else {
             project.useReadCache();
             helper = table.hasQuantum() ? "SppQuantumReadCache" : "SppReadCache";
@@ -2028,7 +2043,7 @@ final class SpringDomainEmitter {
     }
 
     private void emitQuantumCacheRead(StringBuilder mapper, StringBuilder xml, Table table) throws IOException, CompilationException {
-        if (readCached.contains(table)) project.domainUtility("SppQuantumReadCache", false);
+        if (table.sharedCached()) project.domainUtility("SppQuantumReadCache", false);
         String model = table.model().getName();
         var quantum = table.columns().stream().filter(column -> column.field().isQuantum()).toList();
         line(mapper, 1, "default " + model + " sppCopyOrdinary(" + model + " image) {");
@@ -3317,7 +3332,7 @@ final class SpringDomainEmitter {
         var table = query.table();
         if (!rowCached(table) || query.inputs().stream().anyMatch(input ->
                 input.association() != null || input.joined() != null || input.column().field().isQuantum())) return false;
-        return !invocationCached.contains(table) || query.inputs().size() == table.keys().size()
+        return !table.invocationCached() || query.inputs().size() == table.keys().size()
                 && query.inputs().stream().allMatch(input -> input.operation() == RepositoryHydrationRule.Op.EQ)
                 && table.keys().containsAll(query.inputs().stream().map(QueryInput::column).toList());
     }
@@ -4821,7 +4836,7 @@ final class SpringDomainEmitter {
             }
             // The member-row writes are write exits of the member table's read-cache interception (A-594 a, A-591).
             String evict = rowCached(member) ? " " + readCacheInterception(pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
-            String insertEvict = !capturesInsert(member) || readCached.contains(member) ? evict : "";
+            String insertEvict = !capturesInsert(member) || member.sharedCached() ? evict : "";
             // With an external quantum store the member row's positions are allocated by the store's insert hook, as
             // for every quantum-owning row (A-580); the collection itself stays in these tables (A-585) unless it is
             // resident (above, A-614).
