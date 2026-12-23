@@ -1,0 +1,41 @@
+domain racks;
+// Spring probe: a stored member collection changed in a calculate, then a failed check; the fail block outcome must be returned.
+const long FAILURE_MARK = 2000;
+const long NEW_KEY = 7;
+const long LOOKUP_KEY = 1;
+const String ACTIVE = "A";
+const long BUMP = 100;
+const String NEW_BLOCK = "2";
+const String OLD_BLOCK = "1";
+Enum Rej { FROZEN_ACCOUNT }
+Entity Account { String code; String status; long uses; }
+Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Role Line { String account; long amount; String shelf; }
+Role Mark { long k; long v; }
+Contract Batch { String id; long visited; long total; long found; }
+take Line as Account { String code = account; }
+take Line as Shelf { String code = shelf; }
+atomic check checkActive(Account) { require(account.status == ACTIVE, Rej.FROZEN_ACCOUNT); }
+atomic calculate countUse(Account) { account.uses = account.uses + 1; }
+atomic calculate noteFailure(Batch) { batch.total = batch.total + FAILURE_MARK; }
+// A stored member collection: a new member and a change to an existing member, both rolled back.
+atomic calculate putBlock(Shelf, Line) { shelf.blocks += { blockNo: OLD_BLOCK, amount: line.amount }; }
+atomic calculate stack(Shelf, Line) {
+    shelf.blocks += { blockNo: NEW_BLOCK, amount: line.amount };
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+}
+Scenario openAccount(Batch, Account) { transaction { insertAccount; } }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Shelf, Account) {
+    findShelf by line;
+    transaction { findAccount by line; identify(account); countUse; updateAccount; putBlock; }
+}
+Scenario stackOrNote(Batch, Line, Shelf, Account) {
+    findShelf by line;
+    transaction {
+        findAccount by line; identify(account); countUse; updateAccount; stack; checkActive;
+    } fail(batch) { noteFailure; }
+}
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

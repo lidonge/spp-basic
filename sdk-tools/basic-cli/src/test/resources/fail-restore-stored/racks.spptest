@@ -1,0 +1,19 @@
+domain racks;
+application racksApp;
+test "a stored member collection: the added member and the changed member are rolled back" scenario stackOrNote {
+    given Account "F1" { status = "F"; uses = 0 }
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { account = "F1"; amount = 5; shelf = "S" } }
+    expect accepted;
+    request stackOrNote { batch = { id = "B" }; line = { account = "F1"; amount = 9; shelf = "S" } }
+    expect accepted;
+    expect reply.batch.total == 2000;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 5;
+    request showShelf { batch = { id = "B" }; line = { account = "F1"; shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].blockNo == "1";
+    expect reply.shelf.blocks[0].amount == 5;
+}

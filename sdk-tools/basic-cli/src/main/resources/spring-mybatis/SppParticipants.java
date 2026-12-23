@@ -81,7 +81,9 @@ public final class SppParticipants {
 
     private static <T> void checkpointList(List<T> list, Set<Object> seen, List<Runnable> restore) {
         var previous = new ArrayList<>(list);
-        restore.add(() -> {
+        // A stored member list (SppMembers, emitted only with stored members) is a view of the rows: the database
+        // rollback restores it, and it has no clear()/addAll().
+        if (!"SppMembers".equals(list.getClass().getSimpleName())) restore.add(() -> {
             boolean changed = list.size() != previous.size();
             for (int index = 0; !changed && index < list.size(); index++)
                 changed = list.get(index) != previous.get(index);
