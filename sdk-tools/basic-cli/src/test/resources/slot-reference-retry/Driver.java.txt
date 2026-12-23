@@ -52,10 +52,26 @@ public final class Driver {
             case "spendTag" -> { var r = new SpendTagRequest(); r.setTag(tag); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
             case "spendBadge" -> { var r = new SpendBadgeRequest(); r.setBadge(badge); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
             case "spendInside" -> { var r = new SpendInsideRequest(); r.setBadge(badge); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "spendPaired" -> { var r = new SpendPairedRequest(); r.setBadge(badge); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "pairInside" -> { var r = new PairInsideRequest(); r.setBadge(badge); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "pairThenFail" -> { var r = new PairThenFailRequest(); r.setBadge(badge); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "spendConflict" -> { var r = new SpendConflictRequest(); r.setBadge(badge); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "emptyAfterMember" -> { var r = new EmptyAfterMemberRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
             case "grabThenRegrab" -> { var r = new GrabThenRegrabRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
             default -> throw new IllegalArgumentException(scenario);
         };
+        // F7-11: the confirmation of the slot's object (and of the wallet's last stored member) at each intercepted call;
+        // the version conflict is armed for spendConflict only.
+        Map<String, java.util.function.Supplier<Object>> watched = new LinkedHashMap<>();
+        watched.put("held", ask::getHeld);
+        watched.put("badge", ask::getBadge);
+        watched.put("wallet", () -> wallet);
+        watched.put("member", () -> wallet.getTags() == null || wallet.getTags().isEmpty() ? null : wallet.getTags().getLast());
+        Confirmations.watch(watched);
+        Bumper.arm(url, scenario.equals("spendConflict") ? 1 : 0);
         result.put("outcome", execute(app, "purse." + scenario, request));
+        result.put("confirmations", Confirmations.seen());
+        result.put("bumps", Bumper.calls());
         result.put("heldIsOriginal", ask.getHeld() == held);
         result.put("heldIsTag", ask.getHeld() == tag);
         result.put("heldCode", ask.getHeld() == null ? null : ask.getHeld().getCode().replace(prefix, ""));
@@ -67,6 +83,16 @@ public final class Driver {
         result.put("badgeCode", badge.getCode());
         result.put("badges", ask.getBadges().stream().map(Badge::getCode).toList());
         result.put("badgeIsLast", ask.getBadge() == x2);
+        // T12 / T14: the badges' own slots (object identity) and facts after the call.
+        result.put("heldPeerIsBadge", heldBadge.getPeer() == badge);
+        result.put("badgePeerIsHeld", badge.getPeer() == heldBadge);
+        result.put("heldPeerEmpty", heldBadge.getPeer() == null);
+        result.put("badgePeerEmpty", badge.getPeer() == null);
+        result.put("amount", ask.getAmount());
+        result.put("walletRow", row(url, "WALLET", prefix + "W"));
+        result.put("sinkRow", row(url, "SINK", prefix + "S"));
+        result.put("walletCash", quantum(url, prefix + "W"));
+        result.put("sinkCash", quantum(url, prefix + "S"));
         var tags = wallet.getTags() == null ? List.<Tag>of() : wallet.getTags();
         result.put("walletTags", tags.stream().map(t -> t.getCode().replace(prefix, "")).toList());
         GeneratedApp.reset();
@@ -74,6 +100,39 @@ public final class Driver {
     }
 
     private static int runs;
+
+    /** The committed quantum values (jdbcQuantum value table) of an owner key. */
+    private static List<String> quantum(String url, String key) {
+        var found = new ArrayList<String>();
+        try (var connection = java.sql.DriverManager.getConnection(url);
+             var rows = connection.createStatement().executeQuery("select object_id, current_value from vals")) {
+            while (rows.next()) {
+                if (key.equals(rows.getString("object_id"))) found.add(rows.getBigDecimal("current_value").stripTrailingZeros().toPlainString());
+            }
+        } catch (java.sql.SQLException failure) {
+            found.add("error " + failure.getMessage());
+        }
+        return found;
+    }
+
+    /** The stored row of a table by its code, every column but the code (cash and the version column). */
+    private static Map<String, Object> row(String url, String table, String code) {
+        try (var connection = java.sql.DriverManager.getConnection(url);
+             var statement = connection.prepareStatement("select * from " + table + " where code = ?")) {
+            statement.setString(1, code);
+            try (var rows = statement.executeQuery()) {
+                Map<String, Object> result = new TreeMap<>();
+                if (!rows.next()) return result;
+                var meta = rows.getMetaData();
+                for (int column = 1; column <= meta.getColumnCount(); column++)
+                    if (!meta.getColumnName(column).equalsIgnoreCase("code"))
+                        result.put(meta.getColumnName(column).toLowerCase(Locale.ROOT), String.valueOf(rows.getObject(column)));
+                return result;
+            }
+        } catch (java.sql.SQLException failure) {
+            return Map.of("error", String.valueOf(failure.getMessage()));
+        }
+    }
 
     private static String execute(GeneratedApp app, String service, Object request) {
         try {

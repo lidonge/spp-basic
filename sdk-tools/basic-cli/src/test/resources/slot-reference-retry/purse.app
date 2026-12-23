@@ -9,3 +9,8 @@ scope { local {
     optional repository wallet where (code == wallet.code) readWallet;
     optional repository sink where (code == sink.code) readSink;
 } }
+technical services { bumper; confirmations; }
+intercept updateSink { before: bumper; }
+intercept pickMember { before: confirmations; after: confirmations; }
+intercept pickBadge { before: confirmations; after: confirmations; }
+intercept dropHeld { after: confirmations; }

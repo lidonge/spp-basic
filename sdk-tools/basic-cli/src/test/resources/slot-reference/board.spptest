@@ -89,3 +89,15 @@ test "T6b a take into the slot gives a new projection" scenario t6b {
     expect reply.board.held.code == "d";
     expect reply.board.held.rank == 7;
 }
+
+test "Order key: assigning a slot that holds a member moves the reference; the member keeps its key and position" scenario tk {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.order == "pq";
+    expect reply.board.entries[0].code == "p";
+    expect reply.board.entries[0].rank == 2;
+    expect reply.board.entries[1].code == "q";
+    expect reply.board.entries[1].rank == 4;
+    expect reply.board.held.code == "o";
+    expect reply.board.held.rank == 1;
+}

@@ -1,0 +1,8 @@
+domain loop;
+application loopApp;
+
+test "F7-4 control: a participant without a cycle is stored" scenario savePointed {
+    request { book = { code = "k1"; lines = [{ code = "l1" }] }; pair = { other = { code = "k0" } } }
+    expect accepted;
+    expect reply.book.lines[0].book.code == "k0";
+}

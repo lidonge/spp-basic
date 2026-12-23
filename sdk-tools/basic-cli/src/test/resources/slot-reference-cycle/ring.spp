@@ -1,11 +1,90 @@
 domain ring;
-Entity Node { String code; Node peer; }
-Contract Pair short pair { Node a; Node b; String order; }
-// T11: references may form a cycle.
-atomic calculate link(Pair) {
+Entity Node { String code; Node peer; Node other; }
+Contract Pair short pair { Node a; Node b; Node c; Node[] spare; String order; }
+Contract Book short book { String code; Line[] lines; }
+Entity Line { String code; Book book; }
+Entity Leaf { String code; }
+Contract Box short box { Leaf x; Leaf y; Leaf w; String order; }
+// T11 (a): a fact that refers to its own owner; the reply leaves that fact out.
+atomic calculate selfLink(Pair) {
+    pair.a.peer = pair.a;
+    pair.order = pair.a.peer.code;
+}
+// T11 (b): two facts that refer to each other; each is written once, without its fact back.
+atomic calculate twoWay(Pair) {
     pair.a.peer = pair.b;
     pair.b.peer = pair.a;
-    pair.a.peer = pair.a;
     pair.order = pair.a.peer.code + pair.b.peer.code;
 }
-readonly Scenario t11(Pair) { link; }
+// T11 (c): an element of a collection refers back to the owner of the collection; the element leaves it out.
+atomic calculate backToOwner(Book) {
+    for (Line line : book.lines) {
+        line.book = book;
+    }
+}
+// T11 (d): a cycle broken before the reply by a right side that finds nothing.
+atomic calculate breakCycle(Pair) {
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+    pair.b.peer = pair.spare[code == "none"].first;
+    pair.order = pair.a.peer.code;
+}
+// T11 (e): two facts refer to one object without a cycle; the reply holds it twice.
+atomic calculate share(Pair) {
+    pair.a.peer = pair.c;
+    pair.b.peer = pair.c;
+    pair.order = pair.a.peer.code + pair.b.peer.code;
+}
+// T11 (f): a third fact reaches the cycle from outside; only a fact back to an object on the path is left out.
+atomic calculate enterCycle(Pair) {
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+    pair.c.peer = pair.b;
+    pair.order = pair.c.peer.peer.code;
+}
+// T13 (a): a copy of facts that refer to each other has the same cycle; the original is unchanged.
+atomic calculate copyCycle(Pair) {
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+    Node x = pair.a.copy;
+    x.peer.code = "z";
+    pair.order = x.peer.peer.peer.code + pair.a.peer.code + x.peer.peer.code;
+    pair.a.peer = pair.spare[code == "none"].first;
+    pair.b.peer = pair.spare[code == "none"].first;
+}
+// T13 (b): a copy of facts that share one object shares one copy of it.
+atomic calculate copyShared(Pair) {
+    pair.a.peer = pair.c;
+    pair.a.other = pair.c;
+    Node x = pair.a.copy;
+    x.peer.code = "q";
+    pair.order = x.other.code + pair.c.code;
+}
+// T13 (c): a copy of a container on no cycle whose two facts share one object shares one copy of it.
+atomic calculate copyBox(Box) {
+    box.x = box.w;
+    box.y = box.w;
+    Box s = box.copy;
+    s.x.code = "q";
+    box.order = s.y.code + box.w.code;
+}
+// T13 (d): a copy of a container on no cycle that holds two participants referring to each other keeps their cycle.
+atomic calculate copyHolder(Pair) {
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+    Pair h = pair.copy;
+    h.a.code = "z";
+    pair.order = h.b.peer.code + pair.a.code;
+    pair.a.peer = pair.spare[code == "none"].first;
+    pair.b.peer = pair.spare[code == "none"].first;
+}
+readonly Scenario t11a(Pair) { selfLink; }
+readonly Scenario t11b(Pair) { twoWay; }
+readonly Scenario t11c(Book) { backToOwner; }
+readonly Scenario t11d(Pair) { breakCycle; }
+readonly Scenario t11e(Pair) { share; }
+readonly Scenario t11f(Pair) { enterCycle; }
+readonly Scenario t13a(Pair) { copyCycle; }
+readonly Scenario t13b(Pair) { copyShared; }
+readonly Scenario t13c(Box) { copyBox; }
+readonly Scenario t13d(Pair) { copyHolder; }

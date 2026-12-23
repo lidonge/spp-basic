@@ -1,8 +1,74 @@
 domain ring;
 application ringApp;
 
-test "T11 slot references that form a cycle" scenario t11 {
-    request { pair = { a = { code = "a" }; b = { code = "b" } } }
+test "T11a a fact that refers to its own owner is left out of the reply" scenario t11a {
+    request { pair = { a = { code = "a" }; b = { code = "b" }; c = { code = "c" } } }
     expect accepted;
-    expect reply.pair.order == "aa";
+    expect reply.pair.order == "a";
+    expect reply.pair.a.code == "a";
+}
+
+test "T11b two facts that refer to each other: each is written without its fact back" scenario t11b {
+    request { pair = { a = { code = "a" }; b = { code = "b" }; c = { code = "c" } } }
+    expect accepted;
+    expect reply.pair.order == "ba";
+    expect reply.pair.a.peer.code == "b";
+    expect reply.pair.b.peer.code == "a";
+}
+
+test "T11c an element that refers back to the owner of its collection leaves that fact out" scenario t11c {
+    request { book = { code = "k"; lines = [{ code = "l1" }, { code = "l2" }] } }
+    expect accepted;
+    expect reply.book.lines[0].code == "l1";
+    expect reply.book.lines[1].code == "l2";
+}
+
+test "T11d a cycle broken before the reply is accepted" scenario t11d {
+    request { pair = { a = { code = "a" }; b = { code = "b" }; c = { code = "c" } } }
+    expect accepted;
+    expect reply.pair.order == "b";
+    expect reply.pair.a.peer.code == "b";
+    expect reply.pair.b.peer == null;
+}
+
+test "T11e an object referred to twice without a cycle is written twice" scenario t11e {
+    request { pair = { a = { code = "a" }; b = { code = "b" }; c = { code = "c" } } }
+    expect accepted;
+    expect reply.pair.order == "cc";
+    expect reply.pair.a.peer.code == "c";
+    expect reply.pair.b.peer.code == "c";
+    expect reply.pair.c.code == "c";
+}
+
+test "T11f a fact into the cycle from outside: the cycle is written in full below it, cut where it closes" scenario t11f {
+    request { pair = { a = { code = "a" }; b = { code = "b" }; c = { code = "c" } } }
+    expect accepted;
+    expect reply.pair.order == "a";
+    expect reply.pair.c.peer.code == "b";
+    expect reply.pair.c.peer.peer.code == "a";
+}
+
+test "T13a a copy of facts that refer to each other keeps the cycle; the original is unchanged" scenario t13a {
+    request { pair = { a = { code = "a" }; b = { code = "b" }; c = { code = "c" } } }
+    expect accepted;
+    expect reply.pair.order == "zba";
+    expect reply.pair.b.code == "b";
+}
+
+test "T13b a copy of facts that share one object shares one copy" scenario t13b {
+    request { pair = { a = { code = "a" }; b = { code = "b" }; c = { code = "c" } } }
+    expect accepted;
+    expect reply.pair.order == "qc";
+}
+
+test "T13c a copy of a container whose two facts share one object shares one copy" scenario t13c {
+    request { box = { x = { code = "x" }; y = { code = "y" }; w = { code = "l" } } }
+    expect accepted;
+    expect reply.box.order == "ql";
+}
+
+test "T13d a copy of a container holding two facts that refer to each other keeps the cycle" scenario t13d {
+    request { pair = { a = { code = "a" }; b = { code = "b" }; c = { code = "c" } } }
+    expect accepted;
+    expect reply.pair.order == "za";
 }

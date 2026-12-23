@@ -1,0 +1,55 @@
+package com.servpp.generated.ring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generated.Application;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+/**
+ * T11 on Spring: a reply whose facts refer to each other is written with the cycle cut where it closes, the same JSON
+ * as on the native and ts-nest targets (the same table in each), on the envelope and the resource route. An
+ * object reached twice without a cycle is written in full both times.
+ */
+@SpringBootTest(classes = {Application.class},
+        properties = {"spp.web-startup.enabled=false", "spp.web.envelope-enabled=true"})
+@AutoConfigureMockMvc
+class RingCycleSpringTest {
+    private static final String PAIR = "{\"pair\":{\"a\":{\"code\":\"a\"},\"b\":{\"code\":\"b\"},\"c\":{\"code\":\"c\"}}}";
+    private static final String BOOK = "{\"book\":{\"code\":\"k\",\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]}}";
+    // route, request, JSON pointer below the participants, expected value (shared with the native and ts-nest tests)
+    private static final String[][] EXPECTED = {
+        {"t11a", PAIR, "/pair/a", "{\"code\":\"a\",\"other\":null}"},
+        {"t11b", PAIR, "/pair/a", "{\"code\":\"a\",\"peer\":{\"code\":\"b\",\"other\":null},\"other\":null}"},
+        {"t11b", PAIR, "/pair/b", "{\"code\":\"b\",\"peer\":{\"code\":\"a\",\"other\":null},\"other\":null}"},
+        {"t11c", BOOK, "/book/lines", "[{\"code\":\"l1\"},{\"code\":\"l2\"}]"},
+        {"t11e", PAIR, "/pair/a/peer", "{\"code\":\"c\",\"peer\":null,\"other\":null}"},
+        {"t11e", PAIR, "/pair/b/peer", "{\"code\":\"c\",\"peer\":null,\"other\":null}"},
+        {"t11f", PAIR, "/pair/c", "{\"code\":\"c\",\"peer\":{\"code\":\"b\",\"peer\":{\"code\":\"a\",\"other\":null},\"other\":null},\"other\":null}"},
+    };
+    @Autowired MockMvc http;
+    private final ObjectMapper json = new ObjectMapper();
+
+    private JsonNode written(String path, String request) throws Exception {
+        MvcResult response = http.perform(post(path).contentType("application/json").content(request)).andReturn();
+        assertEquals(200, response.getResponse().getStatus(), path + " " + response.getResponse().getContentAsString());
+        return json.readTree(response.getResponse().getContentAsString());
+    }
+
+    @Test void cutWhereTheCycleCloses() throws Exception {
+        for (String[] expected : EXPECTED) {
+            var want = json.readTree(expected[3]);
+            JsonNode envelope = written("/api/ring." + expected[0], expected[1]);
+            assertEquals(want, envelope.at("/participants" + expected[2]), expected[0] + " envelope " + envelope);
+            JsonNode resource = written("/ring/" + expected[0], expected[1]);
+            assertEquals(want, resource.at(expected[2]), expected[0] + " resource " + resource);
+        }
+    }
+}

@@ -1,0 +1,43 @@
+// T11 on ts-nest: a reply whose facts refer to each other is written with the cycle cut where it closes, the same JSON
+// as on the native and Spring targets (the same table in each), on the envelope and the resource route. An object
+// reached twice without a cycle is written in full both times.
+import { expect, test } from 'vitest';
+import { databaseCase } from './database-case';
+
+const pair = "{\"pair\":{\"a\":{\"code\":\"a\"},\"b\":{\"code\":\"b\"},\"c\":{\"code\":\"c\"}}}";
+const book = "{\"book\":{\"code\":\"k\",\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]}}";
+// route, request, path below the participants, expected value (shared with the native and Spring tests)
+const expected: ReadonlyArray<readonly [string, string, string, string]> = [
+  ["t11a", pair, "/pair/a", "{\"code\":\"a\",\"other\":null}"],
+  ["t11b", pair, "/pair/a", "{\"code\":\"a\",\"peer\":{\"code\":\"b\",\"other\":null},\"other\":null}"],
+  ["t11b", pair, "/pair/b", "{\"code\":\"b\",\"peer\":{\"code\":\"a\",\"other\":null},\"other\":null}"],
+  ["t11c", book, "/book/lines", "[{\"code\":\"l1\"},{\"code\":\"l2\"}]"],
+  ["t11e", pair, "/pair/a/peer", "{\"code\":\"c\",\"peer\":null,\"other\":null}"],
+  ["t11e", pair, "/pair/b/peer", "{\"code\":\"c\",\"peer\":null,\"other\":null}"],
+  ["t11f", pair, "/pair/c", "{\"code\":\"c\",\"peer\":{\"code\":\"b\",\"peer\":{\"code\":\"a\",\"other\":null},\"other\":null},\"other\":null}"],
+];
+
+type Seen = {
+  response: { status: number; body: unknown };
+  send(method: string, path: string, body: string, projected: boolean): Promise<void>;
+};
+
+function at(value: unknown, path: string): unknown {
+  for (const segment of path.split("/").filter((part) => part !== ""))
+    value = (value as Record<string, unknown> | undefined)?.[segment];
+  return value;
+}
+
+for (const [route, payload, path, json] of expected) {
+  test("T11 " + route + " " + path + " the reply cuts the cycle where it closes", async () => {
+    await databaseCase(async (t) => {
+      const seen = t as unknown as Seen;
+      await t.request("ring." + route, payload);
+      expect(seen.response.status, JSON.stringify(seen.response.body)).toBe(200);
+      expect(at((seen.response.body as { participants: unknown }).participants, path)).toStrictEqual(JSON.parse(json));
+      await seen.send("POST", "/ring/" + route, payload, true);
+      expect(seen.response.status, JSON.stringify(seen.response.body)).toBe(200);
+      expect(at(seen.response.body, path)).toStrictEqual(JSON.parse(json));
+    }, false, "ring");
+  });
+}

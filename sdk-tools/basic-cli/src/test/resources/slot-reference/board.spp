@@ -63,6 +63,16 @@ atomic calculate project(Board, Detail) {
     board.entries += board.held;
     board.held = detail;
 }
+// Order key: the slot holds a member of the ordered collection; assigning the slot another participant only moves the
+// reference, so the member keeps its key and its position.
+atomic calculate repoint(Board) {
+    board.held = board.entries.first;
+    Entry other = new Entry();
+    other.code = "o";
+    other.rank = 1;
+    board.held = other;
+    board.order = board.entries[0].code + board.entries[1].code;
+}
 readonly Scenario t1(Board) { alias; }
 readonly Scenario t3(Board) { realias; }
 readonly Scenario t2(Board) { keepOld; }
@@ -73,3 +83,4 @@ readonly Scenario t5(Board) { nothing; }
 readonly Scenario t5b(Board) { nothingAfterMember; }
 readonly Scenario t6a(Board) { fresh; }
 readonly Scenario t6b(Board, Detail) { project; }
+readonly Scenario tk(Board) { repoint; }

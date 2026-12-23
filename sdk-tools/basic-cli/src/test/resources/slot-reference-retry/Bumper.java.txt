@@ -1,0 +1,33 @@
+package slotretry;
+
+import com.servpp.service.technical.TechnicalInvocation;
+import com.servpp.service.technical.TechnicalService;
+
+/**
+ * F7-11: before the intercepted update, the first armed calls add one to the version of every SINK row from a second
+ * connection, so that the update's optimistic check fails once, deterministically, on one thread.
+ */
+public final class Bumper implements TechnicalService {
+    private static String url;
+    private static int remaining;
+    private static int calls;
+
+    static void arm(String jdbcUrl, int times) { url = jdbcUrl; remaining = times; calls = 0; }
+
+    static int calls() { return calls; }
+
+    @Override public boolean critical() { return true; }
+
+    @Override public void handle(TechnicalInvocation event) {
+        if (event.phase() != TechnicalInvocation.Phase.BEFORE) return;
+        calls++;
+        if (remaining <= 0) return;
+        remaining--;
+        try (var connection = java.sql.DriverManager.getConnection(url);
+             var statement = connection.createStatement()) {
+            statement.executeUpdate("update SINK set spp_version = spp_version + 1");
+        } catch (java.sql.SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+}
