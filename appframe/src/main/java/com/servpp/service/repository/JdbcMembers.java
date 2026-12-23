@@ -19,6 +19,8 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     private final QuantumMemberStore remote;
     private final Map<String, Object> versions = new HashMap<>();
     private final TableOps table;
+    /** The snapshot store of a table with APP {@code concurrency: snapshot}; null for the default version-column table. */
+    private final JdbcObjectSnapshotStore snapshots;
     private final String links, owner, binding;
     private final boolean unique;
     private final Function<T, Object> key, order;
@@ -31,12 +33,25 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     public JdbcMembers(TableOps table, String links, Object owner, Function<T, Object> key, Function<T, Object> order,
                        List<String> attributes, BiConsumer<T, Map<String, BigDecimal>> hydrate, List<String> references,
                        String binding, boolean unique) {
+        this(table, links, owner, key, order, attributes, hydrate, references, binding, unique, null);
+    }
+
+    /**
+     * A member table with APP {@code concurrency: snapshot} (A-370) has no version column: its revision is the one of
+     * the mirror row in the snapshot store of {@code repository}, the repository that serves the read, as for every
+     * other table. The generator passes it for such tables only.
+     */
+    public JdbcMembers(TableOps table, String links, Object owner, Function<T, Object> key, Function<T, Object> order,
+                       List<String> attributes, BiConsumer<T, Map<String, BigDecimal>> hydrate, List<String> references,
+                       String binding, boolean unique, ObjectRepository repository) {
         this.binding = binding;
         this.unique = unique;
         var stores = QuantumStores.current();
         remote = !attributes.isEmpty() && stores.getQuantumAccessAdapter() instanceof QuantumMemberStore members ? members : null;
         this.store = remote == null ? (JdbcQuantumJournalStore) stores.getQuantumJournalStore() : null;
-        this.table = table.attach(null, table.name());
+        this.snapshots = repository == null ? null : repository instanceof JdbcObjectRepository jdbc ? jdbc.getStore()
+                : failSnapshotStore(table, repository);
+        this.table = table.attach(null, snapshots == null ? table.name() : snapshots.getTableName());
         this.links = links;
         this.owner = Objects.requireNonNull(owner).toString();
         this.key = key;
@@ -44,6 +59,11 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         this.hydrate = hydrate;
         this.attributes = attributes;
         this.references = references;
+    }
+
+    private static JdbcObjectSnapshotStore failSnapshotStore(TableOps table, ObjectRepository repository) {
+        throw new IllegalStateException("MEMBER_SNAPSHOT_STORE_REQUIRED: " + table.name() + " has APP concurrency: snapshot, which needs a JDBC object snapshot store; "
+                + repository.getClass().getName() + " has none");
     }
 
     @FunctionalInterface
@@ -261,6 +281,11 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 try (var rows = statement.executeQuery()) { if (rows.next()) return; }
             } catch (SQLException failure) { throw new IllegalStateException("MEMBER_READ_FAILED", failure); }
         }
-        if (!table.rowsByKey(connection, List.of(id), false).isEmpty()) table.delete(connection, id, value);
+        if (table.rowsByKey(connection, List.of(id), false).isEmpty()) return;
+        table.delete(connection, id, value);
+        // The mirror row carries the revision of the deleted row; a member added again under the key starts without one.
+        if (snapshots != null) try {
+            if (snapshots.find(connection, table.businessType(), id).isPresent()) snapshots.delete(connection, table.businessType(), id);
+        } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
     }
 }
