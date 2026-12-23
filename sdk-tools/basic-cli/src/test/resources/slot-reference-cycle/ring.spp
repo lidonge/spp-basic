@@ -1,0 +1,11 @@
+domain ring;
+Entity Node { String code; Node peer; }
+Contract Pair short pair { Node a; Node b; String order; }
+// T11: references may form a cycle.
+atomic calculate link(Pair) {
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+    pair.a.peer = pair.a;
+    pair.order = pair.a.peer.code + pair.b.peer.code;
+}
+readonly Scenario t11(Pair) { link; }

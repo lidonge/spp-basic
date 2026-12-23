@@ -1,0 +1,75 @@
+domain pf;
+Entity Entry { String code; long rank; }
+Contract Board short board { Entry[] entries ordered by rank; Entry held; String order; }
+Contract Detail short detail { String code; long rank; }
+take Detail as Entry { mapsame; }
+// T1, T3: the slot points at the first entry; the entry it held before stays in the collection as it was.
+atomic calculate alias(Board) {
+    board.entries += board.held;
+    Entry first = board.entries.first;
+    board.held = first;
+    board.order = board.entries[0].code + board.entries[1].code + board.entries[2].code;
+}
+// T3: a second reassignment only moves the reference again.
+atomic calculate realias(Board) {
+    board.entries += board.held;
+    Entry first = board.entries.first;
+    board.held = first;
+    board.held = board.entries.last;
+    board.order = board.entries[0].code + board.entries[1].code + board.entries[2].code;
+}
+// T2: a local that held the old object still holds it.
+atomic calculate keepOld(Board) {
+    Entry old = board.held;
+    board.held = board.entries.last;
+    board.order = old.code;
+}
+// T4 (a): a copy is a snapshot.
+atomic calculate snapshot(Board) {
+    Entry first = board.entries.first;
+    board.held = first.copy;
+    board.held.code = "z";
+}
+// T4 (b): a write through the slot reaches the entry it refers to.
+atomic calculate writeThrough(Board) {
+    board.held = board.entries.first;
+    board.held.code = "z";
+}
+// T4 (c): a copy assigned over a slot whose entry is also in the collection leaves that entry alone.
+atomic calculate snapshotOver(Board) {
+    board.entries += board.held;
+    Entry first = board.entries.first;
+    board.held = first.copy;
+}
+// T5: nothing matches, the slot becomes empty.
+atomic calculate nothing(Board) {
+    board.held = board.entries[code == "none"].first;
+    if (board.held == null) { board.order = "empty"; } else { board.order = board.held.code; }
+}
+// T5 (b): the slot pointed at a member; nothing matches; the member is unchanged and the slot is empty.
+atomic calculate nothingAfterMember(Board) {
+    board.held = board.entries.first;
+    board.held = board.entries[code == "none"].first;
+    if (board.held == null) { board.order = "empty"; } else { board.order = board.held.code; }
+}
+// T6 (a): a constructor gives a new object; the old one is unchanged.
+atomic calculate fresh(Board) {
+    board.entries += board.held;
+    board.held = new Entry();
+    board.held.code = "n";
+}
+// T6 (b): a take into the slot gives a new projection; the old object is unchanged.
+atomic calculate project(Board, Detail) {
+    board.entries += board.held;
+    board.held = detail;
+}
+readonly Scenario t1(Board) { alias; }
+readonly Scenario t3(Board) { realias; }
+readonly Scenario t2(Board) { keepOld; }
+readonly Scenario t4a(Board) { snapshot; }
+readonly Scenario t4b(Board) { writeThrough; }
+readonly Scenario t4c(Board) { snapshotOver; }
+readonly Scenario t5(Board) { nothing; }
+readonly Scenario t5b(Board) { nothingAfterMember; }
+readonly Scenario t6a(Board) { fresh; }
+readonly Scenario t6b(Board, Detail) { project; }

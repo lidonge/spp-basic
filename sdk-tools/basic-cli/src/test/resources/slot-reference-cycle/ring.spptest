@@ -1,0 +1,8 @@
+domain ring;
+application ringApp;
+
+test "T11 slot references that form a cycle" scenario t11 {
+    request { pair = { a = { code = "a" }; b = { code = "b" } } }
+    expect accepted;
+    expect reply.pair.order == "aa";
+}

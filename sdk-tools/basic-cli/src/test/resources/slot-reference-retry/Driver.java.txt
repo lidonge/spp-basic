@@ -1,0 +1,94 @@
+package slotretry;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generated.purse.model.*;
+import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
+import com.servpp.service.test.GeneratedApp;
+import java.util.*;
+
+/**
+ * Runs the slot-reference retry fixture (src/test/resources/slot-reference-retry) on one thread. A spend that does
+ * not fit is replayed within the optimistic retry budget and then returned rejected; each replay restores the
+ * caller's participants first. Returns what the caller's objects look like afterwards.
+ */
+public final class Driver {
+    private Driver() { }
+
+    public static Map<String, Object> run(String url, String scenario, long cash, long amount) {
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        GeneratedApp.reset();
+        var app = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null), mapper);
+        app.install("purseApp");
+        String prefix = scenario + (++runs) + "-";
+        var openWallet = new OpenWalletRequest();
+        var opened = new Wallet(); opened.setCode(prefix + "W"); opened.setCash(cash);
+        openWallet.setWallet(opened); openWallet.setAsk(new Ask());
+        Map<String, Object> result = new TreeMap<>();
+        result.put("open", execute(app, "purse.openWallet", openWallet));
+        for (String code : List.of("m1", "m2")) {
+            var tagWallet = new TagWalletRequest();
+            var owner = new Wallet(); owner.setCode(prefix + "W");
+            var member = new Tag(); member.setCode(prefix + code);
+            tagWallet.setWallet(owner); tagWallet.setTag(member); tagWallet.setAsk(new Ask());
+            result.put("tag " + code, execute(app, "purse.tagWallet", tagWallet));
+        }
+        var openSink = new OpenSinkRequest();
+        var sink0 = new Sink(); sink0.setCode(prefix + "S"); sink0.setCash(0L);
+        openSink.setSink(sink0); openSink.setAsk(new Ask());
+        execute(app, "purse.openSink", openSink);
+
+        var wallet = new Wallet(); wallet.setCode(prefix + "W");
+        var sink = new Sink(); sink.setCode(prefix + "S");
+        var held = new Tag(); held.setCode("a");
+        var tag = new Tag(); tag.setCode("b");
+        var heldBadge = new Badge(); heldBadge.setCode("c");
+        var badge = new Badge(); badge.setCode("d");
+        var ask = new Ask(); ask.setAmount(amount); ask.setHeld(held); ask.setBadge(heldBadge);
+        var x1 = new Badge(); x1.setCode("x1");
+        var x2 = new Badge(); x2.setCode("x2");
+        ask.setBadges(new ArrayList<>(List.of(x1, x2)));
+        Object request = switch (scenario) {
+            case "spendMember" -> { var r = new SpendMemberRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "spendTag" -> { var r = new SpendTagRequest(); r.setTag(tag); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "spendBadge" -> { var r = new SpendBadgeRequest(); r.setBadge(badge); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "spendInside" -> { var r = new SpendInsideRequest(); r.setBadge(badge); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            case "grabThenRegrab" -> { var r = new GrabThenRegrabRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
+            default -> throw new IllegalArgumentException(scenario);
+        };
+        result.put("outcome", execute(app, "purse." + scenario, request));
+        result.put("heldIsOriginal", ask.getHeld() == held);
+        result.put("heldIsTag", ask.getHeld() == tag);
+        result.put("heldCode", ask.getHeld() == null ? null : ask.getHeld().getCode().replace(prefix, ""));
+        result.put("originalCode", held.getCode());
+        result.put("tagCode", tag.getCode());
+        result.put("badgeIsOriginal", ask.getBadge() == heldBadge);
+        result.put("badgeIsParticipant", ask.getBadge() == badge);
+        result.put("originalBadgeCode", heldBadge.getCode());
+        result.put("badgeCode", badge.getCode());
+        result.put("badges", ask.getBadges().stream().map(Badge::getCode).toList());
+        result.put("badgeIsLast", ask.getBadge() == x2);
+        var tags = wallet.getTags() == null ? List.<Tag>of() : wallet.getTags();
+        result.put("walletTags", tags.stream().map(t -> t.getCode().replace(prefix, "")).toList());
+        GeneratedApp.reset();
+        return result;
+    }
+
+    private static int runs;
+
+    private static String execute(GeneratedApp app, String service, Object request) {
+        try {
+            com.servpp.service.runtime.BusinessChecks.restoreScenarioResult(null);
+            app.execute(service, request);
+            var checked = com.servpp.service.runtime.BusinessChecks.scenarioResult();
+            return checked.passed() ? "accepted" : "rejected " + checked.code();
+        } catch (RuntimeException failure) {
+            var text = new StringBuilder();
+            for (Throwable t = failure; t != null; t = t.getCause()) {
+                if (text.length() > 0) text.append(" <- ");
+                text.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+                if (t.getCause() == t) break;
+            }
+            return text.toString();
+        }
+    }
+}
