@@ -186,6 +186,11 @@ public final class BusinessCalculationValidator {
                         rule("P0-a", ((AssignExpression) assignment).sourceLocation, "Quantum assignment is forbidden. Use a -> b : x.");
                     else if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
                 }
+                if ((operator.getAssocOperation() == null || operator.getAssocOperation().isBlank())
+                        && assignment.getLeft() instanceof Reference slotRef && slotRef.getValue().contains(".")
+                        && resolve(slotRef.getValue()) instanceof SppField slotFact && slotFact.getArrayDimension() == 0
+                        && slotFact.getType() instanceof SppClass slotModel && slotModel.getType() != null)
+                    service.assignsParticipantFact = true;
                 if (assignment.getLeft() instanceof Reference picked && !picked.getValue().contains(".")
                         && pickLocals.contains(picked.getValue()) && lookupLocal(picked.getValue()) != null) {
                     rule("PICK_REASSIGNED", ((AssignExpression) assignment).sourceLocation, "Local " + picked.getValue()

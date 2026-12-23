@@ -752,15 +752,14 @@ public final class NumericJavaRenderer {
                     String componentType=arrayType.substring(0,arrayType.length()-2);
                     value=com.servpp.lang.models.SppParameter.typedArray(value, componentType);
                 }
+                // A whole participant assigned to a participant fact is a reference: the fact points at the right side and
+                // the object it referred to before is left as it was (a take projects into a new object, an empty right
+                // side leaves the fact empty). A reference to a stored member keeps the selected row's identity.
                 if (!service.isDeclaredQuantumService() && right instanceof Reference && reference.getValue().contains(".") && resolve(reference) != null && resolve(reference).getArrayDimension() == 0
-                        && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null) {
-                    if (take == null && right.getReturnType() == left.getReturnType()
-                            && com.servpp.lang.models.MemberStorage.isStoredMember(service.getDeclaringDomain(), left.getReturnType())) {
-                        // A reference to a stored member must keep the selected row's identity.
-                        value = expression(right);
-                    } else value = take == null ? "com.servpp.service.runtime.ParticipantFacts.assign(" + expression(left) + ", " + value + ")"
-                            : take.javaMapper() + ".projectInto(" + expression(right) + ", " + expression(left) + ")";
-                }
+                        && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null
+                        && take == null && right.getReturnType() == left.getReturnType()
+                        && com.servpp.lang.models.MemberStorage.isStoredMember(service.getDeclaringDomain(), left.getReturnType()))
+                    value = expression(right);
                 if (operation.getOperation() instanceof IAssignOperation assignment
                         && assignment.getAssocOperation() != null && !assignment.getAssocOperation().isBlank()) {
                     value = "(" + expression(left) + " " + assignment.getAssocOperation() + " " + value + ")";
