@@ -830,7 +830,11 @@ public final class TxEmit {
 
     public static void renderScenarioStatement(SppService self, StringBuilder java, IServiceBodyStatement statement, int indent) {
         if (statement instanceof TransactionFailureBlock failureBlock) {
-            TxEmit.indent(self, java, indent).append("com.servpp.service.transaction.TransactionFailureHandling.execute(ResultInfo, ").append(NameUtil.getNameCall(failureBlock.getContractTarget())).append(", () -> {\n");
+            // All scenario participants but the ResultInfo, as Spring checkpoints and TypeScript restores (L-1216-qsem).
+            String participants = self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName)
+                    .filter(name -> !"ResultInfo".equals(name)).collect(Collectors.joining(", "));
+            TxEmit.indent(self, java, indent).append("com.servpp.service.transaction.TransactionFailureHandling.execute(ResultInfo, ").append(NameUtil.getNameCall(failureBlock.getContractTarget()))
+                    .append(", new Object[]{").append(participants).append("}, () -> {\n");
             TxEmit.appendTransactionGroup(self, java, failureBlock.getTransaction(), indent + 4, true);
             TxEmit.indent(self, java, indent).append("}, () -> {\n");
             TxEmit.appendScenarioBlock(self, java, failureBlock.getFailureHandler().getExecuteCallList(), indent + 4);

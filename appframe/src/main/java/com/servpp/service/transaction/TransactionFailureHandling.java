@@ -46,8 +46,21 @@ public final class TransactionFailureHandling {
             if (current instanceof FailureReasonProvider provider) return provider;
         return null;
     }
+    private static final Object[] NO_PARTICIPANTS = new Object[0];
+
     public static void execute(Object result, Object contract, Runnable transaction, Runnable disposition) {
+        execute(result, contract, NO_PARTICIPANTS, transaction, disposition);
+    }
+
+    /**
+     * Runs {@code transaction}; when it fails and its technical recovery is confirmed (rolled back, or reversed), puts the
+     * scenario {@code participants} back to their values at entry, in place, then runs {@code disposition} (L-1216-qsem:
+     * LOCAL rollback = database rollback + request-object snapshot restore, no reverse transfer). The participants are
+     * all scenario participants except the ResultInfo, the same list Spring checkpoints and TypeScript restores.
+     */
+    public static void execute(Object result, Object contract, Object[] participants, Runnable transaction, Runnable disposition) {
         ScenarioResults.attach(contract, result);
+        Runnable restore = participants.length == 0 ? null : com.servpp.service.ngr.ArgumentRestore.capture(participants);
         try {
             transaction.run();
         } catch (RuntimeException failure) {
@@ -57,6 +70,7 @@ public final class TransactionFailureHandling {
                     || origin.reversed() && outcome != TransactionOutcomes.Outcome.UNKNOWN && outcome != TransactionOutcomes.Outcome.COMMITTED;
             Object facts = null;
             try {
+                if (recovered && restore != null) restore.run();
                 // Participant restoration may have restored the contract's old metadata too.
                 ScenarioResults.attach(contract, result);
                 ScenarioResults.write(result, "Status", "FAILED"); ScenarioResults.write(result, "Handled", false);

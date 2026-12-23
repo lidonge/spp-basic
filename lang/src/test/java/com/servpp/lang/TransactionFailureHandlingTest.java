@@ -25,7 +25,8 @@ public class TransactionFailureHandlingTest {
         assertTrue(((SppClass)domain.getSppClass("Agreement")).getField("resultInfo").isSystemResult());
         assertFalse(((SppClass)domain.getSppClass("Agreement")).getField("resultInfo").isStoredHere());
         String java = scene.getScenarioBodyJava();
-        assertTrue(java, java.contains("TransactionFailureHandling.execute(ResultInfo, Agreement"));
+        // all scenario participants but the ResultInfo are restored on a confirmed recovery (native-fail-restore C9)
+        assertTrue(java, java.contains("TransactionFailureHandling.execute(ResultInfo, Agreement, new Object[]{Buyer, Agreement}, "));
         assertTrue(java, java.contains("ResultInfo.getFailure().getCode()"));
     }
     @Test public void multipleContractsRequireAnExplicitSelection() throws Exception {

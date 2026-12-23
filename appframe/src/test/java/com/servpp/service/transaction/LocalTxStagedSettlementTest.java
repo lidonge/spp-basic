@@ -396,4 +396,39 @@ public class LocalTxStagedSettlementTest {
                 });
         assertTrue(result.getHandled());
     }
+
+    /**
+     * native-fail-restore C10: the same reversed staged plan (RecoveryStatus REVERSED) puts the
+     * scenario participants back to their values at transaction entry before the fail block runs.
+     */
+    @Test
+    public void aReversedStagedPlanRestoresTheParticipantsBeforeTheFailBlockRuns() throws SQLException {
+        var store = new JdbcQuantumJournalStore(database.open(), "journal", "quantum_values", "text");
+        store.seedCurrentValue("inventory", "Stock.available", BigDecimal.TEN);
+        store.seedCurrentValue("inventory", "Stock.reserved", BigDecimal.ZERO);
+        QuantumStores stores = new QuantumStores();
+        stores.setQuantumJournalStore(store);
+        Supplier<BigDecimal> available = () -> store.findCurrentValue("Stock.available").orElseThrow();
+        var result = new TransactionFailureHandlingTest.ResultInfo();
+        var tally = new TransactionFailureHandlingTest.Tally();
+        tally.setVisited(3L);
+        TransactionFailureHandling.execute(result, tally, new Object[]{tally},
+                () -> run(stores, "TRACE-FAIL-1", quantumStage(new Stock()), new LocalBlocks.Stage(TransactionMode.AT,
+                        new Service[]{SAVE}, () -> stageBlock(TransactionMode.AT, tx -> {
+                            assertEquals(0, new BigDecimal("8").compareTo(available.get()));
+                            tally.setVisited(4L);
+                            // the emitted call site records the failing update (TxEmit recordOrigin)
+                            var failure = new IllegalStateException("RESERVATION_SAVE_FAILED");
+                            TransactionFailureHandling.recordOrigin(failure, "saveReservation", "records", "EXECUTION");
+                            throw failure;
+                        }))),
+                () -> {
+                    assertEquals("REVERSED", result.getFailure().getRecoveryStatus());
+                    assertEquals(Long.valueOf(3), tally.getVisited());
+                    assertEquals("saveReservation", result.getFailure().getServiceName());
+                    assertEquals(0, BigDecimal.TEN.compareTo(available.get()));
+                    assertEquals(0, BigDecimal.ZERO.compareTo(store.findCurrentValue("Stock.reserved").orElseThrow()));
+                });
+        assertTrue(result.getHandled());
+    }
 }

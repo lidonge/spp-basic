@@ -33,6 +33,60 @@ public class TransactionFailureHandlingTest {
         private ResultInfo resultInfo;
         public ResultInfo getResultInfo(){return resultInfo;} public void setResultInfo(ResultInfo v){resultInfo=v;}
     }
+    /** A contract participant with a request value (native-fail-restore). */
+    public static class Tally extends com.servpp.service.ngr.TestModel {
+        private ResultInfo resultInfo; private Long visited; private List<String> marks = new ArrayList<>();
+        public ResultInfo getResultInfo(){return resultInfo;} public void setResultInfo(ResultInfo v){resultInfo=v;}
+        public Long getVisited(){return visited;} public void setVisited(Long v){visited=v;}
+        public List<String> getMarks(){return marks;} public void setMarks(List<String> v){marks=v;}
+    }
+    private static Tally tally() { var tally = new Tally(); tally.setVisited(3L); tally.getMarks().add("request"); return tally; }
+    private static void scribble(Tally tally) { tally.setVisited(tally.getVisited() + 1); tally.getMarks().add("transaction"); }
+
+    @Test public void rolledBackTransactionRestoresParticipantsInPlaceBeforeDisposition() {
+        var result = new ResultInfo(); var tally = tally(); var marks = tally.getMarks(); var failure = new IllegalStateException("FROZEN");
+        TransactionFailureHandling.execute(result, tally, new Object[]{tally}, () -> {
+            scribble(tally); TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK); throw failure;
+        }, () -> {
+            assertEquals(Long.valueOf(3), tally.getVisited());
+            assertSame(marks, tally.getMarks()); assertEquals(List.of("request"), marks);
+            // the ResultInfo is still the same object and its facts are written after the restore
+            assertSame(result, tally.getResultInfo());
+            assertEquals("FAILED", result.getStatus()); assertFalse(result.getHandled());
+            assertEquals("ROLLED_BACK", result.getFailure().getRecoveryStatus()); assertEquals("FROZEN", result.getFailure().getCode());
+            tally.setVisited(tally.getVisited() + 2000);
+        });
+        assertEquals(Long.valueOf(2003), tally.getVisited()); assertTrue(result.getHandled()); assertSame(result, tally.getResultInfo());
+    }
+    @Test public void reversedTransactionWithAnUnreportedOutcomeRestoresParticipants() {
+        // LocalBlocks.runStages: quantum stage reversed, no compensation mirror, outcome stays UNREPORTED
+        var result = new ResultInfo(); var tally = tally(); var failure = new IllegalStateException("ORDINARY_STAGE_FAILED");
+        TransactionFailureHandling.recordReversed(failure);
+        TransactionFailureHandling.execute(result, tally, new Object[]{tally}, () -> { scribble(tally); throw failure; }, () -> {
+            assertEquals(TransactionOutcomes.Outcome.UNREPORTED, TransactionOutcomes.outcome(failure));
+            assertEquals("REVERSED", result.getFailure().getRecoveryStatus());
+            assertEquals(Long.valueOf(3), tally.getVisited()); assertEquals(List.of("request"), tally.getMarks());
+        });
+        assertTrue(result.getHandled());
+    }
+    @Test public void unconfirmedRecoveryDoesNotRestoreParticipants() {
+        for (var outcome : List.of(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.Outcome.UNREPORTED)) {
+            var result = new ResultInfo(); var tally = tally(); var failure = new IllegalStateException("COMMIT_CONFIRMATION_LOST");
+            if (outcome != TransactionOutcomes.Outcome.UNREPORTED) TransactionOutcomes.record(failure, outcome);
+            assertSame(failure, assertThrows(IllegalStateException.class, () -> TransactionFailureHandling.execute(result, tally,
+                    new Object[]{tally}, () -> { scribble(tally); throw failure; }, () -> {
+                        assertEquals("RECOVERY_REQUIRED", result.getFailure().getRecoveryStatus());
+                        assertEquals(Long.valueOf(4), tally.getVisited());
+                    })));
+            assertEquals(Long.valueOf(4), tally.getVisited()); assertEquals(List.of("request", "transaction"), tally.getMarks());
+            assertFalse(result.getHandled());
+        }
+    }
+    @Test public void committedTransactionKeepsItsParticipantWrites() {
+        var result = new ResultInfo(); ScenarioResults.initialize(result); var tally = tally();
+        TransactionFailureHandling.execute(result, tally, new Object[]{tally}, () -> scribble(tally), () -> fail("fail must not run"));
+        assertEquals(Long.valueOf(4), tally.getVisited()); assertEquals(List.of("request", "transaction"), tally.getMarks());
+    }
     @Test public void confirmedRecoveryPrecedesDispositionAndExposesFailureFacts() {
         var order = new ArrayList<String>(); var result = new ResultInfo(); var agreement = new Agreement();
         var failure = new IllegalStateException("STOCK_BOUND", new IllegalStateException("INSUFFICIENT_STOCK"));
