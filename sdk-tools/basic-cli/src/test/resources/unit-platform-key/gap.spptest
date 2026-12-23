@@ -1,0 +1,9 @@
+domain shop;
+application shopDemo;
+
+unit test "A collection element gets no test key, so a merchant with no index field has no identity" for payAll {
+    given buyer { membershipNumber = "B1" };
+    given merchants [ { } ];
+    given payment { amount = 1 };
+    expect accepted;
+}

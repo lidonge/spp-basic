@@ -1,0 +1,11 @@
+domain bands;
+application bandsDemo;
+
+unit test "An element field the author leaves out takes the unit-test default" for sumBands {
+    given bands [ { rate = 2.00 } ];
+    given quote { };
+    expect accepted;
+    expect quote.count == 1;
+    expect quote.firstCode == "";
+    expect quote.total == 2.00;
+}

@@ -8,6 +8,7 @@ tables roles {
 transactions { default at resource shopResource; }
 scope { local {
     pay;
+    payAll;
     settle;
     repository buyer where (membershipNumber == buyer.membershipNumber) using records findBuyer;
     repository partner where (partnerName == partner.partnerName) using records findPartner;

@@ -12,3 +12,9 @@ quantum update pay(Buyer, Merchant, Payment) {
 quantum update settle(Merchant, Partner, Payment) {
     merchant.cash -> partner.cash : payment.amount;
 }
+
+quantum update payAll(Buyer, Merchant[], Payment) {
+    for (Merchant m : merchants) {
+        buyer.wallet -> m.cash : payment.amount;
+    }
+}

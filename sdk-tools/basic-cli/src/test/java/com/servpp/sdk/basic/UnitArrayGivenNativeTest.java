@@ -29,6 +29,10 @@ public class UnitArrayGivenNativeTest {
         assertEquals(4, runNativeSuite(fixture(), fixture().resolve("array.spptest"), "testing"));
     }
 
+    @Test public void anElementFieldLeftOutTakesTheUnitDefault() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture(), fixture().resolve("defaults.spptest"), "testing"));
+    }
+
     @Test public void aCheckSeesTheNumberOfGivenElements() throws Throwable {
         assertEquals(3, runNativeSuite(fixture(), fixture().resolve("array-check.spptest"), "testing"));
     }

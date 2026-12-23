@@ -124,7 +124,7 @@ Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
   `refundReturnFunds` move funds of `Merchant`, whose APP table has a platform primary key (`merchantRowId`) that a
   unit test cannot supply (the runner rejects the field: it is not a participant fact). This is a runner gap, not a
   business defect: unit tests of quantum updates need the runner to assign technical identity itself (done: the native
-  runner now gives such participants a test key; `merchant-funds.spptest` of the petstore demo runs the three services).
+  runner now gives such participants a test key; `merchant-funds.spptest` of the petstore demo runs the three services). The `T<n>` test keys are native-only: Spring and TypeScript key such participants by performer identity, so expectations naming `T<n>` pass on native only; and a technical key wins over an index field when naming the quantum key.
 - Not generated (30 services, reasons in the report): checks with loops or locals (4), participant identity
   (`checkCart`, `checkOrderOwner`, `checkNewCustomer`), quantum updates over `StockLine[]` (6), calculates over
   participant collections or with no scalar output.

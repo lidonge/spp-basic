@@ -29,7 +29,17 @@ public class UnitPlatformKeyNativeTest {
     private Path fixture() { return Path.of("src", "test", "resources", "unit-platform-key").toAbsolutePath(); }
 
     @Test public void aQuantumUpdateRunsWithoutATechnicalKeyInTheTest() throws Throwable {
-        assertEquals(3, runNativeSuite(fixture(), fixture().resolve("keys.spptest"), "testing"));
+        assertEquals(4, runNativeSuite(fixture(), fixture().resolve("keys.spptest"), "testing"));
+    }
+
+    /** The runner keys only a single technical column; a real gap still stops with the identity diagnostic. */
+    @Test public void aRealIdentityGapIsStillReported() {
+        Throwable failure = assertThrows(Throwable.class,
+                () -> runNativeSuite(fixture(), fixture().resolve("gap.spptest"), "testing"));
+        StringBuilder text = new StringBuilder();
+        for (Throwable t = failure; t != null; t = t.getCause()) text.append(t).append((char) 10);
+        assertTrue(text.toString(), text.toString().contains("Quantum object identity")
+                && text.toString().contains("is incomplete"));
     }
 
     private int runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite, String environment) throws Throwable {

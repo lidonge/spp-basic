@@ -25,3 +25,11 @@ unit test "The next test starts again at one and sees nothing of the one before"
     expect transfer Buyer "B1".wallet -> Merchant "T1".cash : 3;
     expect journal count 1;
 }
+
+unit test "A technical key beats an index field for naming the quantum key" for pay {
+    given buyer { membershipNumber = "B1" };
+    given merchant { tradingName = "Acme" };
+    given payment { amount = 4 };
+    expect accepted;
+    expect transfer Buyer "B1".wallet -> Merchant "T1".cash : 4;
+}
