@@ -1,0 +1,41 @@
+domain okindex;
+Entity Entry { String code; long rank; }
+Role Shelf { String name; Entry[] entries ordered by code unique; }
+Contract Board short board {
+    Entry[] entries ordered by code unique;
+    Shelf[] shelves;
+    String target; String newCode; String other;
+    String foundNew; String foundOld; String foundNewLater; String foundOldLater; String order;
+}
+atomic calculate move(Board) {
+    Entry e = board.entries[code == board.target].first;
+    board.entries -= e;
+    e.code = board.newCode;
+    board.entries += e;
+    Entry n = board.entries[code == board.newCode].first;
+    if (n != null) { board.foundNew = n.code; }
+    Entry o = board.entries[code == board.target].first;
+    if (o != null) { board.foundOld = o.code; }
+}
+atomic calculate probe(Board) {
+    Entry n = board.entries[code == board.newCode].first;
+    if (n != null) { board.foundNewLater = n.code; }
+    Entry o = board.entries[code == board.target].first;
+    if (o != null) { board.foundOldLater = o.code; }
+    for (Entry x : board.entries) { board.order = board.order + x.code; }
+}
+readonly Scenario rekey(Board) { move; probe; }
+atomic calculate cross(Board) {
+    Shelf a = board.shelves.first;
+    Shelf b = board.shelves.last;
+    Entry w = b.entries[code == board.other].first;
+    b.entries -= w;
+    b.entries += w;
+    Entry m = b.entries[code == board.target].first;
+    a.entries -= m;
+    m.code = board.newCode;
+    a.entries += m;
+    Entry z = b.entries[code == board.target].first;
+    if (z != null) { board.foundOld = z.code; }
+}
+readonly Scenario crossRekey(Board) { cross; }

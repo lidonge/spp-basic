@@ -1,0 +1,28 @@
+domain rekey;
+application rekeyApp;
+
+test "a member removed, given a new key and added back takes its place by the new key" scenario reorder {
+    request { board = { entries = [{ name = "a"; rank = 1 }, { name = "b"; rank = 2 }, { name = "c"; rank = 3 }]; target = "a"; newRank = 5 } }
+    expect accepted;
+    expect reply.board.entries[0].name == "b";
+    expect reply.board.entries[1].name == "c";
+    expect reply.board.entries[2].name == "a";
+    expect reply.board.entries[2].rank == 5;
+}
+
+test "a new key equal to another member's goes after it" scenario reorder {
+    request { board = { entries = [{ name = "a"; rank = 1 }, { name = "b"; rank = 2 }, { name = "c"; rank = 3 }]; target = "c"; newRank = 2 } }
+    expect accepted;
+    expect reply.board.entries[0].name == "a";
+    expect reply.board.entries[1].name == "b";
+    expect reply.board.entries[2].name == "c";
+    expect reply.board.entries[2].rank == 2;
+}
+
+test "a smaller key moves the member to the front" scenario reorder {
+    request { board = { entries = [{ name = "a"; rank = 1 }, { name = "b"; rank = 2 }, { name = "c"; rank = 3 }]; target = "c"; newRank = 0 } }
+    expect accepted;
+    expect reply.board.entries[0].name == "c";
+    expect reply.board.entries[1].name == "a";
+    expect reply.board.entries[2].name == "b";
+}

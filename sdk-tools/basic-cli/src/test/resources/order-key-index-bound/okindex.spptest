@@ -1,0 +1,17 @@
+domain okindex;
+application okindexApp;
+
+test "removed, rekeyed and added back: found by the new key, not by the old one, in the same and the next service" scenario rekey {
+    request { board = { entries = [{ code = "a"; rank = 1 }, { code = "b"; rank = 2 }, { code = "c"; rank = 3 }]; target = "a"; newCode = "d"; order = "" } }
+    expect accepted;
+    expect reply.board.foundNew == "d";
+    expect reply.board.foundOld == null;
+    expect reply.board.foundNewLater == "d";
+    expect reply.board.foundOldLater == null;
+    expect reply.board.order == "bcd";
+}
+
+test "an element rekeyed through another owner's collection fails a lookup by its old key" scenario crossRekey {
+    request { board = { shelves = [{ name = "a"; entries = [{ code = "x"; rank = 1 }] }, { name = "b"; entries = [{ code = "w"; rank = 1 }, { code = "k"; rank = 2 }] }]; target = "k"; newCode = "n"; other = "w" } }
+    expect rejected ORDER_KEY_CHANGED;
+}

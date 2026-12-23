@@ -72,6 +72,21 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         return view == null ? role : view.player;
     }
 
+    /**
+     * The player of a role (its APP play, its reference source, or the source of its first take) with the player fact
+     * each role fact names; null when the role has no other player.
+     */
+    public static Map.Entry<SppClass, Map<String, String>> playerFacts(SppDomain domain, SppClass role) {
+        var view = view(domain, role);
+        return view == null || view.player == role ? null : Map.entry(view.player, view.fields);
+    }
+
+    /** Like {@link #playerFacts}, but one hop only: a role taken from another role names that role, not its player. */
+    public static Map.Entry<SppClass, Map<String, String>> playerHop(SppDomain domain, SppClass role) {
+        var view = view(domain, role, 0, false);
+        return view == null || view.player == role ? null : Map.entry(view.player, view.fields);
+    }
+
     public static String sourcePath(Map<String, String> fields, String targetPath) {
         if (targetPath.startsWith("@")) return targetPath;
         int dot = targetPath.indexOf('.');
@@ -88,10 +103,10 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
     }
 
     private static View view(SppDomain domain, SppClass role) {
-        return view(domain, role, 0);
+        return view(domain, role, 0, true);
     }
 
-    private static View view(SppDomain domain, SppClass role, int depth) {
+    private static View view(SppDomain domain, SppClass role, int depth, boolean compose) {
         if (role.getReferenceSource() != null && domain.getProject() != null) {
             String[] provider = role.getReferenceSource().split("\\.", 2);
             var owner = domain.getProject().getDomain(provider[0]);
@@ -123,8 +138,8 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
             if (field instanceof SppRoleField mapping && player.getField(mapping.getEntityName()) != null)
                 fields.put(mapping.getName(), mapping.getEntityName());
         // A role taken from another role is played by that role's player.
-        if (player != role && player.getType() == CompilationUnitType.role && depth < 8) {
-            var inner = view(domain, player, depth + 1);
+        if (compose && player != role && player.getType() == CompilationUnitType.role && depth < 8) {
+            var inner = view(domain, player, depth + 1, true);
             if (inner != null && inner.player != player) {
                 Map<String, String> composed = new LinkedHashMap<>();
                 fields.forEach((roleField, middle) -> {
