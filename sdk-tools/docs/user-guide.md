@@ -352,7 +352,8 @@ alone does not retroactively regenerate tracked models.
 ### Status codes and client retries
 
 The generated web server answers a business rejection with a 4xx status and its
-SPP rejection code; do not retry it unchanged. `503 SPP_INFRA_UNAVAILABLE` means
+SPP rejection code; do not retry it unchanged. A request body the server cannot decode (bad JSON, an
+unknown enum code) is answered `400`: do not retry it either. `503 SPP_INFRA_UNAVAILABLE` means
 a store, peer domain or coordinator could not be reached and nothing took effect.
 `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be
 completing. Both carry `Retry-After` and `"retry": "same-request-key"`: retry

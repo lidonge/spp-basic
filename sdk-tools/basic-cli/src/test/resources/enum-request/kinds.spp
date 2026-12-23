@@ -1,0 +1,13 @@
+domain kinds;
+Enum Kind { A: "a", B: "b" }
+Enum Loose { ONE: "one", REST: other }
+Contract Item short item {
+    String code;
+    Kind kind;
+    Loose loose;
+    int count;
+}
+atomic calculate bump(Item) { item.count += 1; }
+readonly Scenario classify(Item) { bump(item); }
+Scenario addItem(Item) { transaction { insertItem; } }
+readonly Scenario plain(Item) { bump(item); }

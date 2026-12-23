@@ -35,4 +35,12 @@ public class FailureClassificationTest {
         assertEquals(Kind.REQUEST_FAILED, FailureClassification.classify(
                 new RuntimeException(new SQLException("duplicate key", "23505"))));
     }
+
+    @Test public void aJacksonFailureWrappedByTheRuntimeStaysInfrastructure() {
+        // the classifier is not told what a request decoder rejected; HttpRouteServer answers that before invoking the service
+        assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new IllegalStateException(
+                "Cannot read X snapshot 1", new com.fasterxml.jackson.core.JsonParseException(null, "bad stored json"))));
+        assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new com.fasterxml.jackson.databind.JsonMappingException(
+                null, "Unknown X code Z", new IllegalArgumentException("Unknown X code Z"))));
+    }
 }
