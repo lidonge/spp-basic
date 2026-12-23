@@ -72,6 +72,15 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         return view == null ? role : view.player;
     }
 
+    /**
+     * The player of a role (its APP play, its reference source, or the source of its first take) with the player fact
+     * each role fact names; null when the role has no other player.
+     */
+    public static Map.Entry<SppClass, Map<String, String>> playerFacts(SppDomain domain, SppClass role) {
+        var view = view(domain, role);
+        return view == null || view.player == role ? null : Map.entry(view.player, view.fields);
+    }
+
     public static String sourcePath(Map<String, String> fields, String targetPath) {
         if (targetPath.startsWith("@")) return targetPath;
         int dot = targetPath.indexOf('.');
