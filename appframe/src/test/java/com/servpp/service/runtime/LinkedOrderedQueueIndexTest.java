@@ -20,7 +20,15 @@ public class LinkedOrderedQueueIndexTest {
         @Override public String toString() { return key + "#" + seq; }
     }
 
-    static final Function<Item, Object> KEY = item -> item.key;
+    static int keyCalls;
+    static final Function<Item, Object> KEY = item -> { keyCalls++; return item.key; };
+
+    /** findByKey, returning the number of keyOf calls it made (0 means the index answered). */
+    private static int lookupCalls(LinkedOrderedQueue<Item> q, BigDecimal key, Item expected) {
+        int before = keyCalls;
+        assertSame(expected, q.findByKey(key, KEY));
+        return keyCalls - before;
+    }
 
     /** The reference answer: the first member in iteration order whose key compares equal. */
     private static Item scan(List<Item> list, String key) {
@@ -135,14 +143,74 @@ public class LinkedOrderedQueueIndexTest {
         new LinkedOrderedQueue<Item>().clear();
     }
 
-    @Test public void randomMutationsAgreeWithScan() {
+    @Test public void addMixedWithInsertOrderedKeepsFirstInOrder() {
+        var q = new LinkedOrderedQueue<Item>();
+        var a = new Item("5", 1); var x = new Item("1", 2); var b = new Item("5", 3);
+        q.insertOrdered(a, KEY, false); q.add(x); q.insertOrdered(b, KEY, false);
+        assertSame(a, q.findByKey(new BigDecimal("5"), KEY));
+        q.removeIdentity(x);
+        assertSame(a, q.findByKey(new BigDecimal("5"), KEY));
+        q.removeIdentity(b);
+        assertSame(a, q.findByKey(new BigDecimal("5"), KEY));
+        q.removeIdentity(a);
+        assertNull(q.findByKey(new BigDecimal("5"), KEY));
+    }
+
+    @Test public void indexReturnsAfterQueueEmptiesAndIsStickyUntilThen() {
+        var q = new LinkedOrderedQueue<Item>();
+        var a = new Item("5", 1); var x = new Item("1", 2);
+        q.insertOrdered(a, KEY, false); q.add(x);
+        assertTrue(lookupCalls(q, new BigDecimal("5"), a) > 0);
+        q.removeIdentity(x);
+        assertTrue("sticky: still scanning while non-empty", lookupCalls(q, new BigDecimal("5"), a) > 0);
+        q.removeIdentity(a);
+        var b = new Item("5", 3);
+        q.insertOrdered(b, KEY, false);
+        assertEquals("index again after empty", 0, lookupCalls(q, new BigDecimal("5"), b));
+    }
+
+    @Test public void indexPathAnswersWithoutCallingKeyOf() {
+        var q = new LinkedOrderedQueue<Item>();
+        for (int i = 0; i < 10_000; i++) q.insertOrdered(new Item(Integer.toString(i), i), KEY, true);
+        assertEquals(0, lookupCalls(q, new BigDecimal(9_999), q.get(9_999)));
+        assertEquals(0, lookupCalls(q, new BigDecimal("5000.000"), q.get(5_000)));
+        assertEquals(0, lookupCalls(q, new BigDecimal(20_000), null));
+    }
+
+    @Test public void indexedRandomMutationsAgreeWithScanAndNeverScan() {
         var random = new Random(42);
         var q = new LinkedOrderedQueue<Item>();
         var live = new ArrayList<Item>();
         int seq = 0;
         for (int round = 0; round < 4000; round++) {
-            int action = random.nextInt(10);
+            int action = random.nextInt(9);
             if (action < 5 || live.isEmpty()) {
+                var item = new Item(Integer.toString(random.nextInt(30)), seq++);
+                q.insertOrdered(item, KEY, false);
+                live.add(item);
+            } else if (action < 8) {
+                q.removeIdentity(live.remove(random.nextInt(live.size())));
+            } else {
+                Rollback cp = q.checkpoint();
+                q.insertOrdered(new Item(Integer.toString(random.nextInt(30)), seq++), KEY, false);
+                q.removeIdentity(live.get(random.nextInt(live.size())));
+                cp.finish(false);
+            }
+            for (int k = 0; k < 30; k++) {
+                var key = new BigDecimal(k);
+                assertEquals("round " + round + " key " + k + " must use the index", 0, lookupCalls(q, key, scan(q, Integer.toString(k))));
+            }
+        }
+    }
+
+    @Test public void mixedAddAndInsertOrderedRandomMutationsAgreeWithScan() {
+        var random = new Random(7);
+        var q = new LinkedOrderedQueue<Item>();
+        var live = new ArrayList<Item>();
+        int seq = 0;
+        for (int round = 0; round < 4000; round++) {
+            int action = random.nextInt(10);
+            if (action < 4 || live.isEmpty()) {
                 var item = new Item(Integer.toString(random.nextInt(30)), seq++);
                 q.insertOrdered(item, KEY, false);
                 live.add(item);
@@ -150,29 +218,15 @@ public class LinkedOrderedQueueIndexTest {
                 q.removeIdentity(live.remove(random.nextInt(live.size())));
             } else if (action == 8) {
                 Rollback cp = q.checkpoint();
-                var item = new Item(Integer.toString(random.nextInt(30)), seq++);
-                q.insertOrdered(item, KEY, false);
-                if (!live.isEmpty()) q.removeIdentity(live.get(random.nextInt(live.size())));
+                q.insertOrdered(new Item(Integer.toString(random.nextInt(30)), seq++), KEY, false);
+                q.removeIdentity(live.get(random.nextInt(live.size())));
                 cp.finish(false);
             } else {
-                q.add(new Item(Integer.toString(random.nextInt(30)), seq++));
-                live.clear(); live.addAll(q);
+                var item = new Item(Integer.toString(random.nextInt(30)), seq++);
+                q.add(item);
+                live.add(item);
             }
             for (int k = 0; k < 30; k += 3) assertSame("round " + round + " key " + k, scan(q, Integer.toString(k)), q.findByKey(new BigDecimal(k), KEY));
         }
-    }
-
-    @Test public void findByKeyAt10kMembersIsFast() {
-        var q = new LinkedOrderedQueue<Item>();
-        for (int i = 0; i < 10_000; i++) q.insertOrdered(new Item(Integer.toString(i), i), KEY, true);
-        var last = q.get(9_999);
-        var target = new BigDecimal(9_999);
-        for (int i = 0; i < 2_000; i++) q.findByKey(target, KEY);
-        long t0 = System.nanoTime();
-        int n = 20_000;
-        for (int i = 0; i < n; i++) assertSame(last, q.findByKey(target, KEY));
-        double micros = (System.nanoTime() - t0) / 1000.0 / n;
-        System.out.println("findByKey10k micros/op=" + micros);
-        assertTrue("findByKey at 10k members took " + micros + " us", micros < 10.0);
     }
 }

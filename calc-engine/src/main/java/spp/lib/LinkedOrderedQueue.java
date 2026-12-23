@@ -12,7 +12,7 @@ import java.util.function.Function;
  * HashMap is allowed. The index is built from the key function given to {@code insertOrdered}; a collection has one
  * order key per declaration, so {@code findByKey} uses that same key. Semantics are unchanged: first member in order
  * whose key compares equal, duplicates allowed unless {@code unique}. Whenever the index cannot answer exactly
- * (a member added without a key, a key type whose equals differs from compareTo, mixed key classes, a null key)
+ * (a member added without a key (sticky until the queue is empty), a key type whose equals differs from compareTo, mixed key classes, a null key)
  * lookup falls back to the original scan.
  */
 public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppCollection<E> {
@@ -27,7 +27,8 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
     private final Node<E> root = new Node<>(null);
     private final IdentityHashMap<E, Node<E>> members = new IdentityHashMap<>();
     private final HashMap<Object, Node<E>> byKey = new HashMap<>();
-    private int unkeyed;
+    /** Sticky: set once a member without an index key is linked; lookups scan until the queue is empty again. */
+    private boolean scanOnly;
     private Class<?> keyClass;
     private List<Runnable> undo;
 
@@ -75,23 +76,27 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
     private void link(Node<E> node) {
         node.prev.next = node.next.prev = node;
         members.put(node.value, node);
-        if (node.keyed) {
+        if (!node.keyed) {
+            scanOnly = true;
+            byKey.clear();
+        } else if (!scanOnly) {
             if (byKey.isEmpty()) keyClass = node.key.getClass();
             if (node.prev == root || !node.prev.keyed || !node.prev.key.equals(node.key)) byKey.put(node.key, node);
-        } else unkeyed++;
+        }
     }
 
     private void unlink(Node<E> node) {
         node.prev.next = node.next;
         node.next.prev = node.prev;
         members.remove(node.value);
-        if (node.keyed) {
-            if (byKey.get(node.key) == node) {
-                var next = node.next;
-                if (next != root && next.keyed && next.key.equals(node.key)) byKey.put(node.key, next);
-                else byKey.remove(node.key);
-            }
-        } else unkeyed--;
+        if (members.isEmpty()) {
+            scanOnly = false;
+            byKey.clear();
+        } else if (!scanOnly && node.keyed && byKey.get(node.key) == node) {
+            var next = node.next;
+            if (next != root && next.keyed && next.key.equals(node.key)) byKey.put(node.key, next);
+            else byKey.remove(node.key);
+        }
     }
 
     private void index(Node<E> node, Object key) {
@@ -147,7 +152,7 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
     }
 
     @Override public E findByKey(Object key, Function<E, ?> keyOf) {
-        if (unkeyed == 0 && key != null) {
+        if (!scanOnly && key != null) {
             Object normalized = normalize(key);
             if (normalized != null && (byKey.isEmpty() || normalized.getClass() == keyClass)) {
                 var node = byKey.get(normalized);
