@@ -156,6 +156,45 @@ public class LinkedOrderedQueueIndexTest {
         assertNull(q.findByKey(new BigDecimal("5"), KEY));
     }
 
+    @SuppressWarnings("unchecked")
+    private static LinkedOrderedQueue<Item> copyOf(LinkedOrderedQueue<Item> q) { return (LinkedOrderedQueue<Item>) q.copy(); }
+
+    /** [A5, X(no key), C3, B5] then X removed: scanOnly stays set. */
+    private static LinkedOrderedQueue<Item> mixedQueue(Item a, Item x, Item c, Item b) {
+        var q = new LinkedOrderedQueue<Item>();
+        q.insertOrdered(a, KEY, false); q.add(x); q.insertOrdered(c, KEY, false); q.insertOrdered(b, KEY, false);
+        q.removeIdentity(x);
+        return q;
+    }
+
+    @Test public void copyOfMixedQueueFindsFirstInOrder() {
+        var a = new Item("5", 1); var x = new Item("1", 2); var c = new Item("3", 3); var b = new Item("5", 4);
+        var q = mixedQueue(a, x, c, b);
+        assertSame(a, q.findByKey(new BigDecimal("5"), KEY));
+        var copy = copyOf(q);
+        assertSame(a, copy.findByKey(new BigDecimal("5"), KEY));
+        copy.removeIdentity(a);
+        assertSame(b, copy.findByKey(new BigDecimal("5"), KEY));
+    }
+
+    @Test public void emptyingMixedQueueInsideCheckpointAndRollingBackKeepsFirstInOrder() {
+        var a = new Item("5", 1); var x = new Item("1", 2); var c = new Item("3", 3); var b = new Item("5", 4);
+        var q = mixedQueue(a, x, c, b);
+        Rollback cp = q.checkpoint();
+        q.removeIdentity(b); q.removeIdentity(c); q.removeIdentity(a);
+        assertEquals(0, q.size());
+        cp.finish(false);
+        assertSame(a, q.findByKey(new BigDecimal("5"), KEY));
+        assertEquals(3, q.size());
+        // empty again after a committed checkpoint: the index comes back
+        cp = q.checkpoint();
+        q.removeIdentity(b); q.removeIdentity(c); q.removeIdentity(a);
+        cp.finish(true);
+        var d = new Item("5", 9);
+        q.insertOrdered(d, KEY, false);
+        assertEquals(0, lookupCalls(q, new BigDecimal("5"), d));
+    }
+
     @Test public void indexReturnsAfterQueueEmptiesAndIsStickyUntilThen() {
         var q = new LinkedOrderedQueue<Item>();
         var a = new Item("5", 1); var x = new Item("1", 2);
@@ -218,15 +257,24 @@ public class LinkedOrderedQueueIndexTest {
                 q.removeIdentity(live.remove(random.nextInt(live.size())));
             } else if (action == 8) {
                 Rollback cp = q.checkpoint();
-                q.insertOrdered(new Item(Integer.toString(random.nextInt(30)), seq++), KEY, false);
-                q.removeIdentity(live.get(random.nextInt(live.size())));
+                if (random.nextBoolean()) {
+                    for (var item : new ArrayList<>(q)) q.removeIdentity(item);
+                    if (random.nextBoolean()) q.insertOrdered(new Item(Integer.toString(random.nextInt(30)), seq++), KEY, false);
+                } else {
+                    q.insertOrdered(new Item(Integer.toString(random.nextInt(30)), seq++), KEY, false);
+                    q.removeIdentity(live.get(random.nextInt(live.size())));
+                }
                 cp.finish(false);
             } else {
                 var item = new Item(Integer.toString(random.nextInt(30)), seq++);
                 q.add(item);
                 live.add(item);
             }
-            for (int k = 0; k < 30; k += 3) assertSame("round " + round + " key " + k, scan(q, Integer.toString(k)), q.findByKey(new BigDecimal(k), KEY));
+            var copy = copyOf(q);
+            for (int k = 0; k < 30; k++) {
+                assertSame("round " + round + " key " + k, scan(q, Integer.toString(k)), q.findByKey(new BigDecimal(k), KEY));
+                assertSame("copy round " + round + " key " + k, scan(copy, Integer.toString(k)), copy.findByKey(new BigDecimal(k), KEY));
+            }
         }
     }
 }

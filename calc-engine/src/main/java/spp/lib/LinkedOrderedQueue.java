@@ -29,6 +29,7 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
     private final HashMap<Object, Node<E>> byKey = new HashMap<>();
     /** Sticky: set once a member without an index key is linked; lookups scan until the queue is empty again. */
     private boolean scanOnly;
+    private boolean restoring;
     private Class<?> keyClass;
     private List<Runnable> undo;
 
@@ -89,14 +90,19 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
         node.prev.next = node.next;
         node.next.prev = node.prev;
         members.remove(node.value);
-        if (members.isEmpty()) {
-            scanOnly = false;
-            byKey.clear();
-        } else if (!scanOnly && node.keyed && byKey.get(node.key) == node) {
+        if (members.isEmpty()) resetIfEmpty();
+        else if (!scanOnly && node.keyed && byKey.get(node.key) == node) {
             var next = node.next;
             if (next != root && next.keyed && next.key.equals(node.key)) byKey.put(node.key, next);
             else byKey.remove(node.key);
         }
+    }
+
+    /** Back to the indexed mode once the queue is empty; never inside a checkpoint or its rollback (a rollback relinks the old members). */
+    private void resetIfEmpty() {
+        if (undo != null || restoring || !members.isEmpty()) return;
+        scanOnly = false;
+        byKey.clear();
     }
 
     private void index(Node<E> node, Object key) {
@@ -170,12 +176,18 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
         return commit -> {
             if (undo != changes) throw new IllegalStateException("Inactive collection checkpoint");
             undo = null;
-            if (!commit) for (int i = changes.size() - 1; i >= 0; i--) changes.get(i).run();
+            if (!commit) {
+                restoring = true;
+                try { for (int i = changes.size() - 1; i >= 0; i--) changes.get(i).run(); }
+                finally { restoring = false; }
+            }
+            resetIfEmpty();
         };
     }
 
     @Override public SppCollection<E> copy() {
         var result = new LinkedOrderedQueue<E>();
+        result.scanOnly = scanOnly;
         for (var node = root.next; node != root; node = node.next) {
             var copy = new Node<>(node.value);
             copy.key = node.key;

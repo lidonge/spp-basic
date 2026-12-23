@@ -54,6 +54,8 @@ return deep copies, so a scenario never changes a shared member.
 | `SteppedOrderedMap` | unique decimal key; keys on the grid `low + n*step` are addressed directly, any other key goes to a sorted fallback; correct for any keys | `step`, `low`, `slots` (hints) |
 | `LongColumnStore` | fixed-capacity 64-bit fields with reusable row positions (a `LongRowStore`) | `columns`, `capacity` for hosted rows (below) |
 
+`LinkedOrderedQueue` keeps a key index so `findByKey` is O(1) on average; with a member added without a key, or with a key type the index cannot hash exactly, `findByKey` is linear.
+
 `SppLibCollectionsTest` checks the collection implementations against the default ring and the column store against a row model.
 
 ## Hosted lane: the static book from bindings
