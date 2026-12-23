@@ -270,4 +270,11 @@ public class OrderKeyAssignmentTest {
             assertTrue(text, text.contains("-=") && text.contains("+="));
         }
     }
+    /** A selected local removed, assigned and added back; {@code e} is also a function name, so it reaches the checks wrapped. */
+    @Test public void acceptsRemoveAssignAddOnASelectedLocal() throws Exception {
+        String model = "domain orderkeys;\nEntity Entry { String name; long rank; }\nContract Board short board { Entry[] entries ordered by rank; String target; long newRank; }\n";
+        accepts(model, "atomic calculate move(Board) { Entry e = board.entries[name == board.target].first; board.entries -= e; e.rank = board.newRank; board.entries += e; }", "");
+        accepts(model, "atomic calculate shift(Board) { Entry x = board.entries[name == board.target].first; board.entries -= x; x.rank = board.newRank; board.entries += x; }", "");
+        rejects(model, "atomic calculate alias(Board) { Entry e = new Entry(); Entry n = e; board.entries += n; e.rank = 1; }", "");
+    }
 }

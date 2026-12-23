@@ -2009,7 +2009,7 @@ public final class BusinessCalculationValidator {
             }
             String id = resolved instanceof SppField field && field.getArrayOrderKey() != null ? collectionId(field) : null;
             if ("-".equals(change)) {
-                if (id != null && element instanceof Reference removed)
+                if (id != null && referenced(element) instanceof Reference removed)
                     flow.removed().computeIfAbsent(removed.getValue(), receiver -> new HashSet<>()).add(id);
                 return;
             }
@@ -2097,8 +2097,14 @@ public final class BusinessCalculationValidator {
         }
     }
 
+    /** The expression a name stands for: a name that could also be a function is a function wrapping its reference. */
+    private static IExpression referenced(IExpression value) {
+        return value instanceof CalculationFunction function && ".reference".equals(function.getName())
+                && function.getArguments().size() == 1 ? function.getArguments().getFirst() : value;
+    }
+
     private static void aliasedLocals(IExpression value, Set<String> names) {
-        switch (value) {
+        switch (referenced(value)) {
             case null -> { }
             case Reference reference -> { if (!reference.getValue().contains(".")) names.add(reference.getValue()); }
             case ConditionalExpression choice -> { aliasedLocals(choice.getWhenTrue(), names); aliasedLocals(choice.getWhenFalse(), names); }
