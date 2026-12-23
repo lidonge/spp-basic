@@ -90,12 +90,12 @@ public final class LinkedOrderedQueue<E> extends AbstractList<E> implements SppC
         node.prev.next = node.next;
         node.next.prev = node.prev;
         members.remove(node.value);
-        if (members.isEmpty()) resetIfEmpty();
-        else if (!scanOnly && node.keyed && byKey.get(node.key) == node) {
+        if (!scanOnly && node.keyed && byKey.get(node.key) == node) {
             var next = node.next;
             if (next != root && next.keyed && next.key.equals(node.key)) byKey.put(node.key, next);
             else byKey.remove(node.key);
         }
+        resetIfEmpty();
     }
 
     /** Back to the indexed mode once the queue is empty; never inside a checkpoint or its rollback (a rollback relinks the old members). */
