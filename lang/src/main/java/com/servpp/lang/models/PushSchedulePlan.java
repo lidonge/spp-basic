@@ -36,8 +36,7 @@ public final class PushSchedulePlan {
                     scheduled.add(arguments.get(trigger.index()));
                 } else {
                     var resident = argument instanceof Resident value ? value : null;
-                    String owner = resident == null || resident.ownerIndex() == -1
-                            ? null : arguments.get(resident.ownerIndex());
+                    String owner = resident == null ? null : arguments.get(resident.ownerIndex());
                     var value = new Value(formals.get(i), values.size(), resident, owner, resident == null ? resultCount++ : -1);
                     scheduled.add(value.name());
                     bindings.add(value);

@@ -311,15 +311,12 @@ public final class HostedPushJava {
                     out.append(type).append(" ").append(name).append(" = call.create(new ").append(type).append("());\n");
                     out.append("arguments[").append(parameters.size() + value.resultIndex()).append("] = ").append(name).append(";\n");
                 } else {
-                    String key = "null";
-                    if (value.owner() != null) {
-                        String owner = variable(value.owner(), false);
-                        var field = field((SppClass) scope.get(owner).getType(), value.resident().key());
-                        key = name + "_key";
-                        out.append("Object ").append(key).append(" = ").append(owner).append(".field(")
-                                .append(slot(field)).append(");\n");
-                        out.append("if (").append(key).append(" == null) throw new CalcRejection(\"PUSH_PARTICIPANT_NOT_FOUND\");\n");
-                    }
+                    String owner = variable(value.owner(), false);
+                    var field = field((SppClass) scope.get(owner).getType(), value.resident().key());
+                    String key = name + "_key";
+                    out.append("Object ").append(key).append(" = ").append(owner).append(".field(")
+                            .append(slot(field)).append(");\n");
+                    out.append("if (").append(key).append(" == null) throw new CalcRejection(\"PUSH_PARTICIPANT_NOT_FOUND\");\n");
                     out.append(type).append(" ").append(name).append(" = (").append(type).append(") call.resident(")
                             .append(quote(value.resident().type())).append(", ").append(typeId((SppClass) value.parameter().getType()))
                             .append(", ").append(key).append(");\n");

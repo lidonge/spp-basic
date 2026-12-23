@@ -150,13 +150,79 @@ public class ArraySemanticsTest {
                 quantumStore localValues { attribute Reserve.amount; }
                 primary { Group.ordinary; Reserve.id; }
                 group value Book MarketConfig on Group.ordinary;
+                group value Book Reserve on Group.ordinary;
                 schedule round(config, reserve, group) after record;
                 """);
         var errors = domain.validateBusinessCalculations();
         assertTrue(errors.toString(), errors.isEmpty());
         var record = (com.servpp.lang.models.SppService) domain.getSppClass("Record");
         assertTrue(record.getScheduleMethods().contains("MarketConfig.class, ((Group) arguments[0]).getOrdinary()"));
-        assertTrue(record.getScheduleMethods().contains("Reserve.class, null"));
+        assertTrue(record.getScheduleMethods().contains("Reserve.class, ((Group) arguments[0]).getOrdinary()"));
+        assertFalse(record.getScheduleMethods().contains(".class, null)"));
+    }
+
+    /** O-1221: the implicit resident form is gone; push and non-push report the same error and the same APP line. */
+    @Test public void residentParticipantWithoutGroupValueIsAnErrorInBothModes() throws Exception {
+        String model = RESIDENT_MODEL + "quantum update record(Group group) { group.ordinary = 1; }";
+        var pushed = compile(model, RESIDENT_SCHEDULE + "push group Book services record, round;").validateBusinessCalculations();
+        assertEquals(List.of("[RESIDENT_SOURCE_MISSING] Schedule round after record cannot bind participant reserve (Reserve); "
+                + "Reserve has a primary key and a quantum field, so it is a resident instance in push group Book and needs an "
+                + "explicit source. Add to APP: `group value Book Reserve on Group.ordinary;`. "
+                + "Run spp-basic explain RESIDENT_SOURCE_MISSING."), pushed);
+        var local = compile(model, RESIDENT_SCHEDULE).validateBusinessCalculations();
+        assertEquals(local.toString(), 1, local.size());
+        assertTrue(local.toString(), local.getFirst().startsWith("[RESIDENT_SOURCE_MISSING] Schedule round after record "
+                + "cannot bind participant reserve (Reserve); Reserve has a primary key and a quantum field"));
+        assertTrue(local.toString(), local.getFirst().contains("Add to APP: `group value <Group> Reserve on Group.ordinary;`"));
+        assertTrue(com.servpp.lang.lint.DiagnosticPages.explain("RESIDENT_SOURCE_MISSING").isPresent());
+
+        for (String app : List.of("push group Book services record, round; group value Book Reserve on Group.ordinary;",
+                "group value Local Reserve on Group.ordinary;")) {
+            var domain = compile(model, RESIDENT_SCHEDULE + app);
+            var errors = domain.validateBusinessCalculations();
+            assertTrue(errors.toString(), errors.isEmpty());
+            var methods = ((com.servpp.lang.models.SppService) domain.getSppClass("Record")).getScheduleMethods();
+            assertTrue(methods, methods.contains("Reserve.class, ((Group) arguments[0]).getOrdinary()"));
+            assertFalse(methods, methods.contains(".class, null)"));
+        }
+    }
+
+    /** The removed implicit branch ran before the output-only check: such a participant is an error, never new Reserve(). */
+    @Test public void outputOnlyResidentParticipantIsRejectedNotCreated() throws Exception {
+        String model = MODEL + """
+                Role Reserve { String id; quantum decimal(24,0) amount; }
+                quantum update record(Group group) { group.ordinary = 1; }
+                atomic calculate round(Group group, Reserve reserve) { reserve.id = "fresh"; }
+                """;
+        for (String app : List.of(RESIDENT_SCHEDULE + "push group Book services record, round;", RESIDENT_SCHEDULE)) {
+            var domain = compile(model, app);
+            var errors = domain.validateBusinessCalculations();
+            assertEquals(errors.toString(), 1, errors.size());
+            assertTrue(errors.toString(), errors.getFirst().startsWith("[RESIDENT_SOURCE_MISSING] Schedule round after record"));
+            var record = (com.servpp.lang.models.SppService) domain.getSppClass("Record");
+            assertFalse(record.getScheduleMethods().contains("new Reserve()"));
+        }
+    }
+
+    /** A-579: the hint fills Owner.key only for exactly one candidate owner; it lists several and says when there is none. */
+    @Test public void missingResidentSourceHintNeverChoosesAmongOwners() throws Exception {
+        String model = RESIDENT_MODEL + """
+                Role Holder { String code; }
+                quantum update record(Group group, Holder holder) { group.ordinary = 1; }
+                quantum update lone(Item item) { item.key = 1; }
+                quantum update spare(Reserve reserve) { decimal amount = reserve.amount; }
+                """;
+        String app = RESIDENT_SCHEDULE.replace("primary { Group.ordinary; Reserve.id; }",
+                "primary { Group.ordinary; Reserve.id; Holder.code; }");
+        var several = compile(model, app).validateBusinessCalculations();
+        assertEquals(several.toString(), 1, several.size());
+        assertTrue(several.toString(), several.getFirst().contains("Add to APP: `group value <Group> Reserve on <Owner>.<key>;`. "
+                + "Candidate owners: Group.ordinary, Holder.code; choose the one the business means."));
+        var none = compile(model, app.replace("schedule round(group, reserve) after record;", "schedule spare(reserve) after lone;")
+                + "push group Book services lone, spare;").validateBusinessCalculations();
+        assertEquals(none.toString(), 1, none.size());
+        assertTrue(none.toString(), none.getFirst().contains("Add to APP: `group value Book Reserve on <Owner>.<key>;`. "
+                + "The trigger service has no parameter that can own it"));
     }
 
     @Test public void pushedScheduleCannotUseAGroupValueDeclaredOnlyLocally() throws Exception {

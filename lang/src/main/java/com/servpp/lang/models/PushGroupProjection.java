@@ -80,7 +80,7 @@ public final class PushGroupProjection {
                 for (var value : step.newValues()) {
                     scheduledValues.put(value.name(), value);
                     parameters.put(value.name(), value.parameter());
-                    if (value.owner() != null) project(value.owner() + "." + value.resident().key(), false);
+                    if (!value.fresh()) project(value.owner() + "." + value.resident().key(), false);
                     if (value.fresh()) {
                         var type = value.parameter().getType();
                         results.put(value.parameter().getName(), type.getPackageName() + "." + type.getName());
