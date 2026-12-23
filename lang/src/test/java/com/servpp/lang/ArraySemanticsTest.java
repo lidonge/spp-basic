@@ -150,13 +150,15 @@ public class ArraySemanticsTest {
                 quantumStore localValues { attribute Reserve.amount; }
                 primary { Group.ordinary; Reserve.id; }
                 group value Book MarketConfig on Group.ordinary;
+                group value Book Reserve on Group.ordinary;
                 schedule round(config, reserve, group) after record;
                 """);
         var errors = domain.validateBusinessCalculations();
         assertTrue(errors.toString(), errors.isEmpty());
         var record = (com.servpp.lang.models.SppService) domain.getSppClass("Record");
         assertTrue(record.getScheduleMethods().contains("MarketConfig.class, ((Group) arguments[0]).getOrdinary()"));
-        assertTrue(record.getScheduleMethods().contains("Reserve.class, null"));
+        assertTrue(record.getScheduleMethods().contains("Reserve.class, ((Group) arguments[0]).getOrdinary()"));
+        assertFalse(record.getScheduleMethods().contains(".class, null)"));
     }
 
     @Test public void pushedScheduleCannotUseAGroupValueDeclaredOnlyLocally() throws Exception {
