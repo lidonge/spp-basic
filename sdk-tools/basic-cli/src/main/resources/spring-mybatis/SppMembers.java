@@ -170,7 +170,9 @@ public final class SppMembers<T> extends AbstractList<T> {
     }
 
     private void change(T value, boolean add, Predicate<T> removable) {
-        String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
+        Object memberKey = key.apply(value);
+        if (memberKey == null) throw new BusinessException("MEMBER_KEY_REQUIRED");
+        String id = memberKey.toString();
         if (add) {
             T stored = read.apply(id);
             if (stored == null) {
