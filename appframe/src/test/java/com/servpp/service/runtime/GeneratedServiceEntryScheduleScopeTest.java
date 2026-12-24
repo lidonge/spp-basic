@@ -164,4 +164,23 @@ public class GeneratedServiceEntryScheduleScopeTest {
             container.registerService(TRIGGER.getName(), TRIGGER);
         }
     }
+
+    @Test public void a9_registeringASchedulingServiceAgainOpensTheScopeAgain() {
+        var container = DefaultServiceContainer.getInstance();
+        container.clear();
+        try {
+            assertNull(enter(scenario(() -> {
+                ScheduledServices.publish("d", "report", "r");
+                return published("report");
+            })));
+        } finally {
+            container.registerService(TRIGGER.getName(), TRIGGER);
+        }
+        Object report = new Object();
+        assertSame("the next entry opens a Scope again", report, enter(scenario(() -> {
+            ScheduledServices.publish("d", "report", report);
+            return published("report");
+        })));
+        assertFalse(threadHasScope());
+    }
 }

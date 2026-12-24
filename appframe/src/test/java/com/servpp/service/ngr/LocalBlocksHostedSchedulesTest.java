@@ -9,7 +9,8 @@ import org.junit.Test;
 
 /**
  * A trigger bound to a hosted push group has its after-schedules run by QService: the local runtime does not run
- * them again (a local run would publish over the report QService returned, now that the entry always has a Scope).
+ * them again (a local run would publish over the report QService returned, now that the entry of a container
+ * with scheduling services has a Scope).
  */
 public class LocalBlocksHostedSchedulesTest {
     private static final class Trigger implements Service, ScheduledServices, HostedPushBinding.GeneratedService {
