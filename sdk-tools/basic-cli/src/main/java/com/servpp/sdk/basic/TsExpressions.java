@@ -576,7 +576,9 @@ final class TsExpressions {
                 ? TsBlank.write(blankPolicy(field), field) : value(right);
         if (!"null".equals(result) && numeric(field)) {
             result = compound ? arithmetic(operator, decimal(target), decimal(right)) : assignedDecimal(field, right);
-            result = convert(field, result);
+            // an int?/long? target takes no value as it is: integer() and round() accept no null, so a copy that may be null is guarded
+            result = !compound && keepsNull(field) && !decimalType(field) && mayBeNull(right)
+                    ? "((v) => v === null ? null : " + convert(field, "v") + ")(" + result + ")" : convert(field, result);
         }
         String projected = projectedValue(field, right, result);
         if (!projected.equals(result) && !target.getValue().contains(".")
@@ -682,19 +684,37 @@ final class TsExpressions {
             };
             return "divideRounded(" + decimal(divide.getLeft()) + ", " + decimal(divide.getRight()) + ", " + scale + ", " + mode + ")";
         }
-        return decimalType(field) ? decimalAssignmentValue(base) : decimal(right);
+        return decimalType(field) || keepsNull(field) ? decimalAssignmentValue(base, keepsNull(field)) : decimal(right);
     }
 
-    private String decimalAssignmentValue(IExpression expression) throws CompilationException {
+    /** An optional number field (int?, long?, decimal?): a copy of "no value" stays no value. */
+    private static boolean keepsNull(SppLocalVar field) {
+        return field instanceof SppField fact && fact.isNullableNumeric() && fact.getArrayDimension() == 0;
+    }
+
+    /** Whether the copied expression can be "no value": a null, an optional number field, a first/last chain read of one. */
+    private boolean mayBeNull(IExpression expression) throws CompilationException {
+        var base = unparenthesized(expression);
+        if (base instanceof CalculationFunction function && function.useQualifiedReference) return mayBeNull(function.substitute());
+        if (base instanceof ConditionalExpression choice) return mayBeNull(choice.getWhenTrue()) || mayBeNull(choice.getWhenFalse());
+        if (base instanceof Literal literal) return "null".equals(literal.getValue());
+        if (base instanceof ArrayExpression) return CollectionChain.nullableNumericRead(base) != null;
+        return base instanceof Reference reference && !prefabParameters.contains(reference.getValue())
+                && field(reference) instanceof SppField fact && fact.isNullableNumeric();
+    }
+
+    private String decimalAssignmentValue(IExpression expression, boolean nullableTarget) throws CompilationException {
         var base = unparenthesized(expression);
         if (base instanceof CalculationFunction function && function.useQualifiedReference)
-            return decimalAssignmentValue(function.substitute());
+            return decimalAssignmentValue(function.substitute(), nullableTarget);
         if (base instanceof ConditionalExpression choice)
-            return "(" + ruleCondition(choice.getCondition()) + " ? " + decimalAssignmentValue(choice.getWhenTrue())
-                    + " : " + decimalAssignmentValue(choice.getWhenFalse()) + ")";
+            return "(" + ruleCondition(choice.getCondition()) + " ? " + decimalAssignmentValue(choice.getWhenTrue(), nullableTarget)
+                    + " : " + decimalAssignmentValue(choice.getWhenFalse(), nullableTarget) + ")";
         if (base instanceof Reference reference && !prefabParameters.contains(reference.getValue())
-                && decimalType(field(reference))
-                || base instanceof Literal literal && "null".equals(literal.getValue()))
+                && (decimalType(field(reference)) || nullableTarget && mayBeNull(reference))
+                || base instanceof Literal literal && "null".equals(literal.getValue())
+                // a first/last chain read of an optional number into an optional field: no match stays no value
+                || nullableTarget && base instanceof ArrayExpression && CollectionChain.nullableNumericRead(base) != null)
             return value(base);
         return decimal(base);
     }

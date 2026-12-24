@@ -744,6 +744,14 @@ public final class NumericJavaRenderer {
                         && BlankLiteral.unwrap(right) instanceof Reference source
                         && resolve(source) instanceof SppField fact && fact.isNullableNumeric())
                     converted = source.getExpr() + " == null ? null : " + converted;
+                // a first/last chain read of a nullable number, copied to a nullable field: no match stays no value. The chain is
+                // evaluated once (the instanceof pattern binds it); arithmetic and comparisons keep reading 0 through decimal().
+                if (!compoundAssignment && adapter == null && target instanceof SppField dest && dest.isNullableNumeric()
+                        && BlankLiteral.unwrap(right) instanceof ArrayExpression read && CollectionChain.nullableNumericRead(read) != null) {
+                    String kept = assignmentValue(NUMBERS + ".decimal($sppChainValue)", null, target);
+                    if (reference.getValue().contains(".") && "short".equals(target.getJavaType())) kept = "(int) (" + kept + ")";
+                    converted = "(" + arraySelection(read) + ") instanceof Number $sppChainValue ? " + kept + " : null";
+                }
                 return reference.getValue().contains(".")
                         ? setter(reference) + "(" + converted + ")"
                         : referenceName(reference) + " = " + converted;

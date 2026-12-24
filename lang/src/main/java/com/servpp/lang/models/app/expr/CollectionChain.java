@@ -66,6 +66,22 @@ public final class CollectionChain {
         return new CollectionChain(source, null, false, filter, projection, terminal);
     }
 
+    /**
+     * The nullable numeric field (int?, long?, decimal?) that a[cond].first.f or a[cond].last.f reads, or null for any other
+     * expression. A plain copy of such a read into a nullable field keeps "no value" when nothing matched, like a copy of a
+     * stored null field; every other position (an ordinary field, arithmetic, a comparison) reads 0.
+     */
+    public static com.servpp.lang.models.SppField nullableNumericRead(IExpression expression) {
+        if (!(expression instanceof ArrayExpression array) || !array.indexedField || array.member == null) return null;
+        var chain = of(array);
+        if (chain == null || chain.projection == null || chain.index != null
+                || !("first".equals(chain.terminal) || "last".equals(chain.terminal))) return null;
+        if (array.source instanceof ArrayExpression selected && selected.getReturnType() instanceof com.servpp.lang.models.SppClass element
+                && element.getField(array.member) instanceof com.servpp.lang.models.SppField field
+                && field.isNullableNumeric() && field.getArrayDimension() == 0) return field;
+        return null;
+    }
+
     /** The chain a reference like lines.amount.sum or lines.exists denotes, or null for an ordinary reference. */
     public static CollectionChain of(CalculationReference reference) {
         if (reference.collectionMember == null && reference.projectionField == null) return null;
