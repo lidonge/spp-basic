@@ -3998,6 +3998,11 @@ public class SppDomain {
             if (!index.isUnique()) continue;
             for (String path : index.getPaths()) {
                 String property = path.startsWith(target.getName() + ".") ? path.substring(target.getName().length() + 1) : path;
+                String collection = uniqueIndexCollectionError(index, appTable, target, property);
+                if (collection != null) {
+                    errors.add(collection);
+                    continue;
+                }
                 // APP's qualified-name resolver sees the element type even through an array.
                 SppField field = resolveFieldPath(target, property);
                 if (field != null && "DateTime".equals(field.getType().getName()))
@@ -4005,6 +4010,38 @@ public class SppDomain {
                             + ", a DateTime: an instant is not an APP key; index it without unique.");
             }
         }
+    }
+
+    /**
+     * A unique index has no meaning over a collection: which element must be unique, and across which rows? Any
+     * segment of the path that is an array (the last one included, scalar arrays too) is refused. A segment that
+     * does not resolve ends the walk silently: the path may be a platform column or be reported elsewhere.
+     */
+    private String uniqueIndexCollectionError(AppIndex index, AppTable appTable, SppClass target, String property) {
+        String[] parts = property.split("\\.");
+        SppClass current = target;
+        for (int i = 0; i < parts.length; i++) {
+            SppField field = current.getField(parts[i]);
+            if (field == null) return null;
+            boolean last = i == parts.length - 1;
+            if (field.getArrayDimension() > 0) {
+                String element = field.getType() instanceof SppClass elementClass && isBusinessType(elementClass.getType())
+                        ? elementClass.getName() : null;
+                return "Unique index " + index.getName() + " on table " + appTable.getName() + " uses " + target.getName() + "." + property
+                        + ", " + (last ? "the collection " : "which passes through the collection ") + field.getName()
+                        + ": a unique index over a to-many path is not defined"
+                        + (element != null ? "; if " + element + " has its own table, declare the unique index there." : ".");
+            }
+            if (last) return null;
+            if (!(field.getType() instanceof SppClass nested)) return null;
+            current = nested;
+        }
+        return null;
+    }
+
+    private static boolean isBusinessType(IConstance.CompilationUnitType type) {
+        return type == IConstance.CompilationUnitType.entity || type == IConstance.CompilationUnitType.reference
+                || type == IConstance.CompilationUnitType.role || type == IConstance.CompilationUnitType.contract;
     }
 
     public List<String> appSemanticMigrationWarnings() {

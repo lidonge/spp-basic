@@ -50,7 +50,8 @@ never mix implicitly: write `t.date` or `DateTime(d)` (midnight UTC). A `const D
 Java and Spring emit `java.time.Instant` (`SppDateTimes`), TypeScript a millisecond number (`datetimes.ts`); none of
 them depends on the JVM, Node or database session zone. The column is `timestamp(3) with time zone` and has no APP
 override. A DateTime cannot be a primary key, a unique index, a business number or an ordering key. The key restriction
-also applies to DateTime fields reached through a participant path. DateTime operators are refused in quantum services
+also applies to DateTime fields reached through a participant path, and a unique index over a path through a collection
+(`Stamp.many.at`) is refused as a collection path, whatever the type. DateTime operators are refused in quantum services
 and push groups. A push group also rejects a member whose request, reply or reachable participants carry a DateTime
 field, because a DateTime has no push wire form yet.
 
@@ -76,8 +77,10 @@ rules of [`@rejectionStatus`](../app-interface-adapters.md). A Spring route deri
 A `DateTime[]` on the TypeScript target keeps `null` elements in a request and in storage, as the native and Spring
 targets do; other TypeScript scalar arrays drop `null` elements. A technical service sees a DateTime fact as canonical
 text (`YYYY-MM-DDTHH:MM:SS.SSSZ`), the same form as in requests, replies and storage. A dotted path to a DateTime
-(`Stamp.holder.at`) cannot be a primary key or a unique index, and the diagnostic names the full path; a non-unique
-index, or a unique index on a String the path reaches, is allowed.
+(`Stamp.holder.at`) cannot be a primary key or a unique index, and the diagnostic names the full path. Over a
+single-valued (participant) path, a non-unique index, or a unique index on a String the path reaches, is allowed. A
+unique index over a path through a collection (`unique index k(Stamp.many.code)`, or on the collection itself) is
+rejected at compile time; declare it on the table of the element type if that has one.
 
 ## Enum with values
 

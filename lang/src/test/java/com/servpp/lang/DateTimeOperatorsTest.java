@@ -225,7 +225,7 @@ public class DateTimeOperatorsTest {
     @Test public void aDateTimeReachedThroughAReferenceIsNotAUniqueIndexKey() {
         var missed = new java.util.LinkedHashMap<String, List<String>>();
         for (String clauses : List.of("Stamp.holder.at", "Stamp.holder.owner.at",
-                "Stamp.code, Stamp.holder.at", "Stamp.many.at")) {
+                "Stamp.code, Stamp.holder.at")) {
             String path = clauses.substring(clauses.lastIndexOf(' ') + 1);
             var errors = nestedAppKeyErrors("primarykey(Stamp.code); unique index k(" + clauses + ");", "keep; issue;");
             if (errors.stream().noneMatch(e -> e.contains("Unique index") && e.contains(path + ", a DateTime"))) {
@@ -233,6 +233,54 @@ public class DateTimeOperatorsTest {
             }
         }
         assertTrue(missed.toString(), missed.isEmpty());
+    }
+
+    /** A unique index over a path through a collection has no defined meaning: it is refused, once, at compile time. */
+    @Test public void aUniqueIndexThroughACollectionIsRefused() {
+        for (String clauses : List.of("Stamp.many.code", "Stamp.code, Stamp.many.code", "Stamp.many.code, Stamp.code")) {
+            var errors = nestedAppKeyErrors("primarykey(Stamp.code); unique index k(" + clauses + ");", "keep; issue;");
+            assertTrue(clauses + " -> " + errors, errors.stream().anyMatch(e -> e.startsWith("Unique index k on table STAMPS uses Stamp.many.code")
+                    && e.contains("passes through the collection many") && e.contains("to-many") && e.contains("if Holder has its own table")));
+        }
+    }
+
+    @Test public void aDateTimeThroughACollectionReportsOnlyTheCollectionError() {
+        var errors = nestedAppKeyErrors("primarykey(Stamp.code); unique index k(Stamp.many.at);", "keep; issue;");
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains("Unique index k") && e.contains("Stamp.many.at") && e.contains("to-many")));
+        assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains(", a DateTime")));
+    }
+
+    @Test public void aUniqueIndexWhoseLastSegmentIsACollectionIsRefused() {
+        var errors = nestedAppKeyErrors("primarykey(Stamp.code); unique index k(Stamp.many);", "keep; issue;");
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.startsWith("Unique index k on table STAMPS uses Stamp.many, the collection many")
+                && e.contains("to-many") && e.contains("if Holder has its own table")));
+    }
+
+    @Test public void aUniqueIndexOverAScalarArrayIsRefusedWithoutAnElementTable() {
+        String spp = "domain clock;\nContract Stamp short stamp { String code; String[] tags; }\n"
+                + "atomic update issueStamp(Stamp);\nScenario keep(Stamp) { transaction { insertStamp; } }\nScenario issue(Stamp) { transaction { issueStamp; } }\n";
+        var errors = appErrors(spp, "domain clock;\ntables contracts { table STAMPS(Stamp) { primarykey(Stamp.code); unique index k(Stamp.tags); } }\nscope { local { keep; issue; } }\n");
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.startsWith("Unique index k on table STAMPS uses Stamp.tags, the collection tags")
+                && e.contains("to-many") && !e.contains("own table")));
+    }
+
+    @Test public void aUniquePathThatDoesNotResolveIsSkippedSilently() {
+        var errors = nestedAppKeyErrors("primarykey(Stamp.code); unique index k(Stamp.nowhere.code);", "keep; issue;");
+        assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("to-many") || e.contains("DateTime")));
+    }
+
+    @Test public void aNonUniqueIndexThroughACollectionAddsNoSemanticError() {
+        var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(Stamp.many.code);", "keep; issue;");
+        assertTrue(errors.toString(), errors.stream().allMatch(e -> e.startsWith("Default repository for ")));
+    }
+
+    @Test public void theUniqueIndexOnTheMemberTableItselfStaysAccepted() {
+        var errors = appErrors(NESTED_APP_KEYS, """
+                domain clock;
+                tables contracts { table STAMPS(Stamp) { primarykey(Stamp.code); } table HOLDERS(Holder) { primarykey(Holder.code); unique index u(Holder.code); } }
+                scope { local { keep; issue; } }
+                """);
+        assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("to-many")));
     }
 
     @Test public void nestedDateTimeAndNonDateTimeIndexesRemainAvailable() {
