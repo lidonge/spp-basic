@@ -89,6 +89,12 @@ export function inputInstant(value: unknown): number | null {
   return parseInstant(value);
 }
 
+export function inputInstantList(value: unknown): Array<number | null> {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw new Rejection("INVALID_REQUEST");
+  return value.map(inputInstant);
+}
+
 export function instantQuantity(count: Decimal | null, unit: Unit): Quantity {
   if (count === null) throw new Rejection("SPP_DATE_NULL");
   if (!count.isInteger() || count.lt("-9223372036854775808") || count.gt("9223372036854775807"))

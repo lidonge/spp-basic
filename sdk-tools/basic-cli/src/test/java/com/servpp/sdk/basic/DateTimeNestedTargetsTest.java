@@ -85,7 +85,7 @@ public class DateTimeNestedTargetsTest {
             Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", pgSource.toString(), "--tests", pgSource.toString(),
                     "--environment", "testing", "--out", pgOut.toString()});
             addSpringChecks(pgOut);
-            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai");
+            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai", DateTimeTargetsTest.jdbcUrl(database));
             assertEquals(SUITE_TESTS + SPRING_EXTRA_TESTS, DateTimeTargetsTest.springSuiteTests(pgOut, "crew"));
         } finally {
             try (var connection = java.sql.DriverManager.getConnection(admin); var statement = connection.createStatement()) {
@@ -172,22 +172,22 @@ public class DateTimeNestedTargetsTest {
     }
 
     @Test public void springSharedMemberStorageKeepsADateTimeMemberField() throws Exception {
-        springMembers(members(), "spring-members");
+        springMembers(members(), "spring-members", null);
         DateTimeJsonMatrixTest.springDatabase(url -> {
             Path source = members();
             Path phy = source.resolve("book.phy");
             Files.writeString(phy, Files.readString(phy).replace("jdbc:h2:mem:book;DB_CLOSE_DELAY=-1", url)
                     .replace("org.h2.Driver", "org.postgresql.Driver"));
-            springMembers(source, "spring-members-pg");
+            springMembers(source, "spring-members-pg", url);
         });
     }
 
-    private void springMembers(Path source, String variant) throws Exception {
+    private void springMembers(Path source, String variant, String pgUrl) throws Exception {
         Path out = temporary.getRoot().toPath().resolve(variant);
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
                 "--environment", "testing", "--out", out.toString()});
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
-            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
+            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai", pgUrl);
             assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "book"));
         }
     }
@@ -220,7 +220,7 @@ public class DateTimeNestedTargetsTest {
     }
 
     @Test public void springConsumerDomainRepliesAPlayedDateTimeAsCanonicalText() throws Exception {
-        springConsumer(CROSS_DOMAIN, "spring-crossdomain");
+        springConsumer(CROSS_DOMAIN, "spring-crossdomain", null);
         DateTimeJsonMatrixTest.springDatabase(url -> {
             Path source = temporary.newFolder().toPath();
             try (var files = Files.walk(CROSS_DOMAIN)) {
@@ -233,11 +233,11 @@ public class DateTimeNestedTargetsTest {
             Path phy = source.resolve("a/a.phy");
             Files.writeString(phy, Files.readString(phy).replace("jdbc:h2:mem:two;DB_CLOSE_DELAY=-1", url)
                     .replace("org.h2.Driver", "org.postgresql.Driver"));
-            springConsumer(source, "spring-crossdomain-pg");
+            springConsumer(source, "spring-crossdomain-pg", url);
         });
     }
 
-    private void springConsumer(Path source, String variant) throws Exception {
+    private void springConsumer(Path source, String variant, String pgUrl) throws Exception {
         Path out = temporary.getRoot().toPath().resolve(variant);
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests",
                 source.toString(), "--environment", "testing", "--out", out.toString()});
@@ -248,7 +248,7 @@ public class DateTimeNestedTargetsTest {
         Files.createDirectories(check.getParent());
         Files.writeString(check, SPRING_CONSUMER_CHECKS);
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
-            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
+            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai", pgUrl);
             assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "a"));
             assertEquals(2, DateTimeTargetsTest.springSuiteTests(out, "b"));
         }
@@ -368,7 +368,7 @@ public class DateTimeNestedTargetsTest {
             Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", pgSource.toString(), "--tests", pgSource.toString(),
                     "--environment", "testing", "--out", pgOut.toString()});
             addSeatsChecks(pgOut);
-            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai");
+            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai", DateTimeTargetsTest.jdbcUrl(database));
             assertEquals(1 + 2, DateTimeTargetsTest.springSuiteTests(pgOut, "seats"));
         } finally {
             try (var connection = java.sql.DriverManager.getConnection(admin); var statement = connection.createStatement()) {
@@ -424,7 +424,7 @@ public class DateTimeNestedTargetsTest {
                                     + "\\"joined\\":\\"2026-12-10T09:00:00.5Z\\",\\"zero\\":\\"2026-12-10T09:00:00Z\\",\\"past\\":\\"1969-12-31T23:59:59.875Z\\",\\"missing\\":null},\\"row\\":1}}}")).andReturn().getResponse();
                     assertEquals(200, reply.getStatus(), reply.getContentAsString());
                     var found = new StringBuilder();
-                    for (var row : db.queryForList("SELECT * FROM SEATS"))
+                    for (var row : db.queryForList("SELECT * FROM \\"SEATS\\""))
                         for (var entry : row.entrySet()) {
                             Object value = entry.getValue();
                             if (value instanceof java.sql.Clob clob) value = clob.getSubString(1, (int) clob.length());
@@ -505,7 +505,7 @@ public class DateTimeNestedTargetsTest {
                 `.execute(t.db);
                 expect(stored.rows.length).toBeGreaterThan(0);
                 for (const row of stored.rows) {
-                  expect(JSON.parse(row.response).participants.stamp).toMatchObject({
+                  expect(JSON.parse(row.response).stamp).toMatchObject({
                     at: "2026-12-10T09:00:00.500Z", zero: "2026-12-10T09:00:00.000Z",
                     past: "1969-12-31T23:59:59.875Z", missing: null,
                   });
@@ -560,7 +560,7 @@ public class DateTimeNestedTargetsTest {
 
                 private java.util.List<String> texts(String code) throws Exception {
                     var found = new java.util.ArrayList<String>();
-                    for (var row : db.queryForList("SELECT * FROM ROSTERS WHERE CODE = ?", code))
+                    for (var row : db.queryForList("SELECT * FROM \\"ROSTERS\\" WHERE \\"CODE\\" = ?", code))
                         for (Object value : row.values()) {
                             if (value instanceof java.sql.Clob clob) value = clob.getSubString(1, (int) clob.length());
                             if (value instanceof String text) found.add(text);
@@ -599,7 +599,7 @@ public class DateTimeNestedTargetsTest {
                         assertEquals(400, problem.path("status").asInt(), rest.getContentAsString());
                         assertEquals("Business rejection", problem.path("title").asText(), rest.getContentAsString());
                     }
-                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM ROSTERS WHERE CODE IN ('x1', 'x2')", Integer.class));
+                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM \\"ROSTERS\\" WHERE \\"CODE\\" IN ('x1', 'x2')", Integer.class));
                     var accepted = post("/crew/rosters/x3", "{\\"starts\\":\\"2027-01-01T00:00:00Z\\"}").getResponse();
                     assertEquals(200, accepted.getStatus(), accepted.getContentAsString());
                     assertEquals("2027-01-01T00:00:00.000Z", json.readTree(accepted.getContentAsString()).path("starts").asText());
@@ -625,7 +625,7 @@ public class DateTimeNestedTargetsTest {
                             "\\"code\\":\\"p3\\",\\"starts\\":\\"2026-12-10T10:00:00Z\\",\\"marks\\":[\\"x\\"]",
                             "\\"code\\":\\"p5\\",\\"starts\\":\\"2026-12-10T10:00:00.123456789Z\\"" })
                         assertDateTimeRefused(post("/rosters", "{\\"roster\\":{" + roster + "}}"), roster);
-                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM ROSTERS", Integer.class));
+                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM \\"ROSTERS\\"", Integer.class));
                     var created = post("/rosters", "{\\"roster\\":{\\"code\\":\\"p4\\",\\"starts\\":\\"2026-12-10T10:00:00Z\\","
                             + "\\"legs\\":[{\\"code\\":\\"a\\",\\"dep\\":\\"2026-12-10T09:00:00.5Z\\",\\"arr\\":\\"2026-12-10T11:00:00Z\\"}],"
                             + "\\"lead\\":{\\"code\\":\\"L\\",\\"dep\\":\\"2026-12-10T08:00:00Z\\",\\"arr\\":\\"2026-12-10T12:00:00Z\\"},"
@@ -683,7 +683,7 @@ public class DateTimeNestedTargetsTest {
                 code: "s1", starts: "2027-01-01T00:00:00Z",
                 legs: [{ code: "a", dep: "2026-12-10T09:00:00.5Z", arr: "0001-01-01T00:00:00Z" }],
                 lead: { code: "L", dep: "2026-11-01T01:30:00Z", arr: "9999-12-31T23:59:59.999Z" },
-                marks: ["2026-12-10T09:00:00Z"],
+                marks: ["2026-12-10T09:00:00Z", "1969-12-31T23:59:59.875Z", null],
               },
             };
 
@@ -696,9 +696,15 @@ public class DateTimeNestedTargetsTest {
                 const all = texts.join("\\n");
                 expect(all).toContain('"dep":"2026-12-10T09:00:00.500Z"');
                 expect(all).toContain('"arr":"0001-01-01T00:00:00.000Z"');
-                expect(all).toContain('["2026-12-10T09:00:00.000Z"]');
+                expect(all).toContain('["2026-12-10T09:00:00.000Z","1969-12-31T23:59:59.875Z",null]');
                 expect(all).not.toMatch(/"(dep|arr)":\\s*-?[0-9]/);
                 for (const text of texts) if (text.includes('"code":"L"')) expect(text).toContain('"arr":"9999-12-31T23:59:59.999Z"');
+                // Existing rows written before null entries were retained use the same array of canonical strings.
+                const legacy = ["1969-12-31T23:59:59.875Z", "2026-12-10T09:00:00.000Z"];
+                await sql`UPDATE "ROSTERS" SET "MARKS" = ${JSON.stringify(legacy)} WHERE "CODE" = 's1'`.execute(t.db);
+                const read = await post(t.address, "/api/crew.readRoster", '{"roster":{"code":"s1"}}');
+                expect(read.status, read.text).toBe(200);
+                expect(JSON.parse(read.text).participants.roster.marks).toEqual(legacy);
               }, false, "crew");
             });
 

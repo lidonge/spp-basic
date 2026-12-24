@@ -1,8 +1,8 @@
 domain shelf;
 Enum Kind { PLAIN: "P", FRAGILE: "F" }
 Entity Owner { String code; String name; }
-Entity Doc { String code; String title; Owner owner; Kind kind; String memo; DateTime at; DateTime zero; DateTime past; DateTime missing; }
-Role Page { String code; String title; Owner owner; Kind kind; DateTime at; DateTime zero; DateTime past; DateTime missing; }
+Entity Doc { String code; String title; Owner owner; Kind kind; String memo; DateTime stamped; DateTime zero; DateTime past; DateTime missing; }
+Role Page { String code; String title; Owner owner; Kind kind; DateTime stamped; DateTime zero; DateTime past; DateTime missing; }
 Contract Plan { String code; }
 Contract Key { String code; }
 take Key as Page { mapsame; }

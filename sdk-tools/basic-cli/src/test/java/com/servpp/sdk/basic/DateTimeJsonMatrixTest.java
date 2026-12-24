@@ -58,10 +58,10 @@ public class DateTimeJsonMatrixTest {
         Path extra = output.resolve("src/test/java/com/servpp/generated/matrix/ArchiveStorageChecksTest.java");
         Files.createDirectories(extra.getParent());
         String checks = Files.readString(FIXTURE.resolve(extra.getFileName()));
-        Files.writeString(extra, checks.replace("EXPECTED_DATABASE",
-                "org.postgresql.Driver".equals(driver) ? "PostgreSQL" : "H2"));
+        boolean postgres = "org.postgresql.Driver".equals(driver);
+        Files.writeString(extra, checks.replace("EXPECTED_DATABASE", postgres ? "PostgreSQL" : "H2"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
-            DateTimeTargetsTest.verifyInZone(output, ZONE);
+            DateTimeTargetsTest.verifyInZone(output, ZONE, postgres ? url : null);
             assertEquals(CASES + 2, DateTimeTargetsTest.springSuiteTests(output, "matrix"));
         }
     }
@@ -85,7 +85,7 @@ public class DateTimeJsonMatrixTest {
     private void springSnapshot(String variant, String url, String driver) throws Exception {
         var output = emit(snapshotSource(url, driver), "spring-mybatis", variant, "develop");
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
-            DateTimeTargetsTest.verifyInZone(output, ZONE);
+            DateTimeTargetsTest.verifyInZone(output, ZONE, "org.postgresql.Driver".equals(driver) ? url : null);
             assertEquals(2, DateTimeTargetsTest.springSuiteTests(output, "racks"));
         }
     }

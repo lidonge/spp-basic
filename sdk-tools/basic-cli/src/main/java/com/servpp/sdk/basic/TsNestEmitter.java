@@ -374,8 +374,8 @@ final class TsNestEmitter {
 
                 """);
         if (domain.usesDateTime()) {
-            ts.insert(ts.indexOf("import { Rejection"), "import { inputInstant } from './datetimes';\n");
-            ts.append("export { inputInstant };\n");
+            ts.insert(ts.indexOf("import { Rejection"), "import { inputInstant, inputInstantList } from './datetimes';\n");
+            ts.append("export { inputInstant, inputInstantList };\n");
         }
         var exactTypes = new HashSet<SppCompilationUnit>();
         if (!playedTypes.isEmpty()) {
@@ -511,7 +511,8 @@ final class TsNestEmitter {
 
     static String type(SppLocalVar field, String qualifier) throws CompilationException {
         String scalar = scalarType(field, qualifier);
-        if (field.getArrayDimension() == 1) return scalar + "[]";
+        if (field.getArrayDimension() == 1)
+            return "DateTime".equals(field.getType().getName()) ? "(number | null)[]" : scalar + "[]";
         if (field.getArrayDimension() != 0) throw unsupported("multidimensional field " + field.getName());
         return scalar + " | null";
     }
@@ -533,8 +534,10 @@ final class TsNestEmitter {
     }
 
     static String decode(SppLocalVar field, String value, String qualifier) throws CompilationException {
-        if (field.getArrayDimension() == 1)
+        if (field.getArrayDimension() == 1) {
+            if ("DateTime".equals(field.getType().getName())) return qualifier + "inputInstantList(" + value + ")";
             return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier) + ")";
+        }
         if (field instanceof SppField fact && fact.defaultsToZero()) value = "(" + value + " ?? 0)";
         return decodeScalar(field, value, qualifier);
     }
