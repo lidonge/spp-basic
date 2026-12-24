@@ -188,7 +188,13 @@ final class RepoWriteEmit {
                         .append(indent).append(SNAP).append(".remember(").append(value).append(", ").append(repo).append(", ").append(type).append(", ").append(id).append(");\n");
                 insertMembers(j, indent, self, cls, value, repo, ownerCopy);
             }
-            case "UPSERT" -> j.append(indent).append(repo).append(".save(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
+            case "UPSERT" -> {
+                j.append(indent).append(repo).append(".save(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
+                // an upsert that hits the stored owner stores its changed existing members like the
+                // built-in update. Where it inserts, no member has a baseline, so the write-back writes nothing.
+                // (insertIfAbsent writes nothing, members included: no write-back above.)
+                writeBackMembers(j, indent, self, cls, value, repo, ownerCopy);
+            }
             case "DELETE" -> {
                 // The key-only delete has no revision argument. Compare under the transaction's
                 // row lock when the participant has a read identity. Keep key-only deletes available.
@@ -240,7 +246,8 @@ final class RepoWriteEmit {
     /**
      * the built-in update of an owner also stores the changed existing members of its stored
      * collections, right after the owner row (book ch.15: the update saves the complete facts). None for a member
-     * row without an ordinary fact. UPSERT/INSERT/DELETE do not write members back (an INSERT stores the supplied members instead, see insertMembers).
+     * row without an ordinary fact. UPSERT writes them back too when it hits the stored owner;
+     * INSERT_IF_ABSENT/INSERT/DELETE do not (an INSERT stores the supplied members instead, see insertMembers).
      */
     private static void writeBackMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo,
                                          boolean copy) {
