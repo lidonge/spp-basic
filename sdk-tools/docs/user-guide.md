@@ -370,12 +370,27 @@ automatically, the `fail` block sees `TransactionOutcome` `UNKNOWN` and
 `RecoveryStatus` `RECOVERY_REQUIRED`, and the participants are not restored. A retry can meet
 the earlier attempt only when the caller sent `X-SPP-Request-Serial`; without
 it each attempt carries a new key, so check the business result before acting
-again. Other request failures answer `400`. With the S++ Enterprise DTM
+again. A JSON processing failure inside the service (for example stored data
+that cannot be read, or a reply that cannot be written) answers `500` with
+`"error": "INTERNAL_ERROR"` and no `Retry-After`: it is a data or programming
+error on the server, and the same request will not succeed by being retried. The
+attempt may already have taken effect (a reply is written after the transaction
+committed); if the caller does send it again, it uses the same request key.
+Other request failures answer `400`. With the S++ Enterprise DTM
 coordinator, a retry of a request whose earlier attempt already completed answers
 `400` with an error that starts with `SPP_REQUEST_ALREADY_COMPLETED`: the first
 attempt took effect and nothing runs again, so look up its business receipt
 instead of submitting a new request. See
 [scenario duplicate submission protection](builtin-technical-services.md#scenario-duplicate-submission-protection).
+
+#### Upgrade note: JSON failures inside a service
+
+On the envelope route (`POST /api/<service>`) of the native web server, a JSON
+processing failure inside the service used to answer `503
+SPP_INFRA_UNAVAILABLE`; it now answers `500 INTERNAL_ERROR`. A client that
+retries automatically on `503` no longer retries it. A quantum service command
+that was sent and whose result is not known still answers `503
+SPP_OUTCOME_UNKNOWN`.
 
 ## Troubleshooting
 

@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
@@ -24,7 +23,11 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-/** A request body the server cannot decode is the caller's mistake (400); a failure inside the service stays 503. */
+/**
+ * A request body the server cannot decode is the caller's mistake (400). Inside the service, a transport or store
+ * failure stays 503, a JSON processing failure is a server-side data or programming error (500), any other failure
+ * keeps the envelope's 400.
+ */
 public class HttpRouteServerRequestDecodingTest {
     /** Shaped like the generated closed enum: unknown code throws from the Jackson creator. */
     public enum Kind {
@@ -125,17 +128,6 @@ public class HttpRouteServerRequestDecodingTest {
 
     @Test public void aKnownCodeStillRuns() throws Exception {
         assertEquals(200, post("{\"kind\":\"b\"}").statusCode());
-    }
-
-    @Test public void aJsonFailureInsideTheServiceStaysInfrastructure() throws Exception {
-        serviceFailure = new IllegalStateException("Cannot read X snapshot 1", new JsonParseException(null, "bad stored json"));
-        var response = post("{\"kind\":\"a\"}");
-        assertEquals(response.body(), 503, response.statusCode());
-        assertEquals("1", response.headers().firstValue("Retry-After").orElse(null));
-        JsonNode json = new ObjectMapper().readTree(response.body());
-        assertEquals("SPP_INFRA_UNAVAILABLE", json.get("error").asText());
-        assertEquals("same-request-key", json.get("retry").asText());
-        assertTrue(serviceCalls == 1);
     }
 
     @Test public void aSocketFailureInsideTheServiceStaysInfrastructure() throws Exception {

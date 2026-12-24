@@ -233,7 +233,11 @@ twice. A quantum service command that was sent but got no answer the client can 
 connection after the request left, a reply that cannot be read, or the service reporting the result in doubt) also
 answers `503 SPP_OUTCOME_UNKNOWN`: the transaction is not compensated automatically, the failure facts carry
 `TransactionOutcome` `UNKNOWN` and `RecoveryStatus` `RECOVERY_REQUIRED`, and the participants are not restored. A retry can meet the earlier attempt only
-when the caller sent `X-SPP-Request-Serial`; without it each attempt carries a new key. Other request failures stay
+when the caller sent `X-SPP-Request-Serial`; without it each attempt carries a new key. A JSON processing failure
+inside the service (for example stored data that cannot be read, or a reply that cannot be written) answers `500` with
+`"error": "INTERNAL_ERROR"` and no `Retry-After`: it is a data or programming error on the server, and the same
+request will not succeed by being retried. The attempt may already have taken effect (a reply is written after the
+transaction committed); if the caller does send it again, it uses the same request key. Other request failures stay
 `400`.
 
 Record-level value interceptors (`intercept Entity { insert: service -> field; }`, serial numbers and context

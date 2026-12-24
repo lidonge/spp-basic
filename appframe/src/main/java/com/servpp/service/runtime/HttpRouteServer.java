@@ -32,6 +32,8 @@ public final class HttpRouteServer implements AutoCloseable {
         public Route(Class<?> requestType, Service service, HeaderBinding header) { this(requestType, service, header, null); }
     }
 
+    private static final System.Logger LOG = System.getLogger(HttpRouteServer.class.getName());
+
     private final HttpServer server;
     private final ObjectMapper mapper;
     private final List<HttpPayloadRoute.Template> payloads = new ArrayList<>();
@@ -116,6 +118,11 @@ public final class HttpRouteServer implements AutoCloseable {
                 case INFRA_UNAVAILABLE -> {
                     exchange.getResponseHeaders().set("Retry-After", "1");
                     json(exchange, 503, Map.of("error", FailureClassification.INFRA_UNAVAILABLE, "detail", detail, "retry", "same-request-key"));
+                }
+                case INTERNAL_FAILURE -> {
+                    // The reason stays in the server log: the reply carries no detail and no retry advice.
+                    LOG.log(System.Logger.Level.ERROR, "Web service " + name + " failed with a JSON processing error", failure);
+                    json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
                 }
                 default -> json(exchange, 400, Map.of("error", detail));
             }
