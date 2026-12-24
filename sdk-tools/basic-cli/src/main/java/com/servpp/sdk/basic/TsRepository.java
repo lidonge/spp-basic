@@ -120,6 +120,11 @@ final class TsRepository {
     Table playerTable(SppClass role) throws CompilationException {
         var direct = table(role.getName());
         if (direct != null) return direct;
+        // A role played by a fact of another domain is read and written through that domain's table, as the Spring
+        // target resolves it from the play declaration; a same-named entity table of this domain is not its player.
+        // (A table declared for the role itself is the role's own storage and stays authoritative.)
+        if (domain.getRuleBlock().getRolePlays().stream().anyMatch(play ->
+                play.role().equals(role.getName()) && !play.providerDomain().equals(domain.getName()))) return null;
         var player = SharedPlayerBinding.player(domain, role);
         var table = table(player.getName());
         if (table == null) return null;
