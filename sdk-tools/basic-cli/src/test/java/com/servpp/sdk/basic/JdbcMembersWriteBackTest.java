@@ -4,6 +4,8 @@ import com.servpp.service.jdbc.JdbcTransactionScope;
 import com.servpp.service.ngr.ModelFacts;
 import com.servpp.service.ngr.QuantumStores;
 import com.servpp.service.repository.JdbcMembers;
+import com.servpp.service.repository.JdbcObjectRepository;
+import com.servpp.service.repository.JdbcObjectSnapshotStore;
 import com.servpp.service.repository.ObjectPropertyAccess;
 import com.servpp.service.repository.ReadIdentityCache;
 import com.servpp.service.repository.TableOps;
@@ -47,6 +49,8 @@ public class JdbcMembersWriteBackTest {
     private TableOps blockTable;
     private DataSource ds;
     private Object previousStore;
+    /** The repository whose snapshot store holds the mirror rows of a concurrency: snapshot member table, else null. */
+    private JdbcObjectRepository repository;
 
     private final AtomicInteger statements = new AtomicInteger();
 
@@ -72,6 +76,7 @@ public class JdbcMembersWriteBackTest {
     private void generate(Path fixture) throws Throwable {
         tearDown();
         previousStore = null;
+        repository = null;
         var source = fixture.toAbsolutePath();
         var output = temporary.newFolder().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(), "--environment", "testing"});
@@ -108,6 +113,9 @@ public class JdbcMembersWriteBackTest {
     }
 
     private JdbcMembers<Object> owner(String account) {
+        if (repository != null)
+            return new JdbcMembers<>(blockTable, LINKS, account, m -> ObjectPropertyAccess.read(m, "blockNo"),
+                    m -> ObjectPropertyAccess.read(m, "blockNo"), List.of(), (m, q) -> { }, List.of(LINKS), null, true, repository);
         return new JdbcMembers<>(blockTable, LINKS, account, m -> ObjectPropertyAccess.read(m, "blockNo"),
                 m -> ObjectPropertyAccess.read(m, "blockNo"), List.of(), (m, q) -> { }, List.of(LINKS), null, true);
     }
@@ -125,9 +133,13 @@ public class JdbcMembersWriteBackTest {
         catch (SQLException failure) { throw new IllegalStateException(failure); }
     }
 
-    /** One scenario invocation with one transaction: the identity scope is shared by every owner view inside it. */
+    /**
+     * One scenario invocation with one declared LOCAL transaction, as a generated service runs it: the identity scope is
+     * shared by every owner view inside it.
+     */
     private void inTransaction(Consumer<Connection> work) {
-        ReadIdentityCache.execute(() -> transaction(ds, work));
+        ReadIdentityCache.execute(() -> com.servpp.service.transaction.DeclaredTransactionContext.execute(
+                com.servpp.service.transaction.TransactionMode.LOCAL, () -> transaction(ds, work)));
     }
 
     /** {@code [amount, spp_version]} of the stored member row, or null when the row is gone. */
@@ -316,18 +328,22 @@ public class JdbcMembersWriteBackTest {
     // ----- Fable diff review condition 3: a member table without a version column (APP concurrency: snapshot):
     // the row lock and the image check of the baseline (as prepareMappedUpdate)
 
+    /**
+     * The real snapshot member table (Fable snapmembers review M2): the member table has no version column and its
+     * revisions are the mirror rows in the snapshot store of the repository that serves the read, which the
+     * generated read passes to JdbcMembers.
+     */
     private void snapshotTable() throws Throwable {
         generate(Path.of("src", "test", "resources", "member-writeback-snapshot"));
         assertTrue("the fixture's member table has no version column", !blockTable.versioned());
-        // JdbcMembers attaches its table with the member table itself as the snapshot table (since before this
-        // defect fix), so on a real snapshot member table every member read fails ("Cannot query APP DDL table";
-        // reported as a separate pre-existing defect). The snapshot columns are added here so that the write-back
-        // branch itself, the row lock and the baseline image check, is exercised; the revision read is then null.
-        try (var connection = ds.getConnection(); var statement = connection.createStatement()) {
-            statement.execute("ALTER TABLE \"SPP_BLOCK\" ADD COLUMN revision_token varchar(64)");
-            statement.execute("ALTER TABLE \"SPP_BLOCK\" ADD COLUMN object_type varchar(256)");
-            statement.execute("ALTER TABLE \"SPP_BLOCK\" ADD COLUMN object_id varchar(256)");
-        }
+        repository = new JdbcObjectRepository(new JdbcObjectSnapshotStore(ds, String::valueOf), new com.fasterxml.jackson.databind.ObjectMapper());
+    }
+
+    /** Whether the snapshot store holds a mirror row for the member {@code number}. */
+    private boolean mirrored(String number) {
+        try (var connection = ds.getConnection()) {
+            return repository.getStore().find(connection, blockTable.businessType(), number).isPresent();
+        } catch (SQLException failure) { throw new IllegalStateException(failure); }
     }
 
     @Test public void aSnapshotMemberTableWritesAChangedMember() throws Throwable {
@@ -378,5 +394,33 @@ public class JdbcMembersWriteBackTest {
             JdbcMembers.writeBack(shelf);
         });
         assertEquals(205, row("3")[0]);
+    }
+
+    /**
+     * Fable snapmembers review M1: a repository update of a snapshot member checks the row against the image in its
+     * mirror row. A write-back changes the row, so it deletes the mirror row on the same connection (first-writer
+     * state, revision 0) instead of leaving a stale image behind; a member without a mirror row keeps none.
+     */
+    @Test public void aSnapshotMemberWriteBackDeletesTheStaleMirrorRow() throws Throwable {
+        snapshotTable();
+        seed("1", "2");
+        // The mirror row a repository update of member 1 leaves behind (its image: amount 5).
+        try (var connection = ds.getConnection(); var statement = connection.prepareStatement("INSERT INTO "
+                + JdbcObjectSnapshotStore.DEFAULT_TABLE_NAME + " (object_type, object_id, payload_json, updated_at, revision_token)"
+                + " VALUES (?, '1', '{\"blockNo\":\"1\",\"amount\":5}', CURRENT_TIMESTAMP, 'r1')")) {
+            statement.setString(1, blockTable.businessType());
+            statement.executeUpdate();
+        }
+        assertTrue(mirrored("1"));
+        inTransaction(none -> {
+            var shelf = owner("A");
+            add(shelf.findByKey("1"), 100);
+            add(shelf.findByKey("2"), 100);
+            JdbcMembers.writeBack(shelf);
+        });
+        assertEquals(105, row("1")[0]);
+        assertEquals(105, row("2")[0]);
+        assertTrue("no stale mirror row after the write-back", !mirrored("1"));
+        assertTrue(!mirrored("2"));
     }
 }
