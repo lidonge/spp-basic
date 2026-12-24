@@ -73,16 +73,11 @@ status that route gives a business rejection. That status is the one declared in
 native REST route and on a Spring route declared in the APP, 422 on a Spring resource route derived from the scenario,
 and 422 on every TypeScript REST route. Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
 
-### Upgrade notes
-
-- A `DateTime[]` on the TypeScript target now keeps `null` elements in a request and in storage, as the native and
-  Spring targets do. Earlier TypeScript builds dropped them, so a stored array could be shorter than the one written
-  (A-1224-ts-datetime-null). Other TypeScript scalar arrays still drop `null` elements.
-- A technical service call (`TechnicalCall`) now carries a DateTime fact as canonical text
-  (`YYYY-MM-DDTHH:MM:SS.SSSZ`), where earlier builds passed the epoch number. An interceptor that read the number must
-  read the text.
-- A dotted path to a DateTime (`Stamp.holder.at`) is now refused in a primary key or a unique index, and the diagnostic
-  names the full path. A non-unique index, or a unique index on a String the path reaches, is unaffected.
+A `DateTime[]` on the TypeScript target keeps `null` elements in a request and in storage, as the native and Spring
+targets do; other TypeScript scalar arrays drop `null` elements. A technical service sees a DateTime fact as canonical
+text (`YYYY-MM-DDTHH:MM:SS.SSSZ`), the same form as in requests, replies and storage. A dotted path to a DateTime
+(`Stamp.holder.at`) cannot be a primary key or a unique index, and the diagnostic names the full path; a non-unique
+index, or a unique index on a String the path reaches, is allowed.
 
 ## Enum with values
 
