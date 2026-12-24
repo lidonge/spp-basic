@@ -1,0 +1,8 @@
+domain tally;
+application tallyApp;
+
+unit test "An inserted counter can be read by key" for insertCounter {
+    given counter { code = "u1"; hits = 0 }
+    expect accepted;
+    expect Counter "u1".hits == 0;
+}

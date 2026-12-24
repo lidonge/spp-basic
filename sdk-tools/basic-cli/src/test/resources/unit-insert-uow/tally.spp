@@ -1,0 +1,5 @@
+domain tally;
+
+Entity Counter { String code; long hits; }
+Contract NewCounterInput { String reference; }
+Scenario open(Counter, NewCounterInput) { transaction { insertCounter; } }
