@@ -21,6 +21,13 @@ test("an unknown enum code and bad json are client errors on both routes", async
           const text = await reply.text();
           console.log(`MATRIX|ts|${route}|${input}|${reply.status}|${text}`);
           expect(reply.status, `${route} ${input} ${text}`).toBe(400);
+          if (route === "rest" && input === "bad-json") {
+            expect(reply.headers.get("content-type")).toContain("application/problem+json");
+            expect(JSON.parse(text)).toEqual({
+              type: "about:blank", title: "Business rejection", status: 400,
+              detail: "MALFORMED_REQUEST", instance: path, code: "MALFORMED_REQUEST",
+            });
+          }
         }
       }
     },

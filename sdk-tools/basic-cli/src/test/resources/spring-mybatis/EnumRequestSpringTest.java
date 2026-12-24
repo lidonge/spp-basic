@@ -65,6 +65,13 @@ class EnumRequestSpringTest {
             matrix.append("MATRIX|spring|" + route[0] + "|" + input[0] + "|" + reply.getStatus() + "|" + reply.getContentAsString() + "\n");
             java.nio.file.Files.writeString(java.nio.file.Path.of("target/enum-matrix.txt"), matrix.toString());
             assertEquals(400, reply.getStatus(), route[0] + " " + input[0] + " " + reply.getContentAsString());
+            if (route[0].equals("rest") && input[0].equals("bad-json")) {
+                assertEquals("application/problem+json", reply.getContentType());
+                var json = new com.fasterxml.jackson.databind.ObjectMapper();
+                assertEquals(json.valueToTree(java.util.Map.of("type", "about:blank", "title", "Business rejection",
+                        "status", 400, "detail", "MALFORMED_REQUEST", "instance", route[1], "code", "MALFORMED_REQUEST")),
+                        json.readTree(reply.getContentAsString()));
+            }
         }
     }
 }

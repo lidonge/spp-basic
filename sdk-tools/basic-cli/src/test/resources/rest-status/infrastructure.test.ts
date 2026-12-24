@@ -190,7 +190,7 @@ test("business rejections and http exceptions keep their own answers", async () 
       const rejected = await post(address, path);
       expect(rejected.status, rejected.text).toBe(400);
       expect(rejected.type).toContain("application/problem+json");
-      expect(JSON.parse(rejected.text)).toEqual({ type: "about:blank", title: "Business rejection", status: 400, detail: "LIMIT_EXCEEDED", code: "LIMIT_EXCEEDED" });
+      expect(JSON.parse(rejected.text)).toEqual({ type: "about:blank", title: "Business rejection", status: 400, detail: "LIMIT_EXCEEDED", instance: path, code: "LIMIT_EXCEEDED" });
       thrown = new NotFoundException();
       const missing = await post(address, path);
       expect(missing.status).toBe(404);

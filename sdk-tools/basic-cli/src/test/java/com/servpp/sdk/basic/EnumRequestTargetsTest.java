@@ -47,6 +47,9 @@ public class EnumRequestTargetsTest {
                     var reply = post(client, port, route[1], input[1]);
                     System.out.println("MATRIX|native|" + route[0] + "|" + input[0] + "|" + reply.statusCode() + "|" + reply.body());
                     assertEquals(route[0] + " " + input[0] + " " + reply.body(), 400, reply.statusCode());
+                    if (route[0].equals("rest") && input[0].equals("bad-json")) {
+                        assertProblem(reply, route[1], 400, "MALFORMED_REQUEST");
+                    }
                 }
                 var json = new com.fasterxml.jackson.databind.ObjectMapper();
                 for (String path : List.of("/api/kinds.inspect", "/api/kinds.plain", "/kinds/classify")) {
@@ -78,7 +81,15 @@ public class EnumRequestTargetsTest {
         assertFalse(items.toString(), items.path("nullable").asBoolean());
     }
 
-    private static java.net.http.HttpResponse<String> post(java.net.http.HttpClient client, int port, String path, String body)
+    static void assertProblem(java.net.http.HttpResponse<String> reply, String path, int status, String code) throws Exception {
+        assertEquals(reply.body(), status, reply.statusCode());
+        assertEquals("application/problem+json", reply.headers().firstValue("Content-Type").orElseThrow());
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertEquals(json.valueToTree(java.util.Map.of("type", "about:blank", "title", "Business rejection",
+                "status", status, "detail", code, "instance", path, "code", code)), json.readTree(reply.body()));
+    }
+
+    static java.net.http.HttpResponse<String> post(java.net.http.HttpClient client, int port, String path, String body)
             throws Exception {
         return client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + path))
                 .timeout(java.time.Duration.ofSeconds(30)).header("Content-Type", "application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString(body)).build(),

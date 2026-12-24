@@ -48,6 +48,124 @@ public class DateTimeNestedTargetsTest {
         return source;
     }
 
+    private record StatusCase(String declaration, int status) {}
+    private static final List<StatusCase> STATUS_CASES = List.of(
+            new StatusCase("@rejectionStatus(SPP_DATETIME_INVALID=\"422\") { }", 422),
+            new StatusCase("@rejectionStatus(fallback=\"409\") { }", 409),
+            new StatusCase("@rejectionStatus(SPP_DATETIME_INVALID=\"403\", fallback=\"409\") { }", 403),
+            new StatusCase("", 400));
+
+    private Path statusSource(StatusCase test, boolean postgres) throws Exception {
+        Path source = postgres ? source("jdbc:postgresql://localhost/crew", "org.postgresql.Driver")
+                : source("jdbc:h2:mem:crew_status_" + test.status(), "org.h2.Driver");
+        // APP status keys must name enum members. Supply only the code declaration in the temporary project.
+        if (test.declaration().contains("SPP_DATETIME_INVALID")) {
+            Files.writeString(source.resolve("codes.spp"), "domain crew;\nEnum DecodeFailure { SPP_DATETIME_INVALID }\n");
+        }
+        Files.writeString(source.resolve("crew.app"), "\n" + test.declaration() + "\n", java.nio.file.StandardOpenOption.APPEND);
+        return source;
+    }
+
+    @Test public void nativeDateTimeStatusUsesDeclarationThenFallbackThen400() throws Exception {
+        for (var test : STATUS_CASES) {
+            NativeHttpApp.run(temporary, statusSource(test, false), "crew.spptest",
+                    "com.servpp.generated.CrewAppApplication", (client, port, generated) -> {
+                // Native exposes the APP projection, while Spring and TS also derive POST /rosters.
+                String path = "/crew/rosters/x";
+                var reply = EnumRequestTargetsTest.post(client, port, path, "{\"starts\":\"bad\"}");
+                EnumRequestTargetsTest.assertProblem(reply, path, test.status(), "SPP_DATETIME_INVALID");
+                var malformed = EnumRequestTargetsTest.post(client, port, path, "{\"starts\":");
+                EnumRequestTargetsTest.assertProblem(malformed, path, 400, "MALFORMED_REQUEST");
+            });
+        }
+    }
+
+    @Test public void springDateTimeStatusUsesDeclarationThenFallbackThen400() throws Exception {
+        org.junit.Assume.assumeTrue(Boolean.getBoolean("spp.spring.verifyGeneratedProjects"));
+        for (var test : STATUS_CASES) {
+            Path out = statusProject(test, "spring-mybatis");
+            Path file = out.resolve("src/test/java/com/servpp/generated/crew/DateTimeStatusTest.java");
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, SPRING_STATUS.formatted(test.status()));
+            SpringTargetTest.verify(out);
+        }
+    }
+
+    @Test public void typeScriptDateTimeStatusUsesDeclarationThenFallbackThen400() throws Exception {
+        org.junit.Assume.assumeTrue(System.getenv("SPP_TS_TEST_DATABASE_URL") != null);
+        for (var test : STATUS_CASES) {
+            Path out = statusProject(test, "ts-nest");
+            Files.writeString(out.resolve("test/datetime-status.test.ts"), TS_STATUS.formatted(test.status()));
+            ConcurrentSettleTsTargetTest.runPostgres(out, "datetime-status", false);
+        }
+    }
+
+    private Path statusProject(StatusCase test, String target) throws Exception {
+        Path out = temporary.newFolder().toPath().resolve("project");
+        Path source = statusSource(test, target.equals("ts-nest"));
+        Main.run(new String[]{"build", "--target", target, "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", out.toString()});
+        return out;
+    }
+
+    private static final String SPRING_STATUS = """
+            package com.servpp.generated.crew;
+
+            import com.fasterxml.jackson.databind.ObjectMapper;
+            import org.junit.jupiter.api.Test;
+            import org.springframework.beans.factory.annotation.Autowired;
+            import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+            import org.springframework.boot.test.context.SpringBootTest;
+            import org.springframework.test.web.servlet.MockMvc;
+            import static org.junit.jupiter.api.Assertions.assertEquals;
+            import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+            @SpringBootTest(classes = com.servpp.generated.Application.class)
+            @AutoConfigureMockMvc
+            class DateTimeStatusTest {
+                @Autowired MockMvc http;
+
+                @Test void decoding() throws Exception {
+                    check("{\\"roster\\":{\\"starts\\":\\"bad\\"}}", %d, "SPP_DATETIME_INVALID");
+                    check("{\\"roster\\":", 400, "MALFORMED_REQUEST");
+                }
+
+                private void check(String body, int status, String code) throws Exception {
+                    var reply = http.perform(post("/rosters").contentType("application/json").content(body)).andReturn().getResponse();
+                    assertEquals(status, reply.getStatus(), reply.getContentAsString());
+                    assertEquals("application/problem+json", reply.getContentType());
+                    var json = new ObjectMapper();
+                    assertEquals(json.valueToTree(java.util.Map.of("type", "about:blank", "title", "Business rejection",
+                            "status", status, "detail", code, "instance", "/rosters", "code", code)),
+                            json.readTree(reply.getContentAsString()));
+                }
+            }
+            """;
+
+    private static final String TS_STATUS = """
+            import { expect, test } from "vitest";
+            import { databaseCase } from "./database-case";
+
+            test("DateTime status and malformed JSON", async () => {
+              await databaseCase(async (t) => {
+                for (const [body, status, code] of [
+                  ['{"roster":{"starts":"bad"}}', %d, "SPP_DATETIME_INVALID"],
+                  ['{"roster":', 400, "MALFORMED_REQUEST"],
+                ] as const) {
+                  const reply = await fetch(t.address + "/rosters?trace=1", {
+                    method: "POST", headers: { "content-type": "application/json" }, body,
+                  });
+                  const text = await reply.text();
+                  expect(reply.status, text).toBe(status);
+                  expect(reply.headers.get("content-type")).toContain("application/problem+json");
+                  expect(JSON.parse(text)).toEqual({
+                    type: "about:blank", title: "Business rejection", status, detail: code, instance: "/rosters", code,
+                  });
+                }
+              }, false, "crew");
+            });
+            """;
+
     @Test public void nativeReadsNestedInstantsBackInAZoneOtherThanUtc() throws Throwable {
         TimeZone previous = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
@@ -721,7 +839,10 @@ public class DateTimeNestedTargetsTest {
                   const rest = await post(t.address, "/crew/rosters/x2", JSON.stringify({ starts }));
                   expect(rest.status, rest.text).toBe(400);
                   expect(rest.type).toContain("application/problem+json");
-                  expect(JSON.parse(rest.text)).toMatchObject({ code, status: 400, title: "Business rejection" });
+                  expect(JSON.parse(rest.text)).toEqual({
+                    type: "about:blank", title: "Business rejection", status: 400,
+                    code, detail: code, instance: "/crew/rosters/x2",
+                  });
                 }
                 const stored = await sql<{ n: string }>`SELECT COUNT(*) AS n FROM "ROSTERS"`.execute(t.db);
                 expect(Number(stored.rows[0].n)).toBe(0);
