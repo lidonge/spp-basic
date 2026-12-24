@@ -1,0 +1,20 @@
+domain racks;
+application racksApp;
+test "members a request supplies inside the owner are stored with it" scenario openShelf {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S"; blocks = [{ blockNo = "1"; pos = 1; amount = 5 }, { blockNo = "2"; pos = 2; amount = 6 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].amount == 6;
+}
+test "members added one at a time are stored (control: this path works today)" scenario addBlock {
+    request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
+    expect accepted;
+    request addBlock { batch = { id = "C" }; line = { shelf = "T" }; block = { blockNo = "7"; pos = 1; amount = 5 } }
+    expect accepted;
+    request showShelf { batch = { id = "C" }; line = { shelf = "T" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+}

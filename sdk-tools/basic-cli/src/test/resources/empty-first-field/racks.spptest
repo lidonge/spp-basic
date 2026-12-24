@@ -1,0 +1,35 @@
+domain racks;
+application racksApp;
+test "a field read through the chain of an empty first is no value" scenario chainRead {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request chainRead { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+}
+test "a field read through a local that holds an empty first" scenario localRead {
+    request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
+    expect accepted;
+    request addBlock { batch = { id = "C" }; line = { shelf = "T" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request localRead { batch = { id = "C" }; line = { shelf = "T" } }
+    expect accepted;
+    request showShelf { batch = { id = "C" }; line = { shelf = "T" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+}
+test "control: the guarded read takes the else branch" scenario guardedRead {
+    request openShelf { batch = { id = "D" }; shelf = { code = "U" } }
+    expect accepted;
+    request addBlock { batch = { id = "D" }; line = { shelf = "U" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request guardedRead { batch = { id = "D" }; line = { shelf = "U" } }
+    expect accepted;
+    request showShelf { batch = { id = "D" }; line = { shelf = "U" } }
+    expect accepted;
+    expect reply.shelf.revs == 7;
+}

@@ -1,0 +1,44 @@
+package com.servpp.sdk.basic;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.assertEquals;
+
+/**
+ * empty-first-field (side finding): a field read after a filtered .first that matched nothing. Shared suite: resources/empty-first-field (native, spring-mybatis, ts-nest).
+ */
+public class EmptyFirstFieldTest {
+    /** The cases of resources/empty-first-field/racks.spptest. */
+    static final int CASES = 3;
+
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    static Path fixture() { return Path.of("src", "test", "resources", "empty-first-field").toAbsolutePath(); }
+
+    @Test public void onNative() throws Throwable {
+        assertEquals(CASES, FailRestoreNativeTest.runNativeSuite(temporary, fixture(), fixture().resolve("racks.spptest")));
+    }
+
+    @Test public void onSpring() throws Exception {
+        Path out = temporary.newFolder().toPath().resolve("spring");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", fixture().toString(),
+                "--tests", fixture().toString(), "--environment", "develop", "--out", out.toString()});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(out);
+    }
+
+    @Test public void onTs() throws Exception {
+        var source = temporary.newFolder("empty-first-field").toPath();
+        try (var files = Files.list(fixture())) {
+            for (var file : (Iterable<Path>) files::iterator) Files.copy(file, source.resolve(file.getFileName()));
+        }
+        var output = temporary.getRoot().toPath().resolve("empty-first-field-ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                "--out", output.toString(), "--environment", "develop"});
+        String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (url != null) FailRestoreTsTargetTest.run(output, url, "empty-first-field", CASES);
+    }
+}

@@ -1,0 +1,22 @@
+domain racks;
+// empty-first-field: reading a field of the element a filtered .first selected when nothing matched.
+// Cheat sheet: ".first (null when nothing matches); lines[cond].first.code is the field of the first match or no value".
+const String MISSING = "9";
+Entity Shelf { String code; long revs; String tag; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+// chain form: the field of the first match or no value
+atomic calculate readChain(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].first.amount; shelf.tag = shelf.blocks[blockNo == MISSING].first.blockNo; }
+// local form: the element is held in a local, then a field of it is read
+atomic calculate readLocal(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; shelf.revs = b.amount + 1; }
+// control: the same read guarded by a null test
+atomic calculate readGuarded(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; if (b != null) { shelf.revs = b.amount; } else { shelf.revs = 7; } }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario chainRead(Batch, Line, Shelf) { findShelf by line; transaction { readChain; updateShelf; } }
+Scenario localRead(Batch, Line, Shelf) { findShelf by line; transaction { readLocal; updateShelf; } }
+Scenario guardedRead(Batch, Line, Shelf) { findShelf by line; transaction { readGuarded; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
