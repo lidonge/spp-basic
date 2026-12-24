@@ -30,6 +30,14 @@ public final class LocalBlocks {
     /** An atomic update without quantum positions: pending local quantum settles before it runs. */
     public static final int ORDINARY_UPDATE = 4;
 
+    /**
+     * Attribute of a quantum frame's context: the names of the bound hosted-push updates QService ran and committed
+     * on their own in the frame. A local failure of the block cannot undo them.
+     */
+    public static final String HOSTED_PUSH_COMMITTED = LocalBlocks.class.getName() + ".HostedPushCommitted";
+    /** Attribute of a quantum frame's context: the frame ran another update besides its bound hosted pushes. */
+    private static final String OTHER_UPDATE = LocalBlocks.class.getName() + ".OtherUpdate";
+
     private static final ThreadLocal<Integer> PLAN_DEPTH = new ThreadLocal<>();
     private static final ThreadLocal<TransactionContext> LAST_CONTEXT = new ThreadLocal<>();
     private static final ThreadLocal<Quantum> FRAME = new ThreadLocal<>();
@@ -88,6 +96,35 @@ public final class LocalBlocks {
 
     /** The holder itself, shared with the transaction package's blocks. */
     public static ThreadLocal<TransactionContext> lastContextHolder() { return LAST_CONTEXT; }
+
+    /** The bound hosted pushes committed in the quantum frame of {@code context} (empty when none). */
+    public static List<String> hostedPushesCommitted(TransactionContext context) {
+        List<String> names = context == null ? null : context.getAttribute(HOSTED_PUSH_COMMITTED);
+        if (names == null) return List.of();
+        synchronized (names) { return List.copyOf(names); }
+    }
+
+    private static void hostedPushCommitted(TransactionContext context, String name) {
+        List<String> names = context.getOrCreateAttribute(HOSTED_PUSH_COMMITTED, () -> Collections.synchronizedList(new ArrayList<String>()));
+        names.add(name);
+    }
+
+    private static void otherUpdate(TransactionContext context) { context.getOrCreateAttribute(OTHER_UPDATE, () -> Boolean.TRUE); }
+
+    /**
+     * The frame committed a bound hosted push and ran another update (before or after it): its failure reverses what
+     * it can, but the push stays, so the block is not rolled back. A push alone is left as it was (brief R-1).
+     */
+    private static boolean leftHostedPush(TransactionContext context) {
+        return !hostedPushesCommitted(context).isEmpty() && Boolean.TRUE.equals(context.getAttribute(OTHER_UPDATE));
+    }
+
+    /** The failure left committed hosted pushes: UNKNOWN / RECOVERY_REQUIRED (A-385, A-453), the pushes named in the trace. */
+    private static void unreversed(Throwable failure, List<String> pushes) {
+        TransactionOutcomes.recordUnreversed(failure);
+        com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("hostedPush", "RECOVERY_REQUIRED",
+                "HOSTED_PUSH_NOT_REVERSED: " + String.join(",", pushes));
+    }
 
     /** The context of the open quantum frame of this thread, or null. */
     public static TransactionContext activeQuantumContext() { Quantum frame = FRAME.get(); return frame == null ? null : frame.context; }
@@ -286,6 +323,7 @@ public final class LocalBlocks {
      * quantum frame {@code q} they run one by one, in order. A failure of any update fails the block after all joined.
      */
     public static void parallel(Quantum q, Update... updates) {
+        if (q != null && updates.length > 0) otherUpdate(q.context);
         if (q != null && !q.batchable()) {
             for (Update update : updates) {
                 if (update.prepare() != null) update.prepare().run();
@@ -337,7 +375,9 @@ public final class LocalBlocks {
      */
     public record Stage(TransactionMode mode, Service[] updates, Runnable body) { }
 
-    private record Committed(Stage stage, String quantumPayload, TransactionContext context, SagaStageImages images) { }
+    /** A committed stage; {@code hostedPushes}: bound hosted pushes its quantum frame committed in QService. */
+    private record Committed(Stage stage, String quantumPayload, TransactionContext context, SagaStageImages images,
+                             List<String> hostedPushes) { }
 
     /**
      * A source block whose calls use several local modes (e.g. AT and QUANTUM), staged by the generator: the quantum
@@ -441,9 +481,10 @@ public final class LocalBlocks {
                         evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
                     }
                 });
-                if (!joins) completed.add(new Committed(stage, evidence[0], context[0], images));
-                else if (evidence[0] != null)
-                    completed.add(new Committed(new Stage(TransactionMode.QUANTUM, stage.updates(), null), evidence[0], context[0], null));
+                List<String> pushes = hostedPushesCommitted(context[0]);
+                if (!joins) completed.add(new Committed(stage, evidence[0], context[0], images, pushes));
+                else if (evidence[0] != null || !pushes.isEmpty())
+                    completed.add(new Committed(new Stage(TransactionMode.QUANTUM, stage.updates(), null), evidence[0], context[0], null, pushes));
                 com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan",
                         joins ? "STAGE_JOINED" : "STAGE_COMMITTED", stage.mode().name(), evidence[0]);
             }
@@ -466,6 +507,8 @@ public final class LocalBlocks {
                 } catch (RuntimeException | Error recovery) {
                     recoveryRequired(failure, recovery, committed.quantumPayload());
                 }
+                // A hosted push of the stage committed in QService: no reverse transfer undoes it.
+                if (!committed.hostedPushes().isEmpty()) unreversed(failure, committed.hostedPushes());
             }
             if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
                 com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
@@ -583,7 +626,11 @@ public final class LocalBlocks {
 
     private static void reverse(Committed committed) {
         if (committed.stage().mode() == TransactionMode.QUANTUM) {
-            if (committed.quantumPayload() == null) throw new IllegalStateException("QUANTUM_REVERSAL_EVIDENCE_REQUIRED");
+            if (committed.quantumPayload() == null) {
+                // Only hosted pushes: nothing booked locally to reverse (reported by the caller).
+                if (!committed.hostedPushes().isEmpty()) return;
+                throw new IllegalStateException("QUANTUM_REVERSAL_EVIDENCE_REQUIRED");
+            }
             QuantumBoundaries.reverseCommitted(QuantumStores.current(), committed.quantumPayload(), committed.context());
             return;
         }
@@ -752,9 +799,16 @@ public final class LocalBlocks {
             List<QuantumInvocationBounds.Bound> callBounds = bounds == null ? QuantumInvocationBounds.current() : bounds;
             if (com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)) {
                 // A bound hosted-push update books in QService (bounds travel with the call): nothing local to track.
+                // It commits there on its own; the frame keeps its name (a later local failure cannot undo it).
+                if (!hostedPushesCommitted(context).isEmpty()) otherUpdate(context);
                 QuantumInvocationBounds.execute(callBounds, body);
+                hostedPushCommitted(context, service.getName());
                 return;
             }
+            if ((flags & (QUANTUM_UPDATE | ORDINARY_UPDATE)) != 0
+                    || service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider updates
+                        && !updates.getQuantumAttributeIds().isEmpty())
+                otherUpdate(context);
             boolean limits = QuantumInvocationBounds.hasLimits(callBounds);
             if (limits && !QuantumBoundaries.supportsInvocationBounds())
                 throw new IllegalStateException("QUANTUM_INVOCATION_BOUNDS_UNSUPPORTED");
@@ -794,6 +848,15 @@ public final class LocalBlocks {
             var stores = QuantumStores.current();
             List<Consumer<Throwable>> handed = new ArrayList<>(undo);
             pop();
+            // The caller's frame (if any) now holds this block's committed hosted pushes and other updates.
+            Quantum caller = FRAME.get();
+            if (caller != null) {
+                TransactionContext into = caller.root().context;
+                List<String> pushes = hostedPushesCommitted(context);
+                if (!pushes.isEmpty() && !hostedPushesCommitted(into).isEmpty()) otherUpdate(into);
+                for (String push : pushes) hostedPushCommitted(into, push);
+                if (Boolean.TRUE.equals(context.getAttribute(OTHER_UPDATE))) otherUpdate(into);
+            }
             for (var action : handed) onRollback(action);
             if (payload != null) onRollback(cause -> {
                 try {
@@ -814,6 +877,7 @@ public final class LocalBlocks {
                 }
                 QuantumBoundaries.rollback(context, cause);
                 QuantumGraph.finishRings(context, false);
+                if (leftHostedPush(context)) unreversed(cause, hostedPushesCommitted(context));
             } finally {
                 try { if (journal != null) journal.fail(cause); }
                 finally { pop(); }

@@ -64,6 +64,26 @@ public final class TransactionOutcomes {
         FAILURES.put(new Key(failure, QUEUE), Outcome.ROLLED_BACK);
     }
 
+    /**
+     * The failed boundary left an effect no reversal undoes (a hosted push QService committed on its own): the failure
+     * is UNKNOWN even where a definitive refusal marked the failure or one of its causes as a clean rollback, since
+     * that refusal covers only the command it refused.
+     */
+    public static synchronized void recordUnreversed(Throwable failure) {
+        drainStaleFailures();
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Throwable> pending = new ArrayDeque<>();
+        pending.add(failure);
+        while (!pending.isEmpty()) {
+            Throwable item = pending.removeFirst();
+            if (!visited.add(item)) continue;
+            DEFINITIVE.remove(new Key(item, null));
+            if (item.getCause() != null) pending.add(item.getCause());
+            Collections.addAll(pending, item.getSuppressed());
+        }
+        record(failure, Outcome.UNKNOWN);
+    }
+
     public static synchronized void record(Throwable failure, Outcome outcome) {
         if (DEFINITIVE.containsKey(new Key(failure, null))) return;
         drainStaleFailures();
