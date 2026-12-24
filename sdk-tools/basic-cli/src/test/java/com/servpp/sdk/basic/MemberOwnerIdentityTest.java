@@ -355,6 +355,32 @@ public class MemberOwnerIdentityTest {
         runOnPostgres(output);
     }
 
+    /**
+     * A system-wide number (number(...)) identifies one row: a different new member with a number already stored under
+     * another owner is refused on Spring as on native, never aliased to the other owner's row.
+     */
+    @Test public void aSystemWideNumberUnderAnotherOwnerIsRefusedSpring() throws Exception {
+        var source = fixture("member-global-key-collision");
+        var output = temporary.getRoot().toPath().resolve("numbered-spring-tests");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
+                "--out", output.toString(), "--environment", "testing"});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
+    /** The native target, which already refused it, reads the same suite the same way. */
+    @Test public void aSystemWideNumberUnderAnotherOwnerIsRefusedNative() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-global-key-collision"), fixture("member-global-key-collision").resolve("book.spptest")));
+    }
+
+    /** The same on TypeScript (PostgreSQL, when SPP_TS_TEST_DATABASE_URL is set). */
+    @Test public void aSystemWideNumberUnderAnotherOwnerIsRefusedTypeScript() throws Exception {
+        var source = fixture("member-global-key-collision");
+        var output = temporary.getRoot().toPath().resolve("numbered-nest");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        runOnPostgres(output);
+    }
+
     private static void verify(Path project) throws Exception {
         String repository = System.getProperty("maven.repo.local");
         var command = new ArrayList<>(List.of("mvn", "-B", "verify"));

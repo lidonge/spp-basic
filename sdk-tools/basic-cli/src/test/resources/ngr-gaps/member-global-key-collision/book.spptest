@@ -1,0 +1,32 @@
+domain book;
+application bookApp;
+
+test "A system-wide number under another owner is refused, never shared with that owner's block" scenario hold {
+    given Account "A" { code = "A"; free = 10 }
+    given Account "B" { code = "B"; free = 10 }
+    request { request = { code = "A"; blockNo = "1"; amount = 2 } }
+    expect accepted;
+    request { request = { code = "B"; blockNo = "1"; amount = 3 } }
+    expect rejected;
+    expect Account "B".free == 10;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 1;
+    expect reply.account.blocks[0].note == 2;
+    expect reply.account.blocks[0].blocked == 2;
+    request inspect { request = { code = "B" } }
+    expect reply.account.blocks.size == 0;
+}
+test "Allocated numbers under two owners are independent" scenario hold {
+    given Account "A" { code = "A"; free = 10 }
+    given Account "B" { code = "B"; free = 10 }
+    request { request = { code = "A"; amount = 2 } }
+    expect accepted;
+    request { request = { code = "B"; amount = 3 } }
+    expect accepted;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 1;
+    expect reply.account.blocks[0].blocked == 2;
+    request inspect { request = { code = "B" } }
+    expect reply.account.blocks.size == 1;
+    expect reply.account.blocks[0].blocked == 3;
+}

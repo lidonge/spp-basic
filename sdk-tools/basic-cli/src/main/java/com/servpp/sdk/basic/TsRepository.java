@@ -291,6 +291,8 @@ final class TsRepository {
         if (!sharedMembers.isEmpty()) ts.insert(0, "import * as members from '../member-views';\n");
         var owner = table.column(SpringDomainEmitter.OWNER_PROPERTY);
         if (owner != null) ts.insert(0, "import { memberOwner, rememberMemberOwner } from '../member-transactions';\n");
+        boolean storedMember = members != null && members.globalElement(table.model().getName());
+        if (storedMember) ts.insert(0, "import { rememberStoredMember } from '../member-transactions';\n");
         boolean linked = table.relationships() != null;
         // A quantum write advances the PostgreSQL row revision inside the current transaction.
         boolean revision = !table.hasQuantum();
@@ -331,6 +333,8 @@ final class TsRepository {
         hydrateFacts(ts, "value", table.model(), "", table);
         // An owner-scoped member row: the array instance it is stored under is technical state, not a model fact.
         if (owner != null) ts.append("  rememberMemberOwner(value, row[").append(owner.name()).append("]);\n");
+        // A member with a system-wide key read from its row is the stored member (the collision check of a system-wide key).
+        if (storedMember) ts.append("  rememberStoredMember(value);\n");
         if (linked) ts.append("  rememberStorageIdentity(value, row[").append(table.key().name()).append("]);\n");
         if (revision) ts.append("  rememberStorageRevision(value, row.sppRevision === undefined ? null : { key: ")
                 .append(revisionKey).append(", revision: row.sppRevision").append(revisionFacts).append(" });\n");

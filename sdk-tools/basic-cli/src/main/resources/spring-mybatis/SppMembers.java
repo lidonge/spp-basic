@@ -158,8 +158,46 @@ public final class SppMembers<T> extends AbstractList<T> {
         return loaded.computeIfAbsent(id, k -> {
             T value = read.apply(rowId(k));
             remember(value, value);
+            if (value != null) stored().add(value);
             return value;
         });
+    }
+
+    private static final Object STORED = new Object();
+
+    /**
+     * The member objects the transaction holds as stored rows: read through a view, or inserted or linked by one. A
+     * system-wide key already stored is another member's only when the object is none of these.
+     */
+    @SuppressWarnings("unchecked")
+    private static Set<Object> stored() {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) return Collections.newSetFromMap(new IdentityHashMap<>());
+        var set = (Set<Object>) TransactionSynchronizationManager.getResource(STORED);
+        if (set == null) {
+            Set<Object> created = Collections.newSetFromMap(new IdentityHashMap<>());
+            TransactionSynchronizationManager.bindResource(STORED, created);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    if (TransactionSynchronizationManager.hasResource(STORED)) TransactionSynchronizationManager.unbindResource(STORED);
+                }
+            });
+            set = created;
+        }
+        return set;
+    }
+
+    /** Whether {@code value} is the stored member: read or written by a view in this transaction, or read by a repository find. */
+    private boolean isStored(T value) {
+        return stored().contains(value) || work != null && (work.isIdentified(value) || work.baseline(value) != null);
+    }
+
+    /**
+     * A system-wide key identifies one row: a new member must not take the key of a stored member another owner of this
+     * collection holds, or both owners would read and write that one row.
+     */
+    private void rejectOtherOwner(String id) {
+        if (!jdbc.queryForList("SELECT owner_key FROM " + links + " WHERE member_key=? AND owner_key<>?", String.class, id, owner()).isEmpty())
+            throw new BusinessException("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS");
     }
 
     /** The baseline of {@code member}: an independent image of the row {@code stored} as read or inserted, once per member. */
@@ -273,9 +311,10 @@ public final class SppMembers<T> extends AbstractList<T> {
             if (stored == null) {
                 insert.accept(value);
                 stored = value;
-            }
+            } else if (!isStored(value)) rejectOtherOwner(id);
             remember(value, stored);
             link(id, value);
+            stored().add(value);
             loaded.put(id, value);
         } else {
             if (jdbc.update("DELETE FROM " + links + " WHERE owner_key=? AND member_key=?", owner(), id) == 0) return;
@@ -290,6 +329,8 @@ public final class SppMembers<T> extends AbstractList<T> {
                     if (!jdbc.queryForList("SELECT 1 FROM " + ref + " WHERE member_key=?", Integer.class, id).isEmpty()) return;
                 // Two paths to the same row may both have scheduled cleanup.
                 if (read.apply(id) != null) delete.accept(value);
+                // A deleted row is no longer this member's: appended again, it is a new member.
+                stored().remove(value);
             }
             @Override public void afterCompletion(int status) {
                 if (status != STATUS_COMMITTED) { loaded.clear(); rows = null; }

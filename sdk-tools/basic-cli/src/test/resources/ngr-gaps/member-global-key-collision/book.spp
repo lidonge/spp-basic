@@ -1,0 +1,19 @@
+domain book;
+// number(...) gives a block a system-wide number: its row is identified by that number alone, whichever owner holds it.
+Entity Account { String code; quantum long free; Block[] blocks ordered by blockNo unique; }
+Role Block { business("Block number") String blockNo; long note; quantum long blocked; }
+Contract Request { String code; String blockNo; long amount; }
+take Request as Account { String code = code; }
+quantum update place(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.amount;
+    account.blocks += b;
+    account.free -> b.blocked : request.amount;
+}
+Scenario hold(Account, Request) {
+    findAccount by request;
+    transaction { place bounds { account.free: [0, null]; }; }
+}
+readonly Scenario inspect(Account, Request) { findAccount by request; }
+Scenario seed(Account, Request) { transaction { insertAccount; } }

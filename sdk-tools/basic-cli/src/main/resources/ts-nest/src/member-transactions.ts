@@ -32,6 +32,22 @@ export function memberScope(links: string, owner: string): string {
   return scope;
 }
 
+// The member objects held as stored rows (read, inserted or linked): a system-wide key already stored belongs to
+// another member only when the object is none of these.
+const storedMembers = new WeakSet<object>();
+
+export function rememberStoredMember(value: object) {
+  storedMembers.add(value);
+}
+
+export function forgetStoredMember(value: object) {
+  storedMembers.delete(value);
+}
+
+export function isStoredMember(value: object): boolean {
+  return storedMembers.has(value);
+}
+
 export function memberOwner(value: object): string | null {
   return memberOwners.get(value) ?? null;
 }

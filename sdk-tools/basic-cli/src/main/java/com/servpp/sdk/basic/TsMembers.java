@@ -55,6 +55,12 @@ final class TsMembers {
         return scoped(member) ? member.keys().get(1) : member.key();
     }
 
+    /** Whether {@code type} is the element of a stored collection with a system-wide key (its reads are stored members). */
+    boolean globalElement(String type) {
+        return layouts.stream().anyMatch(layout -> layout.element().getName().equals(type)
+                && !scoped(repository.table(layout.element().getName())));
+    }
+
     boolean present() {
         return !layouts.isEmpty();
     }
@@ -158,6 +164,8 @@ final class TsMembers {
                 """);
         if (layouts.stream().anyMatch(layout -> scoped(repository.table(layout.element().getName()))))
             ts.insert(ts.indexOf("import { canonicalBlank }"), "import { enterMemberScope, leaveMemberScope, memberOwner, memberScope, rememberMemberOwner } from './member-transactions';\n");
+        if (layouts.stream().anyMatch(layout -> !scoped(repository.table(layout.element().getName()))))
+            ts.insert(ts.indexOf("import { canonicalBlank }"), "import { forgetStoredMember, isStoredMember, rememberStoredMember } from './member-transactions';\n");
         boolean images = layouts.stream().anyMatch(this::writesBack);
         if (images) ts.append("""
                 import { storageRevision, rememberStorageRevision, writeStoredJson } from './wire';
@@ -275,8 +283,21 @@ final class TsMembers {
                         .append("      if ((error as { code?: unknown }).code === '23505') throw new Rejection('MEMBER_KEY_NOT_UNIQUE');\n")
                         .append("      throw error;\n    }\n")
                         .append("    enterMemberScope(trx, value, scope);\n");
-            else ts.append("    await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key)\n")
-                    .append("      VALUES (${id}, ${key}, ${value.").append(layout.order()).append("?.toString() ?? null})`.execute(trx);\n");
+            else
+                // A system-wide key: a new member must not take the key of a stored member another owner of this
+                // collection holds (both owners would share the row). One statement links and checks; the same key twice
+                // in one array is the business refusal of unique.
+                ts.append("    const $sort = value.").append(layout.order()).append("?.toString() ?? null;\n")
+                        .append("    try {\n")
+                        .append("      const linked = isStoredMember(value)\n")
+                        .append("        ? await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) VALUES (${id}, ${key}, ${$sort})`.execute(trx)\n")
+                        .append("        : await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) SELECT ${id}, ${key}, ${$sort}\n")
+                        .append("            WHERE NOT EXISTS (SELECT 1 FROM ").append(links).append(" WHERE member_key = ${key} AND owner_key <> ${id})`.execute(trx);\n")
+                        .append("      if (linked.numAffectedRows === 0n) throw new Rejection('MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS');\n")
+                        .append("    } catch (error) {\n")
+                        .append("      if ((error as { code?: unknown }).code === '23505') throw new Rejection('MEMBER_KEY_NOT_UNIQUE');\n")
+                        .append("      throw error;\n    }\n")
+                        .append("    rememberStoredMember(value);\n");
             ts
                     .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)
                     .append(", value, (item) => item.").append(layout.order()).append(", ").append(layout.numeric()).append(");\n")
@@ -307,11 +328,12 @@ final class TsMembers {
                 continue;
             }
             ts.append("  deferMemberCleanup(trx, async () => {\n")
-                    .append("    await sql`DELETE FROM ").append(table).append(" WHERE ").append(key).append(" = ${key}\n");
+                    .append("    const deleted = await sql`DELETE FROM ").append(table).append(" WHERE ").append(key).append(" = ${key}\n");
             for (var other : layouts) if (other.element() == layout.element())
                 ts.append("      AND NOT EXISTS (SELECT 1 FROM ").append(other.links().toLowerCase(Locale.ROOT))
                         .append(" WHERE member_key = ${key})\n");
-            ts.append("    `.execute(trx);\n  });\n}\n\n");
+            // A deleted row is no longer this member's: appended again, it is a new member.
+            ts.append("    `.execute(trx);\n    if (deleted.numAffectedRows !== 0n) forgetStoredMember(value);\n  });\n}\n\n");
         }
         project.write("src/member-views.ts", ts.toString());
     }
