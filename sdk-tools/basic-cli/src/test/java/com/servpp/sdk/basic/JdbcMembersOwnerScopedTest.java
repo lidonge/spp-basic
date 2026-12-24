@@ -42,8 +42,20 @@ public class JdbcMembersOwnerScopedTest {
 
     @Before
     public void setUp() throws Throwable {
-        var source = Path.of("src", "test", "resources", "ngr-gaps", "member-owner-keys-single").toAbsolutePath();
-        var output = temporary.getRoot().toPath().resolve("generated");
+        loader = generated("member-owner-keys-single");
+        blockTable = (TableOps) loader.loadClass("com.servpp.generated.nb.repo.BlockTable").getConstructor().newInstance();
+        bookTable = (TableOps) loader.loadClass("com.servpp.generated.nb.repo.BookTable").getConstructor().newInstance();
+        ds = new JdbcDataSource();
+        ds.setURL("jdbc:h2:mem:scoped-members-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
+        TableOps.createTables(ds, List.of(bookTable, blockTable));
+        previousStore = QuantumStores.process().getQuantumJournalStore();
+        QuantumStores.process().setQuantumJournalStore(new JdbcQuantumJournalStore(ds));
+    }
+
+    /** The generated table classes of a fixture, compiled and loaded. */
+    private URLClassLoader generated(String fixture) throws Exception {
+        var source = Path.of("src", "test", "resources", "ngr-gaps", fixture).toAbsolutePath();
+        var output = temporary.getRoot().toPath().resolve("generated-" + fixture);
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(), "--environment", "testing"});
         var classes = temporary.newFolder().toPath();
         var arguments = new ArrayList<>(List.of("-proc:none", "-nowarn", "-classpath", System.getProperty("java.class.path"), "-d", classes.toString()));
@@ -53,14 +65,7 @@ public class JdbcMembersOwnerScopedTest {
             }).map(Object::toString).sorted().forEach(arguments::add);
         }
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
-        loader = new URLClassLoader(new URL[]{classes.toUri().toURL()}, getClass().getClassLoader());
-        blockTable = (TableOps) loader.loadClass("com.servpp.generated.nb.repo.BlockTable").getConstructor().newInstance();
-        bookTable = (TableOps) loader.loadClass("com.servpp.generated.nb.repo.BookTable").getConstructor().newInstance();
-        ds = new JdbcDataSource();
-        ds.setURL("jdbc:h2:mem:scoped-members-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
-        TableOps.createTables(ds, List.of(bookTable, blockTable));
-        previousStore = QuantumStores.process().getQuantumJournalStore();
-        QuantumStores.process().setQuantumJournalStore(new JdbcQuantumJournalStore(ds));
+        return new URLClassLoader(new URL[]{classes.toUri().toURL()}, getClass().getClassLoader());
     }
 
     @After
@@ -203,5 +208,67 @@ public class JdbcMembersOwnerScopedTest {
             assertEquals(5, amount(owner("C").findByKey("6")));
         });
         assertEquals(2, memberRows("6"));
+    }
+
+    private static String code(Throwable failure, String prefix) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause())
+            if (cause.getMessage() != null && cause.getMessage().startsWith(prefix)) return cause.getMessage();
+        return null;
+    }
+
+    /**
+     * The key is unique within every array instance that holds the member, whether or not that array declares unique:
+     * two members of one number in one owner's array, the array ordered by another fact, are refused.
+     */
+    @Test public void aSecondMemberOfOneNumberInOneArrayIsRefusedWhateverTheArrayOrder() {
+        var failure = assertThrows(RuntimeException.class, () -> inTransaction(none -> {
+            JdbcMembers.change(owner("A"), block("7", 1), true, "amount", null, x -> true);
+            JdbcMembers.change(owner("A"), block("7", 2), true, "amount", null, x -> true);
+        }));
+        assertTrue(String.valueOf(failure), code(failure, "MEMBER_KEY_NOT_UNIQUE") != null);
+        inTransaction(none -> assertEquals(0, owner("A").size()));
+    }
+
+    /** A member that is in no array has no owner: its position is refused, never its bare number. */
+    @Test public void aMemberInNoArrayHasNoPosition() {
+        inTransaction(none -> {
+            var failure = assertThrows(IllegalStateException.class, () -> JdbcMembers.positionId(block("8", 0), "Block", "8"));
+            assertTrue(failure.getMessage(), failure.getMessage().startsWith("MEMBER_OWNER_UNKNOWN"));
+        });
+    }
+
+    /** SPP_OWNER holds the links table and the owner key; one that does not fit the column is refused, never cut. */
+    @Test public void anOwnerTooLongForTheOwnerColumnIsRefused() {
+        var failure = assertThrows(IllegalStateException.class, () -> owner("A".repeat(600)));
+        assertTrue(failure.getMessage(), failure.getMessage().startsWith("MEMBER_OWNER_TOO_LONG"));
+    }
+
+    private JdbcDataSource database(String... ddl) throws java.sql.SQLException {
+        var database = new JdbcDataSource();
+        database.setURL("jdbc:h2:mem:layout-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
+        try (var connection = database.getConnection(); var statement = connection.createStatement()) {
+            for (String sql : ddl) statement.execute(sql);
+        }
+        return database;
+    }
+
+    /**
+     * A development database kept from an earlier build: the default member table keyed by number alone where this
+     * build keys it by owner and number, and the other way round (number(...) added since). Startup stops with a clear
+     * message instead of failing on the first insert.
+     */
+    @Test public void aMemberTableOfTheOtherKeyLayoutStopsStartupBothWays() throws Exception {
+        var old = database("create table \"SPP_BLOCK\" (\"BLOCKNO\" varchar(50) primary key, \"AMOUNT\" bigint)");
+        var failure = assertThrows(IllegalStateException.class, () -> TableOps.createTables(old, List.of(blockTable)));
+        assertTrue(failure.getMessage(), failure.getMessage().startsWith("MEMBER_TABLE_LAYOUT_CHANGED"));
+        try (var numbered = generated("member-owner-keys-numbered")) {
+            var global = (TableOps) numbered.loadClass("com.servpp.generated.nb.repo.BlockTable").getConstructor().newInstance();
+            var scoped = database("create table \"SPP_BLOCK\" (\"SPP_OWNER\" varchar(512), \"BLOCKNO\" varchar(50), \"AMOUNT\" bigint,"
+                    + " primary key (\"SPP_OWNER\", \"BLOCKNO\"))");
+            failure = assertThrows(IllegalStateException.class, () -> TableOps.createTables(scoped, List.of(global)));
+            assertTrue(failure.getMessage(), failure.getMessage().startsWith("MEMBER_TABLE_LAYOUT_CHANGED"));
+            // A table of the matching layout is accepted as it is.
+            TableOps.createTables(scoped, List.of(blockTable));
+        }
     }
 }

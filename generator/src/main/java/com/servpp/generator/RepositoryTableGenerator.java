@@ -242,7 +242,14 @@ public final class RepositoryTableGenerator {
                     .append(str(nested.type().getName())).append(", v.toString());\n").toString();
         }
 
+        /** The owner column of an owner-scoped member table: the row identity carries it, the model does not. */
+        private boolean ownerColumn(String column) {
+            return com.servpp.lang.models.MemberStorage.OWNER_COLUMN.equals(column)
+                    && com.servpp.lang.models.MemberStorage.ownerScoped(domain, table.businessType());
+        }
+
         private String readCase(int index, String column) {
+            if (ownerColumn(column)) return "        return null;\n";
             var steps = path(column);
             var code = new StringBuilder();
             String[] segments = column.split("_");
@@ -275,6 +282,7 @@ public final class RepositoryTableGenerator {
         }
 
         private String writeCase(int index, String column) {
+            if (ownerColumn(column)) return "        // the owning array and owner: part of the row identity, not a fact of the model\n";
             var steps = path(column);
             var code = new StringBuilder();
             String[] segments = column.split("_");
@@ -353,6 +361,8 @@ public final class RepositoryTableGenerator {
             j.append("    @Override protected String[] platformKeys() { return new String[]").append(array(table.primaryKeys().size() == 1 ? table.platformPrimaryKeys() : List.of())).append("; }\n");
             j.append("    @Override protected TableOps.Role role() { return ROLE; }\n");
             j.append("    @Override protected TableOps.Owner[] owners() { return OWNERS; }\n");
+            if (ownerColumn(com.servpp.lang.models.MemberStorage.OWNER_COLUMN))
+                j.append("    @Override public String memberOwnerColumn() { return ").append(str(com.servpp.lang.models.MemberStorage.OWNER_COLUMN)).append("; }\n");
             var keyConditions = table.primaryKeys().stream().map(key -> "p." + RepositoryQueries.identifier(key) + " = ?").toList();
             var keyOrder = RepositoryQueries.keyOrder(table);
             var selects = List.of(

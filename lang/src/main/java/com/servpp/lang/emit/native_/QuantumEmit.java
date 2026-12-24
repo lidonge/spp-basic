@@ -796,6 +796,11 @@ public final class QuantumEmit {
             String key = graph + ".key(\"" + type.getName() + "\", new String[]{"
                     + keys.stream().map(k -> "\"" + k + "\"").collect(Collectors.joining(", ")) + "}"
                     + keys.stream().map(k -> ", " + read("$v", k)).collect(Collectors.joining()) + ")";
+            // A member whose key is unique only within its array of its owner: its positions are identified as its row is.
+            boolean moves = MemberStorage.ownerScoped(s.getDeclaringDomain(), type.getName()) && keys.size() == 1;
+            if (moves)
+                key = "com.servpp.service.repository.JdbcMembers.positionId($v, \"" + type.getName() + "\", "
+                        + read("$v", keys.getFirst()) + ")";
             java.append("    private static void $gv_").append(type.getName()).append('(').append(graph).append(" $g, ").append(name)
                     .append(" $v, boolean $member) {\n        if (!$g.visit($v, $member)) return;\n");
             StringBuilder zero = new StringBuilder();
@@ -803,6 +808,7 @@ public final class QuantumEmit {
                     .filter(p -> p.role().equals(type.getName()) && (s.hasMemberEndpoints() || !MemberStorage.mutations(s, false).isEmpty())).toList();
             var play = plays.size() == 1 ? plays.getFirst() : null;
             if (play != null) {
+                moves = false;
                 var provider = s.getDeclaringDomain().getProject().getDomain(play.providerDomain());
                 var entity = (SppClass) provider.getSppClass(play.providerType());
                 var parts = new ArrayList<String>();
@@ -823,7 +829,7 @@ public final class QuantumEmit {
                 String attribute = play == null ? type.getName() + "." + property : play.providerType() + "." + play.fields().get(property);
                 java.append("        $g.position($v, \"").append(attribute).append("\", \"").append(property)
                         .append("\", () -> $v.get").append(cap).append("(), $x -> $v.set").append(cap).append('(')
-                        .append(fromDecimal(javaType, "$x")).append("), () -> ").append(key).append(");\n");
+                        .append(fromDecimal(javaType, "$x")).append("), () -> ").append(key).append(moves ? ", true" : "").append(");\n");
                 zero.append("        $v.set").append(cap).append('(').append(fromDecimal(javaType, "java.math.BigDecimal.ZERO")).append(");\n");
             }
             for (SppField field : type.getSppFieldList()) {

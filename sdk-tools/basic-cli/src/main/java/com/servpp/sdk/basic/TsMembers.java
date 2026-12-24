@@ -30,8 +30,8 @@ final class TsMembers {
                         + "." + layout.array().getName());
             var member = repository.table(layout.element().getName());
             var order = layout.element().getField(layout.order());
-            if (member == null || member.keys().size() != 1
-                    || !Set.of("String", "int", "long").contains(member.key().field().getType().getName())
+            if (member == null || member.keys().size() != (scoped(member) ? 2 : 1)
+                    || !Set.of("String", "int", "long").contains(memberKey(member).field().getType().getName())
                     || member.relationships() != null
                     || member.model().getSppFieldList().stream().anyMatch(field -> field.memberStorage() != null))
                 throw unsupported("shared member storage for " + layout.array().getParent().getName()
@@ -43,6 +43,16 @@ final class TsMembers {
                     && !Set.of("String", "char", "Date").contains(order.getType().getName()))
                 throw unsupported("shared member ordering by " + layout.element().getName() + "." + layout.order());
         }
+    }
+
+    /** An owner-scoped member row (SPP_OWNER, key): its key is unique only per array instance of one owner. */
+    static boolean scoped(SpringDomainEmitter.Table member) {
+        return member.column(SpringDomainEmitter.OWNER_PROPERTY) != null;
+    }
+
+    /** The member's own key column: after SPP_OWNER on an owner-scoped row. */
+    private static SpringDomainEmitter.Column memberKey(SpringDomainEmitter.Table member) {
+        return scoped(member) ? member.keys().get(1) : member.key();
     }
 
     boolean present() {
@@ -146,6 +156,8 @@ final class TsMembers {
                 import { canonicalBlank } from './text';
 
                 """);
+        if (layouts.stream().anyMatch(layout -> scoped(repository.table(layout.element().getName()))))
+            ts.insert(ts.indexOf("import { canonicalBlank }"), "import { enterMemberScope, leaveMemberScope, memberOwner, memberScope, rememberMemberOwner } from './member-transactions';\n");
         boolean images = layouts.stream().anyMatch(this::writesBack);
         if (images) ts.append("""
                 import { storageRevision, rememberStorageRevision, writeStoredJson } from './wire';
@@ -162,9 +174,13 @@ final class TsMembers {
             var member = repository.table(layout.element().getName());
             String type = member.model().getName();
             String table = member.name();
-            String key = member.key().name();
+            boolean scoped = scoped(member);
+            String key = memberKey(member).name();
             String keyClause = "m." + key;
-            String encodedKey = repository.keyValue(member, member.key(), TsRepository.fact("value", layout.key()));
+            String encodedKey = repository.keyValue(member, memberKey(member), TsRepository.fact("value", layout.key()));
+            String linksName = quote(layout.links());
+            // An owner-scoped row is found by the array instance it belongs to as well as by its key.
+            String ownerClause = scoped ? " AND m." + member.column(SpringDomainEmitter.OWNER_PROPERTY).name() + " = ${scope}" : "";
             String field = layout.array().getName();
             String owner = layout.array().getParent().getName();
             String links = layout.links().toLowerCase(Locale.ROOT);
@@ -174,15 +190,17 @@ final class TsMembers {
                     .append("(db: Kysely<repository.Database>, owner: model.").append(owner).append(") {\n")
                     .append("  const id = owner.").append(layout.ownerKey()).append(";\n")
                     .append("  if (id == null) { owner.").append(field).append(" = []; return; }\n")
+                    .append(scoped ? "  const scope = memberScope(" + linksName + ", String(id));\n" : "")
                     .append("  const { rows } = await sql<").append(rows).append(">`\n")
                     .append("    SELECT m.*").append(repository.sharedMemberRevision(member))
                     .append(" FROM ").append(links).append(" l JOIN ").append(table).append(" m\n")
-                    .append("      ON CAST(").append(keyClause).append(" AS text) = l.member_key\n")
+                    .append("      ON CAST(").append(keyClause).append(" AS text) = l.member_key").append(ownerClause).append("\n")
                     .append("    WHERE l.owner_key = ${String(id)} ORDER BY l.sort_key, l.ordinal`.execute(db);\n")
                     .append("  owner.").append(field).append(" = rows.map((row) => {\n")
                     .append("    const value = model.read").append(type).append("({});\n")
                     .append("    repository.hydrate").append(type).append("(value, row);\n")
                     .append(writesBack(layout) ? "    remember" + type + "(value);\n" : "")
+                    .append(scoped ? "    enterMemberScope(null, value, scope);\n" : "")
                     .append("    return value;\n  });\n}\n\n");
             if (writesBack(layout) && imaged.add(type)) {
                 ts.append("function image").append(type).append("(value: model.").append(type).append("): string {\n")
@@ -195,7 +213,8 @@ final class TsMembers {
                         .append("  ").append(member.hasQuantum() ? "let" : "const").append(" revision = storageRevision(value);\n");
                 if (member.hasQuantum())
                     ts.append("  if (revision === null) {\n")
-                            .append("    revision = { key: JSON.stringify([").append(table).append(", memberKey(").append(encodedKey).append(")]), revision: '' };\n")
+                            .append("    revision = { key: JSON.stringify([").append(table).append(scoped ? ", memberOwner(value)" : "")
+                            .append(", memberKey(").append(encodedKey).append(")]), revision: '' };\n")
                             .append("    rememberStorageRevision(value, revision);\n  }\n");
                 ts.append("  if (revision !== null) memberImages.set(revision, { key: memberKey(").append(encodedKey)
                         .append("), image: image").append(type).append("(value) });\n}\n\n");
@@ -221,11 +240,22 @@ final class TsMembers {
                     .append(" | null, add: boolean) {\n")
                     .append("  if (value == null) throw new Rejection('MEMBER_KEY_REQUIRED');\n")
                     .append("  const id = memberKey(owner.").append(layout.ownerKey()).append(");\n")
-                    .append("  const key = memberKey(").append(encodedKey).append(");\n")
-                    .append("  if (add) await repository.insert").append(type).append("(trx, value, 'insertIfAbsent');\n")
-                    .append("  const row = await sql<").append(rows).append(">`SELECT m.*")
+                    .append("  const key = memberKey(").append(encodedKey).append(");\n");
+            if (scoped)
+                // A member already stored under this array instance keeps its row. Any other (new, or moved here from
+                // another instance) gets a row of its own; a row already there means the number is taken here.
+                ts.append("  const scope = memberScope(").append(linksName).append(", id);\n")
+                        .append("  if (add && memberOwner(value) !== scope) {\n")
+                        .append("    rememberMemberOwner(value, scope);\n")
+                        .append("    try {\n")
+                        .append("      await repository.insert").append(type).append("(trx, value, 'insert');\n")
+                        .append("    } catch (error) {\n")
+                        .append("      if (error instanceof Rejection && error.code === 'PERSISTENCE_ALREADY_EXISTS') throw new Rejection('MEMBER_KEY_NOT_UNIQUE');\n")
+                        .append("      throw error;\n    }\n  }\n");
+            else ts.append("  if (add) await repository.insert").append(type).append("(trx, value, 'insertIfAbsent');\n");
+            ts.append("  const row = await sql<").append(rows).append(">`SELECT m.*")
                     .append(repository.sharedMemberRevision(member)).append(" FROM ").append(table)
-                    .append(" m WHERE ").append(keyClause).append(" = ${key} FOR UPDATE`.execute(trx);\n")
+                    .append(" m WHERE ").append(keyClause).append(" = ${key}").append(ownerClause).append(" FOR UPDATE`.execute(trx);\n")
                     .append("  if (row.rows.length === 0) {\n")
                     .append("    if (!add) return;\n")
                     .append("    throw new Rejection('PERSISTENCE_NOT_FOUND');\n  }\n")
@@ -236,8 +266,18 @@ final class TsMembers {
                         .append("    repository.hydrate").append(type).append("($stored, row.rows[0]);\n")
                         .append("    remember").append(type).append("($stored);\n")
                         .append("    rememberStorageRevision(value, storageRevision($stored));\n");
-            ts.append("    await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key)\n")
-                    .append("      VALUES (${id}, ${key}, ${value.").append(layout.order()).append("?.toString() ?? null})`.execute(trx);\n")
+            if (scoped)
+                // The same number twice in one array instance: a business refusal, not a storage error.
+                ts.append("    try {\n")
+                        .append("      await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key)\n")
+                        .append("        VALUES (${id}, ${key}, ${value.").append(layout.order()).append("?.toString() ?? null})`.execute(trx);\n")
+                        .append("    } catch (error) {\n")
+                        .append("      if ((error as { code?: unknown }).code === '23505') throw new Rejection('MEMBER_KEY_NOT_UNIQUE');\n")
+                        .append("      throw error;\n    }\n")
+                        .append("    enterMemberScope(trx, value, scope);\n");
+            else ts.append("    await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key)\n")
+                    .append("      VALUES (${id}, ${key}, ${value.").append(layout.order()).append("?.toString() ?? null})`.execute(trx);\n");
+            ts
                     .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)
                     .append(", value, (item) => item.").append(layout.order()).append(", ").append(layout.numeric()).append(");\n")
                     .append("    return;\n  }\n")
@@ -251,8 +291,22 @@ final class TsMembers {
             }
             ts.append("  owner.").append(field).append(" = (owner.").append(field)
                     .append(" ?? []).filter((item) => String(item.").append(layout.key()).append(") !== String(value.")
-                    .append(layout.key()).append("));\n")
-                    .append("  deferMemberCleanup(trx, async () => {\n")
+                    .append(layout.key()).append("));\n");
+            if (scoped) {
+                // Only this instance's own links can still reference its row.
+                String ownerColumn = member.column(SpringDomainEmitter.OWNER_PROPERTY).name();
+                ts.append("  leaveMemberScope(trx, value, scope);\n")
+                        .append("  deferMemberCleanup(trx, async () => {\n")
+                        .append("    const deleted = await sql`DELETE FROM ").append(table).append(" WHERE ").append(ownerColumn).append(" = ${scope} AND ")
+                        .append(key).append(" = ${key}\n")
+                        .append("      AND NOT EXISTS (SELECT 1 FROM ").append(links).append(" WHERE owner_key = ${id} AND member_key = ${key})\n")
+                        .append("    `.execute(trx);\n")
+                        // A deleted row is no longer this member's: appended again, it is a new row.
+                        .append("    if (deleted.numAffectedRows !== 0n && memberOwner(value) === scope) rememberMemberOwner(value, null);\n")
+                        .append("  });\n}\n\n");
+                continue;
+            }
+            ts.append("  deferMemberCleanup(trx, async () => {\n")
                     .append("    await sql`DELETE FROM ").append(table).append(" WHERE ").append(key).append(" = ${key}\n");
             for (var other : layouts) if (other.element() == layout.element())
                 ts.append("      AND NOT EXISTS (SELECT 1 FROM ").append(other.links().toLowerCase(Locale.ROOT))

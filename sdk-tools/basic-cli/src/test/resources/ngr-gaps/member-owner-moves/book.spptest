@@ -1,0 +1,25 @@
+domain book;
+application bookApp;
+
+test "A moved member is funded at its new position, in the same and in the next transaction" scenario park {
+    given Account "A" { code = "A"; free = 10 }
+    request hold { request = { code = "A"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request { request = { code = "A"; blockNo = "1"; amount = 3 } }
+    expect accepted;
+    request topUp { request = { code = "A"; blockNo = "1"; amount = 2 } }
+    expect accepted;
+    expect Account "A".free == 5;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 0;
+    expect reply.account.parked.size == 1;
+    expect reply.account.parked[0].blocked == 5;
+    // The old position kept zero: the same number placed again under blocks starts from the new amount only.
+    request hold { request = { code = "A"; blockNo = "1"; amount = 1 } }
+    expect accepted;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 1;
+    expect reply.account.blocks[0].blocked == 1;
+    expect reply.account.parked[0].blocked == 5;
+    expect Account "A".free == 4;
+}

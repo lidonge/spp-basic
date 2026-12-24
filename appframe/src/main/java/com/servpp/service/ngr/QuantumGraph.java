@@ -129,13 +129,23 @@ public final class QuantumGraph {
      */
     public void position(Object owner, String attributeId, String property, Supplier<Object> reader,
                          Consumer<BigDecimal> writer, Supplier<String> key) {
+        position(owner, attributeId, property, reader, writer, key, false);
+    }
+
+    /**
+     * {@code moves}: the row is a member identified by its array (its key is unique only within one array of one
+     * owner); a move in the body changes its key, which is read again when the call books.
+     */
+    public void position(Object owner, String attributeId, String property, Supplier<Object> reader,
+                         Consumer<BigDecimal> writer, Supplier<String> key, boolean moves) {
         if (!registered.computeIfAbsent(owner, k -> new java.util.HashSet<>()).add(property)) return;
         boolean created = rescan;
         if (created && !(members.contains(owner) && QuantumCall.isCreated(owner))) {
             registered.get(owner).remove(property);
             return;
         }
-        call.addGraph(group, attributeId, keyed ? key.get() : temporary(owner), owner, property, reader, writer, created, keyed);
+        call.addGraph(group, attributeId, keyed ? key.get() : temporary(owner), owner, property, reader, writer, created, keyed,
+                keyed && moves ? key : null);
     }
 
     private String temporary(Object owner) {

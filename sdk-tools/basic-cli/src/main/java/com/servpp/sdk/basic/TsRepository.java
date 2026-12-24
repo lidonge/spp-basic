@@ -289,6 +289,8 @@ final class TsRepository {
     private void emitTable(StringBuilder ts, Table table) throws CompilationException {
         var sharedMembers = TsMembers.of(table.model());
         if (!sharedMembers.isEmpty()) ts.insert(0, "import * as members from '../member-views';\n");
+        var owner = table.column(SpringDomainEmitter.OWNER_PROPERTY);
+        if (owner != null) ts.insert(0, "import { memberOwner, rememberMemberOwner } from '../member-transactions';\n");
         boolean linked = table.relationships() != null;
         // A quantum write advances the PostgreSQL row revision inside the current transaction.
         boolean revision = !table.hasQuantum();
@@ -327,6 +329,8 @@ final class TsRepository {
                 .append(", row: Selectable<Database[").append(table.name()).append("]>")
                 .append(revision ? " & { sppRevision?: string }" : "").append(") {\n");
         hydrateFacts(ts, "value", table.model(), "", table);
+        // An owner-scoped member row: the array instance it is stored under is technical state, not a model fact.
+        if (owner != null) ts.append("  rememberMemberOwner(value, row[").append(owner.name()).append("]);\n");
         if (linked) ts.append("  rememberStorageIdentity(value, row[").append(table.key().name()).append("]);\n");
         if (revision) ts.append("  rememberStorageRevision(value, row.sppRevision === undefined ? null : { key: ")
                 .append(revisionKey).append(", revision: row.sppRevision").append(revisionFacts).append(" });\n");
@@ -592,6 +596,7 @@ final class TsRepository {
 
     static String fact(String target, String property) {
         if ("sppStorageIdentity".equals(property)) return "storageIdentity(" + target + ")";
+        if (SpringDomainEmitter.OWNER_PROPERTY.equals(property)) return "memberOwner(" + target + ")";
         if (!property.contains(".")) return target + "." + property;
         return "(" + target + "." + property.replace(".", "?.") + " ?? null)";
     }

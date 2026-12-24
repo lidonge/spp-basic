@@ -3,6 +3,7 @@ package com.servpp.lang.models;
 import com.servpp.lang.general.IConstance;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -92,6 +93,17 @@ public final class DomainDeploymentValidator {
         errors.addAll(DeploymentEnvironmentPlanner.validateRolePlays(project, true));
         // Resolve stored member identities before inferring a player from value projections.
         for (var domain : project.getSppDomainMap().values()) MemberStorage.prepare(domain, errors);
+        // A member whose key is unique only within one array of one owner is never in two arrays at once in one body.
+        for (var domain : project.getSppDomainMap().values()) {
+            var ownerScoped = new LinkedHashMap<String, String>();
+            for (var layout : MemberStorage.layouts(domain))
+                if (layout.ownerScoped()) ownerScoped.putIfAbsent(layout.element().getName(), layout.key());
+            if (ownerScoped.isEmpty()) continue;
+            for (var unit : domain.getMapsOfClass().values())
+                if (unit instanceof SppService service && service.hasBusinessImplementation()
+                        && service.getDeclaredJavaStatements() != null && !MemberStorage.mutations(service, true).isEmpty())
+                    errors.addAll(new com.servpp.lang.models.app.expr.BusinessCalculationValidator(service).validateSharedMembers(ownerScoped));
+        }
         errors.addAll(DeploymentEnvironmentPlanner.bindQuantumTransfers(project));
         for (SppDomain domain : project.getSppDomainMap().values()) {
             setBusinessConstants(domain);

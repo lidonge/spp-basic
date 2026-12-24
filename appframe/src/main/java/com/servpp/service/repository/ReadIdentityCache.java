@@ -52,6 +52,13 @@ public final class ReadIdentityCache {
         }
     }
 
+    /** Forgets that {@code member} was read from storage: its row was deleted, so it is no longer the stored member. */
+    static void forgetMemberRead(Object member) {
+        var scope = CURRENT.get();
+        if (scope == null) return;
+        synchronized (scope) { if (scope.readMembers != null) scope.readMembers.remove(member); }
+    }
+
     /** Whether {@code member} was read from storage in this invocation (false outside an invocation scope). */
     static boolean wasMemberRead(Object member) {
         var scope = CURRENT.get();

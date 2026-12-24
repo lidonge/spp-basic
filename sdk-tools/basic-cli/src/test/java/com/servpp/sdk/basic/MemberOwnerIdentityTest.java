@@ -280,6 +280,63 @@ public class MemberOwnerIdentityTest {
         assertEquals(2, runNativeSuite(fixture("member-owner-keys-numbered"), fixture("member-owner-keys-numbered").resolve("nb.spptest")));
     }
 
+    /**
+     * An owner-scoped member has no position until it is in an array. Funding a new member before it is appended
+     * (new, transfer, +=) is refused at compile time: it is not yet part of the conserved group, so it is never booked
+     * under its bare number.
+     */
+    @Test public void aNewMemberFundedBeforeItIsAppendedIsACompileError() throws Exception {
+        var input = temporary.newFolder().toPath();
+        for (var file : List.of("book.phy", "book.app")) Files.copy(fixture("member-owner-moves").resolve(file), input.resolve(file));
+        String spp = Files.readString(fixture("member-owner-moves").resolve("book.spp")).replace("""
+                    account.blocks += b;
+                    account.free -> b.blocked : request.amount;
+                """, """
+                    account.free -> b.blocked : request.amount;
+                    account.blocks += b;
+                """);
+        assertTrue(spp, spp.indexOf("account.free -> b.blocked") < spp.indexOf("account.blocks += b"));
+        Files.writeString(input.resolve("book.spp"), spp);
+        var run = generate(input);
+        assertTrue(run.output(), run.exit() != 0 && run.output().contains("conserved group"));
+    }
+
+    /**
+     * A stored collection whose owner is itself an owner-scoped member (a level in an account's levels holding items):
+     * its links would need the owner's full identity, not its bare number. Refused at compile time, never keyed by the
+     * bare number.
+     */
+    @Test public void aCollectionOwnedByAnOwnerScopedMemberIsACompileError() throws Exception {
+        var input = temporary.newFolder().toPath();
+        Files.copy(fixture("member-owner-keys-single").resolve("nb.phy"), input.resolve("nb.phy"));
+        Files.writeString(input.resolve("nb.spp"), """
+                domain nb;
+                Entity Book { String account; Level[] levels ordered by price unique; }
+                Role Level { String price; Item[] items ordered by itemNo unique; }
+                Role Item { String itemNo; long qty; }
+                Contract Ask { String account; String price; String itemNo; long qty; }
+                take Ask as Book { String account = account; }
+                atomic calculate addLevel(Book, Ask) { Level l = new Level(); l.price = ask.price; book.levels += l; }
+                atomic calculate addItem(Level, Ask) { Item i = new Item(); i.itemNo = ask.itemNo; i.qty = ask.qty; level.items += i; }
+                Scenario open(Ask, Book) { findBook by ask; transaction { addLevel; } }
+                Scenario add(Ask, Level) { transaction { addItem; } }
+                """);
+        Files.writeString(input.resolve("nb.app"), """
+                domain nb;
+                application nbApp { environment testing { deploy nb; transactions { mode: LOCAL; resource: nbDb; } } }
+                transactions { default at resource nbDb; }
+                tables entities { table BOOK(Book) { primarykey(Book.account); } }
+                scope { local { at resource(nbDb) persist book insert keys (account) insertBook; addLevel; addItem; open; add; } }
+                """);
+        var run = generate(input);
+        assertTrue(run.output(), run.exit() != 0 && run.output().contains("STORED_COLLECTION_NESTED_OWNER_UNSUPPORTED"));
+    }
+
+    /** A moved member is funded at its new position, in the same and in the next transaction; its old position stays zero. */
+    @Test public void aMovedMemberIsFundedAtItsNewPositionNative() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture("member-owner-moves"), fixture("member-owner-moves").resolve("book.spptest")));
+    }
+
     /** The generated project's tests are the fixture's .spptest; they run with -Dspp.spring.verifyGeneratedProjects=true. */
     @Test public void twoOwnersUseTheSameNumberSpring() throws Exception {
         var source = fixture("member-owner-scoped");
@@ -333,7 +390,8 @@ public class MemberOwnerIdentityTest {
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
                 "--environment", "testing"});
         var generated = SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
-        var testJava = temporary.newFile(generated.className() + ".java").toPath();
+        // Two suites of one file name (nb.spptest) compile to one class name: each gets its own folder.
+        var testJava = temporary.newFolder().toPath().resolve(generated.className() + ".java");
         Files.writeString(testJava, generated.javaSource());
         var classes = temporary.newFolder().toPath();
         String classpath = System.getProperty("java.class.path");

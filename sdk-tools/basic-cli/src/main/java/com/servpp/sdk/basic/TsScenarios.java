@@ -103,6 +103,8 @@ final class TsScenarios {
         if (!repository.hasQuantum() && ts.indexOf("new Settlement(") >= 0)
             ts.insert(0, "import { Settlement, identified, type Leg } from './settlement';\n");
         if (roles.hasHydration()) ts.insert(0, "import * as roles from './roles';\n");
+        // A transfer to an owner-scoped member names its row by the array instance it is stored under.
+        if (ts.indexOf("memberOwner(") >= 0) ts.insert(0, "import { memberOwner } from './member-transactions';\n");
         if (repository.members().present()) ts.insert(0, """
                 import * as $members from './member-views';
                 import { finishMemberChanges } from './member-transactions';

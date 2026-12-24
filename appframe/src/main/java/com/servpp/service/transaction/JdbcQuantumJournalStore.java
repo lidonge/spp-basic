@@ -562,6 +562,25 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         } catch (SQLException failure) { throw new IllegalStateException("QUANTUM_PROVISION_FAILED", failure); }
     }
 
+    /**
+     * Closes a quantum left at zero by a member row that is gone, inside the current resource transaction, so a new
+     * member of the same identity opens it again (an owner-scoped member number is reused within its array). A quantum
+     * that is not zero is kept.
+     */
+    public void retireZeroValue(String attributeId, String objectId) {
+        Connection connection = JdbcTransactionScope.currentConnection(dataSource)
+                .orElseThrow(() -> new IllegalStateException("QUANTUM_PROVISION_RESOURCE_NOT_ENLISTED"));
+        try {
+            var value = findCurrentValue(connection, attributeId, objectId, true);
+            if (value.isEmpty() || value.get().signum() != 0) return;
+            try (PreparedStatement delete = connection.prepareStatement(deleteValue)) {
+                delete.setString(1, attributeId);
+                delete.setString(2, normalizeObjectId(objectId));
+                delete.executeUpdate();
+            }
+        } catch (SQLException failure) { throw new IllegalStateException("QUANTUM_RETIRE_FAILED", failure); }
+    }
+
     /** Missing-only technical provisioning; never overwrite previously traded values. */
     public void initializeValueIfAbsent(String attributeId, String objectId, BigDecimal currentValue) {
         if (!com.servpp.service.runtime.DatabaseInitializationContext.isActive())

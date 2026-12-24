@@ -2060,8 +2060,25 @@ public final class BusinessCalculationValidator {
     private static final class KeyFlow {
         final Set<SppLocalVar> fresh = Collections.newSetFromMap(new IdentityHashMap<>());
         final Map<String, Set<String>> removed = new HashMap<>();
+        /**
+         * SHARED_MEMBER_GLOBAL_KEY_REQUIRED: the stored arrays each named member is in, one map per distinct path (a
+         * join keeps both paths' maps, so members added on exclusive branches are never in two arrays on one path).
+         */
+        final Set<Map<String, Set<String>>> in = new HashSet<>(Set.of(Map.of()));
         boolean ended;
         static KeyFlow empty() { return new KeyFlow(); }
+        /** Applies {@code change} to the member arrays of every path. */
+        void members(java.util.function.Consumer<Map<String, Set<String>>> change) {
+            var next = new HashSet<Map<String, Set<String>>>();
+            for (var path : in) {
+                var copy = new HashMap<String, Set<String>>();
+                path.forEach((member, arrays) -> copy.put(member, new HashSet<>(arrays)));
+                change.accept(copy);
+                copy.values().removeIf(Set::isEmpty);
+                next.add(copy);
+            }
+            in.clear(); in.addAll(next);
+        }
         Set<SppLocalVar> fresh() { return fresh; }
         Map<String, Set<String>> removed() { return removed; }
         KeyFlow copy() {
@@ -2074,6 +2091,9 @@ public final class BusinessCalculationValidator {
             if (other.ended) return;
             if (ended) { set(other); return; }
             fresh.retainAll(other.fresh);
+            in.addAll(other.in);
+            // Past this many distinct paths the facts are dropped (the commit-time check still applies).
+            if (in.size() > 64) { in.clear(); in.add(Map.of()); }
             removed.entrySet().removeIf(entry -> {
                 var kept = other.removed.get(entry.getKey());
                 if (kept == null) return true;
@@ -2084,13 +2104,15 @@ public final class BusinessCalculationValidator {
         void set(KeyFlow other) {
             fresh.clear(); fresh.addAll(other.fresh);
             removed.clear(); other.removed.forEach((receiver, collections) -> removed.put(receiver, new HashSet<>(collections)));
+            in.clear(); in.addAll(other.in);
             ended = other.ended;
         }
-        void clear() { fresh.clear(); removed.clear(); }
+        void clear() { fresh.clear(); removed.clear(); in.clear(); in.add(Map.of()); }
         @Override public boolean equals(Object other) {
-            return other instanceof KeyFlow flow && ended == flow.ended && fresh.equals(flow.fresh) && removed.equals(flow.removed);
+            return other instanceof KeyFlow flow && ended == flow.ended && fresh.equals(flow.fresh) && removed.equals(flow.removed)
+                    && in.equals(flow.in);
         }
-        @Override public int hashCode() { return Objects.hash(fresh, removed, ended); }
+        @Override public int hashCode() { return Objects.hash(fresh, removed, ended, in); }
     }
 
     /** Where break and continue lead from inside a loop or switch: the paths that took them, joined. */
@@ -2167,6 +2189,77 @@ public final class BusinessCalculationValidator {
         scopes.pop();
     }
 
+    // ---- SHARED_MEMBER_GLOBAL_KEY_REQUIRED: a member whose key is unique only within one array of one owner cannot be
+    // in two arrays at once (its row has one owner). The same flow as the order key rule walks the body: a member named
+    // by a local is in the arrays it was selected from or added to, less those it was removed from, per path. A member
+    // in two arrays at the end of some path is an error; one moved (removed on every path) is not. A service call ends
+    // what is known (what it adds cannot be seen here: the commit-time check covers it), as does a second owner of the
+    // same array (a.xs += m; b.xs += m), which is one array here.
+
+    /** Element type names whose key is unique only per array and owner; null outside this rule's walk. */
+    private Set<String> sharedTypes;
+    /** Where each member was last added to each array, and the array's display name, for the report. */
+    private final Map<String, String> sharedAdds = new HashMap<>(), sharedNames = new HashMap<>();
+
+    /**
+     * Runs the SHARED_MEMBER_GLOBAL_KEY_REQUIRED walk of this body; {@code ownerScoped} are the stored member types whose
+     * key comes from {@code ordered by K unique} alone (no number(...), no APP key), {@code keys} their key facts.
+     */
+    public List<String> validateSharedMembers(Map<String, String> ownerScoped) {
+        if (ownerScoped.isEmpty() || service.getDeclaredJavaStatements() == null) return errors;
+        sharedTypes = ownerScoped.keySet();
+        orderKeys = orderKeyFacts();
+        scopes.push(new HashMap<>());
+        var flow = KeyFlow.empty();
+        keyStatements(service.getDeclaredJavaStatements(), flow, false);
+        scopes.pop();
+        var reported = new HashSet<String>();
+        if (!flow.ended) for (var path : flow.in)
+            for (var member : path.entrySet()) {
+                if (member.getValue().size() < 2 || !reported.add(member.getKey())) continue;
+                var arrays = member.getValue().stream().sorted().toList();
+                String type = arrays.getFirst().substring(0, arrays.getFirst().indexOf(':'));
+                String location = arrays.stream().map(id -> sharedAdds.get(member.getKey() + "\u0000" + id))
+                        .filter(Objects::nonNull).findFirst().orElse("");
+                rule("SHARED_MEMBER_GLOBAL_KEY_REQUIRED", location, type + " is added to "
+                        + arrays.stream().map(sharedNames::get).collect(java.util.stream.Collectors.joining(" and "))
+                        + " at once. A member in two arrays at once needs a system-wide key: add number(" + type + "."
+                        + ownerScoped.get(type) + ", \"P\") on the service that appends it, or an APP key. Run spp-basic explain"
+                        + " SHARED_MEMBER_GLOBAL_KEY_REQUIRED.");
+            }
+        return errors;
+    }
+
+    /** The id of a stored array of an owner-scoped member type (element type and field name), else null. */
+    private String sharedArray(SppLocalVar collection) {
+        if (sharedTypes == null || !(collection instanceof SppField field) || field.getArrayDimension() != 1
+                || !(field.getType() instanceof SppClass element) || !sharedTypes.contains(element.getName())) return null;
+        String id = element.getName() + ":" + field.getName();
+        sharedNames.putIfAbsent(id, (field.getParent() == null ? "" : field.getParent().getName() + ".") + field.getName());
+        return id;
+    }
+
+    /** The stored array a local is bound from: a selection or iteration over it (xs[...].first, for (m : xs)). */
+    private String sharedSource(IExpression value) {
+        if (sharedTypes == null || value == null) return null;
+        if (value instanceof ArrayExpression array) {
+            var chain = CollectionChain.of(array);
+            if (chain == null || chain.baseLocal || chain.projection != null) return null;
+            if (chain.basePath != null) return sharedArray(resolve(chain.basePath));
+            return chain.base == null ? null : sharedSource(chain.base);
+        }
+        return referenced(value) instanceof Reference reference ? sharedArray(resolve(reference.getValue())) : null;
+    }
+
+    private void sharedBind(SppLocalVar local, IExpression value, KeyFlow flow) {
+        if (sharedTypes == null) return;
+        String name = local.getName(), source = sharedSource(value);
+        flow.members(arrays -> {
+            arrays.remove(name);
+            if (source != null) arrays.put(name, new HashSet<>(Set.of(source)));
+        });
+    }
+
     private void keyStatements(List<IJavaStatement> statements, KeyFlow flow, boolean report) {
         for (IJavaStatement statement : statements) {
             switch (statement) {
@@ -2210,10 +2303,11 @@ public final class BusinessCalculationValidator {
                     boolean fresh = control.condition != null && freshValue(control.condition, control.local.getType());
                     if (control.condition != null && !fresh) endFresh(control.condition, flow);
                     keyDeclare(control.local, fresh, flow);
+                    sharedBind(control.local, control.condition, flow);
                 }
                 keyStatements(control.body, flow, report);
             }
-            case PICK -> { if (control.local != null) keyDeclare(control.local, false, flow); }
+            case PICK -> { if (control.local != null) { keyDeclare(control.local, false, flow); sharedBind(control.local, null, flow); } }
             case WHILE, FOR, EACH -> {
                 scopes.push(new HashMap<>());
                 keyStatements(control.init, flow, report);
@@ -2277,7 +2371,10 @@ public final class BusinessCalculationValidator {
         scopes.push(new HashMap<>());
         var jumps = new KeyJumps(true);
         keyJumps.push(jumps);
-        if (control.kind == CalculationControl.Kind.EACH && control.local != null) keyDeclare(control.local, false, flow);
+        if (control.kind == CalculationControl.Kind.EACH && control.local != null) {
+            keyDeclare(control.local, false, flow);
+            sharedBind(control.local, control.condition, flow);
+        }
         keyStatements(control.body, flow, report);
         if (jumps.continues != null) flow.retain(jumps.continues);
         keyStatements(control.update, flow, report);
@@ -2300,6 +2397,17 @@ public final class BusinessCalculationValidator {
                 element = operation.getRight();
             }
             String id = resolved instanceof SppField field && field.getArrayOrderKey() != null ? collectionId(field) : null;
+            String array = change == null ? null : sharedArray(resolved);
+            if (array != null && referenced(element) instanceof Reference member && !member.getValue().contains(".")) {
+                String name = member.getValue();
+                boolean added = "+".equals(change);
+                if (added) sharedAdds.put(name + "\u0000" + array, assignment instanceof AssignExpression source
+                        && source.sourceLocation != null ? source.sourceLocation : "");
+                flow.members(arrays -> {
+                    if (added) arrays.computeIfAbsent(name, k -> new HashSet<>()).add(array);
+                    else if (arrays.containsKey(name)) arrays.get(name).remove(array);
+                });
+            }
             if ("-".equals(change)) {
                 if (id != null && referenced(element) instanceof Reference removed)
                     flow.removed().computeIfAbsent(removed.getValue(), receiver -> new HashSet<>()).add(id);
@@ -2325,6 +2433,7 @@ public final class BusinessCalculationValidator {
             boolean fresh = freshValue(right, local.getType());
             if (!fresh) endFresh(right, flow);
             rebound(path, flow);
+            sharedBind(local, right, flow);
             if (fresh) flow.fresh().add(local); else flow.fresh().remove(local);
             return;
         }

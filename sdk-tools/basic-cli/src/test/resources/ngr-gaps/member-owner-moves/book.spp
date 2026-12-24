@@ -1,0 +1,26 @@
+domain book;
+// Owner-scoped members (no number(...), no APP key) moved between arrays and funded around the move.
+// The move and the transfer share one quantum update: native only (ts-nest lowers no membership change there).
+Entity Account { String code; quantum long free; Block[] blocks ordered by blockNo unique; Block[] parked ordered by blockNo unique; }
+Role Block { String blockNo; quantum long blocked; }
+Contract Request { String code; String blockNo; long amount; }
+take Request as Account { String code = code; }
+quantum update place(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    account.blocks += b;
+    account.free -> b.blocked : request.amount;
+}
+quantum update moveAndFund(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { account.blocks -= b; account.parked += b; account.free -> b.blocked : request.amount; }
+}
+quantum update fundParked(Account, Request) {
+    Block b = account.parked[blockNo == request.blockNo].first;
+    if (b != null) { account.free -> b.blocked : request.amount; }
+}
+Scenario hold(Account, Request) { findAccount by request; transaction { place bounds { account.free: [0, null]; }; } }
+Scenario park(Account, Request) { findAccount by request; transaction { moveAndFund bounds { account.free: [0, null]; }; } }
+Scenario topUp(Account, Request) { findAccount by request; transaction { fundParked bounds { account.free: [0, null]; }; } }
+readonly Scenario inspect(Account, Request) { findAccount by request; }
+Scenario seed(Account, Request) { transaction { insertAccount; } }

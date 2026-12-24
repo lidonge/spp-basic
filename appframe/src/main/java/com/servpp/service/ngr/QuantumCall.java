@@ -120,7 +120,10 @@ public final class QuantumCall {
      * code adds each with its constants (group, attribute, identity, whether it conserves alone) and direct accessors.
      */
     public static final class Position {
-        final String group, attributeId, objectId, property;
+        final String group, attributeId, property;
+        String objectId;
+        /** A graph position's key, read again at booking: a member moved to another array in the body changes it. */
+        Supplier<String> rekey;
         final Object owner;
         final Supplier<Object> reader;
         final Consumer<BigDecimal> writer;
@@ -428,6 +431,11 @@ public final class QuantumCall {
     /** A position the graph visitors reached; a row the body created opens at zero and must not exist yet. */
     void addGraph(String group, String attributeId, String objectId, Object owner, String property, Supplier<Object> reader,
                   Consumer<BigDecimal> writer, boolean created, boolean keyed) {
+        addGraph(group, attributeId, objectId, owner, property, reader, writer, created, keyed, null);
+    }
+
+    void addGraph(String group, String attributeId, String objectId, Object owner, String property, Supplier<Object> reader,
+                  Consumer<BigDecimal> writer, boolean created, boolean keyed, Supplier<String> rekey) {
         if (keyed) {
             for (Position seen : positions)
                 if (seen.attributeId.equals(attributeId) && seen.objectId.equals(objectId)
@@ -439,8 +447,24 @@ public final class QuantumCall {
         }
         var position = new Position(group, attributeId, objectId, owner, property, reader, writer, false, false);
         position.sequence = positions.size();
+        position.rekey = rekey;
         if (created) position.before = BigDecimal.ZERO;
         positions.add(position);
+    }
+
+    /**
+     * A member whose key is unique only within its array of its owner is identified by its array: moved in the body
+     * (removed from one array, added to another, its values zero at the removal) its later movement belongs to the
+     * position of its new array, opened at zero when it was added there. Only a changed position is read again.
+     */
+    private void rekeyMoved() {
+        for (Position p : positions) {
+            if (p.rekey == null || p.created || p.before == null || decimal(p.reader.get()).compareTo(p.before) == 0) continue;
+            String now = p.rekey.get();
+            if (now.equals(p.objectId)) continue;
+            if (p.before.signum() != 0) throw new IllegalStateException("QUANTUM_REMOVE_NONZERO: " + p.attributeId);
+            p.objectId = now;
+        }
     }
 
     /** Books every position in lock order. */
@@ -457,6 +481,7 @@ public final class QuantumCall {
     /** One record per position: the movements of its aliases add up; their bounds intersect. */
     private void bookAggregate() {
         checkAggregate();
+        rekeyMoved();
         List<Position> order = new ArrayList<>(positions);
         order.sort(java.util.Comparator.comparing((Position p) -> p.attributeId).thenComparing(p -> p.objectId));
         java.util.Map<String, List<Position>> keyed = new java.util.LinkedHashMap<>();

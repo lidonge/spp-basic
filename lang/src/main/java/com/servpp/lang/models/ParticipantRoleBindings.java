@@ -92,7 +92,11 @@ public final class ParticipantRoleBindings {
         if (independent) return List.of("@storageIdentity");
         var inheritedIdentity=domain.inferSinglePerformerPlatformIdentity(type);
         if (!inheritedIdentity.isEmpty()) return inheritedIdentity.stream().map(key -> key.getObjectIdPath()).toList();
-        return handler.repositoryTargetsFromAppDdl(context, type.getName()).stream().map(key -> key.getObjectIdPath()).toList();
+        var keys = handler.repositoryTargetsFromAppDdl(context, type.getName()).stream().map(key -> key.getObjectIdPath()).toList();
+        // The owner column of an owner-scoped member table names the owning array, not a fact of the type.
+        if (MemberStorage.ownerScoped(domain, type.getName()))
+            keys = keys.stream().filter(key -> !key.equalsIgnoreCase(MemberStorage.OWNER_COLUMN)).toList();
+        return keys;
     }
     private static boolean hasPath(SppDomain domain,SppClass type, String path) {
         if (isStorageIdentityPath(domain,type,path)) return true;

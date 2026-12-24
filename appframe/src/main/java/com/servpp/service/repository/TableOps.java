@@ -168,6 +168,7 @@ public abstract class TableOps {
         if (tables.isEmpty()) return;
         try (Connection connection = dataSource.getConnection(); var statement = connection.createStatement()) {
             boolean postgres = SqlDialect.isPostgres(connection);
+            for (TableOps table : tables) requireMemberLayout(connection, table);
             for (TableOps table : tables) {
                 String name = table.name();
                 // The version-column upgrade statement is not run when the table already has the column.
@@ -183,6 +184,33 @@ public abstract class TableOps {
             throw new IllegalStateException("Cannot create APP DDL repository tables", e);
         }
     }
+
+    /**
+     * A default member table (SPP_...) kept from an earlier build whose key layout no longer matches: keyed by owner and
+     * number (SPP_OWNER, key) where the member now has a system-wide key, or the other way round. Its rows cannot be
+     * converted (an old row does not know its owner), so startup stops instead of failing on the first insert.
+     */
+    private static void requireMemberLayout(Connection connection, TableOps table) throws SQLException {
+        String name = table.name();
+        if (name == null || !name.toUpperCase(java.util.Locale.ROOT).startsWith("SPP_")) return;
+        var keys = new java.util.HashSet<String>();
+        var metadata = connection.getMetaData();
+        String schema = connection.getSchema();
+        for (String candidate : new java.util.LinkedHashSet<>(List.of(name, name.toUpperCase(java.util.Locale.ROOT), name.toLowerCase(java.util.Locale.ROOT)))) {
+            try (var rows = metadata.getPrimaryKeys(null, schema, candidate)) {
+                while (rows.next()) keys.add(rows.getString("COLUMN_NAME").toUpperCase(java.util.Locale.ROOT));
+            }
+            if (!keys.isEmpty()) break;
+        }
+        if (keys.isEmpty()) return;
+        boolean scoped = table.memberOwnerColumn() != null;
+        if (keys.contains(MEMBER_OWNER_COLUMN) == scoped) return;
+        throw new IllegalStateException("MEMBER_TABLE_LAYOUT_CHANGED: drop and rebuild " + name + " (development database): it is keyed by "
+                + keys + " but this build keys it by " + (scoped ? "owner and number (" + MEMBER_OWNER_COLUMN + ", key)" : "its system-wide key alone")
+                + "; rows of the old layout cannot be converted. Also drop its links tables.");
+    }
+
+    private static final String MEMBER_OWNER_COLUMN = "SPP_OWNER";
 
     /** The primary key columns, in key order. */
     public final List<String> keyColumns() { return List.of(keys()); }
@@ -1061,6 +1089,12 @@ public abstract class TableOps {
     public boolean queried() { return false; }
     /** True when the table has APP-only key columns. */
     public boolean platformKeyed() { return false; }
+
+    /**
+     * The owner column of a default member table whose member key is unique only within one array of one owner: the
+     * row is identified by that column (the owning array and owner) and the member key. Null for every other table.
+     */
+    public String memberOwnerColumn() { return null; }
     /** True when the table has object-backed key columns. */
     public boolean objectKeyed() { return true; }
     /** The reference form of a participant of this type: its object-backed key facts as nested facts. */

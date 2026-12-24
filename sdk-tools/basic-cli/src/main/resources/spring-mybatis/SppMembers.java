@@ -16,6 +16,12 @@ public final class SppMembers<T> extends AbstractList<T> {
     private final Function<String,T> read;
     private final Consumer<T> insert, delete;
     private final UnaryOperator<T> image;
+    /**
+     * Sets the owner column value on a member of an owner-scoped array (its key is unique only within one array of one
+     * owner): the row is identified by that value and the key. Null when the member key is system-wide.
+     */
+    private final BiConsumer<T, String> placed;
+    private final Function<T, String> placedIn;
     /** The invocation's unit of work: the baseline of each member row read or written lives there. */
     private final UnitOfWork work;
     private final Map<String,T> loaded = new LinkedHashMap<>();
@@ -28,12 +34,27 @@ public final class SppMembers<T> extends AbstractList<T> {
      */
     public record Shape<T>(String links, List<String> references, Function<T,Object> key, Function<T,Object> order,
                            Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
-                           UnaryOperator<List<T>> materialize, UnaryOperator<T> image) { }
+                           UnaryOperator<List<T>> materialize, UnaryOperator<T> image, Function<T, String> placedIn,
+                           BiConsumer<T, String> placed) {
+        public Shape(String links, List<String> references, Function<T,Object> key, Function<T,Object> order,
+                     Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
+                     UnaryOperator<List<T>> materialize, UnaryOperator<T> image) {
+            this(links, references, key, order, read, insert, delete, materialize, image, null, null);
+        }
+    }
 
     public SppMembers(JdbcTemplate jdbc, String links, Object owner, List<String> references, Function<T,Object> key,
                       Function<T,Object> order, Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
                       UnaryOperator<List<T>> materialize, UnaryOperator<T> image, UnitOfWork work) {
         this(jdbc, new Shape<>(links, references, key, order, read, insert, delete, materialize, image), owner, work);
+    }
+
+    /** An owner-scoped array: {@code placedIn} reads and {@code placed} sets the owner column value of a member. */
+    public SppMembers(JdbcTemplate jdbc, String links, Object owner, List<String> references, Function<T,Object> key,
+                      Function<T,Object> order, Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
+                      UnaryOperator<List<T>> materialize, UnaryOperator<T> image, UnitOfWork work,
+                      Function<T, String> placedIn, BiConsumer<T, String> placed) {
+        this(jdbc, new Shape<>(links, references, key, order, read, insert, delete, materialize, image, placedIn, placed), owner, work);
     }
 
     /** {@code image}: the generated independent copy of a member row (its deep copy with the stored revision). */
@@ -52,6 +73,8 @@ public final class SppMembers<T> extends AbstractList<T> {
         this.insert = shape.insert();
         this.delete = shape.delete();
         this.image = shape.image();
+        this.placed = shape.placed();
+        this.placedIn = shape.placedIn();
         this.work = work;
     }
 
@@ -60,9 +83,80 @@ public final class SppMembers<T> extends AbstractList<T> {
         return owner;
     }
 
+    // ----- owner-scoped member keys: the row is the member of one array (links table) of one owner
+
+    private static final int OWNER_LENGTH = 512;
+    private String scope;
+
+    /** The owner column value of this array and owner; refused, never cut, when longer than the column. */
+    private String scope() {
+        if (scope == null) {
+            scope = encode(links, owner());
+            if (scope.length() > OWNER_LENGTH) throw BusinessException.executionFailure("MEMBER_OWNER_TOO_LONG");
+        }
+        return scope;
+    }
+
+    private static String encode(String... parts) {
+        var encoded = new StringJoiner(".", "spp-composite:", "");
+        for (String part : parts)
+            encoded.add(Base64.getUrlEncoder().withoutPadding().encodeToString(part.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        return encoded.toString();
+    }
+
+    private static String part(String id, int index) {
+        String[] parts = id.substring("spp-composite:".length()).split("\\.", -1);
+        return new String(Base64.getUrlDecoder().decode(parts[index]), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** The owner column value of an owner-scoped row identity the view passes to its read. */
+    public static String scopeOf(String id) { return part(id, 0); }
+
+    /** The member key of an owner-scoped row identity the view passes to its read. */
+    public static String keyOf(String id) { return part(id, 1); }
+
+    /** The identity of the row of member key {@code id} as the read takes it: the key, or the owner column value and key. */
+    private String rowId(String id) {
+        return placed == null ? id : encode(scope(), id);
+    }
+
+    private static final Object MEMBERSHIPS = new Object();
+
+    /**
+     * The arrays each owner-scoped member object is in during the transaction, from the array it was read from or last
+     * added to (its owner column value) and the transaction's additions and removals.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<Object, Set<String>> memberships() {
+        var map = (Map<Object, Set<String>>) TransactionSynchronizationManager.getResource(MEMBERSHIPS);
+        if (map == null) {
+            var created = new IdentityHashMap<Object, Set<String>>();
+            TransactionSynchronizationManager.bindResource(MEMBERSHIPS, created);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void beforeCommit(boolean readOnly) {
+                    for (var scopes : created.values())
+                        if (scopes.size() > 1) throw new BusinessException("MEMBER_SHARED_WITHOUT_GLOBAL_KEY");
+                }
+                @Override public void afterCompletion(int status) {
+                    if (TransactionSynchronizationManager.hasResource(MEMBERSHIPS)) TransactionSynchronizationManager.unbindResource(MEMBERSHIPS);
+                }
+            });
+            map = created;
+        }
+        return map;
+    }
+
+    private Set<String> scopes(T value, String current) {
+        return memberships().computeIfAbsent(value, k -> {
+            var scopes = new LinkedHashSet<String>();
+            if (current != null) scopes.add(current);
+            return scopes;
+        });
+    }
+
     private T load(String id) {
         return loaded.computeIfAbsent(id, k -> {
-            T value = read.apply(k);
+            T value = read.apply(rowId(k));
             remember(value, value);
             return value;
         });
@@ -173,6 +267,7 @@ public final class SppMembers<T> extends AbstractList<T> {
         Object memberKey = key.apply(value);
         if (memberKey == null) throw new BusinessException("MEMBER_KEY_REQUIRED");
         String id = memberKey.toString();
+        if (placed != null) { changeScoped(value, id, add, removable); return; }
         if (add) {
             T stored = read.apply(id);
             if (stored == null) {
@@ -180,7 +275,7 @@ public final class SppMembers<T> extends AbstractList<T> {
                 stored = value;
             }
             remember(value, stored);
-            jdbc.update("INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)", owner(), id, order.apply(value));
+            link(id, value);
             loaded.put(id, value);
         } else {
             if (jdbc.update("DELETE FROM " + links + " WHERE owner_key=? AND member_key=?", owner(), id) == 0) return;
@@ -200,5 +295,69 @@ public final class SppMembers<T> extends AbstractList<T> {
                 if (status != STATUS_COMMITTED) { loaded.clear(); rows = null; }
             }
         });
+    }
+
+    /** Links the member under this owner; the array already holding the key is the business rejection of {@code unique}. */
+    private void link(String id, T value) {
+        try {
+            jdbc.update("INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)", owner(), id, order.apply(value));
+        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+            throw new BusinessException("MEMBER_KEY_NOT_UNIQUE");
+        }
+    }
+
+    /**
+     * An owner-scoped array: the member's row is the one of this array and owner and its key. Added, a new row is
+     * inserted (a member moved here from another array gets a new row; its removal from the old one requires its
+     * quantum values to be zero); an existing row is this member only when it is the instance this view read for it.
+     * Removed, its row goes at commit. A member in two arrays at commit is refused.
+     */
+    private void changeScoped(T value, String id, boolean add, Predicate<T> removable) {
+        String scope = scope();
+        if (add) {
+            T stored = read.apply(rowId(id));
+            // The stored row is this member when the view read it as this object, or the object came from this row.
+            if (stored != null && loaded.get(id) != value && !scope.equals(ownerOf(value)))
+                throw new BusinessException("MEMBER_KEY_NOT_UNIQUE");
+            var scopes = scopes(value, ownerOf(value));
+            placed.accept(value, scope);
+            if (stored == null) {
+                try { insert.accept(value); }
+                catch (org.springframework.dao.DuplicateKeyException duplicate) { throw new BusinessException("MEMBER_KEY_NOT_UNIQUE"); }
+                stored = value;
+            }
+            remember(value, stored);
+            link(id, value);
+            scopes.add(scope);
+            loaded.put(id, value);
+        } else {
+            if (jdbc.update("DELETE FROM " + links + " WHERE owner_key=? AND member_key=?", owner(), id) == 0) return;
+            if (!removable.test(value)) throw new BusinessException("QUANTUM_REMOVE_NONZERO");
+            var scopes = scopes(value, ownerOf(value));
+            scopes.remove(scope);
+            // Its later movement belongs to the array it is still in.
+            if (scope.equals(ownerOf(value)) && !scopes.isEmpty()) placed.accept(value, scopes.iterator().next());
+            loaded.remove(id);
+            T row = image.apply(value);
+            placed.accept(row, scope);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void beforeCommit(boolean readOnly) {
+                    if (!jdbc.queryForList("SELECT 1 FROM " + links + " WHERE owner_key=? AND member_key=?", Integer.class,
+                            owner(), id).isEmpty()) return;
+                    if (read.apply(rowId(id)) != null) delete.accept(row);
+                }
+            });
+        }
+        rows = null;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) { loaded.clear(); rows = null; }
+            }
+        });
+    }
+
+    /** The owner column value a member carries: the array it was read from or last added to (null for a new member). */
+    private String ownerOf(T value) {
+        return placedIn.apply(value);
     }
 }

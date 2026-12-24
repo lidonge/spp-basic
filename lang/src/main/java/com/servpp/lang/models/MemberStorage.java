@@ -8,8 +8,22 @@ import com.servpp.lang.models.app.expr.Reference;
 
 import java.util.*;
 
-/** Relational layout of a shared member. The role is stored once, each array owns its own links. */
-public record MemberStorage(SppField array, SppClass element, String key, String ownerKey, String links) {
+/**
+ * Relational layout of a shared member. The role is stored once, each array owns its own links.
+ * {@code ownerScoped}: the key comes only from {@code ordered by K unique} (no number(...), no APP key), so it is unique
+ * within one array of one owner; the default member table then identifies a row by {@link #OWNER_COLUMN} (the owning
+ * array and owner) plus the key. Otherwise the key is system-wide and identifies the row alone.
+ */
+public record MemberStorage(SppField array, SppClass element, String key, String ownerKey, String links, boolean ownerScoped) {
+    /** The technical key column of an owner-scoped default member table: the owning array (links table) and owner key. */
+    public static final String OWNER_COLUMN = "SPP_OWNER";
+    /** The width of {@link #OWNER_COLUMN}; a longer encoded owner is refused, never truncated. */
+    public static final int OWNER_LENGTH = 512;
+
+    public MemberStorage(SppField array, SppClass element, String key, String ownerKey, String links) {
+        this(array, element, key, ownerKey, links, false);
+    }
+
     public String order() { return array.getArrayOrderKey() == null ? key : array.getArrayOrderKey(); }
     public boolean numeric() {
         return com.servpp.lang.models.app.NumericBinding.isNumeric(element.getField(order()).getType().getName());
@@ -114,11 +128,30 @@ public record MemberStorage(SppField array, SppClass element, String key, String
 
     private static void addTable(SppDomain domain, SppClass type, String key, String name,
                                  AppTables.Category category, List<String> errors) {
+        addTable(domain, type, key, name, category, false, errors);
+    }
+
+    /**
+     * The compiler's default table of a type. {@code ownerScoped}: a member table keyed by the technical column
+     * {@link #OWNER_COLUMN} first, then the member key; the column is APP-only (not a fact of the model).
+     */
+    private static void addTable(SppDomain domain, SppClass type, String key, String name,
+                                 AppTables.Category category, boolean ownerScoped, List<String> errors) {
         var rules = domain.getRuleBlock();
         var table = new AppTable();
         table.setEntity(type);
         table.setName(name);
         table.setCategory(category);
+        if (ownerScoped) {
+            var owner = new com.servpp.lang.models.app.AppColumn();
+            owner.setName(OWNER_COLUMN);
+            owner.setObjectBacked(false);
+            owner.setType((SppClass) domain.getSppClass(com.servpp.lang.general.IConstance.CompilationUnitType.entity, "String"));
+            owner.addPrimaryKeyModifier();
+            owner.addNotNullModifier();
+            owner.setPrecision(OWNER_LENGTH);
+            table.getAppColumns().add(owner);
+        }
         table.getPrimaryKeys().add(new SppFieldReference(type.getField(key)));
         if (rules.getAllTables().putIfAbsent(name, table) != null) {
             errors.add("Duplicate inferred table " + name);
@@ -136,6 +169,28 @@ public record MemberStorage(SppField array, SppClass element, String key, String
                 .filter(role -> domain.resolveAppTable(role.getName()) == null)
                 .flatMap(role -> role.getSppFieldList().stream()).map(SppField::memberStorage)
                 .filter(Objects::nonNull).toList();
+    }
+
+    /** Every stored member layout of the domain: the collections of its tables and of its played roles. */
+    public static List<MemberStorage> layouts(SppDomain domain) {
+        var result = new ArrayList<MemberStorage>(played(domain));
+        for (var table : domain.getRuleBlock().getAllTables().values())
+            if (table.getEntity() != null) for (var field : table.getEntity().getSppFieldList())
+                if (field.memberStorage() != null && !result.contains(field.memberStorage())) result.add(field.memberStorage());
+        return result;
+    }
+
+    /**
+     * Whether members of {@code type} are identified per owner (their default table is keyed by {@link #OWNER_COLUMN}
+     * and the member key). The owner column is technical: it is not a key of the business type.
+     */
+    public static boolean ownerScoped(SppDomain domain, String type) {
+        if (domain == null || type == null) return false;
+        for (var table : domain.getRuleBlock().getAllTables().values())
+            if (table.getEntity() != null) for (var field : table.getEntity().getSppFieldList())
+                if (field.memberStorage() != null && field.memberStorage().ownerScoped()
+                        && field.memberStorage().element().getName().equals(type)) return true;
+        return played(domain).stream().anyMatch(member -> member.ownerScoped() && member.element().getName().equals(type));
     }
 
     public static boolean isStoredMember(SppDomain domain, SppCompilationUnit type) {
@@ -235,21 +290,48 @@ public record MemberStorage(SppField array, SppClass element, String key, String
     }
 
     static void prepare(SppDomain domain, List<String> errors) {
-        var rules = domain.getRuleBlock();
         var fields = mutatedFields(domain);
+        // Decided once per member type, before the first array adds its default table (a later array of the same
+        // type then resolves that table, which is not an APP key).
+        var scoped = new LinkedHashMap<SppClass, Boolean>();
         for (var array : fields) {
             var layout = resolve(domain, array, fields, errors);
             if (layout == null) continue;
             var element = layout.element();
+            boolean ownerScoped = scoped.computeIfAbsent(element, type -> layout.table() == null
+                    && ownerScopedKey(domain, type, layout.key()));
             if (layout.table() == null) {
                 addTable(domain, element, layout.key(), "SPP_" + element.getName().toUpperCase(Locale.ROOT),
-                        AppTables.Category.roles, errors);
+                        AppTables.Category.roles, ownerScoped, errors);
                 // Take-all copies become facts of the new member; the source need not survive.
                 for (var field : element.getSppFieldList())
                     if (field.isInheritedThroughTakeAll() && !field.isQuantum()) field.setSnapshotStorageFact(true);
             }
             String links = ("SPP_" + layout.owner().getName() + "_" + array.getName()).toUpperCase(Locale.ROOT);
-            array.setMemberStorage(new MemberStorage(array, element, layout.key(), layout.ownerKey(), links));
+            array.setMemberStorage(new MemberStorage(array, element, layout.key(), layout.ownerKey(), links, ownerScoped));
         }
+        // A collection whose owner is itself identified per owner (a member of an owner-scoped array) would need the
+        // owner's full identity as its owner key; the default layout has only the owner's own key.
+        for (var array : fields)
+            if (array.getParent() instanceof SppClass owner && Boolean.TRUE.equals(scoped.get(owner)))
+                errors.add("STORED_COLLECTION_NESTED_OWNER_UNSUPPORTED: " + owner.getName() + "." + array.getName()
+                        + " belongs to " + owner.getName() + ", whose key is unique only within one array of one owner."
+                        + " Give " + owner.getName() + " a system-wide key (number(...) or an APP key), or bind the collection"
+                        + " in the APP. Run spp-basic explain STORED_COLLECTION_NESTED_OWNER_UNSUPPORTED.");
+    }
+
+    /**
+     * Whether the key of member type {@code element} is unique only per owner: it comes from {@code ordered by K unique}
+     * alone. A system-wide key is a number(T.K, "P") on a service of the domain, or an APP key (an APP table of the type,
+     * or APP primarykey(T.K)).
+     */
+    private static boolean ownerScopedKey(SppDomain domain, SppClass element, String key) {
+        var rules = domain.getRuleBlock();
+        if (domain.resolveAppTable(element.getName()) != null
+                || rules.getPrimaryKeys().getKeys().stream().anyMatch(k -> k.getOwnerTypeName().equals(element.getName())))
+            return false;
+        String path = element.getName() + "." + key;
+        return domain.getMapsOfClass().values().stream().noneMatch(unit -> unit instanceof SppService service
+                && service.memberNumbers.containsKey(path));
     }
 }

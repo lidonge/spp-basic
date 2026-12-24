@@ -711,6 +711,14 @@ final class SpringDomainEmitter {
             line(java, 1, "public String getSppStorageIdentity() { return sppStorageIdentity; }");
             line(java, 1, "public void setSppStorageIdentity(String value) { this.sppStorageIdentity = value; }");
         }
+        if (table != null && table.column(OWNER_PROPERTY) != null) {
+            // The array and owner of the row this member was read from or last added to (owner-scoped member key).
+            line(java, 1, "private String sppOwner;");
+            java.append('\n');
+            line(java, 1, "@com.fasterxml.jackson.annotation.JsonIgnore");
+            line(java, 1, "public String getSppOwner() { return sppOwner; }");
+            line(java, 1, "public void setSppOwner(String value) { this.sppOwner = value; }");
+        }
         if (table != null && table.hasRevision()) {
             line(java, 1, "private String sppRevision;");
             java.append('\n');
@@ -757,6 +765,7 @@ final class SpringDomainEmitter {
     private void emitModelCopies(StringBuilder java, SppClass model, String name, Table table) throws CompilationException {
         var technical = new ArrayList<String>();
         if (table != null && table.relationships() != null) technical.add("sppStorageIdentity");
+        if (table != null && table.column(OWNER_PROPERTY) != null) technical.add(OWNER_PROPERTY);
         if (table != null) for (var ordinal : ordinals(table)) technical.add(ordinal.property());
         var deep = new ArrayList<String>();
         boolean cast = false;
@@ -1218,7 +1227,11 @@ final class SpringDomainEmitter {
             throw unsupported("nested or unmapped columns in " + table.getName());
         if (table.getPerformerTable() != null && relationships == null && inline == null)
             throw unsupported("inline APP performers without a single nested key on " + table.getName());
-        if (platformIdentity != null) {
+        if (platformIdentity != null && ownerScoped(table)) {
+            // The owner column leads the key: the row is the member of one array of one owner.
+            keyColumns.addFirst(platformIdentity);
+            columns.addFirst(platformIdentity);
+        } else if (platformIdentity != null) {
             keyColumns.add(platformIdentity);
             if (table.isIndependentIdentity()) columns.addFirst(platformIdentity);
         }
@@ -1285,9 +1298,21 @@ final class SpringDomainEmitter {
         return result;
     }
 
+    /** The technical owner property of an owner-scoped member row: its array and owner, never a business fact. */
+    static final String OWNER_PROPERTY = "sppOwner";
+
+    /** Whether {@code table} is the default member table of a type whose key is unique only per array and owner. */
+    private boolean ownerScoped(AppTable table) {
+        return MemberStorage.ownerScoped(domain, table.getEntity().getName()) && table.getAppColumns().size() == 1
+                && MemberStorage.OWNER_COLUMN.equals(table.getAppColumns().getFirst().getName());
+    }
+
     private Column platformIdentityColumn(AppTable table) throws CompilationException {
         if (table.getAppColumns().isEmpty()) return null;
         var declared = table.getAppColumns().getFirst();
+        if (ownerScoped(table))
+            return new Column(new SppField(declared.getType(), OWNER_PROPERTY), OWNER_PROPERTY,
+                    sqlIdentifier(declared.getName()), "VARCHAR(" + MemberStorage.OWNER_LENGTH + ")", true);
         if (table.isIndependentIdentity()) {
             String property = "sppStorageIdentity";
             if (table.getAppColumns().size() != 1 || !table.getPrimaryKeys().isEmpty() || !declared.isPrimaryKey()
@@ -4874,11 +4899,16 @@ final class SpringDomainEmitter {
         var links = Stream.concat(tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
                 .map(SppField::memberStorage), MemberStorage.played(domain).stream()).filter(other -> other != null && other.element() == layout.element())
                 .map(other -> quote(other.links())).collect(Collectors.joining(", "));
-        String id = switch (member.key().type()) {
-            case "BIGINT" -> "Long.valueOf($id)";
-            case "INTEGER" -> "Integer.valueOf($id)";
-            default -> "$id";
+        // An owner-scoped member row is keyed by its owner column and the member key; the view passes both, encoded.
+        boolean scoped = member.column(OWNER_PROPERTY) != null;
+        Column memberKey = scoped ? member.keys().get(1) : member.key();
+        String keyText = scoped ? "SppMembers.keyOf($id)" : "$id";
+        String id = switch (memberKey.type()) {
+            case "BIGINT" -> "Long.valueOf(" + keyText + ")";
+            case "INTEGER" -> "Integer.valueOf(" + keyText + ")";
+            default -> keyText;
         };
+        if (scoped) id = "SppMembers.scopeOf($id), " + id;
         String materialize = "java.util.function.UnaryOperator.identity()";
         if (binding != null) {
             project.useBoundMembers();
@@ -4894,8 +4924,9 @@ final class SpringDomainEmitter {
         // resident (above).
         String insert = mapper + ".insert($m)";
         if (!insertEvict.isEmpty()) insert = "{ " + insert + ";" + insertEvict + " }";
-        String delete = mapper + ".delete(" + getter("$m", member.key()) + ")";
+        String delete = mapper + ".delete(" + (scoped ? getter("$m", OWNER_PROPERTY) + ", " : "") + getter("$m", memberKey) + ")";
         if (!evict.isEmpty()) delete = "{ " + delete + ";" + evict + " }";
+        String placed = scoped ? ", $m -> $m.getSppOwner(), ($m, $o) -> $m.setSppOwner($o)" : "";
         if (memberStore != null) {
             // Built once per store on first use (its lambdas reach the mapper through the store), bound per read.
             String shape = "sppMembers" + typeWords(layout.links().toLowerCase(Locale.ROOT)) + member.model().getName();
@@ -4908,19 +4939,19 @@ final class SpringDomainEmitter {
                 line(fields, 1, "private " + type + " " + shape + "() {");
                 line(fields, 2, "var $shape = " + shape + ";");
                 line(fields, 2, "if ($shape == null) " + shape + " = $shape = new SppMembers.Shape<>(" + quote(layout.links())
-                        + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key()) + ", $m -> "
+                        + ", java.util.List.of(" + links + "), $m -> " + getter("$m", memberKey) + ", $m -> "
                         + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), $m -> " + insert
-                        + ", $m -> " + delete + ", " + materialize + ", " + memberImage(member) + ");");
+                        + ", $m -> " + delete + ", " + materialize + ", " + memberImage(member) + placed + ");");
                 line(fields, 2, "return $shape;");
                 line(fields, 1, "}");
             }
             return "new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", $work)";
         }
         return "new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
-                + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
+                + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", memberKey)
                 + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
                 + "$m -> " + insert + ", $m -> " + delete + ", "
-                + materialize + ", " + memberImage(member) + ", $work)";
+                + materialize + ", " + memberImage(member) + ", $work" + placed + ")";
     }
 
     /**

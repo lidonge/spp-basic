@@ -28,6 +28,17 @@ public final class RepositoryParticipantSnapshots {
                 && data.revisions().values().stream().anyMatch(revision -> revision.token() != null);
     }
 
+    /**
+     * Whether the participant carries a token-bearing storage baseline of the row {@code objectId} of {@code objectType}:
+     * read or inserted as that row. A role projected from a stored row of another type carries that type's revision and
+     * is not stored as this one.
+     */
+    static boolean isStoredAs(Object participant, String objectType, String objectId) {
+        return participant != null && CURRENT.get().get(participant) instanceof Baseline data
+                && data.revisions().values().stream().anyMatch(revision -> revision.token() != null
+                        && revision.objectType().equals(objectType) && java.util.Objects.equals(revision.objectId(), objectId));
+    }
+
     private static void put(Object participant, Object baseline) {
         CURRENT.get().put(participant, baseline);
         sync(participant);
