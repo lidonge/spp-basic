@@ -7,38 +7,79 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.fail;
 
 /**
- * openshelf-blocks (side finding): members a request supplies inside an owner passed to the built-in insert. Shared suite: resources/openshelf-blocks (native, spring-mybatis, ts-nest).
+ * openshelf-blocks (side finding, A-1224): the members a request supplies inside the owner are stored by the built-in insert
+ * (and by an explicit persist insert / insertIfAbsent), in the owner's transaction, through the path of +=. Shared suites
+ * (native, spring-mybatis, ts-nest): resources/openshelf-blocks, openshelf-after (the owner's own later steps), openshelf-snapshot (member table with APP
+ * concurrency: snapshot), openshelf-persist (explicit persist rules).
  */
 public class OpenShelfBlocksTest {
-    /** The cases of resources/openshelf-blocks/racks.spptest. */
-    static final int CASES = 2;
+    /** Fixture name and the number of cases of its racks.spptest. */
+    static final String[][] SUITES = {{"openshelf-blocks", "4"}, {"openshelf-after", "3"}, {"openshelf-snapshot", "3"}, {"openshelf-persist", "3"}};
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
-    static Path fixture() { return Path.of("src", "test", "resources", "openshelf-blocks").toAbsolutePath(); }
+    static Path fixture(String name) { return Path.of("src", "test", "resources", name).toAbsolutePath(); }
 
-    @Test public void onNative() throws Throwable {
-        assertEquals(CASES, FailRestoreNativeTest.runNativeSuite(temporary, fixture(), fixture().resolve("racks.spptest")));
-    }
+    /** Every suite runs; a failing one is reported with the others (a fixed order would hide what follows the first failure). */
+    private interface Suite { void run(String name, int cases) throws Throwable; }
 
-    @Test public void onSpring() throws Exception {
-        Path out = temporary.newFolder().toPath().resolve("spring");
-        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", fixture().toString(),
-                "--tests", fixture().toString(), "--environment", "develop", "--out", out.toString()});
-        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(out);
-    }
-
-    @Test public void onTs() throws Exception {
-        var source = temporary.newFolder("openshelf-blocks").toPath();
-        try (var files = Files.list(fixture())) {
-            for (var file : (Iterable<Path>) files::iterator) Files.copy(file, source.resolve(file.getFileName()));
+    private void all(Suite suite) {
+        var failures = new StringBuilder();
+        for (var entry : SUITES) {
+            try { suite.run(entry[0], Integer.parseInt(entry[1])); }
+            catch (Throwable failure) { failures.append("== ").append(entry[0]).append("\n").append(failure.getMessage()).append("\n"); }
         }
-        var output = temporary.getRoot().toPath().resolve("openshelf-blocks-ts");
-        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
-                "--out", output.toString(), "--environment", "develop"});
-        String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
-        if (url != null) FailRestoreTsTargetTest.run(output, url, "openshelf-blocks", CASES);
+        if (failures.length() > 0) fail(failures.toString());
+    }
+
+    /** A folder of its own for each suite: the generated spptest class is named after racks.spptest. */
+    private TemporaryFolder own() throws java.io.IOException {
+        var folder = new TemporaryFolder(temporary.newFolder());
+        folder.create();
+        return folder;
+    }
+
+    @Test public void onNative() {
+        all((name, cases) -> {
+            var fixture = fixture(name);
+            assertEquals(name, cases, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
+        });
+    }
+
+    /**
+     * The key rules of +=, through the owner insert. Native only: on the Spring and TS targets the control (a plain +=) itself
+     * differs from native today (a duplicate order key is a 500 on TS and an error on Spring; a key of another owner is
+     * accepted), so the insert, which shares the += path there, cannot be pinned to the native codes. Pre-existing, not changed here.
+     */
+    @Test public void keyRulesOnNative() throws Throwable {
+        var fixture = fixture("openshelf-keys");
+        assertEquals(4, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
+    }
+
+    @Test public void onSpring() {
+        all((name, cases) -> {
+            var fixture = fixture(name);
+            Path out = temporary.newFolder().toPath().resolve("spring");
+            Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", fixture.toString(),
+                    "--tests", fixture.toString(), "--environment", "develop", "--out", out.toString()});
+            if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(out);
+        });
+    }
+
+    @Test public void onTs() {
+        all((name, cases) -> {
+            var source = temporary.newFolder(name).toPath();
+            try (var files = Files.list(fixture(name))) {
+                for (var file : (Iterable<Path>) files::iterator) Files.copy(file, source.resolve(file.getFileName()));
+            }
+            var output = temporary.getRoot().toPath().resolve(name + "-ts");
+            Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                    "--out", output.toString(), "--environment", "develop"});
+            String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+            if (url != null) FailRestoreTsTargetTest.run(output, url, name, cases);
+        });
     }
 }

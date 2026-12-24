@@ -1,0 +1,28 @@
+domain racks;
+application racksApp;
+test "members a request supplies inside the owner are stored with it (member table without a version column)" scenario openIns {
+    request openIns { batch = { id = "B" }; shelf = { code = "S"; blocks = [{ blockNo = "1"; pos = 1; amount = 5 }, { blockNo = "2"; pos = 2; amount = 6 }] } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[1].amount == 6;
+}
+test "a member added after the insert in the same transaction is stored once" scenario openAdd {
+    request openAdd { batch = { id = "B" }; shelf = { code = "A"; blocks = [{ blockNo = "11"; pos = 1; amount = 5 }] }; block = { blockNo = "12"; pos = 2; amount = 7 } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    request showShelf { batch = { id = "B" }; line = { shelf = "A" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[1].amount == 7;
+}
+test "a supplied member changed after the insert is stored with its new value, once" scenario openBump {
+    request openBump { batch = { id = "B" }; shelf = { code = "U"; blocks = [{ blockNo = "21"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "U" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 99;
+}

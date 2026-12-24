@@ -8,4 +8,4 @@ application racksApp {
 transactions { default at resource localDatabase; }
 tables entities { table SHELVES(Shelf) { primarykey(Shelf.code); } }
 tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }
-scope { local { openShelf; addBlock; chainRead; localRead; guardedRead; showShelf; } }
+scope { local { openShelf; addBlock; chainRead; lastRead; typesRead; typesLastRead; arithRead; compareRead; checkRead; plainRead; maxRead; atRead; guardedRead; showShelf; } }

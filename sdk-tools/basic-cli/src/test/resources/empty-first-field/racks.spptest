@@ -1,35 +1,122 @@
 domain racks;
 application racksApp;
-test "a field read through the chain of an empty first is no value" scenario chainRead {
-    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+test "chain .first on long and String is no value" scenario chainRead {
+    request openShelf { batch = { id = "K0" }; shelf = { code = "K0"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
     expect accepted;
-    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    request addBlock { batch = { id = "K0" }; line = { shelf = "K0" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
     expect accepted;
-    request chainRead { batch = { id = "B" }; line = { shelf = "S" } }
+    request chainRead { batch = { id = "K0" }; line = { shelf = "K0" } }
     expect accepted;
-    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    request showShelf { batch = { id = "K0" }; line = { shelf = "K0" } }
     expect accepted;
     expect reply.shelf.revs == 0;
+    expect reply.shelf.tag == null;
 }
-test "a field read through a local that holds an empty first" scenario localRead {
-    request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
+test "chain .last on long and String is no value" scenario lastRead {
+    request openShelf { batch = { id = "K1" }; shelf = { code = "K1"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
     expect accepted;
-    request addBlock { batch = { id = "C" }; line = { shelf = "T" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    request addBlock { batch = { id = "K1" }; line = { shelf = "K1" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
     expect accepted;
-    request localRead { batch = { id = "C" }; line = { shelf = "T" } }
+    request lastRead { batch = { id = "K1" }; line = { shelf = "K1" } }
     expect accepted;
-    request showShelf { batch = { id = "C" }; line = { shelf = "T" } }
+    request showShelf { batch = { id = "K1" }; line = { shelf = "K1" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.tag == null;
+}
+test "chain .first on int decimal decimal(15,2) decimal(15,2)? String" scenario typesRead {
+    request openShelf { batch = { id = "K2" }; shelf = { code = "K2"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K2" }; line = { shelf = "K2" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request typesRead { batch = { id = "K2" }; line = { shelf = "K2" } }
+    expect accepted;
+    request showShelf { batch = { id = "K2" }; line = { shelf = "K2" } }
+    expect accepted;
+    expect reply.shelf.small == 0;
+    expect reply.shelf.dec == 0;
+    expect reply.shelf.money == 0;
+    expect reply.shelf.opt == 0;
+    expect reply.shelf.name == null;
+}
+test "chain .last on int decimal decimal(15,2) decimal(15,2)?" scenario typesLastRead {
+    request openShelf { batch = { id = "K3" }; shelf = { code = "K3"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K3" }; line = { shelf = "K3" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request typesLastRead { batch = { id = "K3" }; line = { shelf = "K3" } }
+    expect accepted;
+    request showShelf { batch = { id = "K3" }; line = { shelf = "K3" } }
+    expect accepted;
+    expect reply.shelf.small == 0;
+    expect reply.shelf.dec == 0;
+    expect reply.shelf.money == 0;
+    expect reply.shelf.opt == 0;
+}
+test "chain .first in arithmetic" scenario arithRead {
+    request openShelf { batch = { id = "K4" }; shelf = { code = "K4"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K4" }; line = { shelf = "K4" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request arithRead { batch = { id = "K4" }; line = { shelf = "K4" } }
+    expect accepted;
+    request showShelf { batch = { id = "K4" }; line = { shelf = "K4" } }
     expect accepted;
     expect reply.shelf.revs == 1;
+    expect reply.shelf.money == 0.50;
 }
-test "control: the guarded read takes the else branch" scenario guardedRead {
-    request openShelf { batch = { id = "D" }; shelf = { code = "U" } }
+test "chain .first in a comparison" scenario compareRead {
+    request openShelf { batch = { id = "K5" }; shelf = { code = "K5"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
     expect accepted;
-    request addBlock { batch = { id = "D" }; line = { shelf = "U" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    request addBlock { batch = { id = "K5" }; line = { shelf = "K5" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
     expect accepted;
-    request guardedRead { batch = { id = "D" }; line = { shelf = "U" } }
+    request compareRead { batch = { id = "K5" }; line = { shelf = "K5" } }
     expect accepted;
-    request showShelf { batch = { id = "D" }; line = { shelf = "U" } }
+    request showShelf { batch = { id = "K5" }; line = { shelf = "K5" } }
+    expect accepted;
+    expect reply.shelf.flag == true;
+    expect reply.shelf.revs == 3;
+}
+test "chain .first in a check" scenario checkRead {
+    request openShelf { batch = { id = "K6" }; shelf = { code = "K6"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K6" }; line = { shelf = "K6" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request checkRead { batch = { id = "K6" }; line = { shelf = "K6" } }
+    expect accepted;
+    request showShelf { batch = { id = "K6" }; line = { shelf = "K6" } }
+    expect accepted;
+    expect reply.shelf.revs == 11;
+}
+test "no filter .first and .last on an empty collection" scenario plainRead {
+    request openShelf { batch = { id = "K7" }; shelf = { code = "K7"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request plainRead { batch = { id = "K7" }; line = { shelf = "K7" } }
+    expect accepted;
+    request showShelf { batch = { id = "K7" }; line = { shelf = "K7" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.small == 0;
+}
+test "control: guarded local read takes else" scenario guardedRead {
+    request openShelf { batch = { id = "K8" }; shelf = { code = "K8"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K8" }; line = { shelf = "K8" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request guardedRead { batch = { id = "K8" }; line = { shelf = "K8" } }
+    expect accepted;
+    request showShelf { batch = { id = "K8" }; line = { shelf = "K8" } }
     expect accepted;
     expect reply.shelf.revs == 7;
+}
+test "position out of range is SPP_ARRAY_RANGE (unchanged)" scenario atRead {
+    request openShelf { batch = { id = "K10" }; shelf = { code = "K10"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K10" }; line = { shelf = "K10" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request atRead { batch = { id = "K10" }; line = { shelf = "K10" } }
+    expect rejected SPP_ARRAY_RANGE;
+    request showShelf { batch = { id = "K10" }; line = { shelf = "K10" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
 }

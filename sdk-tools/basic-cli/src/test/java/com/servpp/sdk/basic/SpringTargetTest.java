@@ -1525,7 +1525,7 @@ public class SpringTargetTest {
         Process maven = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
         try {
-            assertTrue("Emitted Maven project timed out", maven.waitFor(5, java.util.concurrent.TimeUnit.MINUTES));
+            assertTrue("Emitted Maven project timed out", maven.waitFor(Long.getLong("spp.spring.verifyMinutes", 5L), java.util.concurrent.TimeUnit.MINUTES));
             assertEquals(Files.readString(log), 0, maven.exitValue());
         } finally {
             if (maven.isAlive()) maven.destroyForcibly();

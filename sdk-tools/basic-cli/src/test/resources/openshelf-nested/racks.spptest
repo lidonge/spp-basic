@@ -1,0 +1,20 @@
+domain racks;
+application racksApp;
+test "control: a += of a member that carries its own members stores the member row" scenario addBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "A" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "A" }; block = { blockNo = "1"; pos = 1; tags = [{ tagNo = "t1"; seq = 1 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "A" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].tags.size == 1;
+}
+test "the built-in insert does the same with a supplied member that carries its own members" scenario openShelf {
+    request openShelf { batch = { id = "C" }; shelf = { code = "C"; blocks = [{ blockNo = "2"; pos = 1; tags = [{ tagNo = "t2"; seq = 1 }] }] } }
+    expect accepted;
+    request showShelf { batch = { id = "C" }; line = { shelf = "C" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].tags.size == 1;
+}

@@ -1,0 +1,27 @@
+domain racks;
+application racksApp;
+test "an explicit persist insert stores the supplied members" scenario openPersist {
+    request openPersist { batch = { id = "B" }; shelf = { code = "P"; blocks = [{ blockNo = "1"; pos = 1; amount = 5 }, { blockNo = "2"; pos = 2; amount = 6 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "P" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[1].amount == 6;
+}
+test "persist insertIfAbsent that inserts stores the supplied members" scenario openOnce {
+    request openOnce { batch = { id = "B" }; shelf = { code = "Q"; blocks = [{ blockNo = "11"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "Q" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+}
+test "persist insertIfAbsent that finds the owner stores nothing, members included" scenario openOnce {
+    request openOnce { batch = { id = "B" }; shelf = { code = "R"; blocks = [{ blockNo = "21"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request openOnce { batch = { id = "B" }; shelf = { code = "R"; blocks = [{ blockNo = "22"; pos = 1; amount = 9 }, { blockNo = "23"; pos = 2; amount = 9 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "R" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].blockNo == "21";
+}

@@ -1,22 +1,63 @@
 domain racks;
-// empty-first-field: reading a field of the element a filtered .first selected when nothing matched.
+// empty-first-field: reading a field of the element a filtered .first or .last selected when nothing matched (chain form).
 // Cheat sheet: ".first (null when nothing matches); lines[cond].first.code is the field of the first match or no value".
+// Native is the reference: an ordinary number reads 0, a nullable number and a String stay empty. The local form
+// (Block b = ....first; b.amount) is not in this fixture: it moves to missing-participant-uniform.
 const String MISSING = "9";
-Entity Shelf { String code; long revs; String tag; Block[] blocks ordered by pos unique; }
-Role Block { String blockNo; long pos; long amount; }
+Enum Rej { BAD }
+Entity Shelf { String code; long revs; int small; decimal(12,3) dec; decimal(15,2) money; decimal(15,2)? opt; String tag; String name; boolean flag; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; int qty; decimal(12,3) rate; decimal(15,2) price; decimal(15,2)? bonus; String name; }
 Role Line { long amount; String shelf; }
 Contract Batch { String id; }
 take Line as Shelf { String code = shelf; }
 atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
-// chain form: the field of the first match or no value
+// the field of the first match or no value, assigned to a long and to a String
 atomic calculate readChain(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].first.amount; shelf.tag = shelf.blocks[blockNo == MISSING].first.blockNo; }
-// local form: the element is held in a local, then a field of it is read
-atomic calculate readLocal(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; shelf.revs = b.amount + 1; }
+atomic calculate readLast(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].last.amount; shelf.tag = shelf.blocks[blockNo == MISSING].last.blockNo; }
+// every field type
+atomic calculate readTypes(Shelf) {
+    shelf.small = shelf.blocks[blockNo == MISSING].first.qty;
+    shelf.dec = shelf.blocks[blockNo == MISSING].first.rate;
+    shelf.money = shelf.blocks[blockNo == MISSING].first.price;
+    shelf.opt = shelf.blocks[blockNo == MISSING].first.bonus;
+    shelf.name = shelf.blocks[blockNo == MISSING].first.name;
+}
+// the same four types through .last
+atomic calculate readTypesLast(Shelf) {
+    shelf.small = shelf.blocks[blockNo == MISSING].last.qty;
+    shelf.dec = shelf.blocks[blockNo == MISSING].last.rate;
+    shelf.money = shelf.blocks[blockNo == MISSING].last.price;
+    shelf.opt = shelf.blocks[blockNo == MISSING].last.bonus;
+}
+// inside arithmetic, a comparison and a check
+atomic calculate readArith(Shelf) {
+    shelf.revs = shelf.blocks[blockNo == MISSING].first.amount + 1;
+    shelf.money = shelf.blocks[blockNo == MISSING].first.price * 2 + 0.50;
+}
+atomic calculate readCompare(Shelf) {
+    if (shelf.blocks[blockNo == MISSING].first.amount == 0) { shelf.flag = true; } else { shelf.flag = false; }
+    if (shelf.blocks[blockNo == MISSING].first.price < 1.00) { shelf.revs = 3; } else { shelf.revs = 4; }
+}
+atomic check readCheck(Shelf) { require(shelf.blocks[blockNo == MISSING].first.amount == 0, Rej.BAD); }
+atomic calculate markChecked(Shelf) { shelf.revs = 11; }
+// an empty collection (no block at all)
+atomic calculate readPlain(Shelf) { shelf.revs = shelf.blocks[pos > 0].first.amount; shelf.small = shelf.blocks[pos > 0].last.qty; }
+// unchanged by this fixture: .max of an empty selection, a position out of range
+atomic calculate readMax(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].amount.max; }
+atomic calculate readAt(Shelf) { shelf.revs = shelf.blocks[5].amount; }
 // control: the same read guarded by a null test
 atomic calculate readGuarded(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; if (b != null) { shelf.revs = b.amount; } else { shelf.revs = 7; } }
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
 Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
 Scenario chainRead(Batch, Line, Shelf) { findShelf by line; transaction { readChain; updateShelf; } }
-Scenario localRead(Batch, Line, Shelf) { findShelf by line; transaction { readLocal; updateShelf; } }
+Scenario lastRead(Batch, Line, Shelf) { findShelf by line; transaction { readLast; updateShelf; } }
+Scenario typesRead(Batch, Line, Shelf) { findShelf by line; transaction { readTypes; updateShelf; } }
+Scenario typesLastRead(Batch, Line, Shelf) { findShelf by line; transaction { readTypesLast; updateShelf; } }
+Scenario arithRead(Batch, Line, Shelf) { findShelf by line; transaction { readArith; updateShelf; } }
+Scenario compareRead(Batch, Line, Shelf) { findShelf by line; transaction { readCompare; updateShelf; } }
+Scenario checkRead(Batch, Line, Shelf) { findShelf by line; transaction { readCheck; markChecked; updateShelf; } }
+Scenario plainRead(Batch, Line, Shelf) { findShelf by line; transaction { readPlain; updateShelf; } }
+Scenario maxRead(Batch, Line, Shelf) { findShelf by line; transaction { readMax; updateShelf; } }
+Scenario atRead(Batch, Line, Shelf) { findShelf by line; transaction { readAt; updateShelf; } }
 Scenario guardedRead(Batch, Line, Shelf) { findShelf by line; transaction { readGuarded; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

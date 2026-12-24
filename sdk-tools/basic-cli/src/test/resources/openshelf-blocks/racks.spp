@@ -1,12 +1,18 @@
 domain racks;
 // openshelf-blocks: members of a stored collection that a request supplies inside the owner. The built-in insert of
-// the owner stores the owner row only, so the members the request carried are lost (silent state loss).
-Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+// the owner stores them with it (same transaction, the path of +=). A-1224, A-580, L-1223-member-writeback.
+// (Every insert of Shelf here is the same kind of call, an insert with no later write of the owner: the Spring target
+// emits one insertShelf method per kind and a scenario mix of the two clashes; see openshelf-after.)
+Enum Rej { BAD }
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; Note[] notes; }
 Role Block { String blockNo; long pos; long amount; }
+Contract Note { String text; }
 Role Line { long amount; String shelf; }
 Contract Batch { String id; }
 take Line as Shelf { String code = shelf; }
 atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic check mustBeZero(Shelf) { require(shelf.revs == 0, Rej.BAD); }
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openChecked(Batch, Shelf) { transaction { insertShelf; mustBeZero; } }
 Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

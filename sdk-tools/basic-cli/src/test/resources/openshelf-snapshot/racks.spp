@@ -1,0 +1,16 @@
+domain racks;
+// openshelf-snapshot (member table with APP concurrency: snapshot): what the owner's own transaction can do with the members its insert stored: add one with +=, change
+// a field of one, remove one, all before the owner's update. A-1224.
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bumpFirst(Shelf) { Block b = shelf.blocks[pos == 1].first; b.amount = 99; }
+atomic calculate dropFirst(Shelf) { Block b = shelf.blocks[pos == 1].first; shelf.blocks -= b; }
+Scenario openIns(Batch, Shelf) { transaction { insertShelf; updateShelf; } }
+Scenario openAdd(Batch, Shelf, Block) { transaction { insertShelf; putBlock; updateShelf; } }
+Scenario openBump(Batch, Shelf) { transaction { insertShelf; bumpFirst; updateShelf; } }
+Scenario openDrop(Batch, Shelf) { transaction { insertShelf; dropFirst; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
