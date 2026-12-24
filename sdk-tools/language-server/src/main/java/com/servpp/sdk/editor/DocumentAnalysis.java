@@ -35,11 +35,37 @@ public final class DocumentAnalysis {
         if (tree instanceof ParserRuleContext context && context.getStart() != null && context.getStop() != null
                 && (tokenIndex < context.getStart().getTokenIndex() || tokenIndex > context.getStop().getTokenIndex()))
             return null;
-        for (int child = 0; child < tree.getChildCount(); child++) {
+        int count = tree.getChildCount();
+        if (count > 16) {
+            // Children are in token order: a file of thousands of services must not be walked from its first one for every name.
+            int low = 0, high = count - 1, last = -1;
+            while (low <= high) {
+                int middle = (low + high) >>> 1;
+                int start = startOf(tree.getChild(middle));
+                if (start == Integer.MIN_VALUE || start > tokenIndex) high = middle - 1;
+                else { last = middle; low = middle + 1; }
+            }
+            for (int child = last; child >= 0; child--) {
+                ParseTree found = nodeFor(tree.getChild(child), tokenIndex);
+                if (found != null) return found;
+                if (startOf(tree.getChild(child)) != Integer.MIN_VALUE && !isEmpty(tree.getChild(child))) break;
+            }
+        }
+        for (int child = 0; child < count; child++) {
             ParseTree found = nodeFor(tree.getChild(child), tokenIndex);
             if (found != null) return found;
         }
         return null;
+    }
+
+    private static int startOf(ParseTree node) {
+        if (node instanceof TerminalNode terminal) return terminal.getSymbol().getTokenIndex();
+        return node instanceof ParserRuleContext context && context.getStart() != null ? context.getStart().getTokenIndex() : Integer.MIN_VALUE;
+    }
+
+    private static boolean isEmpty(ParseTree node) {
+        return node instanceof ParserRuleContext context && (context.getStop() == null
+                || context.getStop().getTokenIndex() < context.getStart().getTokenIndex());
     }
 
     private SourceSymbol add(TerminalNode name, String type, SymbolKind kind, SourceSymbol owner,

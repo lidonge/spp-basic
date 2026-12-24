@@ -62,9 +62,9 @@ test('packaged LSP provides navigation with no account or authorization backend'
     assert.equal(definition.result.length, 1);
     assert.deepEqual(definition.result[0].targetSelectionRange.start, { line: 1, character: 17 });
     const shortUri = `${rootUri}/src/main/spp/short.spp`;
-    const shortText = 'domain ledger;\nRole EpycFact { int rootPct; }\natomic calculate run(EpycFact) { epycFact.rootPct += 1; }\n';
+    const shortText = 'domain ledger;\nRole TermFact { int rootPct; }\natomic calculate run(TermFact) { termFact.rootPct += 1; }\n';
     await send('textDocument/didOpen', { textDocument: { uri: shortUri, languageId: 'spp', version: 1, text: shortText } }, true);
-    const shortPosition = { line: 2, character: shortText.split('\n')[2].indexOf('epycFact') };
+    const shortPosition = { line: 2, character: shortText.split('\n')[2].indexOf('termFact') };
     const shortDefinition = await send('textDocument/definition', { textDocument: { uri: shortUri }, position: shortPosition });
     assert.equal(shortDefinition.error, undefined);
     assert.equal(shortDefinition.result.length, 1);

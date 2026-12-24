@@ -206,8 +206,10 @@ public final class EditorServer implements LanguageServer, LanguageClientAware, 
                 if (requiresInitialization && !initialized) throw new IllegalStateException();
                 return action.run();
             } catch (ProjectAnalysis.ReferenceLimitExceeded failure) {
-                throw new ResponseErrorException(new ResponseError(-32602, "Find All References stopped: too many candidate names to check ("
-                        + failure.limit() + "). Search from a more specific symbol.", null));
+                throw new ResponseErrorException(new ResponseError(-32602, failure.seconds() > 0
+                        ? "Find All References stopped: it took longer than " + failure.seconds() + " s. Search from a more specific symbol."
+                        : "Find All References stopped: too many candidate names to check (" + failure.limit()
+                        + "). Search from a more specific symbol.", null));
             } catch (Exception failure) {
                 throw new ResponseErrorException(new ResponseError(-32602, "Cannot analyze this S++ workspace or request. Check source roots, file limits and syntax.", null));
             }

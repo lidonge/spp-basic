@@ -100,6 +100,9 @@ public final class SourceDocument {
     public ParserRuleContext tree() { return tree; }
     public Parser parser() { return parser; }
     public List<Token> tokens() { return List.copyOf(tokens.getTokens()); }
+    /** The token at an index, without the copy tokens() makes. */
+    public Token token(int index) { return tokens.getTokens().get(index); }
+    public int tokenCount() { return tokens.getTokens().size(); }
     public List<Problem> problems() { return problems; }
     public String domain() {
         if (tree instanceof SppParser.ProgramContext program)

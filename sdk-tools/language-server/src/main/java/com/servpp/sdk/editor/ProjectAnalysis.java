@@ -33,23 +33,43 @@ public final class ProjectAnalysis {
     private final String environment;
     /** The compiler's own naming rules (domain-wide short names), loaded from every well-formed business source. */
     private final ParticipantNames names = new ParticipantNames();
-        /**
-     * Upper bound on the names one references request may bind. A bound name costs about 20 microseconds on a
-     * 2.2 GHz Zen 1 core (1000 files, 30000 candidates: 0.6 s), so 100000 caps one request at roughly 2 s of the
-     * single editor worker. Tests lower it.
+    /**
+     * Bounds on one references request, which holds the single editor worker. The time limit is the real guarantee:
+     * a bound name costs from about 20 microseconds (small files) to a few hundred (one file of hundreds of KB), so a
+     * count alone cannot bound the time. Measured: 1000 files and 30000 candidates take 0.6 to 1.3 s on a 2.2 GHz Zen 1
+     * core, so 5 s leaves room for a loaded machine. The name limit stops runaway requests early. Tests lower both.
      */
     static final int DEFAULT_REFERENCE_LIMIT = 100_000;
+    static final long DEFAULT_REFERENCE_NANOS = 5_000_000_000L;
     static volatile int referenceLimit = DEFAULT_REFERENCE_LIMIT;
+    static volatile long referenceNanos = DEFAULT_REFERENCE_NANOS;
     private final Map<String, List<SourceSymbol>> symbolsByUri = new java.util.HashMap<>();
     private final Map<String, List<SourceSymbol>> topLevelByName = new java.util.HashMap<>();
     private final Map<String, List<SourceSymbol>> servicesByName = new java.util.HashMap<>();
     private final Map<SourceSymbol, List<SourceSymbol>> membersByOwner = new java.util.HashMap<>();
 
+    /** What resolve() asks of one file again and again: its declarations by token, its variables by name, its APP service bodies. */
+    private record FileIndex(Map<Integer, SourceSymbol> declarations, List<SourceSymbol> services, int[] serviceStarts,
+                             Map<SourceSymbol, Map<String, List<SourceSymbol>>> variables, List<SourceSymbol> implementations) {
+        /** The service whose text holds the token (parameters and locals are only visible inside their service). */
+        SourceSymbol serviceAt(int tokenIndex) {
+            int at = java.util.Arrays.binarySearch(serviceStarts, tokenIndex);
+            int index = at >= 0 ? at : -at - 2;
+            if (index < 0) return null;
+            SourceSymbol service = services.get(index);
+            return tokenIndex <= service.context().getStop().getTokenIndex() ? service : null;
+        }
+    }
+    private final Map<String, FileIndex> fileIndexes = new java.util.HashMap<>();
+
     /** A references request that would resolve more candidate names than the limit allows. */
     public static final class ReferenceLimitExceeded extends IllegalStateException {
         private final int limit;
-        ReferenceLimitExceeded(int limit) { super("Too many reference candidates."); this.limit = limit; }
+        private final long seconds;
+        ReferenceLimitExceeded(int limit, long seconds) { super("Too many reference candidates."); this.limit = limit; this.seconds = seconds; }
         public int limit() { return limit; }
+        /** Positive when the request ran out of time rather than names. */
+        public long seconds() { return seconds; }
     }
 
     /** The parameter a short name stands for, where it comes from and the service it belongs to. */
@@ -87,6 +107,28 @@ public final class ProjectAnalysis {
         effectiveSymbols = allSymbols.stream().filter(this::active).toList();
         // Lookup tables, built once: resolve() must not scan every symbol of the project for each name it binds.
         for (SourceSymbol symbol : allSymbols) symbolsByUri.computeIfAbsent(symbol.document().uri(), unused -> new ArrayList<>()).add(symbol);
+        for (DocumentAnalysis analysis : documents.values()) {
+            String uri = analysis.document().uri();
+            Map<Integer, SourceSymbol> declarations = new java.util.HashMap<>();
+            for (SourceSymbol symbol : symbolsByUri.getOrDefault(uri, List.of()))
+                if (!symbol.implicit()) declarations.putIfAbsent(symbol.nameToken().getTokenIndex(), symbol);
+            Map<SourceSymbol, Map<String, List<SourceSymbol>>> variables = new java.util.IdentityHashMap<>();
+            List<SourceSymbol> implementations = new ArrayList<>();
+            List<SourceSymbol> services = new ArrayList<>();
+            for (SourceSymbol symbol : analysis.symbols()) {
+                if (symbol.type().equals("implementation")) implementations.add(symbol);
+                if (symbol.type().equals("service") && symbol.owner() == null && symbol.context().getStop() != null) services.add(symbol);
+                if (symbol.kind() != SymbolKind.Variable || symbol.owner() == null) continue;
+                var byName = variables.computeIfAbsent(symbol.owner(), unused -> new java.util.HashMap<>());
+                byName.computeIfAbsent(symbol.name(), unused -> new ArrayList<>()).add(symbol);
+                String shortName = shortName(symbol);
+                if (shortName != null && !shortName.equals(symbol.name()))
+                    byName.computeIfAbsent(shortName, unused -> new ArrayList<>()).add(symbol);
+            }
+            services.sort(Comparator.comparingInt(symbol -> symbol.context().getStart().getTokenIndex()));
+            fileIndexes.put(uri, new FileIndex(declarations, services,
+                    services.stream().mapToInt(symbol -> symbol.context().getStart().getTokenIndex()).toArray(), variables, implementations));
+        }
         for (SourceSymbol symbol : effectiveSymbols) {
             if (symbol.owner() != null) membersByOwner.computeIfAbsent(symbol.owner(), unused -> new ArrayList<>()).add(symbol);
             else {
@@ -143,7 +185,11 @@ public final class ProjectAnalysis {
         return lint.getOrDefault(uri, List.of());
     }
 
+    /** Counts reads of the whole-project symbol list: a guard test checks that a references request makes none per candidate. */
+    static final java.util.concurrent.atomic.AtomicLong WHOLE_PROJECT_SYMBOL_READS = new java.util.concurrent.atomic.AtomicLong();
+
     public List<SourceSymbol> symbols() {
+        WHOLE_PROJECT_SYMBOL_READS.incrementAndGet();
         return effectiveSymbols;
     }
 
@@ -172,8 +218,8 @@ public final class ProjectAnalysis {
     private List<SourceSymbol> resolve(DocumentAnalysis analysis, Token token) {
         if (token == null) return List.of();
         String uri = analysis.document().uri();
-        for (SourceSymbol symbol : documentSymbols(uri))
-            if (!symbol.implicit() && symbol.nameToken().getTokenIndex() == token.getTokenIndex()) return List.of(symbol);
+        SourceSymbol declared = fileIndexes.get(uri).declarations().get(token.getTokenIndex());
+        if (declared != null) return List.of(declared);
         ParseTree leaf = analysis.nodeFor(token);
         if (leaf == null) return List.of();
         String domain = analysis.document().domain();
@@ -325,7 +371,10 @@ public final class ProjectAnalysis {
     }
 
     private List<SourceSymbol> locals(DocumentAnalysis analysis, String name, int tokenIndex) {
-        List<SourceSymbol> found = analysis.symbols().stream().filter(symbol -> symbol.kind() == SymbolKind.Variable
+        FileIndex file = fileIndexes.get(analysis.document().uri());
+        SourceSymbol enclosing = file.serviceAt(tokenIndex);
+        List<SourceSymbol> found = (enclosing == null ? List.<SourceSymbol>of()
+                : file.variables().getOrDefault(enclosing, Map.of()).getOrDefault(name, List.of())).stream().filter(symbol -> symbol.kind() == SymbolKind.Variable
                 && named(symbol, name) && symbol.visibleAt(tokenIndex)
                 && (symbol.implicit() || symbol.nameToken().getTokenIndex() <= tokenIndex)).sorted(
                 Comparator.comparingInt((SourceSymbol symbol) -> symbol.visibility().getStart().getTokenIndex()).reversed())
@@ -334,12 +383,11 @@ public final class ProjectAnalysis {
             ParserRuleContext scope = found.get(0).visibility();
             return found.stream().filter(symbol -> symbol.visibility() == scope).toList();
         }
-        SourceSymbol implementation = analysis.symbols().stream().filter(symbol -> symbol.type().equals("implementation")
-                && tokenIndex >= symbol.context().getStart().getTokenIndex()
+        SourceSymbol implementation = file.implementations().stream().filter(symbol -> tokenIndex >= symbol.context().getStart().getTokenIndex()
                 && tokenIndex <= symbol.context().getStop().getTokenIndex()).findFirst().orElse(null);
         String serviceName = implementation == null ? null : implementation.name();
         if (serviceName == null) {
-            ParseTree node = analysis.nodeFor(analysis.document().tokens().get(tokenIndex));
+            ParseTree node = analysis.nodeFor(analysis.document().token(tokenIndex));
             for (ParseTree ancestor = node; ancestor != null; ancestor = ancestor.getParent())
                 if (ancestor instanceof AppParser.ScopeItemContext scope && scope.scopeItemIdentifier() != null) {
                     serviceName = scope.scopeItemIdentifier().getText();
@@ -421,7 +469,11 @@ public final class ProjectAnalysis {
         String source = field.Identifier(1).getText();
         if (field.Identifier(0).getSymbol().getTokenIndex() == token.getTokenIndex()) {
             List<SourceSymbol> owners = topLevel(document.document().domain(), mapping.role(), ProjectAnalysis::isType);
-            return symbols().stream().filter(candidate -> owners.contains(candidate.owner()) && candidate.name().equals(target)).toList();
+            List<SourceSymbol> fields = new ArrayList<>();
+            for (SourceSymbol owner : owners)
+                for (SourceSymbol candidate : membersByOwner.getOrDefault(owner, List.of()))
+                    if (candidate.name().equals(target)) fields.add(candidate);
+            return fields;
         }
         List<SourceSymbol> result = new ArrayList<>();
         for (String performer : mapping.performers()) {
@@ -499,12 +551,14 @@ public final class ProjectAnalysis {
         Set<String> spellings = spellings(targets);
         List<Location> result = new ArrayList<>();
         int checked = 0;
+        long deadline = System.nanoTime() + referenceNanos;
         for (DocumentAnalysis analysis : documents.values().stream().sorted(Comparator.comparing(d -> d.document().uri())).toList()) {
             SourceDocument document = analysis.document();
             for (Token token : document.tokens()) {
                 // Only names enter resolve(); keywords and literals (int, long ...) are neither counted nor resolved.
                 if (!spellings.contains(token.getText()) || !document.isName(token)) continue;
-                if (++checked > referenceLimit) throw new ReferenceLimitExceeded(referenceLimit);
+                if (++checked > referenceLimit) throw new ReferenceLimitExceeded(referenceLimit, 0);
+                if (System.nanoTime() > deadline) throw new ReferenceLimitExceeded(referenceLimit, Math.max(1, referenceNanos / 1_000_000_000L));
                 var range = document.range(token);
                 if (!includeDeclaration && targets.stream().anyMatch(target -> !target.implicit()
                         && target.document().uri().equals(document.uri())
@@ -551,10 +605,9 @@ public final class ProjectAnalysis {
 
     private static String segmentName(SourceDocument document, Token identifier) {
         StringBuilder name = new StringBuilder(identifier.getText());
-        List<Token> tokens = document.tokens();
         boolean bracket = false;
-        for (int tokenIndex = identifier.getTokenIndex() + 1; tokenIndex < tokens.size(); tokenIndex++) {
-            Token token = tokens.get(tokenIndex);
+        for (int tokenIndex = identifier.getTokenIndex() + 1; tokenIndex < document.tokenCount(); tokenIndex++) {
+            Token token = document.token(tokenIndex);
             if (token.getChannel() != Token.DEFAULT_CHANNEL) continue;
             if (!bracket && token.getText().equals("[")) bracket = true;
             else if (bracket && token.getText().equals("]")) { name.append("Array"); bracket = false; }

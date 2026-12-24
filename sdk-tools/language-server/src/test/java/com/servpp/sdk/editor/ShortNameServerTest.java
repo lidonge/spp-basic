@@ -22,7 +22,7 @@ public class ShortNameServerTest {
     static final String MODEL = ShortNameTest.MODEL;
     static final String LOGIC = ShortNameTest.LOGIC
             + "atomic calculate both(Hold, Hold[]) { hold.units += 1; holds.units += 1; }\n";
-    static final String MORE = "domain ledger;\natomic calculate more(EpycFact) { epycFact.rootPct += 2; EpycFact.rootPct += 3; }\n";
+    static final String MORE = "domain ledger;\natomic calculate more(TermFact) { termFact.rootPct += 2; TermFact.rootPct += 3; }\n";
 
     private record Fixture(Path root, Path model, Path logic, Path more) {
         String uri(Path file) { return file.toUri().toString(); }
@@ -77,11 +77,11 @@ public class ShortNameServerTest {
     @Test public void hoverOnShortNameShowsTheTypeAndWhereTheNameComesFrom() throws Exception {
         var fixture = fixture();
         try (var server = start(fixture)) {
-            String text = hover(server, fixture, fixture.logic(), LOGIC, "epycFact.rootPct += 1", 0);
-            assertTrue(text, text.contains("Role EpycFact"));
+            String text = hover(server, fixture, fixture.logic(), LOGIC, "termFact.rootPct += 1", 0);
+            assertTrue(text, text.contains("Role TermFact"));
             assertTrue(text, text.contains("domain ledger"));
             assertTrue(text, text.contains("model.spp:2"));
-            assertTrue(text, text.contains("Short name epycFact"));
+            assertTrue(text, text.contains("Short name termFact"));
             assertTrue(text, text.contains("calcA"));
         }
     }
@@ -90,7 +90,7 @@ public class ShortNameServerTest {
     @Test public void hoverOnFieldAfterShortName() throws Exception {
         var fixture = fixture();
         try (var server = start(fixture)) {
-            String text = hover(server, fixture, fixture.logic(), LOGIC, "epycFact.rootPct += 1", 10);
+            String text = hover(server, fixture, fixture.logic(), LOGIC, "termFact.rootPct += 1", 10);
             assertTrue(text, text.contains("int rootPct"));
         }
     }
@@ -124,11 +124,11 @@ public class ShortNameServerTest {
     @Test public void referencesOfTheRoleCoverShortNamesAndTypeSpellings() throws Exception {
         var fixture = fixture();
         try (var server = start(fixture)) {
-            var all = references(server, fixture, fixture.model(), MODEL, "EpycFact {", 0, true);
-            var expected = expected(fixture, "(?<![A-Za-z0-9_])[eE]pycFact(?![A-Za-z0-9_])", true);
+            var all = references(server, fixture, fixture.model(), MODEL, "TermFact {", 0, true);
+            var expected = expected(fixture, "(?<![A-Za-z0-9_])[tT]ermFact(?![A-Za-z0-9_])", true);
             assertEquals(expected, all);
             assertTrue(all.size() >= 12);
-            var without = references(server, fixture, fixture.model(), MODEL, "EpycFact {", 0, false);
+            var without = references(server, fixture, fixture.model(), MODEL, "TermFact {", 0, false);
             assertEquals(all.size() - 1, without.size());
             assertTrue(without.stream().noneMatch(l -> l.getUri().endsWith("model.spp") && l.getRange().getStart().getLine() == 1
                     && l.getRange().getStart().getCharacter() == 5));
@@ -140,7 +140,7 @@ public class ShortNameServerTest {
         try (var server = start(fixture)) {
             var all = references(server, fixture, fixture.model(), MODEL, "rootPct;", 0, true);
             assertEquals(expected(fixture, "(?<![A-Za-z0-9_])rootPct(?![A-Za-z0-9_])", true), all);
-            var fromUse = references(server, fixture, fixture.more(), MORE, "epycFact.rootPct", 10, true);
+            var fromUse = references(server, fixture, fixture.more(), MORE, "termFact.rootPct", 10, true);
             assertEquals(all, fromUse);
         }
     }
@@ -148,16 +148,16 @@ public class ShortNameServerTest {
     @Test public void referencesFromAShortNameUseResolveTheSameAsTheRole() throws Exception {
         var fixture = fixture();
         try (var server = start(fixture)) {
-            var fromUse = references(server, fixture, fixture.logic(), LOGIC, "epycFact.rootPct += 1", 0, true);
-            assertEquals(references(server, fixture, fixture.model(), MODEL, "EpycFact {", 0, true), fromUse);
+            var fromUse = references(server, fixture, fixture.logic(), LOGIC, "termFact.rootPct += 1", 0, true);
+            assertEquals(references(server, fixture, fixture.model(), MODEL, "TermFact {", 0, true), fromUse);
         }
     }
 
     // C6 support: references never returns a same-spelled but unrelated name
     @Test public void referencesAreResolvedNotMatchedByText() throws Exception {
         var fixture = fixture();
-        Files.writeString(fixture.more().resolveSibling("noise.spp"), "domain elsewhere;\nRole EpycFact { int rootPct; }\n"
-                + "atomic calculate n(EpycFact) { epycFact.rootPct += 1; }\n");
+        Files.writeString(fixture.more().resolveSibling("noise.spp"), "domain elsewhere;\nRole TermFact { int rootPct; }\n"
+                + "atomic calculate n(TermFact) { termFact.rootPct += 1; }\n");
         try (var server = start(fixture)) {
             var all = references(server, fixture, fixture.model(), MODEL, "rootPct;", 0, true);
             assertTrue(all.stream().noneMatch(l -> l.getUri().endsWith("noise.spp")));
@@ -171,13 +171,29 @@ public class ShortNameServerTest {
         ProjectAnalysis.referenceLimit = 2;
         try (var server = start(fixture)) {
             var failure = assertThrows(java.util.concurrent.ExecutionException.class,
-                    () -> references(server, fixture, fixture.model(), MODEL, "EpycFact {", 0, true));
+                    () -> references(server, fixture, fixture.model(), MODEL, "TermFact {", 0, true));
             assertTrue(failure.getCause().getMessage(), failure.getCause().getMessage().contains("Find All References stopped"));
             var target = server.definition(new DefinitionParams(new TextDocumentIdentifier(fixture.uri(fixture.logic())),
-                    position(LOGIC, "epycFact.rootPct += 1", 0))).get(10, TimeUnit.SECONDS).getRight();
+                    position(LOGIC, "termFact.rootPct += 1", 0))).get(10, TimeUnit.SECONDS).getRight();
             assertEquals(1, target.size());
         } finally {
             ProjectAnalysis.referenceLimit = old;
+        }
+    }
+
+    // R5: the time limit gives its own message and the server keeps answering
+    @Test public void aSlowReferencesRequestStopsAtItsTimeLimit() throws Exception {
+        var fixture = fixture();
+        long old = ProjectAnalysis.referenceNanos;
+        ProjectAnalysis.referenceNanos = 0;
+        try (var server = start(fixture)) {
+            var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> references(server, fixture, fixture.model(), MODEL, "TermFact {", 0, true));
+            assertTrue(failure.getCause().getMessage(), failure.getCause().getMessage().contains("took longer"));
+            ProjectAnalysis.referenceNanos = old;
+            assertFalse(references(server, fixture, fixture.model(), MODEL, "TermFact {", 0, true).isEmpty());
+        } finally {
+            ProjectAnalysis.referenceNanos = old;
         }
     }
 

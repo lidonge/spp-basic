@@ -11,7 +11,7 @@ import static org.junit.Assert.*;
 /** Short names (the compiler's ParticipantNames rules) get definition links in the editor. */
 public class ShortNameTest {
     static final String MODEL = "domain ledger;\n"
-            + "Role EpycFact { int rootPct; }\n"
+            + "Role TermFact { int rootPct; }\n"
             + "Role Payer short p, ps { long cap; Hold[] holds; }\n"
             + "Entity Hold { long units; }\n"
             + "Entity APIKey { String code; }\n"
@@ -19,20 +19,20 @@ public class ShortNameTest {
             + "Enum Kind { ALPHA, BETA }\n"
             + "const long LIMIT = 5;\n";
     static final String LOGIC = "domain ledger;\n"
-            + "atomic calculate calcA(EpycFact, Payer, APIKey, Hold[], long) {\n"
-            + "  epycFact.rootPct += 1;\n"
+            + "atomic calculate calcA(TermFact, Payer, APIKey, Hold[], long) {\n"
+            + "  termFact.rootPct += 1;\n"
             + "  p.cap += 1;\n"
             + "  apiKey.code = \"x\";\n"
             + "  longValue += LIMIT;\n"
             + "  for (Hold item : holds) { item.units += 1; }\n"
             + "  int k = Kind.ALPHA;\n"
-            + "  epycFact.rootPct -> epycFact.rootPct : 1;\n"
+            + "  termFact.rootPct -> termFact.rootPct : 1;\n"
             + "}\n"
-            + "atomic update saveEpyc(EpycFact);\n"
-            + "Scenario scen(EpycFact, Payer) {\n"
-            + "  calcA(epycFact, p);\n"
-            + "  saveEpyc;\n"
-            + "  if (epycFact.rootPct > 1) { calcA; }\n"
+            + "atomic update saveTerm(TermFact);\n"
+            + "Scenario scen(TermFact, Payer) {\n"
+            + "  calcA(termFact, p);\n"
+            + "  saveTerm;\n"
+            + "  if (termFact.rootPct > 1) { calcA; }\n"
             + "}\n"
             + "atomic calculate byCaps(Payer[], Hold[]) { ps.cap += 1; holds.units += 1; }\n";
     static final String OTHER = "domain remote;\nEntity Remote { long amount; }\n";
@@ -44,19 +44,19 @@ public class ShortNameTest {
 
     // 1
     @Test public void defaultShortNameFirstSegmentLinksToTheRole() {
-        var found = at(project(), logic, "epycFact.rootPct += 1", 0);
+        var found = at(project(), logic, "termFact.rootPct += 1", 0);
         assertEquals(1, found.size());
-        assertEquals("EpycFact", found.get(0).name());
+        assertEquals("TermFact", found.get(0).name());
         assertEquals(SymbolKind.Interface, found.get(0).kind());
         assertEquals(model.uri(), found.get(0).document().uri());
     }
 
     // 2
     @Test public void fieldAfterShortNameLinksToTheField() {
-        var found = at(project(), logic, "epycFact.rootPct += 1", 10);
+        var found = at(project(), logic, "termFact.rootPct += 1", 10);
         assertEquals(1, found.size());
         assertEquals("rootPct", found.get(0).name());
-        assertEquals("EpycFact", found.get(0).owner().name());
+        assertEquals("TermFact", found.get(0).owner().name());
     }
 
     // 3
@@ -95,21 +95,21 @@ public class ShortNameTest {
     // 7
     @Test public void scenarioArgumentsConditionsAndQuantumTransferEnds() {
         var project = project();
-        assertEquals("EpycFact", at(project, logic, "calcA(epycFact", 6).get(0).name());
+        assertEquals("TermFact", at(project, logic, "calcA(termFact", 6).get(0).name());
         assertEquals("Payer", at(project, logic, ", p);", 2).get(0).name());
-        assertEquals("EpycFact", at(project, logic, "if (epycFact", 4).get(0).name());
-        assertEquals("rootPct", at(project, logic, "epycFact.rootPct > 1", 10).get(0).name());
-        assertEquals("EpycFact", at(project, logic, "epycFact.rootPct -> ", 0).get(0).name());
-        assertEquals("EpycFact", at(project, logic, "-> epycFact.rootPct", 3).get(0).name());
-        assertEquals("rootPct", at(project, logic, "-> epycFact.rootPct", 12).get(0).name());
+        assertEquals("TermFact", at(project, logic, "if (termFact", 4).get(0).name());
+        assertEquals("rootPct", at(project, logic, "termFact.rootPct > 1", 10).get(0).name());
+        assertEquals("TermFact", at(project, logic, "termFact.rootPct -> ", 0).get(0).name());
+        assertEquals("TermFact", at(project, logic, "-> termFact.rootPct", 3).get(0).name());
+        assertEquals("rootPct", at(project, logic, "-> termFact.rootPct", 12).get(0).name());
     }
 
     // 8
     @Test public void appImplementationUsesShortNames() {
-        var app = doc("ledger.app", "domain ledger;\nservices { calcA { epycFact.rootPct += 1; } }\n");
+        var app = doc("ledger.app", "domain ledger;\nservices { calcA { termFact.rootPct += 1; } }\n");
         var project = new ProjectAnalysis(List.of(model, logic, other, app));
-        assertEquals("EpycFact", at(project, app, "epycFact.rootPct", 0).get(0).name());
-        assertEquals("rootPct", at(project, app, "epycFact.rootPct", 10).get(0).name());
+        assertEquals("TermFact", at(project, app, "termFact.rootPct", 0).get(0).name());
+        assertEquals("rootPct", at(project, app, "termFact.rootPct", 10).get(0).name());
     }
 
     // 9
@@ -133,19 +133,19 @@ public class ShortNameTest {
     // 11 (C3): declared before use -> local; declared after use -> parameter; for variable -> for variable
     @Test public void localAndForVariablesShadowShortNamesOnlyInScope() {
         var shadow = doc("shadow.spp", "domain ledger;\n"
-                + "atomic calculate sh(EpycFact, Hold) {\n"
-                + "  epycFact.rootPct += 1;\n"
-                + "  int epycFact = 1;\n"
-                + "  epycFact += 1;\n"
+                + "atomic calculate sh(TermFact, Hold) {\n"
+                + "  termFact.rootPct += 1;\n"
+                + "  int termFact = 1;\n"
+                + "  termFact += 1;\n"
                 + "  for (Hold hold : holds) { hold.units += 1; }\n"
                 + "  hold.units += 1;\n"
                 + "}\n");
         var project = new ProjectAnalysis(List.of(model, shadow, other));
-        var before = at(project, shadow, "epycFact.rootPct", 0);
-        assertEquals("EpycFact", before.get(0).name());
-        var after = at(project, shadow, "epycFact += 1", 0);
+        var before = at(project, shadow, "termFact.rootPct", 0);
+        assertEquals("TermFact", before.get(0).name());
+        var after = at(project, shadow, "termFact += 1", 0);
         assertEquals(1, after.size());
-        assertEquals("epycFact", after.get(0).name());
+        assertEquals("termFact", after.get(0).name());
         assertEquals(SymbolKind.Variable, after.get(0).kind());
         assertFalse(after.get(0).implicit());
         var inFor = at(project, shadow, "hold.units += 1; }", 0);
@@ -169,19 +169,19 @@ public class ShortNameTest {
 
     // 13
     @Test public void typeSpellingStillLinks() {
-        var spelled = doc("typespell.spp", "domain ledger;\natomic calculate ts(EpycFact) { EpycFact.rootPct += 1; }\n");
+        var spelled = doc("typespell.spp", "domain ledger;\natomic calculate ts(TermFact) { TermFact.rootPct += 1; }\n");
         var project = new ProjectAnalysis(List.of(model, spelled));
-        assertEquals("EpycFact", at(project, spelled, "EpycFact.rootPct", 0).get(0).name());
-        assertEquals("rootPct", at(project, spelled, "EpycFact.rootPct", 9).get(0).name());
+        assertEquals("TermFact", at(project, spelled, "TermFact.rootPct", 0).get(0).name());
+        assertEquals("rootPct", at(project, spelled, "TermFact.rootPct", 9).get(0).name());
     }
 
     // C2: only the compiler's names resolve
     @Test public void onlyTheCompilersNamesResolve() {
         var neg = doc("neg.spp", "domain ledger;\natomic calculate ng(Payer) { payer.cap += 1; }\n"
-                + "atomic calculate ex(EpycFact fact) { epycFact.rootPct += 1; fact.rootPct += 1; }\n");
+                + "atomic calculate ex(TermFact fact) { termFact.rootPct += 1; fact.rootPct += 1; }\n");
         var project = new ProjectAnalysis(List.of(model, neg));
         assertTrue("Role Payer short p, ps: payer is not a name", at(project, neg, "payer.cap", 0).isEmpty());
-        assertTrue("an explicitly named parameter has no short name", at(project, neg, "epycFact.rootPct", 0).isEmpty());
+        assertTrue("an explicitly named parameter has no short name", at(project, neg, "termFact.rootPct", 0).isEmpty());
         var explicit = at(project, neg, "fact.rootPct", 0);
         assertEquals("fact", explicit.get(0).name());
         assertEquals("rootPct", at(project, neg, "fact.rootPct", 5).get(0).name());
@@ -204,7 +204,7 @@ public class ShortNameTest {
         assertEquals("units", at(project, logic, "item.units", 5).get(0).name());
         assertEquals("item", at(project, logic, "item.units", 0).get(0).name());
         assertEquals("calcA", at(project, logic, "calcA;", 0).get(0).name());
-        assertEquals("EpycFact", at(project, logic, "calcA(EpycFact", 6).get(0).name());
+        assertEquals("TermFact", at(project, logic, "calcA(TermFact", 6).get(0).name());
         assertEquals(other.uri(), at(project, model, "remote.Remote", 7).get(0).document().uri());
         assertEquals("remote", at(project, model, "remote.Remote", 0).get(0).domain());
         assertEquals("Hold", at(project, model, "Hold[] holds", 0).get(0).name());
@@ -224,20 +224,20 @@ public class ShortNameTest {
     @Test public void halfTypedFilesDoNotBreakTheProject() {
         for (String broken : List.of("Role Foo { int a; }\natomic calculate x(Foo) { foo.a += 1; }\n", // no domain line
                 "domain ledger;\nRole\n", "domain ledger;\nRole { int a; }\n", "domain ledger;\nRole Q short\n",
-                "domain ledger;\nRole Q short ,\n", "domain ledger;\natomic calculate run(\n", "domain ledger;\natomic calculate run(Epyc",
+                "domain ledger;\nRole Q short ,\n", "domain ledger;\natomic calculate run(\n", "domain ledger;\natomic calculate run(Term",
                 "domain\n", "", "domain ledger;\nEntity short a, b;\n")) {
             var partial = doc("partial.spp", broken);
             var project = new ProjectAnalysis(List.of(model, logic, other, partial));
             assertEquals(broken, "Payer", at(project, logic, "p.cap += 1", 0).get(0).name());
-            assertEquals(broken, "EpycFact", at(project, logic, "epycFact.rootPct += 1", 0).get(0).name());
+            assertEquals(broken, "TermFact", at(project, logic, "termFact.rootPct += 1", 0).get(0).name());
         }
     }
 
     // 23 (project level): the order does not depend on the order the index hands over its files
     @Test public void referencesAreOrderedByFileAndPositionWhateverTheDocumentOrder() {
-        var more = doc("more.spp", "domain ledger;\natomic calculate more(EpycFact) { epycFact.rootPct += 2; }\n");
+        var more = doc("more.spp", "domain ledger;\natomic calculate more(TermFact) { termFact.rootPct += 2; }\n");
         var project = new ProjectAnalysis(List.of(more, logic, model, other));
-        var found = project.references(model.uri(), model.position(model.text().indexOf("EpycFact {")), true);
+        var found = project.references(model.uri(), model.position(model.text().indexOf("TermFact {")), true);
         assertTrue(found.size() > 5);
         for (int i = 1; i < found.size(); i++) {
             var a = found.get(i - 1);
@@ -283,7 +283,7 @@ public class ShortNameTest {
             var found = project.references(logic.uri(), logic.position(logic.text().indexOf("longValue +=")), true);
             assertEquals(1, found.size());
             var failure = assertThrows(ProjectAnalysis.ReferenceLimitExceeded.class,
-                    () -> project.references(model.uri(), model.position(model.text().indexOf("EpycFact {")), true));
+                    () -> project.references(model.uri(), model.position(model.text().indexOf("TermFact {")), true));
             assertEquals(1, failure.limit());
         } finally {
             ProjectAnalysis.referenceLimit = old;
