@@ -44,6 +44,22 @@ public class FailureClassificationTest {
                 null, "Unknown X code Z", new IllegalArgumentException("Unknown X code Z"))).name());
     }
 
+    /** Controls: an infrastructure code on the outer failure keeps a Jackson cause retryable (DTM reply, peer contract). */
+    @Test public void anInfrastructureCodeWithAJacksonCauseStaysInfrastructure() {
+        assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new IllegalStateException("DTM_UNREACHABLE: http://dtm",
+                new com.fasterxml.jackson.core.JsonParseException(null, "bad dtm reply"))));
+        assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new IllegalStateException("REMOTE_DOMAIN_CONTRACT_UNAVAILABLE",
+                new com.fasterxml.jackson.databind.JsonMappingException(null, "bad contract"))));
+    }
+
+    /** Control: an outcome recorded UNKNOWN stays UNKNOWN even when its cause is a Jackson failure (a reply not decoded). */
+    @Test public void aRecordedUnknownWithAJacksonCauseStaysOutcomeUnknown() {
+        var unknown = new IllegalStateException("REMOTE_DOMAIN_OUTCOME_UNKNOWN",
+                new com.fasterxml.jackson.core.JsonParseException(null, "bad peer reply"));
+        TransactionOutcomes.record(unknown, TransactionOutcomes.Outcome.UNKNOWN);
+        assertEquals(Kind.OUTCOME_UNKNOWN, FailureClassification.classify(new RuntimeException("wrapped", unknown)));
+    }
+
     @Test public void aJacksonFailureCausedByRealIoStaysInfrastructure() {
         assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new com.fasterxml.jackson.databind.JsonMappingException(
                 null, "read failed", new java.net.SocketTimeoutException("read"))));

@@ -70,13 +70,14 @@ public class HttpRouteServerRequestDecodingTest {
     private final HttpClient client = HttpClient.newHttpClient();
     private int serviceCalls;
     private volatile RuntimeException serviceFailure;
+    private volatile Object serviceResult = "ok";
 
     @Before public void start() throws IOException {
         Probe probe = new Probe() {
             @Override public Object execute(Object... role) {
                 serviceCalls++;
                 if (serviceFailure != null) throw serviceFailure;
-                return "ok";
+                return serviceResult;
             }
         };
         server = new HttpRouteServer(Map.of("probe", new HttpRouteServer.Route(Request.class, probe, null)),
@@ -168,13 +169,70 @@ public class HttpRouteServerRequestDecodingTest {
     @Test public void controlRealIoInsideTheServiceStillAnswers503() throws Exception {
         for (Throwable io : new Throwable[] { new java.io.EOFException(), new java.net.SocketTimeoutException("read"),
                 new java.io.UncheckedIOException(new java.io.IOException("peer reset")),
-                new java.sql.SQLException("Connection refused", "08001") }) {
+                new java.sql.SQLException("Connection refused", "08001"), new java.net.ConnectException("refused"),
+                new java.net.http.HttpTimeoutException("request timed out"), new java.util.concurrent.TimeoutException("slow") }) {
             serviceFailure = new IllegalStateException("x", io);
             var response = post("{\"kind\":\"a\"}");
             assertEquals(io + " " + response.body(), 503, response.statusCode());
             assertEquals("1", response.headers().firstValue("Retry-After").orElse(null));
             assertEquals("SPP_INFRA_UNAVAILABLE", new ObjectMapper().readTree(response.body()).get("error").asText());
         }
+    }
+
+    /** Control: an outcome recorded UNKNOWN with a Jackson cause still asks for a retry with the same key. */
+    @Test public void aRecordedUnknownWithAJacksonCauseAnswers503OutcomeUnknown() throws Exception {
+        var unknown = new IllegalStateException("REMOTE_DOMAIN_OUTCOME_UNKNOWN", new JsonParseException(null, "bad peer reply"));
+        com.servpp.service.transaction.TransactionOutcomes.record(unknown, com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
+        assertOutcomeUnknown(unknown);
+    }
+
+    /** K-OUK: the QService push shape after a reply that cannot be decoded (recorded UNKNOWN by the client) stays 503 UNKNOWN. */
+    @Test public void anUndecodablePushReplyRecordedUnknownAnswers503OutcomeUnknown() throws Exception {
+        var unknown = new IllegalStateException("QService push I/O failed", new JsonParseException(null, "<<not json>>"));
+        com.servpp.service.transaction.TransactionOutcomes.record(unknown, com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
+        assertOutcomeUnknown(unknown);
+    }
+
+    private void assertOutcomeUnknown(RuntimeException failure) throws Exception {
+        serviceFailure = failure;
+        var response = post("{\"kind\":\"a\"}");
+        assertEquals(response.body(), 503, response.statusCode());
+        assertEquals("1", response.headers().firstValue("Retry-After").orElse(null));
+        JsonNode json = new ObjectMapper().readTree(response.body());
+        assertEquals("SPP_OUTCOME_UNKNOWN", json.get("error").asText());
+        assertEquals("same-request-key", json.get("retry").asText());
+        assertEquals(1, serviceCalls);
+    }
+
+    /** K-OUK: a QService request that could not be encoded was never sent and is not recorded: a programming error, 500. */
+    @Test public void anUnencodableQServiceRequestIsInternalNot503() throws Exception {
+        assertInternalNotRetryable(new IllegalStateException("Quantum service request could not be encoded.",
+                com.fasterxml.jackson.databind.JsonMappingException.from((com.fasterxml.jackson.core.JsonGenerator) null,
+                        "No serializer found for class X")));
+    }
+
+    /** T3: the reply cannot be written as JSON (the service already ran): 500, not a retryable 503. */
+    @Test public void aReplyThatCannotBeWrittenIsInternalNot503() throws Exception {
+        serviceResult = new Object();
+        var response = post("{\"kind\":\"a\"}");
+        assertEquals(response.body(), 500, response.statusCode());
+        assertNull("not retryable", response.headers().firstValue("Retry-After").orElse(null));
+        JsonNode json = new ObjectMapper().readTree(response.body());
+        assertEquals("INTERNAL_ERROR", json.get("error").asText());
+        assertEquals(response.body(), 1, json.size());
+        assertEquals("the service ran once", 1, serviceCalls);
+    }
+
+    /** Control: any other failure inside the service keeps the envelope's request status, 400 with its message. */
+    @Test public void anyOtherFailureInsideTheServiceAnswers400WithItsCode() throws Exception {
+        serviceFailure = new IllegalStateException("SOME_CODE");
+        var response = post("{\"kind\":\"a\"}");
+        assertEquals(response.body(), 400, response.statusCode());
+        assertNull(response.headers().firstValue("Retry-After").orElse(null));
+        JsonNode json = new ObjectMapper().readTree(response.body());
+        assertEquals("SOME_CODE", json.get("error").asText());
+        assertEquals(response.body(), 1, json.size());
+        assertEquals(1, serviceCalls);
     }
 
     private HttpResponse<String> rest(String body) throws Exception {
