@@ -171,9 +171,23 @@ final class RepoWriteEmit {
             j.append(indent).append("com.servpp.service.ngr.SagaStageImages.beforeWrite($sppTx, this, ").append(repo).append(", ")
                     .append(type).append(", ").append(id).append(", ").append(value).append(");\n");
         switch (operation(write.operation())) {
-            case "INSERT_IF_ABSENT" -> j.append(indent).append(repo).append(".insertIfAbsent(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
-            case "INSERT" -> j.append(indent).append(repo).append(".insert(").append(type).append(", ").append(id).append(", ").append(value).append(");\n")
-                    .append(indent).append(SNAP).append(".remember(").append(value).append(", ").append(repo).append(", ").append(type).append(", ").append(id).append(");\n");
+            case "INSERT_IF_ABSENT" -> {
+                // A hit stores nothing (A-1223-mwb-upsert), so the supplied members follow only a row this call inserted.
+                boolean members = suppliesMembers(cls, repo, ownerCopy);
+                if (members) j.append(indent).append("if (");
+                else j.append(indent);
+                j.append(repo).append(members ? ".insertIfAbsentWritten(" : ".insertIfAbsent(").append(type).append(", ").append(id).append(", ").append(value).append(")");
+                if (members) {
+                    j.append(") {\n");
+                    insertMembers(j, indent + "    ", self, cls, value, repo, ownerCopy);
+                    j.append(indent).append("}\n");
+                } else j.append(";\n");
+            }
+            case "INSERT" -> {
+                j.append(indent).append(repo).append(".insert(").append(type).append(", ").append(id).append(", ").append(value).append(");\n")
+                        .append(indent).append(SNAP).append(".remember(").append(value).append(", ").append(repo).append(", ").append(type).append(", ").append(id).append(");\n");
+                insertMembers(j, indent, self, cls, value, repo, ownerCopy);
+            }
             case "UPSERT" -> j.append(indent).append(repo).append(".save(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
             case "DELETE" -> {
                 // The key-only delete has no revision argument. Compare under the transaction's
@@ -226,7 +240,7 @@ final class RepoWriteEmit {
     /**
      * L-1223-member-writeback: the built-in update of an owner also stores the changed existing members of its stored
      * collections, right after the owner row (book ch.15: the update saves the complete facts; A-580). None for a member
-     * row without an ordinary fact. UPSERT/INSERT/DELETE do not write members back.
+     * row without an ordinary fact. UPSERT/INSERT/DELETE do not write members back (an INSERT stores the supplied members instead, see insertMembers).
      */
     private static void writeBackMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo,
                                          boolean copy) {
@@ -244,6 +258,35 @@ final class RepoWriteEmit {
                     .append(", ").append(owner).append(" -> ").append(key).append(" == null ? null : ")
                     .append(RepoEmit.memberView(self, field, key, "java.util.",
                             RepoEmit.snapshotMember(self, layout.element()) ? repo : null)).append(");\n");
+        }
+    }
+
+    /** Whether the built-in insert of {@code cls} stores members its request supplied: a service's own owner with stored collections. */
+    private static boolean suppliesMembers(SppClass cls, String repo, boolean copy) {
+        return cls != null && !copy && "$sppRepo".equals(repo) && cls.getSppFieldList().stream().anyMatch(field -> field.memberStorage() != null);
+    }
+
+    /**
+     * The built-in insert of an owner also stores the members of its stored collections that the request supplied inside
+     * it, right after the owner row, in the same transaction: each goes through the path of {@code +=}
+     * ({@link com.servpp.service.repository.JdbcMembers#change}), so the order key, the key across owners, the numbering
+     * and the baseline are those of {@code +=}. The owner's collection becomes the stored view, as after a read. Not for the
+     * copy of a played role, nor a spptest seed (they do not run in a service's transaction). A-580, L-1223-member-writeback.
+     */
+    private static void insertMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo, boolean copy) {
+        if (!suppliesMembers(cls, repo, copy)) return;
+        for (var field : cls.getSppFieldList()) {
+            var layout = field.memberStorage();
+            if (layout == null) continue;
+            String owner = "$sppMembersOwner";
+            String key = com.servpp.lang.general.NameUtil.getNameCall(owner + "." + layout.ownerKey());
+            String prefix = self.memberNumbers.get(layout.element().getName() + "." + layout.key());
+            j.append(indent).append(value).append(".set").append(accessor(field)).append("(com.servpp.service.repository.JdbcMembers.insertSupplied(")
+                    .append(value).append(", ").append(value).append(".get").append(accessor(field)).append("(), ")
+                    .append(owner).append(" -> ").append(key).append(" == null ? null : ")
+                    .append(RepoEmit.memberView(self, field, key, "java.util.",
+                            RepoEmit.snapshotMember(self, layout.element()) ? repo : null))
+                    .append(", ").append(str(layout.key())).append(", ").append(prefix == null ? "null" : str(prefix)).append("));\n");
         }
     }
 

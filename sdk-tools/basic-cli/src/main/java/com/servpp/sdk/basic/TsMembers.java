@@ -106,6 +106,30 @@ final class TsMembers {
                         .append(value).append(");\n");
     }
 
+    /**
+     * After the owner's built-in insert (or persist insert, or an insertIfAbsent that inserted): the members the request
+     * supplied inside the owner's stored collections are stored in the same transaction, each through {@code change<Owner>_<field>},
+     * the path of {@code +=} (same order key, key across owners and baseline). The owner's collection is rebuilt in order as
+     * the members are added (A-1224, A-580).
+     */
+    /** Whether {@code owner} has a stored member collection whose supplied members its insert stores. */
+    boolean stores(SppClass owner) {
+        return of(owner).stream().anyMatch(layouts::contains);
+    }
+
+    void emitInserts(StringBuilder ts, String indent, String module, SppClass owner, String value) {
+        for (var layout : of(owner)) {
+            if (!layouts.contains(layout)) continue;
+            String field = layout.array().getName();
+            ts.append(indent).append("{\n")
+                    .append(indent).append("  const $supplied = ").append(value).append(".").append(field).append(" ?? [];\n")
+                    .append(indent).append("  ").append(value).append(".").append(field).append(" = [];\n")
+                    .append(indent).append("  for (const $m of $supplied) await ").append(module).append(".").append(change(layout))
+                    .append("(trx, ").append(value).append(", $m, true);\n")
+                    .append(indent).append("}\n");
+        }
+    }
+
     static String change(MemberStorage layout) {
         return "change" + layout.array().getParent().getName() + "_" + layout.array().getName();
     }

@@ -249,7 +249,11 @@ public class JdbcObjectRepository implements ObjectRepository {
         insertFacts(objectType, objectId, value, true);
     }
 
-    private void insertFacts(String objectType, String objectId, Object value, boolean ifAbsent) {
+    @Override public boolean insertIfAbsentWritten(String objectType, String objectId, Object value) {
+        return insertFacts(objectType, objectId, value, true);
+    }
+
+    private boolean insertFacts(String objectType, String objectId, Object value, boolean ifAbsent) {
         verifyWriteTransaction();
         Object facts = ordinary(value);
         boolean inserted;
@@ -278,6 +282,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             if (com.servpp.service.runtime.DatabaseInitializationContext.isActive() && quantumFacts != null)
                 quantumFacts.initialize(objectType, objectId, value);
         }
+        return inserted;
     }
 
     boolean confirmSkippedInsert(ObjectRepository origin, String type, String id) {

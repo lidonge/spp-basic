@@ -334,6 +334,20 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         members.change(value, add, removable);
     }
 
+    /**
+     * The built-in insert of an owner, right after its row: stores the members the request supplied inside the owner's
+     * stored collection, each through {@link #change} with {@code add}, the path of {@code +=} (same order key, key
+     * across owners, numbering and baseline). Returns the owner's stored view, which the generated insert installs as the
+     * owner's collection, as after a read; a collection that is empty, absent or already a stored view is returned as it is.
+     */
+    public static <O, T> List<T> insertSupplied(O owner, List<T> supplied, Function<O, List<T>> view, String number, String prefix) {
+        if (supplied == null || supplied.isEmpty() || supplied instanceof JdbcMembers<T>) return supplied;
+        var members = view.apply(owner);
+        if (members == null) return supplied;
+        for (T member : new ArrayList<>(supplied)) if (member != null) change(members, member, true, number, prefix, null);
+        return members;
+    }
+
     private static String allocate(java.sql.Connection connection, String prefix) throws java.sql.SQLException {
         String function = switch (connection.getMetaData().getDatabaseProductName()) {
             case "PostgreSQL" -> "gen_random_uuid()";

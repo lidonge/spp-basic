@@ -25,6 +25,7 @@ public class JsonObjectSnapshotRepository implements ObjectRepository {
 
     @Override public void verifyWriteTransaction() { store.verifyWriteTransaction(); }
     @Override public void insertIfAbsent(String objectType,String objectId,Object value) { store.insertIfAbsent(objectType,objectId,value); }
+    @Override public boolean insertIfAbsentWritten(String objectType,String objectId,Object value) { return store.insertIfAbsent(objectType,objectId,value); }
     @Override public void insert(String objectType, String objectId, Object value) { store.insert(objectType, objectId, value); }
     @Override public void delete(String objectType, String objectId) { store.delete(objectType, objectId); }
     @Override public void update(String objectType, String objectId, Object value) { store.update(objectType, objectId, value, null, null); }

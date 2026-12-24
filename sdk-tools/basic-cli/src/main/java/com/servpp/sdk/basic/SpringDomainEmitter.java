@@ -4327,6 +4327,11 @@ final class SpringDomainEmitter {
             line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
         if ("insertIfAbsent".equals(write.operation())) {
+            // A hit stores nothing (A-1223-mwb-upsert): the members the request supplied follow only a row this call inserted,
+            // and outside the try, so a duplicate member key is not taken for the owner's duplicate.
+            boolean members = table.keys().size() == 1 && insertsMembers(table.model());
+            String inserted = "$inserted" + queryOrdinal++;
+            if (members) line(java, 2, "boolean " + inserted + " = false;");
             line(java, 2, "try {");
             line(java, 3, "$transactions.nested(() -> {");
             rejectPersistenceIf(java, 4, mapper + insertMethod(table) + "(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
@@ -4335,9 +4340,15 @@ final class SpringDomainEmitter {
             insertedExit(java, 3, table, key);
             // Only our successful insert establishes a new baseline. On a duplicate keep the earlier read.
             if (table.hasRevision()) rememberWritten(java, 3, mapper, argument, key);
+            if (members) line(java, 3, inserted + " = true;");
             line(java, 2, "} catch (org.springframework.dao.DuplicateKeyException existing) {");
             line(java, 3, "// The savepoint has already recovered the enclosing transaction.");
             line(java, 2, "}");
+            if (members) {
+                line(java, 2, "if (" + inserted + ") {");
+                emitMemberInserts(java, 3, table.model(), argument, key, null);
+                line(java, 2, "}");
+            }
             return;
         }
         line(java, 2, "if (" + mapper + ".sppCurrent(" + key + ") == null) {");
@@ -4457,6 +4468,7 @@ final class SpringDomainEmitter {
             insertedExit(java, 2, table, key);
             if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
             if (table.hasRevision() && recordInsertRevision) rememberWritten(java, 2, mapper, argument, key);
+            if (table.keys().size() == 1) emitMemberInserts(java, 2, table.model(), argument, key, callee);
         } else {
             rejectPersistenceIf(java, 2, mapper + "." + operation + "("
                     + ("delete".equals(operation) ? key : argument) + ") != 1", "PERSISTENCE_NOT_FOUND");
@@ -4841,15 +4853,6 @@ final class SpringDomainEmitter {
             var layout = field.memberStorage();
             if (layout == null) continue;
             var member = tables.get(layout.element().getName());
-            String mapper = member.variable();
-            var links = Stream.concat(tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
-                    .map(SppField::memberStorage), MemberStorage.played(domain).stream()).filter(other -> other != null && other.element() == layout.element())
-                    .map(other -> quote(other.links())).collect(Collectors.joining(", "));
-            String id = switch (member.key().type()) {
-                case "BIGINT" -> "Long.valueOf($id)";
-                case "INTEGER" -> "Integer.valueOf($id)";
-                default -> "$id";
-            };
             var binding = domain.boundCollection(field);
             if (binding != null && project.residentBoundCollections(domain)) {
                 // Resident (A-614): the bound class holds the owner's members in this process; no member or links SQL.
@@ -4860,52 +4863,92 @@ final class SpringDomainEmitter {
                         + ".members(" + key + "));");
                 continue;
             }
-            String materialize = "java.util.function.UnaryOperator.identity()";
-            if (binding != null) {
-                project.useBoundMembers();
-                materialize = "$items -> { var $bound = spp.lib.CollectionBinding.of(" + quote(binding.descriptor())
-                        + ").<" + member.model().getName() + ">create(); for (var $item : $items) $bound.insertOrdered($item, "
-                        + "$v -> " + getter("$v", layout.order()) + ", " + field.isArrayUnique() + "); return $bound; }";
-            }
-            // The member-row writes are write exits of the member table's read-cache interception (A-594 a, A-591).
-            String evict = rowCached(member) ? " " + readCacheInterception(pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
-            String insertEvict = !capturesInsert(member) || member.sharedCached() ? evict : "";
-            // With an external quantum store the member row's positions are allocated by the store's insert hook, as
-            // for every quantum-owning row (A-580); the collection itself stays in these tables (A-585) unless it is
-            // resident (above, A-614).
-            String insert = mapper + ".insert($m)";
-            if (!insertEvict.isEmpty()) insert = "{ " + insert + ";" + insertEvict + " }";
-            String delete = mapper + ".delete(" + getter("$m", member.key()) + ")";
-            if (!evict.isEmpty()) delete = "{ " + delete + ";" + evict + " }";
-            if (memberStore != null) {
-                // Built once per store on first use (its lambdas reach the mapper through the store), bound per read.
-                String shape = "sppMembers" + typeWords(layout.links().toLowerCase(Locale.ROOT)) + member.model().getName();
-                if (memberShapes.add(memberStore + "." + shape)) {
-                    String type = "SppMembers.Shape<" + member.model().getName() + ">";
-                    var fields = storage.computeIfAbsent(memberStore, unused -> new StringBuilder());
-                    fields.append('\n');
-                    line(fields, 1, "private " + type + " " + shape + ";");
-                    fields.append('\n');
-                    line(fields, 1, "private " + type + " " + shape + "() {");
-                    line(fields, 2, "var $shape = " + shape + ";");
-                    line(fields, 2, "if ($shape == null) " + shape + " = $shape = new SppMembers.Shape<>(" + quote(layout.links())
-                            + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key()) + ", $m -> "
-                            + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), $m -> " + insert
-                            + ", $m -> " + delete + ", " + materialize + ", " + memberImage(member) + ");");
-                    line(fields, 2, "return $shape;");
-                    line(fields, 1, "}");
-                }
-                line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
-                        + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", $work));");
-                continue;
-            }
             line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
-                    + "(new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
-                    + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
-                    + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
-                    + "$m -> " + insert + ", $m -> " + delete + ", "
-                    + materialize + ", " + memberImage(member) + ", $work));");
+                    + "(" + membersView(field, layout, member, binding, key) + ");");
         }
+    }
+
+    /** The stored view of one member collection of the owner whose key is {@code key}: {@code new SppMembers<>(...)}. */
+    private String membersView(SppField field, MemberStorage layout, Table member, com.servpp.lang.models.app.RuleBlock.CollectionBinding binding,
+                               String key) {
+        String mapper = member.variable();
+        var links = Stream.concat(tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
+                .map(SppField::memberStorage), MemberStorage.played(domain).stream()).filter(other -> other != null && other.element() == layout.element())
+                .map(other -> quote(other.links())).collect(Collectors.joining(", "));
+        String id = switch (member.key().type()) {
+            case "BIGINT" -> "Long.valueOf($id)";
+            case "INTEGER" -> "Integer.valueOf($id)";
+            default -> "$id";
+        };
+        String materialize = "java.util.function.UnaryOperator.identity()";
+        if (binding != null) {
+            project.useBoundMembers();
+            materialize = "$items -> { var $bound = spp.lib.CollectionBinding.of(" + quote(binding.descriptor())
+                    + ").<" + member.model().getName() + ">create(); for (var $item : $items) $bound.insertOrdered($item, "
+                    + "$v -> " + getter("$v", layout.order()) + ", " + field.isArrayUnique() + "); return $bound; }";
+        }
+        // The member-row writes are write exits of the member table's read-cache interception (A-594 a, A-591).
+        String evict = rowCached(member) ? " " + readCacheInterception(pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
+        String insertEvict = !capturesInsert(member) || member.sharedCached() ? evict : "";
+        // With an external quantum store the member row's positions are allocated by the store's insert hook, as
+        // for every quantum-owning row (A-580); the collection itself stays in these tables (A-585) unless it is
+        // resident (above, A-614).
+        String insert = mapper + ".insert($m)";
+        if (!insertEvict.isEmpty()) insert = "{ " + insert + ";" + insertEvict + " }";
+        String delete = mapper + ".delete(" + getter("$m", member.key()) + ")";
+        if (!evict.isEmpty()) delete = "{ " + delete + ";" + evict + " }";
+        if (memberStore != null) {
+            // Built once per store on first use (its lambdas reach the mapper through the store), bound per read.
+            String shape = "sppMembers" + typeWords(layout.links().toLowerCase(Locale.ROOT)) + member.model().getName();
+            if (memberShapes.add(memberStore + "." + shape)) {
+                String type = "SppMembers.Shape<" + member.model().getName() + ">";
+                var fields = storage.computeIfAbsent(memberStore, unused -> new StringBuilder());
+                fields.append('\n');
+                line(fields, 1, "private " + type + " " + shape + ";");
+                fields.append('\n');
+                line(fields, 1, "private " + type + " " + shape + "() {");
+                line(fields, 2, "var $shape = " + shape + ";");
+                line(fields, 2, "if ($shape == null) " + shape + " = $shape = new SppMembers.Shape<>(" + quote(layout.links())
+                        + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key()) + ", $m -> "
+                        + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), $m -> " + insert
+                        + ", $m -> " + delete + ", " + materialize + ", " + memberImage(member) + ");");
+                line(fields, 2, "return $shape;");
+                line(fields, 1, "}");
+            }
+            return "new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", $work)";
+        }
+        return "new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
+                + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", member.key())
+                + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
+                + "$m -> " + insert + ", $m -> " + delete + ", "
+                + materialize + ", " + memberImage(member) + ", $work)";
+    }
+
+    /**
+     * The built-in insert of an owner also stores the members its request supplied inside the owner's stored collections,
+     * in the same transaction, through the path of {@code +=} ({@code SppMembers.change}: same order key, same numbering,
+     * same baseline); the owner's collection becomes the stored view, as after a read. A resident bound collection
+     * (A-614) holds its members in this process and has no member SQL: unchanged. A-1224, A-580.
+     */
+    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key, SppService service) {
+        if (!insertsMembers(owner)) return;
+        for (var field : owner.getSppFieldList()) {
+            var layout = field.memberStorage();
+            if (layout == null) continue;
+            var member = tables.get(layout.element().getName());
+            var binding = domain.boundCollection(field);
+            if (member == null || binding != null && project.residentBoundCollections(domain)) continue;
+            String prefix = service == null ? null : service.memberNumbers.get(layout.element().getName() + "." + layout.key());
+            String number = prefix == null ? "null" : "($view, $m) -> $m.set" + upper(layout.key()) + "(SppMembers.number($view, $m.get"
+                    + upper(layout.key()) + "(), " + quote(prefix) + "))";
+            line(java, depth, "if (" + key + " != null) " + argument + ".set" + upper(field.getName()) + "(SppMembers.insertSupplied("
+                    + getter(argument, field.getName()) + ", " + membersView(field, layout, member, binding, key) + ", " + number + "));");
+        }
+    }
+
+    private boolean insertsMembers(SppClass owner) {
+        return owner.getSppFieldList().stream().anyMatch(field -> field.memberStorage() != null
+                && tables.get(field.memberStorage().element().getName()) != null);
     }
 
     /**

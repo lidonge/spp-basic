@@ -559,8 +559,16 @@ final class SpringExpressions {
                 };
             case ArrayExpression array: {
                 String chained = value(array);
-                return switch (array.getReturnType().getName()) {
-                    // the cast fixes the type argument of a generic helper (at, atOf, firstOf) that valueOf(long) cannot infer
+                // The field of the first / last match when nothing matches (A-016) is no value, and a number with no value reads 0
+                // (A-464, A-459), as on native: SppMath.decimal is the generator's reading of a null number. Only this chain form
+                // (.first.f, .last.f); .min / .max of an empty selection and a position out of range are not touched.
+                var chain = CollectionChain.of(array);
+                boolean selected = chain != null && chain.projection != null && ("first".equals(chain.terminal) || "last".equals(chain.terminal));
+                String chainType = array.getReturnType().getName();
+                // the cast fixes the type argument of a generic helper (at, atOf, firstOf) that the call cannot infer
+                if (selected && Set.of("int", "long", "short", "BigInteger", "decimal", "BigDecimal").contains(chainType))
+                    return "SppMath.decimal((Number) " + chained + ")";
+                return switch (chainType) {
                     case "int", "long", "short" -> "BigDecimal.valueOf(((Number) " + chained + ").longValue())";
                     case "BigInteger" -> "new BigDecimal(" + chained + ")";
                     default -> chained;

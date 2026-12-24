@@ -55,6 +55,11 @@ public interface ObjectRepository {
         throw new UnsupportedOperationException("Repository does not support insert-if-absent writes");
     }
 
+    /** {@link #insertIfAbsent}, reporting whether this call inserted the row (false: it was already there, nothing written). */
+    default boolean insertIfAbsentWritten(String objectType, String objectId, Object value) {
+        throw new UnsupportedOperationException("Repository does not support insert-if-absent writes");
+    }
+
     default void update(String objectType, String objectId, Object value) {
         throw new UnsupportedOperationException("Repository does not support update-only writes");
     }

@@ -134,6 +134,22 @@ public final class SppMembers<T> extends AbstractList<T> {
         members.change(value, add, removable);
     }
 
+    /**
+     * The built-in insert of an owner, right after its row: stores the members the request supplied inside the owner's
+     * stored collection, each through {@link #change} with {@code add}, the path of {@code +=}. Returns the owner's stored
+     * view, which the generated insert installs as the owner's collection, as after a read; a collection that is empty,
+     * absent or already a stored view is returned as it is. {@code number} gives a member without a key its business number.
+     */
+    public static <T> List<T> insertSupplied(List<T> supplied, SppMembers<T> view, BiConsumer<List<T>, T> number) {
+        if (supplied == null || supplied.isEmpty() || supplied instanceof SppMembers) return supplied;
+        for (T member : new ArrayList<>(supplied)) {
+            if (member == null) continue;
+            if (number != null) number.accept(view, member);
+            change(view, member, true, m -> true);
+        }
+        return view;
+    }
+
     private static String allocate(java.sql.Connection connection, String prefix) throws java.sql.SQLException {
         String function = switch (connection.getMetaData().getDatabaseProductName()) {
             case "PostgreSQL" -> "gen_random_uuid()";

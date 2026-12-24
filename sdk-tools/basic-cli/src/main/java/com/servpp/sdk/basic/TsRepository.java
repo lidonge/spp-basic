@@ -332,8 +332,12 @@ final class TsRepository {
                 .append(revisionKey).append(", revision: row.sppRevision").append(revisionFacts).append(" });\n");
         ts.append("}\n\n");
 
+        // An owner of stored member collections learns whether its insertIfAbsent inserted the row: the members the request
+        // supplied are stored only after a row this call inserted (A-1224). Other tables keep the void function.
+        boolean reports = !sharedMembers.isEmpty() && !linked;
         ts.append("export async function insert").append(model).append(argument)
-                .append(", mode: 'insert' | 'insertIfAbsent' | 'upsert' = 'insert') {\n")
+                .append(", mode: 'insert' | 'insertIfAbsent' | 'upsert' = 'insert')").append(reports ? ": Promise<boolean>" : "").append(" {\n")
+                .append(reports ? "  let inserted = true;\n" : "")
                 .append("  try {\n");
         if (linked) {
             ts.append("    if (mode !== 'insert') throw new Rejection('PERSISTENCE_RELATIONSHIP_INSERT_REQUIRED');\n")
@@ -361,7 +365,9 @@ final class TsRepository {
                     .append("      if (row) {\n")
                     .append("        rememberStorageRevision(value, { key: ").append(revisionKey)
                     .append(", revision: row.sppRevision").append(revisionFacts).append(" });\n      }\n");
-        } else ts.append("      await insert.execute();\n");
+            if (reports) ts.append("      inserted = row !== undefined;\n");
+        } else if (reports) ts.append("      inserted = (await insert.execute()).some((result) => result.numInsertedOrUpdatedRows !== undefined && result.numInsertedOrUpdatedRows > 0n);\n");
+        else ts.append("      await insert.execute();\n");
         ts.append("    }\n");
         var ordinary = table.ordinary();
         if (linked) {
@@ -382,6 +388,7 @@ final class TsRepository {
             ts.append("    })).execute();\n");
         }
         if (linked) ts.append("    await insertPerformers(db, value, id);\n");
+        if (reports) ts.append("    return inserted;\n");
         ts.append("  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
 
         if (!ordinary.isEmpty() || table.performer() != null) {

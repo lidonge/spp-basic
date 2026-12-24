@@ -828,10 +828,21 @@ final class TsScenarios {
                 emitVersionedWrite(ts, line, call, table, version, argument);
             } else {
                 boolean alternate = operation.equals("upsert") || operation.equals("insertIfAbsent");
-                ts.append(line).append("await repository.").append(alternate ? "insert" : operation)
+                // The members a request supplied inside the owner follow its insert (A-1224); an insertIfAbsent stores them
+                // only when it inserted the row (the repository function reports it for an owner of stored collections).
+                boolean members = repository.members().stores(table.model()) && table.relationships() == null;
+                boolean reported = members && operation.equals("insertIfAbsent");
+                ts.append(line);
+                if (reported) ts.append("if (");
+                ts.append("await repository.").append(alternate ? "insert" : operation)
                         .append(table.model().getName()).append("(trx, ").append(argument);
                 if (alternate) ts.append(", ").append(quote(operation));
-                ts.append(");\n");
+                ts.append(reported ? ")) {\n" : ");\n");
+                if (reported) {
+                    repository.members().emitInserts(ts, line + "  ", "$members", table.model(), argument);
+                    ts.append(line).append("}\n");
+                } else if (members && operation.equals("insert"))
+                    repository.members().emitInserts(ts, line, "$members", table.model(), argument);
             }
             if (operation.equals("update")) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument);
             if (collection) ts.append(indent).append("}\n");
@@ -916,6 +927,8 @@ final class TsScenarios {
                     .append(lookup && transactional ? ", true" : "").append(");\n");
             if ("update".equals(verb))
                 repository.members().emitWriteBacks(ts, indent + "    ", "$members", table.model(), "$member");
+            if ("insert".equals(verb) && table.relationships() == null)
+                repository.members().emitInserts(ts, indent + "    ", "$members", table.model(), "$member");
             if (hydrate) {
                 ts.append(indent).append("    const $hydrated = $identified && ")
                         .append(roles.hydrate(callee, 0, "$member", executor, lock)).append(";\n");
@@ -935,6 +948,8 @@ final class TsScenarios {
                 .append(executor).append(", ").append(parameter)
                 .append(lookup && transactional ? ", true" : "").append(lookupEnd).append(";\n");
         if ("update".equals(verb)) repository.members().emitWriteBacks(ts, indent, "$members", table.model(), parameter);
+        if ("insert".equals(verb) && table.relationships() == null)
+            repository.members().emitInserts(ts, indent, "$members", table.model(), parameter);
     }
 
     /** L-1223-member-writeback S13: an owner row whose only facts beside its key are stored member collections. */
