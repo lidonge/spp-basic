@@ -1,0 +1,21 @@
+domain limits;
+Enum Rej { LIMIT_EXCEEDED, ACCOUNT_FROZEN, ROW_NOT_FOUND, ROW_ALREADY_EXISTS, INVALID_AMOUNT, HOLD_PLACED }
+Contract Row short row {
+    String code;
+    String mode;
+    int amount;
+    int divisor;
+}
+atomic check gate(Row) {
+    require(row.mode != "limit", Rej.LIMIT_EXCEEDED);
+    require(row.mode != "frozen", Rej.ACCOUNT_FROZEN);
+    require(row.mode != "missing", Rej.ROW_NOT_FOUND);
+    require(row.mode != "dup", Rej.ROW_ALREADY_EXISTS);
+    require(row.mode != "invalid", Rej.INVALID_AMOUNT);
+    require(row.mode != "hold", Rej.HOLD_PLACED);
+}
+atomic calculate spread(Row) {
+    if (row.mode == "arith") { row.amount = 100 / row.divisor; }
+}
+Scenario open(Row) { gate(row); spread(row); transaction { insertRow; } }
+Scenario place(Row) { gate(row); spread(row); transaction { insertRow; } }

@@ -1,0 +1,6 @@
+domain limits;
+application limitsApp;
+test "A plain row is accepted" scenario open {
+    request { row = { code = "x"; mode = "plain" } }
+    expect accepted;
+}
