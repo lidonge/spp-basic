@@ -233,6 +233,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             }
         }
         long next = table.updateChanged(connection, id, member, table.changedColumns(member, image.columns()), expected);
+        if (snapshots != null) forgetMirror(connection, id);
         remember(id, member, table.memberImage(member, image, expected == null ? image.revision() : Long.toString(next)));
         // The database rollback undoes the write; the baseline, the shared instances and this view go with it (S9).
         tx.onRollback(() -> { identities.clear(); loaded.clear(); rows = null; });
@@ -429,6 +430,19 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         }
     }
 
+    /**
+     * A member table with APP {@code concurrency: snapshot}: a repository update of the member checks the row against
+     * the image in its mirror row. After a write-back that image is stale, so the mirror row is deleted on the same
+     * connection and the row returns to the first-writer state: its revision reads as 0, a reader that saw the old
+     * revision gets a conflict, and the next repository update checks its own read image against the row under the row
+     * lock and writes a new mirror row (Fable snapmembers review M1, L-1223-member-writeback).
+     */
+    private void forgetMirror(Connection connection, String id) {
+        try {
+            if (snapshots.find(connection, table.businessType(), id).isPresent()) snapshots.delete(connection, table.businessType(), id);
+        } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
+    }
+
     private void deleteUnreferenced(Connection connection, String id, T value) {
         for (String ref : references) {
             try (var statement = connection.prepareStatement("SELECT 1 FROM " + ref + " WHERE member_key=?")) {
@@ -439,8 +453,6 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         if (table.rowsByKey(connection, List.of(id), false).isEmpty()) return;
         table.delete(connection, id, value);
         // The mirror row carries the revision of the deleted row; a member added again under the key starts without one.
-        if (snapshots != null) try {
-            if (snapshots.find(connection, table.businessType(), id).isPresent()) snapshots.delete(connection, table.businessType(), id);
-        } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
+        if (snapshots != null) forgetMirror(connection, id);
     }
 }
