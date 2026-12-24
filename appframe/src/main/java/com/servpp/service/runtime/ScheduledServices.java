@@ -110,5 +110,10 @@ public interface ScheduledServices {
         private static final ThreadLocal<Scope> SCOPE = new ThreadLocal<>();
         private static final ThreadLocal<Service> MANAGED = new ThreadLocal<>();
         private Invocation() { }
+        /** The current Scope's result for a package test; null when the thread has no Scope. */
+        static <T> T result(String domain, String name, Class<T> type) {
+            var scope = SCOPE.get();
+            return scope == null ? null : scope.result(domain, name, type);
+        }
     }
 }
