@@ -489,13 +489,15 @@ public final class JdbcMembers<T> extends AbstractList<T> {
      * stored collection, each through {@link #change} with {@code add}, the path of {@code +=} (same order key, key
      * across owners and baseline; a member without its key is refused as in {@code +=}, and none is numbered: a
      * {@code number(...)} rule is only accepted on a {@code +=} service). Returns the owner's stored view, which the generated insert installs as the
-     * owner's collection, as after a read; a collection that is empty, absent or already a stored view is returned as it is.
+     * owner's collection, as after a read, also when the request supplied none, so that a later {@code +=} in the same call
+     * reaches it; a collection that is already a stored view, or an owner without a key, keeps what it holds.
      */
     public static <O, T> List<T> insertSupplied(O owner, List<T> supplied, Function<O, List<T>> view) {
-        if (supplied == null || supplied.isEmpty() || supplied instanceof JdbcMembers<T>) return supplied;
+        if (supplied instanceof JdbcMembers<T>) return supplied;
         var members = view.apply(owner);
         if (members == null) return supplied;
-        for (T member : new ArrayList<>(supplied)) if (member != null) change(members, member, true, null, null, null);
+        if (supplied != null)
+            for (T member : new ArrayList<>(supplied)) if (member != null) change(members, member, true, null, null, null);
         return members;
     }
 

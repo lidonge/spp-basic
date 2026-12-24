@@ -293,12 +293,14 @@ public final class SppMembers<T> extends AbstractList<T> {
     /**
      * The built-in insert of an owner, right after its row: stores the members the request supplied inside the owner's
      * stored collection, each through {@link #change} with {@code add}, the path of {@code +=}. Returns the owner's stored
-     * view, which the generated insert installs as the owner's collection, as after a read; a collection that is empty,
-     * absent or already a stored view is returned as it is. A member without its key is refused as in {@code +=}; none is
-     * numbered here (a {@code number(...)} rule is only accepted on a {@code +=} service).
+     * view, which the generated insert installs as the owner's collection, as after a read, also when the request supplied
+     * none, so that a later {@code +=} in the same call reaches it; a collection that is already a stored view is returned
+     * as it is. A member without its key is refused as in {@code +=}; none is numbered here (a {@code number(...)} rule is
+     * only accepted on a {@code +=} service).
      */
     public static <T> List<T> insertSupplied(List<T> supplied, SppMembers<T> view) {
-        if (supplied == null || supplied.isEmpty() || supplied instanceof SppMembers) return supplied;
+        if (supplied instanceof SppMembers) return supplied;
+        if (supplied == null) return view;
         for (T member : new ArrayList<>(supplied)) {
             if (member == null) continue;
             change(view, member, true, m -> true);
