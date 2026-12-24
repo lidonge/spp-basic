@@ -142,6 +142,41 @@ public class HttpRouteServerRequestDecodingTest {
         assertEquals(503, post("{\"kind\":\"a\"}").statusCode());
     }
 
+    /** Defect native-envelope-503: a Jackson mapping/processing failure inside the service is a data or programming error. */
+    private void assertInternalNotRetryable(RuntimeException failure) throws Exception {
+        serviceFailure = failure;
+        var response = post("{\"kind\":\"a\"}");
+        assertEquals(response.body(), 500, response.statusCode());
+        assertNull("not retryable", response.headers().firstValue("Retry-After").orElse(null));
+        JsonNode json = new ObjectMapper().readTree(response.body());
+        assertEquals("INTERNAL_ERROR", json.get("error").asText());
+        assertFalse(json.has("retry"));
+        assertEquals(1, serviceCalls);
+    }
+
+    @Test public void aJacksonMappingFailureInsideTheServiceIsInternalNot503() throws Exception {
+        assertInternalNotRetryable(new IllegalStateException("Cannot map X", new com.fasterxml.jackson.databind.JsonMappingException(
+                null, "Unknown X code Z", new IllegalArgumentException("Unknown X code Z"))));
+    }
+
+    @Test public void aJacksonParseFailureInsideTheServiceIsInternalNot503() throws Exception {
+        assertInternalNotRetryable(new IllegalStateException("Cannot read X snapshot 1",
+                new com.fasterxml.jackson.core.JsonParseException(null, "bad stored json")));
+    }
+
+    /** Controls: real transport and store failures, also when wrapped, still answer 503 retryable. */
+    @Test public void controlRealIoInsideTheServiceStillAnswers503() throws Exception {
+        for (Throwable io : new Throwable[] { new java.io.EOFException(), new java.net.SocketTimeoutException("read"),
+                new java.io.UncheckedIOException(new java.io.IOException("peer reset")),
+                new java.sql.SQLException("Connection refused", "08001") }) {
+            serviceFailure = new IllegalStateException("x", io);
+            var response = post("{\"kind\":\"a\"}");
+            assertEquals(io + " " + response.body(), 503, response.statusCode());
+            assertEquals("1", response.headers().firstValue("Retry-After").orElse(null));
+            assertEquals("SPP_INFRA_UNAVAILABLE", new ObjectMapper().readTree(response.body()).get("error").asText());
+        }
+    }
+
     private HttpResponse<String> rest(String body) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/probe"))
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());

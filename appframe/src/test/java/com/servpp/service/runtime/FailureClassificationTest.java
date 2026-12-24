@@ -36,11 +36,16 @@ public class FailureClassificationTest {
                 new RuntimeException(new SQLException("duplicate key", "23505"))));
     }
 
-    @Test public void aJacksonFailureWrappedByTheRuntimeStaysInfrastructure() {
-        // the classifier is not told what a request decoder rejected; HttpRouteServer answers that before invoking the service
-        assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new IllegalStateException(
-                "Cannot read X snapshot 1", new com.fasterxml.jackson.core.JsonParseException(null, "bad stored json"))));
+    /** Defect native-envelope-503: Jackson processing/mapping failures are data errors, not infrastructure. */
+    @Test public void aJacksonFailureIsNotInfrastructure() {
+        assertEquals("INTERNAL_FAILURE", FailureClassification.classify(new IllegalStateException(
+                "Cannot read X snapshot 1", new com.fasterxml.jackson.core.JsonParseException(null, "bad stored json"))).name());
+        assertEquals("INTERNAL_FAILURE", FailureClassification.classify(new com.fasterxml.jackson.databind.JsonMappingException(
+                null, "Unknown X code Z", new IllegalArgumentException("Unknown X code Z"))).name());
+    }
+
+    @Test public void aJacksonFailureCausedByRealIoStaysInfrastructure() {
         assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new com.fasterxml.jackson.databind.JsonMappingException(
-                null, "Unknown X code Z", new IllegalArgumentException("Unknown X code Z"))));
+                null, "read failed", new java.net.SocketTimeoutException("read"))));
     }
 }
