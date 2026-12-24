@@ -76,14 +76,11 @@ public class MemberOwnerIdentityTest {
         assertRefusedOnEveryTarget(sharedWithoutNumber(""));
     }
 
-    /**
-     * The rule is about one member in two arrays at once, not about a type declared in two arrays: two arrays of one owner
-     * type (holds and released) refuse a body that appends the same member to both, and accept a move (remove, then add).
-     */
-    @Test public void oneMemberInTwoArraysAtOnceNeedsASystemWideKeyAMoveDoesNot() throws Exception {
+    /** Account with holds and released (one owner type, two arrays); PARK is the body of the calculate park. */
+    private Path twoArrays(String park, boolean numbered) throws Exception {
         var input = temporary.newFolder().toPath();
         Files.copy(fixture("members").resolve("book.phy"), input.resolve("book.phy"));
-        String spp = """
+        Files.writeString(input.resolve("book.spp"), """
                 domain book;
                 Entity Account { String code; quantum long free; Hold[] holds ordered by eventNo unique; Hold[] released ordered by eventNo unique; }
                 Role Hold { business("Reservation number") String eventNo; quantum long reserved; }
@@ -96,30 +93,128 @@ public class MemberOwnerIdentityTest {
                     account.free -> h.reserved : request.amount;
                 }
                 atomic calculate park(Account, Request) {
-                    Hold h = account.holds[eventNo == request.eventNo].first;
-                    if (h != null) { PARK }
+                    PARK
                 }
                 Scenario openHold(Account, Request) { findAccount by request; transaction { place bounds { account.free: [0, null]; }; } }
                 Scenario parkHold(Account, Request) { findAccount by request; transaction { park; } }
                 Scenario seed(Account, Request) { transaction { insertAccount; } }
-                """;
+                """.replace("PARK", park));
         Files.writeString(input.resolve("book.app"), """
                 domain book;
                 application bookApp { environment testing { deploy book; transactions { mode: LOCAL; resource: bookDb; } } }
                 transactions { default at resource bookDb; }
-                scope { local { place; park; openHold; parkHold; seed; } }
+                scope { local { NUMBERplace; park; openHold; parkHold; seed; } }
+                """.replace("NUMBER", numbered ? "number(Hold.eventNo, \"EV\") " : ""));
+        return input;
+    }
+
+    private Run generate(Path input) throws Exception {
+        return cli("generate", "--source", input.toString(), "--output",
+                temporary.getRoot().toPath().resolve("g-" + input.getFileName()).toString(), "--environment", "testing");
+    }
+
+    private static final String SELECT = "Hold h = account.holds[eventNo == request.eventNo].first;\n";
+
+    private void assertShared(String park) throws Exception {
+        var run = generate(twoArrays(park, false));
+        assertTrue(run.output(), run.exit() != 0 && run.output().contains(CODE));
+    }
+
+    private void assertNotShared(String park) throws Exception {
+        var run = generate(twoArrays(park, false));
+        assertFalse(run.output(), run.output().contains(CODE));
+        assertEquals(run.output(), 0, run.exit());
+    }
+
+    /**
+     * The rule is about one member in two arrays at once on some path through the body, not about a type declared in
+     * two arrays. Two arrays of one owner type (holds and released): adding a member to released while it stays in holds
+     * is an error; a member removed from holds on every path is moved, whichever comes first.
+     */
+    @Test public void aMemberLeftInTwoArraysIsACompileError() throws Exception {
+        assertShared(SELECT + "if (h != null) { account.released += h; }");
+    }
+
+    @Test public void removeThenAddIsAMove() throws Exception {
+        assertNotShared(SELECT + "if (h != null) { account.holds -= h; account.released += h; }");
+    }
+
+    @Test public void addThenRemoveIsAMove() throws Exception {
+        assertNotShared(SELECT + "if (h != null) { account.released += h; account.holds -= h; }");
+    }
+
+    /** A new member added to holds on one branch and to released on the other is in one array on every path. */
+    @Test public void exclusiveBranchesAddToOneArrayEach() throws Exception {
+        assertNotShared("Hold h = new Hold();\nh.eventNo = request.eventNo;\n"
+                + "if (request.amount > 0) { account.holds += h; } else { account.released += h; }");
+    }
+
+    /** Removed from holds on one path only: on the other path it ends in both arrays. */
+    @Test public void aRemovalOnOnlyOnePathIsACompileError() throws Exception {
+        assertShared(SELECT + "if (h != null) { if (request.amount > 0) { account.holds -= h; } account.released += h; }");
+    }
+
+    @Test public void aMemberInTwoArraysAtOnceWithNumberCompiles() throws Exception {
+        var run = generate(twoArrays(SELECT + "if (h != null) { account.released += h; }", true));
+        assertEquals(run.output(), 0, run.exit());
+    }
+
+    /**
+     * A move between two owners of one type written add-then-remove through a take projection (dest.holds is the
+     * stored collection of the Account dest plays): never this diagnostic, whatever other diagnostic the owner
+     * wiring may give.
+     */
+    @Test public void aMoveBetweenTwoOwnersThroughATakeProjectionIsNotShared() throws Exception {
+        var input = temporary.newFolder().toPath();
+        Files.writeString(input.resolve("book.spp"), """
+                domain book;
+                Entity Account { String code; Hold[] holds ordered by id unique; }
+                Role Hold { business("Hold number") String id; long amount; }
+                Role Dest;
+                take Account as Dest { takeall; }
+                Contract Giving { String code; business("Hold number") String id; long amount; }
+                Contract Taking { String code; }
+                take Giving as Account { mapsame; }
+                take Taking as Account { mapsame; }
+                atomic calculate attach(Account, Giving) {
+                    Hold h = new Hold();
+                    h.id = giving.id;
+                    h.amount = giving.amount;
+                    account.holds += h;
+                }
+                atomic calculate carry(Account, Dest, Giving) {
+                    Hold h = account.holds[id == giving.id].first;
+                    if (h != null) { dest.holds += h; account.holds -= h; }
+                }
+                Scenario open(Account, Giving) { findAccount by giving; transaction { attach; } }
+                Scenario moveHold(Account, Dest, Giving, Taking) { findAccount by giving; findDest by taking; transaction { carry; } }
+                readonly Scenario inspect(Account, Dest, Giving, Taking) { findAccount by giving; findDest by taking; }
                 """);
-        Files.writeString(input.resolve("book.spp"), spp.replace("PARK", "account.released += h;"));
-        var both = cli("generate", "--source", input.toString(), "--output", temporary.getRoot().toPath().resolve("both").toString(), "--environment", "testing");
-        assertTrue(both.output(), both.exit() != 0 && both.output().contains(CODE));
-        Files.writeString(input.resolve("book.spp"), spp.replace("PARK", "account.holds -= h; account.released += h;"));
-        var move = cli("generate", "--source", input.toString(), "--output", temporary.getRoot().toPath().resolve("move").toString(), "--environment", "testing");
-        assertEquals(move.output(), 0, move.exit());
-        Files.writeString(input.resolve("book.spp"), spp.replace("PARK", "account.released += h;"));
-        Files.writeString(input.resolve("book.app"), Files.readString(input.resolve("book.app"))
-                .replace("place; park;", "number(Hold.eventNo, \"EV\") place; park;"));
-        var numbered = cli("generate", "--source", input.toString(), "--output", temporary.getRoot().toPath().resolve("numbered").toString(), "--environment", "testing");
-        assertEquals(numbered.output(), 0, numbered.exit());
+        Files.writeString(input.resolve("book.app"), """
+                domain book;
+                application bookApp { environment testing { deploy book; transactions { mode: LOCAL; resource: bookDb; } } }
+                tables entities { table ACCOUNT(Account) { primarykey(Account.code); } }
+                transactions { default at resource bookDb; }
+                scope { local {
+                    at resource(bookDb) persist account insert keys (code) insertAccount;
+                    open; moveHold; inspect;
+                } }
+                """);
+        Files.writeString(input.resolve("book.phy"), """
+                domain book;
+                phy { environment testing {
+                    repository bookRecords {
+                        adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:book;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver";
+                    }
+                    backend bookDatabase {
+                        adapter localJdbc; at bookDb; repository bookRecords;
+                        config datasourceUrl = "jdbc:h2:mem:book;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver";
+                    }
+                } }
+                """);
+        var run = generate(input);
+        assertFalse(run.output(), run.output().contains(CODE));
     }
 
     @Test public void aMemberInTwoArraysWithNumberCompilesOnEveryTarget() throws Exception {

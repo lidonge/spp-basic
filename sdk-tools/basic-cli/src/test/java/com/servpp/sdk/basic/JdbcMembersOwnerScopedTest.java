@@ -143,17 +143,20 @@ public class JdbcMembersOwnerScopedTest {
         assertEquals(1, memberRows("3"));
     }
 
-    /** One object kept under two owners would be two rows of one member: that needs a system-wide number(...). */
+    /**
+     * One object kept under two owners would be two rows of one member: that needs a system-wide number(...). The check
+     * runs when the transaction commits (a move may add before it removes), so the error is the one the commit throws.
+     */
     @Test public void oneObjectLeftUnderTwoOwnersAtCommitIsRefused() {
-        var seen = new String[1];
-        assertThrows(IllegalStateException.class, () -> inTransaction(none -> {
-            try {
-                Object shared = block("4", 1);
-                attach(owner("A"), shared);
-                attach(owner("B"), shared);
-            } catch (IllegalStateException refused) { seen[0] = refused.getMessage(); throw refused; }
+        var failure = assertThrows(IllegalStateException.class, () -> inTransaction(none -> {
+            Object shared = block("4", 1);
+            attach(owner("A"), shared);
+            attach(owner("B"), shared);
         }));
-        assertTrue(String.valueOf(seen[0]), seen[0] != null && seen[0].startsWith("MEMBER_SHARED_WITHOUT_GLOBAL_KEY"));
+        String message = null;
+        for (Throwable cause = failure; cause != null && message == null; cause = cause.getCause())
+            if (cause.getMessage() != null && cause.getMessage().startsWith("MEMBER_SHARED_WITHOUT_GLOBAL_KEY")) message = cause.getMessage();
+        assertTrue(String.valueOf(failure), message != null);
         inTransaction(none -> {
             assertEquals(0, owner("A").size());
             assertEquals(0, owner("B").size());
