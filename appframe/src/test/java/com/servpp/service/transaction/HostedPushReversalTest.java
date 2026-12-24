@@ -156,6 +156,9 @@ public class HostedPushReversalTest {
 
     interface FrameBody { void run(LocalTx tx, LocalBlocks.Quantum q); }
 
+    /** The failure the last {@link #frame} failed with, before its rollback ran. */
+    private static Throwable frameFailure;
+
     /** The emitted quantum block: its LocalTx and quantum frame, commit or fail as TxEmit writes them. */
     private static void frame(FrameBody body) {
         try (LocalTx tx = LocalBlocks.quantumTx();
@@ -166,11 +169,19 @@ public class HostedPushReversalTest {
                 q.commit();
                 tx.commit();
             } catch (SQLException | RuntimeException | Error failure) {
+                frameFailure = failure;
                 tx.fail(failure);
                 q.fail(failure);
                 throw failure;
             }
         } catch (SQLException sql) { throw new IllegalStateException(sql); }
+    }
+
+    /** A collection checkpoint of the frame whose rollback throws. */
+    private static void failingRing(LocalBlocks.Quantum q) {
+        Map<Object, spp.lib.Rollback> rings = q.context().getOrCreateAttribute(
+                com.servpp.service.ngr.QuantumGraph.class.getName() + ".rings", java.util.IdentityHashMap::new);
+        rings.put(new Object(), commit -> { throw new IllegalStateException("RING_ROLLBACK_FAILED"); });
     }
 
     /** A NESTED block inside the caller (its own frame, committed inside the caller). */
@@ -366,11 +377,45 @@ public class HostedPushReversalTest {
         assertTrue(notReversedTrace("TRACE-HP-5F", "place"));
     }
 
+    /** T5h: P, then prepared ordinary updates run by LocalBlocks.parallel in the same frame, then a failing check. */
+    @Test
+    public void aFailingCheckAfterACommittedPushAndParallelUpdatesIsRecoveryRequired() throws SQLException {
+        var place = new Push("place", true);
+        var bump = new Ordinary();
+        var result = scenario(jdbcStores(10), "TRACE-HP-5H", () -> block((tx, q) -> {
+            push(q, place);
+            LocalBlocks.parallel(q, new LocalBlocks.Update(bump, new Object[0], null, () -> bump.runs++));
+            failingCheck();
+        }));
+        assertEquals(1, bump.runs);
+        assertEquals(1, place.runs);
+        assertRecoveryRequired(result);
+        assertTrue(notReversedTrace("TRACE-HP-5H", "place"));
+    }
+
+    /** T5i: the frame's rollback throws after P and another update committed: the push is still reported. */
+    @Test
+    public void aThrowingRollbackStillReportsTheCommittedPush() throws SQLException {
+        var place = new Push("place", true);
+        var bump = new Ordinary();
+        frameFailure = null;
+        var result = scenario(jdbcStores(10), "TRACE-HP-5I", () -> block((tx, q) -> {
+            LocalBlocks.single(bump, null, false, () -> bump.runs++);
+            push(q, place);
+            failingRing(q);
+            failingCheck();
+        }));
+        assertEquals("RING_ROLLBACK_FAILED", result.failure().getMessage());
+        assertTrue("the frame failed with the check", frameFailure != null && frameFailure != result.failure());
+        assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(frameFailure));
+        assertTrue(notReversedTrace("TRACE-HP-5I", "place"));
+    }
+
     // ------------------------------------------------------------------------------------------- unchanged (T5a-d, T5g)
 
     /**
-     * T5a (R-1, out of scope): P alone, then a failing check, one frame on the local JDBC journal (as a generated
-     * PHY): today's result is kept. Values recorded on the base run (spp-basic a7935144).
+     * T5a: P alone, then a failing check, one frame on the local JDBC journal (as a generated PHY): a frame whose
+     * only update is the push keeps its earlier result.
      */
     @Test
     public void aFailingCheckAfterAPushAloneKeepsTodaysResult() throws SQLException {
@@ -434,8 +479,8 @@ public class HostedPushReversalTest {
     }
 
     /**
-     * T5g (out of scope, see brief 3.1-3): P commits in a NESTED block whose caller has no quantum frame, then the
-     * caller fails: the mark has nowhere to go; today's values pinned (base run, spp-basic a7935144).
+     * T5g: P commits in a NESTED block whose caller has no quantum frame, then the caller fails: there is no caller
+     * frame to carry the push, so the result stays as it was before this change.
      */
     @Test
     public void aNestedPushUnderACallerWithoutAQuantumFrameKeepsTodaysResult() throws SQLException {

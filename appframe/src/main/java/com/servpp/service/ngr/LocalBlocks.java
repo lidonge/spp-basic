@@ -113,7 +113,8 @@ public final class LocalBlocks {
 
     /**
      * The frame committed a bound hosted push and ran another update (before or after it): its failure reverses what
-     * it can, but the push stays, so the block is not rolled back. A push alone is left as it was (brief R-1).
+     * it can, but the push stays, so the block is not rolled back. A frame whose only update is the push keeps its
+     * earlier result.
      */
     private static boolean leftHostedPush(TransactionContext context) {
         return !hostedPushesCommitted(context).isEmpty() && Boolean.TRUE.equals(context.getAttribute(OTHER_UPDATE));
@@ -877,10 +878,13 @@ public final class LocalBlocks {
                 }
                 QuantumBoundaries.rollback(context, cause);
                 QuantumGraph.finishRings(context, false);
-                if (leftHostedPush(context)) unreversed(cause, hostedPushesCommitted(context));
             } finally {
-                try { if (journal != null) journal.fail(cause); }
-                finally { pop(); }
+                // Even when a rollback step throws: a committed hosted push stays and is reported.
+                try { if (leftHostedPush(context)) unreversed(cause, hostedPushesCommitted(context)); }
+                finally {
+                    try { if (journal != null) journal.fail(cause); }
+                    finally { pop(); }
+                }
             }
         }
 
