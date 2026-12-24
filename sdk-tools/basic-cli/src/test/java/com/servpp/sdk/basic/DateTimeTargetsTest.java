@@ -269,7 +269,8 @@ public class DateTimeTargetsTest {
 
     static void verifyInZone(Path project, String zone) throws Exception {
         String repository = System.getProperty("maven.repo.local");
-        var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify", "-Duser.timezone=" + zone, "-DargLine=-Duser.timezone=" + zone));
+        var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify", "-Duser.timezone=" + zone,
+                "-DargLine=-Duser.timezone=" + zone + " \"-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir") + "\""));
         if (repository != null) command.add("-Dmaven.repo.local=" + repository);
         Path log = project.resolve("verify.log");
         var builder = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true).redirectOutput(log.toFile());

@@ -1,6 +1,7 @@
 package com.servpp.generated.shelf;
 
 import com.servpp.generated.SppReadCache;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -33,6 +34,9 @@ class PlayerFactsSpringTest {
         doc.setCode(code);
         doc.setTitle("t");
         doc.setKind(Kind.FRAGILE);
+        doc.setAt(Instant.parse("2026-12-10T09:00:00.125Z"));
+        doc.setZero(Instant.parse("2026-12-10T09:00:00Z"));
+        doc.setPast(Instant.parse("1969-12-31T23:59:59.875Z"));
         if (owned) {
             var owner = new Owner();
             owner.setCode("o-" + code);
@@ -100,6 +104,20 @@ class PlayerFactsSpringTest {
         var page = peek.peek(key, null).page();
         assertEquals("d8", page.getCode());
         assertNull(page.getOwner());
+        assertEquals(List.of(), audit());
+    }
+
+    @Test void M20_DateTimeFactsSurviveACacheHit() {
+        var key = plant("instants", false);
+        var first = peek.peek(key, null).page();
+        var second = peek.peek(key, null).page();
+        assertEquals(Instant.parse("2026-12-10T09:00:00.125Z"), second.getAt());
+        assertEquals(Instant.parse("2026-12-10T09:00:00Z"), second.getZero());
+        assertEquals(Instant.parse("1969-12-31T23:59:59.875Z"), second.getPast());
+        assertNull(second.getMissing());
+        assertEquals(first.getAt(), second.getAt());
+        assertEquals(first.getZero(), second.getZero());
+        assertEquals(first.getPast(), second.getPast());
         assertEquals(List.of(), audit());
     }
 }

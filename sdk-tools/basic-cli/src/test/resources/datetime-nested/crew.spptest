@@ -9,6 +9,10 @@ test "Repository queries select by a DateTime bound: the lower one inclusive, th
     expect accepted;
     request plan { roster = { code = "q4"; starts = "2025-06-01T11:00:00Z" } }
     expect accepted;
+    request keep { roster = { code = "past"; starts = "1969-12-31T23:59:59.875Z" } }
+    expect accepted;
+    request keep { roster = { code = "missing"; starts = null } }
+    expect accepted;
     request readFrom { window = { low = "2025-06-01T10:00:00Z" } }
     expect accepted;
     expect reply.results.size == 2;
@@ -21,6 +25,11 @@ test "Repository queries select by a DateTime bound: the lower one inclusive, th
     expect reply.results.size == 2;
     expect reply.results[0].code == "q3";
     expect reply.results[1].code == "q2";
+    request readBefore { window = { high = "1970-01-01T00:00:00Z" } }
+    expect accepted;
+    expect reply.results.size == 1;
+    expect reply.results[0].code == "past";
+    expect reply.results[0].starts == "1969-12-31T23:59:59.875Z";
 }
 test "A filter on a DateTime element field equals the loop at the boundary" scenario plan {
     request { roster = { code = "r2"; starts = "2026-12-10T09:00:00.500Z";
@@ -51,7 +60,7 @@ test "DateTime facts in array elements, a nested participant and a DateTime arra
             { code = "d"; dep = "9999-12-31T23:59:59.999Z" }
         ];
         lead = { code = "L"; dep = "2026-11-01T01:30:00Z"; arr = "9999-12-31T23:59:59.999Z" };
-        marks = [ "2026-12-10T09:00:00Z", "2026-11-01T01:30:00.001Z" ] } }
+        marks = [ "2026-12-10T09:00:00Z", "2026-11-01T01:30:00.001Z", "1969-12-31T23:59:59.875Z", null ] } }
     expect accepted;
     expect reply.roster.late == 2;
     expect reply.roster.loopLate == 2;
@@ -69,11 +78,19 @@ test "DateTime facts in array elements, a nested participant and a DateTime arra
     expect reply.roster.legs[3].arr == null;
     expect reply.roster.lead.dep == "2026-11-01T01:30:00.000Z";
     expect reply.roster.lead.arr == "9999-12-31T23:59:59.999Z";
-    expect reply.roster.marks.size == 2;
+    expect reply.roster.marks.size == 4;
     expect reply.roster.marks[0] == "2026-12-10T09:00:00.000Z";
     expect reply.roster.marks[1] == "2026-11-01T01:30:00.001Z";
+    expect reply.roster.marks[2] == "1969-12-31T23:59:59.875Z";
+    expect reply.roster.marks[3] == null;
     expect reply.roster.starts == "2026-12-10T10:00:00.000Z";
     expect reply.roster.late == 2;
     expect reply.roster.loopLate == 2;
     expect Roster "r1".starts == "2026-12-10T10:00:00.000Z";
+    request keep { roster = { code = "lead2"; lead = { code = "L2"; dep = "1969-12-31T23:59:59.875Z"; arr = null } } }
+    expect accepted;
+    request readRoster { roster = { code = "lead2" } }
+    expect accepted;
+    expect reply.roster.lead.dep == "1969-12-31T23:59:59.875Z";
+    expect reply.roster.lead.arr == null;
 }

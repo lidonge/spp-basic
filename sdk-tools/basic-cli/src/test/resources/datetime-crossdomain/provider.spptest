@@ -1,0 +1,12 @@
+domain b;
+application twoApp;
+
+test "M22: A fake provider reply hydrates the consumer DateTime facts" scenario showPayer {
+    fake a.findPocket returns { account = "P1"; opened = "2026-12-10T09:00:00.125Z"; zero = "2026-12-10T09:00:00Z"; past = "1969-12-31T23:59:59.875Z"; missing = null }
+    request showPayer { ask = { account = "P1" } }
+    expect accepted;
+    expect reply.payer.opened == "2026-12-10T09:00:00.125Z";
+    expect reply.payer.zero == "2026-12-10T09:00:00.000Z";
+    expect reply.payer.past == "1969-12-31T23:59:59.875Z";
+    expect reply.payer.missing == null;
+}

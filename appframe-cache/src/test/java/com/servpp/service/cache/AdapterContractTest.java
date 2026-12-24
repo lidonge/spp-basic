@@ -74,6 +74,23 @@ public class AdapterContractTest {
 
     @Test public void caffeineKeepsTheContract() { contract(new CaffeineSharedReadCache("maximumSize=100"), "items"); }
 
+    @Test public void M20_cachedRowsKeepDateTimeJdbcValues() {
+        var cache = new CaffeineSharedReadCache("maximumSize=100");
+        var columns = new LinkedHashMap<String, Object>();
+        columns.put("at", java.time.OffsetDateTime.parse("2026-12-10T22:00:00.125+13:00"));
+        columns.put("zero", java.time.OffsetDateTime.parse("2026-12-10T22:00:00+13:00"));
+        columns.put("past", java.time.OffsetDateTime.parse("1970-01-01T12:59:59.875+13:00"));
+        columns.put("missing", null);
+        var row = new TableOps.Row("stamp", "1", columns);
+        var key = List.of("stamp");
+        var miss = cache.lookup("facts", key);
+        assertNull(miss.row());
+        cache.put("facts", miss.epoch(), key, row);
+        assertEquals(columns, cache.lookup("facts", key).row().columns());
+        assertEquals(columns, RowCodec.decode(RowCodec.encode(row)).columns());
+        assertEquals(columns, RowCodec.decodeSnapshot(RowCodec.encodeSnapshot(List.of(row))).get("stamp").columns());
+    }
+
     @Test public void caffeineQueryResultsAndRowsShareTheEpoch() {
         var cache = new CaffeineSharedReadCache("maximumSize=100");
         var key = List.of("a");

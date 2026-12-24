@@ -38,6 +38,26 @@ public class AgreedCacheTest {
 
     @After public void reset() { SharedReadCaches.reset(); }
 
+    @Test public void M20_agreedSnapshotRetainsDateTimeValuesOnAHit() {
+        try (var center = new DefaultCenter(new SimplePhysicalCenter())) {
+            var cache = new AgreeCacheSharedReadCache(center, center, "datetime-client");
+            var columns = new java.util.LinkedHashMap<String, Object>();
+            columns.put("at", java.time.OffsetDateTime.parse("2026-12-10T22:00:00.125+13:00"));
+            columns.put("zero", java.time.OffsetDateTime.parse("2026-12-10T22:00:00+13:00"));
+            columns.put("past", java.time.OffsetDateTime.parse("1970-01-01T12:59:59.875+13:00"));
+            columns.put("missing", null);
+            var row = new TableOps.Row("stamp", "1", columns);
+            try {
+                assertEquals(columns, cache.snapshot("facts", () -> List.of(row)).get("stamp").columns());
+                assertEquals(columns, cache.snapshot("facts", () -> {
+                    throw new AssertionError("The second read should hit the cache");
+                }).get("stamp").columns());
+            } finally {
+                center.unregisterClient("datetime-client");
+            }
+        }
+    }
+
     @Test public void committedRowsSwitchTogetherAfterTheLastAcknowledgment() throws Exception {
         try (var fixture = new Local()) {
             assertEquals("old", fixture.db.read("a"));

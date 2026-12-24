@@ -1,8 +1,8 @@
 domain seats;
-Entity Person { business("Person key") String pid; DateTime joined; }
+Entity Person { business("Person key") String pid; DateTime joined; DateTime zero; DateTime past; DateTime missing; }
 Role Seat { Person; int row; }
 Contract Booking { String code; Seat seat; }
-Contract Stamp { String code; DateTime at; long times; }
+Contract Stamp { String code; DateTime at; DateTime zero; DateTime past; DateTime missing; long times; }
 atomic calculate bump(Stamp) { stamp.times = stamp.times + 1; }
 Contract Hire { String pid; }
 take Hire as Person { String pid = pid; }

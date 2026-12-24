@@ -1,11 +1,14 @@
 domain a;
 application twoApp;
 test "A consumer domain reads a played DateTime as the owner wrote it" scenario showPocket {
-    given Pocket "P1" { account = "P1"; opened = "2026-12-10T09:00:00.5Z" }
+    given Pocket "P1" { account = "P1"; opened = "2026-12-10T09:00:00.5Z"; zero = "2026-12-10T09:00:00Z"; past = "1969-12-31T23:59:59.875Z"; missing = null }
     request showPocket { open = { account = "P1" } }
     expect accepted;
     expect reply.pocket.opened == "2026-12-10T09:00:00.500Z";
     request b.showPayer { ask = { account = "P1" } }
     expect accepted;
     expect reply.payer.opened == "2026-12-10T09:00:00.500Z";
+    expect reply.payer.zero == "2026-12-10T09:00:00.000Z";
+    expect reply.payer.past == "1969-12-31T23:59:59.875Z";
+    expect reply.payer.missing == null;
 }

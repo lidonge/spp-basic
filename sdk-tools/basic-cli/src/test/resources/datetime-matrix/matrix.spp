@@ -1,0 +1,29 @@
+domain matrix;
+Contract Input { String code; DateTime at; DateTime zero; DateTime past; DateTime missing; }
+Role Record short saved { String code; DateTime at; DateTime zero; DateTime past; DateTime missing; long revision; }
+take Input as Record { mapsame; }
+atomic calculate prepareRecord(Input, Record) { saved = input; saved.revision = 1; }
+atomic calculate revise(Record) { saved.revision += 1; }
+Scenario keepInput(Input) { transaction { insertInput; } }
+Scenario keepRecord(Input, Record) { transaction { prepareRecord; insertRecord; } }
+Scenario reviseRecord(Amount, Record) { findRecord; transaction { revise; updateRecord; } }
+readonly Scenario readRecord(Record) { findRecord; }
+
+Entity Account { String code; quantum long cash; DateTime at; DateTime zero; DateTime past; DateTime missing; }
+Role Origin short origin;
+Role Destination short destination;
+take Account as Origin;
+take Account as Destination;
+Contract Amount { long units; }
+quantum update move(Origin, Destination, Amount) { origin.cash -> destination.cash : amount.units; }
+Scenario openAccount(Account, Amount) { transaction { insertAccount; } }
+Scenario shift(Origin, Destination, Amount) {
+    transaction { move bounds { origin.cash: [0, null]; destination.cash: [0, null]; }; }
+}
+readonly Scenario readAccount(Amount, Account) { findAccount; }
+
+Role Point { String code; DateTime at; DateTime zero; DateTime past; DateTime missing; }
+Role Group { String code; Point[] inputs; }
+Contract Archive { String code; Group[] groups; }
+Scenario keepArchive(Archive) { transaction { insertArchive; } }
+readonly Scenario readArchive(Archive) { findArchive; }

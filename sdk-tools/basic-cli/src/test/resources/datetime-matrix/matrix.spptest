@@ -1,0 +1,42 @@
+domain matrix;
+application matrixApp;
+
+test "M10: Role facts survive take, persistence, revision and a separate read" scenario readRecord {
+    given Input "rec" { code = "rec"; at = "2026-12-10T09:00:00.125Z"; zero = "2026-12-10T09:00:00Z"; past = "1969-12-31T23:59:59.875Z"; missing = null }
+    request keepRecord { input = { code = "rec"; at = "2026-12-10T09:00:00.125Z"; zero = "2026-12-10T09:00:00Z"; past = "1969-12-31T23:59:59.875Z"; missing = null }; saved = {} }
+    expect accepted;
+    request reviseRecord { amount = {}; saved = { code = "rec" } }
+    expect accepted;
+    request readRecord { saved = { code = "rec" } }
+    expect accepted;
+    expect reply.saved.at == "2026-12-10T09:00:00.125Z";
+    expect reply.saved.zero == "2026-12-10T09:00:00.000Z";
+    expect reply.saved.past == "1969-12-31T23:59:59.875Z";
+    expect reply.saved.missing == null;
+    expect reply.saved.revision == 2;
+}
+
+test "M11: Ordinary DateTime facts survive a move and read on a quantum-bearing Entity" scenario readAccount {
+    given Account "A" { code = "A"; cash = 100; at = "2026-12-10T09:00:00.125Z"; zero = "2026-12-10T09:00:00Z"; past = "1969-12-31T23:59:59.875Z"; missing = null }
+    given Account "B" { code = "B"; cash = 0 }
+    request shift { origin = { code = "A" }; destination = { code = "B" }; amount = { units = 25 } }
+    expect accepted;
+    request readAccount { amount = {}; account = { code = "A" } }
+    expect accepted;
+    expect reply.account.cash == 75;
+    expect reply.account.at == "2026-12-10T09:00:00.125Z";
+    expect reply.account.zero == "2026-12-10T09:00:00.000Z";
+    expect reply.account.past == "1969-12-31T23:59:59.875Z";
+    expect reply.account.missing == null;
+}
+
+test "M13: DateTime facts inside two levels of arrays read back from storage" scenario readArchive {
+    request keepArchive { archive = { code = "arc"; groups = [{ code = "g"; inputs = [{ code = "i"; at = "2026-12-10T09:00:00.125Z"; zero = "2026-12-10T09:00:00Z"; past = "1969-12-31T23:59:59.875Z"; missing = null }] }] } }
+    expect accepted;
+    request readArchive { archive = { code = "arc" } }
+    expect accepted;
+    expect reply.archive.groups[0].inputs[0].at == "2026-12-10T09:00:00.125Z";
+    expect reply.archive.groups[0].inputs[0].zero == "2026-12-10T09:00:00.000Z";
+    expect reply.archive.groups[0].inputs[0].past == "1969-12-31T23:59:59.875Z";
+    expect reply.archive.groups[0].inputs[0].missing == null;
+}
