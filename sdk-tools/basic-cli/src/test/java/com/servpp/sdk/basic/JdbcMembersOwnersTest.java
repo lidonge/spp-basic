@@ -27,8 +27,10 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Member rows under two owners of one stored collection, driven through JdbcMembers on H2 with the generated table
- * classes of the member-owner-keys-single fixture. A generated service wires only one owner of a kind per call, so
- * this level is where the same member on a second owner, and the move written add-then-remove, are reachable.
+ * classes of the member-owner-keys-numbered fixture: the member key is a system-wide number (number(...)), so a row is
+ * identified by that number alone. A generated service wires only one owner of a kind per call, so this level is where
+ * the same member on a second owner, and the move written add-then-remove, are reachable. Members whose number is only
+ * unique within their owner are covered by JdbcMembersOwnerScopedTest.
  */
 public class JdbcMembersOwnersTest {
     private static final String LINKS = "SPP_BOOK_BLOCKS";
@@ -40,7 +42,7 @@ public class JdbcMembersOwnersTest {
 
     @Before
     public void setUp() throws Throwable {
-        var source = Path.of("src", "test", "resources", "ngr-gaps", "member-owner-keys-single").toAbsolutePath();
+        var source = Path.of("src", "test", "resources", "ngr-gaps", "member-owner-keys-numbered").toAbsolutePath();
         var output = temporary.getRoot().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(), "--environment", "testing"});
         var classes = temporary.newFolder().toPath();
@@ -208,6 +210,58 @@ public class JdbcMembersOwnersTest {
                 catch (java.sql.SQLException e) { throw new IllegalStateException(e); }
             });
             assertTrue(failure.getMessage(), failure.getMessage().startsWith("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS"));
+        });
+    }
+
+    /**
+     * A Role projected from a stored row of another type (a take of an Entity) carries that row's token-bearing baseline.
+     * It is not the stored member: appended under a key another owner already holds, it must be refused, not aliased.
+     */
+    @Test public void aRoleProjectedFromAStoredRowOfAnotherTypeIsNewAndIsRefused() throws Exception {
+        inTransaction(none -> attach(owner("A"), block("10")));
+        var bookType = loader.loadClass("com.servpp.generated.nb.repo.BookTable");
+        var bookTable = (TableOps) bookType.getConstructor().newInstance();
+        Class<?> blockType = blockTable.create().getClass();
+        refused(none -> {
+            Object book = bookTable.create();
+            ModelFacts.set(book, "account", "10");
+            com.servpp.service.repository.RepositoryParticipantSnapshots.loaded(book, null,
+                    new com.servpp.service.repository.ObjectSnapshot("Book", "10", "{}", null, "1"));
+            Object projected = com.servpp.service.runtime.LocalDomainServices.projectRole(book, blockType, java.util.Map.of("blockNo", "account"));
+            attach(owner("B"), projected);
+        });
+        inTransaction(none -> {
+            assertEquals(1, owner("A").size());
+            assertEquals(0, owner("B").size());
+        });
+    }
+
+    /**
+     * A member read and then removed for good in one call is no longer the stored row once another object has taken its
+     * key: appending the old object again must be refused, not aliased onto the new member's row.
+     */
+    @Test public void aMemberReadRemovedAndRetakenInTheSameCallIsRefused() {
+        inTransaction(none -> attach(owner("A"), block("11")));
+        ReadIdentityCache.execute(() -> {
+            Object[] held = new Object[1];
+            try {
+                JdbcTransactionScope.execute(ds, connection -> {
+                    held[0] = owner("A").findByKey("11");
+                    detach(owner("A"), held[0]);
+                    return null;
+                });
+                JdbcTransactionScope.execute(ds, connection -> { attach(owner("B"), block("11")); return null; });
+            } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+            var failure = assertThrows(IllegalStateException.class, () -> {
+                try { JdbcTransactionScope.execute(ds, connection -> { attach(owner("C"), held[0]); return null; }); }
+                catch (java.sql.SQLException e) { throw new IllegalStateException(e); }
+            });
+            assertTrue(failure.getMessage(), failure.getMessage().startsWith("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS"));
+        });
+        inTransaction(none -> {
+            assertEquals(0, owner("A").size());
+            assertEquals(1, owner("B").size());
+            assertEquals(0, owner("C").size());
         });
     }
 }

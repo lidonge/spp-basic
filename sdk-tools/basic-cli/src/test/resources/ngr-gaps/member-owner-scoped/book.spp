@@ -1,0 +1,54 @@
+domain book;
+// Blocks are never in two arrays at once: a number need only be unique within its array of its owner.
+Entity Account { String code; quantum long free; Block[] blocks ordered by blockNo unique; Block[] parked ordered by blockNo unique; }
+Role Block { String blockNo; long note; quantum long blocked; }
+Contract Request { String code; String blockNo; long amount; }
+take Request as Account { String code = code; }
+quantum update place(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.amount;
+    account.blocks += b;
+    account.free -> b.blocked : request.amount;
+}
+quantum update placeParked(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.amount;
+    account.parked += b;
+    account.free -> b.blocked : request.amount;
+}
+quantum update release(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { b.blocked -> account.free : request.amount; }
+}
+atomic calculate unlink(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { account.blocks -= b; }
+}
+atomic calculate park(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { account.blocks -= b; account.parked += b; }
+}
+Scenario hold(Account, Request) {
+    findAccount by request;
+    transaction { place bounds { account.free: [0, null]; }; }
+}
+Scenario holdParked(Account, Request) {
+    findAccount by request;
+    transaction { placeParked bounds { account.free: [0, null]; }; }
+}
+Scenario unhold(Account, Request) {
+    findAccount by request;
+    transaction { release bounds { account.blocks.blocked: [0, null]; }; }
+}
+Scenario closeHold(Account, Request) {
+    findAccount by request;
+    transaction { release bounds { account.blocks.blocked: [0, null]; }; unlink; }
+}
+Scenario parkHold(Account, Request) {
+    findAccount by request;
+    transaction { release bounds { account.blocks.blocked: [0, null]; }; park; }
+}
+readonly Scenario inspect(Account, Request) { findAccount by request; }
+Scenario seed(Account, Request) { transaction { insertAccount; } }
