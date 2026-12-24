@@ -89,8 +89,7 @@ public class ReadCacheTestOverrideTest {
 
     /**
      * 2b: a variant that legitimately remains (a unit-tested insert; the variant adds the unit-of-work overload the production
-     * Store does not have) carries the cache calls of the production Store. Not compiled here: a unit test of an insert on a
-     * Store without that overload does not compile in the generated project, independently of the read cache (swept, reported).
+     * Store does not have) carries the cache calls of the production Store.
      */
     @Test public void aRemainingStoreVariantKeepsTheReadCacheCallsOfTheProductionStore() throws Exception {
         var output = build("cache-testoverride-unit");
@@ -99,6 +98,7 @@ public class ReadCacheTestOverrideTest {
         sameCacheCalls(main(output, "CounterStore"), variantFile);
         var variant = cacheLines(Files.readString(variantFile));
         assertTrue(variant.toString(), variant.values().stream().flatMap(List::stream).anyMatch(line -> line.contains(".written(")));
+        verify(output);
     }
 
     /** 2b: a variant that remains because of a provider fake (cross-domain role find of a read-cached table): same cache calls. */

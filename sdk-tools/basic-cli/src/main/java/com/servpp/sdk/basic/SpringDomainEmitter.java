@@ -327,6 +327,8 @@ final class SpringDomainEmitter {
             project.lower(domain.getName() + "." + prefab.getName(), () -> emitPrefab(formulas, prefab));
         if (!formulas.isEmpty()) members.put("Formulas", formulas);
 
+        var finalBodies = new LinkedHashMap<String, ServiceClass>();
+        var variantStores = new HashSet<String>();
         for (var entry : members.entrySet()) {
             String name = entry.getKey();
             String body = entry.getValue().toString();
@@ -349,8 +351,16 @@ final class SpringDomainEmitter {
                         tracedRules.contains(atomic.getKey()) ? "$invocationTrace, " : "");
             }
             if (testService && name.endsWith("Rules") && !name.endsWith("UnitRules")) continue;
+            finalBodies.put(name, new ServiceClass(body, available));
+            if (testService && storage.containsKey(name) && hasVariant(name, body))
+                variantStores.add(name);
+        }
+
+        for (var entry : finalBodies.entrySet()) {
+            String name = entry.getKey();
+            var member = entry.getValue();
             boolean component = !name.equals("Formulas") && !name.endsWith("Rules");
-            emitServiceClass(name, body, available, component);
+            emitServiceClass(name, member.members(), member.dependencies(), component, variantStores);
         }
     }
 
@@ -416,19 +426,28 @@ final class SpringDomainEmitter {
         return dependencies;
     }
 
-    private void emitServiceClass(String name, String body, Map<String, String> candidates, boolean component)
-            throws IOException {
+    private boolean hasVariant(String name, String body) {
+        var original = production.serviceClasses.get(name);
+        return original != null && !body.equals(original.members());
+    }
+
+    private void emitServiceClass(String name, String body, Map<String, String> candidates, boolean component,
+                                  Set<String> variantStores) throws IOException {
+        var original = testService ? production.serviceClasses.get(name) : null;
         var dependencies = new LinkedHashMap<String, String>();
         candidates.forEach((variable, type) -> {
-            if (component && uses(body, variable)) dependencies.put(variable, type);
+            if (component && uses(body, variable)) {
+                if (testService && original == null && variantStores.contains(type))
+                    type += "WithProviderOverrides";
+                dependencies.put(variable, type);
+            }
         });
         if (dependencies.containsKey("$transactions")) project.useSourceTransactions();
         // Key claims also use JDBC, independently of collection settlements.
         if (dependencies.containsKey("$jdbc") && !uses(body, "SppMembers") && !uses(body, "LocalOrderKeys"))
             project.useCollectionSettlement();
 
-        var original = testService ? production.serviceClasses.get(name) : null;
-        if (original != null && body.equals(original.members())) return;
+        if (original != null && !hasVariant(name, body)) return;
         serviceClasses.put(name, new ServiceClass(body, dependencies));
         var java = new StringBuilder("""
                 import java.math.BigDecimal;
