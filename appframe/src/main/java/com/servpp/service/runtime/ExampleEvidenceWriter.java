@@ -16,6 +16,7 @@ import java.util.Map;
 /** Exports declared example facts. Business descriptions and expectations remain source data. */
 public final class ExampleEvidenceWriter {
     private static final ObjectMapper FACTS = new ObjectMapper()
+            .registerModule(SppDateTimeJson.outputModule())
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
             .disable(MapperFeature.AUTO_DETECT_FIELDS, MapperFeature.AUTO_DETECT_GETTERS,
                     MapperFeature.AUTO_DETECT_IS_GETTERS);

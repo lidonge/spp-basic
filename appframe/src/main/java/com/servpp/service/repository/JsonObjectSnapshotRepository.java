@@ -7,6 +7,7 @@ import java.util.Optional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.service.runtime.SppDateTimeJson;
 
 public class JsonObjectSnapshotRepository implements ObjectRepository {
     private final JdbcObjectSnapshotStore store;
@@ -91,7 +92,7 @@ public class JsonObjectSnapshotRepository implements ObjectRepository {
         if (found.isEmpty()) { return false; }
         ObjectSnapshot snapshot=found.orElseThrow();
         try {
-            objectMapper.readerForUpdating(target).readValue(snapshot.payloadJson());
+            SppDateTimeJson.storedReader(objectMapper.readerForUpdating(target)).readValue(snapshot.payloadJson());
             return true;
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot hydrate " + objectType + " snapshot " + objectId, e);
@@ -100,7 +101,7 @@ public class JsonObjectSnapshotRepository implements ObjectRepository {
 
     private <T> T read(ObjectSnapshot snapshot, Class<T> type) {
         try {
-            return objectMapper.readValue(snapshot.payloadJson(), type);
+            return SppDateTimeJson.storedReader(objectMapper.readerFor(type)).readValue(snapshot.payloadJson());
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot read " + snapshot.objectType()
                     + " snapshot " + snapshot.objectId(), e);

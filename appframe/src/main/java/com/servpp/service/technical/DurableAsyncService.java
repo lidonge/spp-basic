@@ -1,6 +1,7 @@
 package com.servpp.service.technical;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.service.runtime.SppDateTimeJson;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -56,10 +57,11 @@ public final class DurableAsyncService implements ProceedingService {
         if (!"true".equalsIgnoreCase(policy) && !"false".equalsIgnoreCase(policy))
             throw new IllegalArgumentException("fsync must be true or false");
         boolean sync = Boolean.parseBoolean(policy);
+        var stored = SppDateTimeJson.storedReader(JSON.readerFor(type));
         execute = frames -> {
             var rows = new ArrayList<T>(frames.size());
             try {
-                for (byte[] bytes : frames) rows.add(JSON.readValue(bytes, type));
+                for (byte[] bytes : frames) rows.add(stored.readValue(bytes));
             } catch (IOException error) { throw new UncheckedIOException(error); }
             proceed.accept(rows);
         };

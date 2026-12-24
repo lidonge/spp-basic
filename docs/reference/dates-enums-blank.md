@@ -49,13 +49,15 @@ never mix implicitly: write `t.date` or `DateTime(d)` (midnight UTC). A `const D
 
 Java and Spring emit `java.time.Instant` (`SppDateTimes`), TypeScript a millisecond number (`datetimes.ts`); none of
 them depends on the JVM, Node or database session zone. The column is `timestamp(3) with time zone` and has no APP
-override. A DateTime cannot be a primary key, a unique index, a business number or an ordering key, and is refused in
-quantum services and push groups.
+override. A DateTime cannot be a primary key, a unique index, a business number or an ordering key. The key restriction
+also applies to DateTime fields reached through a participant path. DateTime operators are refused in quantum services
+and push groups.
 
 A DateTime inside an array element or a nested participant (`Leg[] legs` with `DateTime dep`, `Leg lead`, a
 `DateTime[]` field) is stored in the participant's JSON facts as the same canonical text on every target, so a value
 read back equals the value written. The same holds for an inline performer column (`performers inline`) and for the
-stored result an idempotent request replays. Inside a filter a path must end on the compared field itself: `legs[dep >= cutoff]`
+stored result an idempotent request replays. The `DateTimeJsonMatrixTest` tests cover the storage paths.
+Inside a filter a path must end on the compared field itself: `legs[dep >= cutoff]`
 works, `legs[dep.date == d]` is refused (a property such as `.date` at the end of a filter path). Compute it in a loop
 (`for (Leg l : roster.legs) { if (l.dep.date == d) ... }`) or compare an instant range
 (`legs[dep >= DateTime(d) && dep < DateTime(d) + 1 days]`).
