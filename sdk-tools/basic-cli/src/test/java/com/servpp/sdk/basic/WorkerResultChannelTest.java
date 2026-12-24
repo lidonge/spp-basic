@@ -35,4 +35,30 @@ public class WorkerResultChannelTest {
                 "com.servpp.generated", "", "develop", Map.of());
         assertEquals(true, result.get("checked"));
     }
+
+    /** No result file named: fixed exit code 3 before stdin is read, and nothing on stdout. */
+    @Test public void workerWithoutResultFileExitsThreeBeforeReadingStdin() throws Exception {
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        Path stdout = temporary.newFile().toPath();
+        var worker = new ProcessBuilder(javaBin, "-cp", System.getProperty("java.class.path"), BasicCompilerWorker.class.getName())
+                .redirectOutput(stdout.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD)
+                .redirectInput(ProcessBuilder.Redirect.PIPE).start();
+        // stdin is deliberately left open: the worker must not wait for it.
+        assertTrue(worker.waitFor(60, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(LocalCompiler.WORKER_NO_RESULT_FILE, worker.exitValue());
+        assertEquals(3, worker.exitValue());
+        assertEquals(0, Files.size(stdout));
+        worker.getOutputStream().close();
+    }
+
+    /** Shared writer: UTF-8, no residue beside the result. */
+    @Test public void writeWorkerResultIsUtf8AndLeavesNoTemporaryFile() throws Exception {
+        Path dir = temporary.newFolder().toPath();
+        Path file = dir.resolve(".worker-result.json");
+        LocalCompiler.writeWorkerResult(file, "{\"message\":\"\u8d26\u6237\"}");
+        assertEquals("{\"message\":\"\u8d26\u6237\"}", new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.UTF_8));
+        try (var entries = Files.list(dir)) {
+            assertEquals(List.of(".worker-result.json"), entries.map(p -> p.getFileName().toString()).toList());
+        }
+    }
 }

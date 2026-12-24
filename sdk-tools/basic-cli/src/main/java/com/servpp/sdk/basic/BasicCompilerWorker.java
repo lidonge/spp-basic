@@ -15,7 +15,9 @@ import java.util.Set;
 /** Basic edition worker. No account, quota, usage reporting or commercial provider dependency. */
 public final class BasicCompilerWorker {
     public static void main(String[] args)throws Exception {
-        var protocol=System.out;System.setOut(System.err);
+        System.setOut(System.err);
+        Path resultFile=LocalCompiler.workerResultFile();
+        if(resultFile==null){System.err.println("Compiler worker started without a result file.");System.exit(LocalCompiler.WORKER_NO_RESULT_FILE);}
         // An externally terminated CLI must not leave its generator running.
         ProcessHandle.current().parent().ifPresent(parent->parent.onExit().thenRun(()->System.exit(2)));
         var json=new ObjectMapper();int status=0;Map<String,Object> response;
@@ -154,7 +156,9 @@ public final class BasicCompilerWorker {
         catch(CompilationException failure){status=2;response=Map.of("ok",false,"code",failure.code(),"message",failure.getMessage());}
         catch(org.apache.maven.plugin.MojoFailureException | org.apache.maven.plugin.MojoExecutionException failure){reportFailure(failure);status=1;response=Map.of("ok",false,"code","COMPILATION_FAILED","message","Check local compiler diagnostics and source files.");}
         catch(Exception failure){reportFailure(failure);status=1;response=Map.of("ok",false,"code","COMPILATION_FAILED","message","Check local compiler diagnostics and source files.");}
-        protocol.println(json.writeValueAsString(response));System.exit(status);
+        try{LocalCompiler.writeWorkerResult(resultFile,json.writeValueAsString(response));}
+        catch(java.io.IOException failure){reportFailure(failure);System.exit(1);}
+        System.exit(status);
     }
     /** Prints the failure and its whole cause chain so compiler diagnostics are not hidden behind the generic response. */
     private static void reportFailure(Throwable failure){

@@ -22,6 +22,10 @@ in `app-performance-keys.md`.
 | `spp.rule.CALC_BEFORE_QUANTUM` | `error` makes a calculate before a later quantum update in the same transaction a compile error. The default is a migration warning. |
 | `spp.migrate.allLiterals` | `spp-migrate` tool: rewrite every literal, not only the ambiguous ones. |
 
+Internal process protocol, not a switch and not for users to set: `spp.worker.result` is the absolute path of the file in
+which a compiler worker JVM publishes its result. The CLI sets it when it starts the worker (`LocalCompiler.startWorker`),
+so JVM log lines on stdout cannot corrupt the result. A worker started without it exits with code 3.
+
 Not compiler switches, and so not listed above: the JDK properties (`java.*`), the user-chosen names of `${name:default}`
 placeholders in PHY values, and the forwarding of the `spp.lint.*` family to the compiler worker JVM.
 

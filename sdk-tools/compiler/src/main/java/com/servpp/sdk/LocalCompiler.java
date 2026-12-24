@@ -20,6 +20,33 @@ public final class LocalCompiler {
             throw new IllegalArgumentException("Execution limit must be positive and at most 3600 seconds.");
         this.limit=limit;this.launcher=Objects.requireNonNull(launcher);
     }
+    /**
+     * Worker protocol (internal, between a CLI and its compiler worker JVM; not a user setting). The result JSON travels
+     * in a file, never on stdout: the JVM writes its own log lines (-Xlog output, hsperfdata warnings) to fd 1 and
+     * System.setOut cannot intercept them. The parent passes the file as -Dspp.worker.result=<absolute path> and
+     * discards the worker's stdout; the worker publishes through {@link #writeWorkerResult}. A worker started
+     * without the property exits with {@link #WORKER_NO_RESULT_FILE} before reading stdin.
+     */
+    public static final int WORKER_NO_RESULT_FILE=3;
+    static final String RESULT_FILE=".worker-result.json";
+
+    /** The file the worker must write its result to, or null when the parent did not name one. */
+    public static Path workerResultFile() {
+        String path=System.getProperty("spp.worker.result");
+        return path==null || path.isEmpty()?null:Path.of(path);
+    }
+
+    /** Publishes a worker result: UTF-8, written beside the target and moved into place atomically; nothing is left behind. */
+    public static void writeWorkerResult(Path file,String json)throws IOException {
+        Path temporary=file.resolveSibling(file.getFileName()+".tmp");
+        try {
+            Files.write(temporary,json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
     public static Process startWorker(Class<?> workerClass,Path staging)throws IOException {
         return startWorker(workerClass, staging, List.of());
     }
@@ -38,9 +65,10 @@ public final class LocalCompiler {
             String value = System.getProperty(key);
             if (value != null) command.add("-D" + key + "=" + value);
         }
+        command.add("-Dspp.worker.result="+staging.toAbsolutePath().resolve(RESULT_FILE));
         command.addAll(List.of("-cp", own + java.io.File.pathSeparator + System.getProperty("java.class.path"), workerClass.getName()));
         return new ProcessBuilder(command)
-            .redirectOutput(staging.resolve(".worker-result.json").toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT).start();
     }
     public Map<String,Object> execute(String operation,Path source,Path output,String basePackage,String profile,
                                       String environment,Map<String,?> workerOptions)throws Exception {
@@ -76,8 +104,8 @@ public final class LocalCompiler {
             catch(java.util.concurrent.ExecutionException failed){throw new IOException("Cannot deliver the local compiler request.",failed);}
             if(!worker.waitFor(remaining(deadline),TimeUnit.NANOSECONDS))throw timeout();
             remaining(deadline);
-            Path workerResult=staging.resolve(".worker-result.json");
-            if(!Files.isRegularFile(workerResult,LinkOption.NOFOLLOW_LINKS) || Files.size(workerResult)>16384)throw new IOException("Compiler worker returned no bounded result.");
+            Path workerResult=staging.resolve(RESULT_FILE);
+            if(!Files.isRegularFile(workerResult,LinkOption.NOFOLLOW_LINKS) || Files.size(workerResult)>16384)throw new IOException("Compiler worker returned no bounded result (exit "+worker.exitValue()+").");
             var report=new ObjectMapper().readTree(Files.readString(workerResult));Files.delete(workerResult);
             if(worker.exitValue()!=0 || !report.path("ok").asBoolean()) {
                 if(report.path("code").asText().equals("COMPILATION_FAILED"))throw new org.apache.maven.plugin.MojoExecutionException("Check local compiler diagnostics and source files.");
