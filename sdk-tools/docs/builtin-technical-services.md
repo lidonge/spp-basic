@@ -226,7 +226,8 @@ remain the host application's responsibilities.
 
 Web ingress status codes separate business answers from infrastructure. A business rejection keeps its 4xx status
 and its SPP code. A request body that cannot be decoded (bad JSON, an unknown enum code) answers `400`; do not retry it. `503 SPP_INFRA_UNAVAILABLE` means a store, peer domain or coordinator could not be reached
-and nothing took effect. `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be completing,
+and nothing took effect, including a quantum command the service reports it never received, or a QService space
+coordinator that is retiring. `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be completing,
 for example while a saga compensation is in flight. Both carry `Retry-After`. Retry with the same
 `X-SPP-Request-Serial` and the same idempotency key, so that the retry meets the earlier attempt instead of acting
 twice. A quantum service command that was sent but got no answer the client can rely on (a timeout or a broken

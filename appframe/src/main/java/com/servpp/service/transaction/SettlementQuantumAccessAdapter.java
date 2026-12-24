@@ -219,6 +219,8 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         if (operation == Operation.SETTLE) openPositions(boundary);
         SettlementResponse response = null;
         boolean refetched = false;
+        // A send of this command got no usable answer (its outcome then comes from the query under the same key).
+        boolean unansweredSend = false;
         for (int attempt = 0; attempt <= notReceivedRetries; attempt++) {
             RuntimeException cause = null;
             try {
@@ -229,6 +231,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 response = null;
             }
             if (response == null || response.outcome() == Outcome.UNKNOWN) {
+                unansweredSend = true;
                 // Never resend after an UNKNOWN: ask under the same key. Only NOT_RECEIVED allows a retry.
                 SettlementResponse answer = queryQuietly(command);
                 if (answer == null || answer.outcome() == Outcome.UNKNOWN) {
@@ -284,13 +287,21 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
             QuantumBoundRejection bound = callerBoundRejection(boundary, response);
             if (bound != null) { TransactionOutcomes.recordDefinitiveRollback(bound); throw bound; }
         }
-        QuantumServiceOutcomeException refused = new QuantumServiceOutcomeException(outcome, "Quantum settlement " + operation + " returned "
-                + outcome + " for request " + command.key().requestKey()
+        boolean settleNotReceived = operation == Operation.SETTLE && outcome == Outcome.NOT_RECEIVED;
+        // The service itself answered NOT_RECEIVED to every send of this SETTLE: no execution fact was formed and a retry
+        // under the same key is allowed (SettlementResponse), so the code makes it a retryable infrastructure failure.
+        // Not for REVERSE: a reversal not received leaves the original transfer standing.
+        String code = settleNotReceived && !unansweredSend ? "QUANTUM_SETTLEMENT_NOT_RECEIVED: " : "";
+        QuantumServiceOutcomeException refused = new QuantumServiceOutcomeException(outcome, code + "Quantum settlement "
+                + operation + " returned " + outcome + " for request " + command.key().requestKey()
                 + response.failureReason().map(reason -> ": " + reason.code()
                         + (reason.message().isBlank() ? "" : " (" + reason.message() + ")")).orElse("") + ".");
         // The service answered a definitive business refusal to the atomic settle command: nothing of it was applied.
         if (operation == Operation.SETTLE && response.outcome() == Outcome.BUSINESS_FAILED)
             TransactionOutcomes.recordDefinitiveRollback(refused);
+        // A send got no usable answer and only the query said NOT_RECEIVED: the query is read-only and does not seal the
+        // key, so that send may still arrive and be applied. Neither a rejection nor a safe retry.
+        if (settleNotReceived && unansweredSend) TransactionOutcomes.record(refused, TransactionOutcomes.Outcome.UNKNOWN);
         throw refused;
     }
 

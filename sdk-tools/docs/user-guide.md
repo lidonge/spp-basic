@@ -357,7 +357,9 @@ alone does not retroactively regenerate tracked models.
 The generated web server answers a business rejection with a 4xx status and its
 SPP rejection code; do not retry it unchanged. A request body the server cannot decode (bad JSON, an
 unknown enum code) is answered `400`: do not retry it either. `503 SPP_INFRA_UNAVAILABLE` means
-a store, peer domain or coordinator could not be reached and nothing took effect.
+a store, peer domain or coordinator could not be reached and nothing took effect,
+including a quantum command the service reports it never received, or a QService space coordinator
+that is retiring.
 `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be
 completing. Both carry `Retry-After` and `"retry": "same-request-key"`: retry
 with the same `X-SPP-Request-Serial` and the same idempotency key, so that the

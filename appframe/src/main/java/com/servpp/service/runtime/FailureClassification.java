@@ -31,7 +31,7 @@ public final class FailureClassification {
     private static final String[] INFRA_CODES = {
             "DTM_UNREACHABLE", "DTM_STORE_UNAVAILABLE", "DTM_NEW_GID_FAILED", "DTM_SUBMIT_FAILED",
             "REMOTE_DOMAIN_NOT_READY", "REMOTE_DOMAIN_READINESS_UNAVAILABLE", "REMOTE_DOMAIN_CONTRACT_UNAVAILABLE",
-            "APP_DEPLOYMENT_NOT_READY"};
+            "APP_DEPLOYMENT_NOT_READY", "COORDINATOR_RETIRED", "QUANTUM_SETTLEMENT_NOT_RECEIVED"};
 
     private FailureClassification() { }
 
