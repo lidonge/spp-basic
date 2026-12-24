@@ -520,6 +520,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         var connection = tx.connection();
         String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
         String rowId = rowId(id);
+        T member = value;
         try {
             if (add && scope != null) addScoped(connection, id, rowId, value);
             else if (add && table.rowsByKey(connection, List.of(id), false).isEmpty()) {
@@ -528,13 +529,19 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 com.servpp.service.ngr.QuantumCall.provision(value);
                 for (String attribute : attributes)
                     if (!QuantumGraph.opened(value, attribute, id)) store.insertInitialValue(attribute, id, BigDecimal.ZERO);
-            } else if (add && !readFromStorage(id, value)) rejectOtherOwner(connection, id);
+            } else if (add && !readFromStorage(id, value)) {
+                rejectOtherOwner(connection, id);
+                // A new object carrying the key of a stored member that another collection holds: the stored row is kept
+                // and the new object's values are dropped, as on the Spring and TypeScript targets
+                // (docs/reference/app-collection-bindings.md); the owner's update never writes it over the stored row.
+                member = load(connection, id);
+            }
             String sql = add ? "INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)"
                     : "DELETE FROM " + links + " WHERE owner_key=? AND member_key=?";
             try (var write = connection.prepareStatement(sql)) {
                 write.setString(1, owner);
                 write.setString(2, id);
-                if (add) write.setObject(3, order.apply(value));
+                if (add) write.setObject(3, order.apply(member));
                 if (write.executeUpdate() == 0) return;
             } catch (SQLException duplicate) {
                 // An owner-scoped array: the links key (owner, member key) and the unique order index both name the
@@ -553,15 +560,15 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 checkSharedAtCommit(tx);
             }
             if (add) {
-                identities.put(List.of(store, table.name(), rowId), value);
-                loaded.put(id, value);
+                identities.put(List.of(store, table.name(), rowId), member);
+                loaded.put(id, member);
                 candidates().add(id);
             } else {
                 loaded.remove(id);
                 candidates().remove(id);
             }
             if (rows instanceof spp.lib.SppCollection<T> bound) {
-                if (add) bound.insertOrdered(value, order, unique);
+                if (add) bound.insertOrdered(member, order, unique);
                 else bound.removeIdentity(value);
             } else rows = null;
             tx.onRollback(() -> { identities.clear(); loaded.clear(); rows = null; });
