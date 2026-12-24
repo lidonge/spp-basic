@@ -847,8 +847,10 @@ final class TsScenarios {
                 } else if (members && operation.equals("insert"))
                     repository.members().emitInserts(ts, line, "$members", table.model(), argument);
             }
-            // update and upsert store the changed existing members; insertIfAbsent writes nothing.
-            if (operation.equals("update") || operation.equals("upsert")) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument);
+            // update and upsert store the changed existing members; insertIfAbsent writes nothing. An
+            // upsert writes the owner the request carries: only members loaded in this call (with a baseline) are written.
+            if (operation.equals("update")) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument);
+            else if (operation.equals("upsert")) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument, true);
             if (collection) ts.append(indent).append("}\n");
         }
     }

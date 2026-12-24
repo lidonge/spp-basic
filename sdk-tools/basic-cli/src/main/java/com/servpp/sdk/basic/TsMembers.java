@@ -116,10 +116,18 @@ final class TsMembers {
 
     /** After the owner's built-in update: the write-back of each of its stored collections that has one. */
     void emitWriteBacks(StringBuilder ts, String indent, String module, SppClass owner, String value) {
+        emitWriteBacks(ts, indent, module, owner, value, false);
+    }
+
+    /**
+     * {@code loadedOnly}: an APP persist upsert writes the owner the request carries, so only members this call loaded
+     * from storage (or added with {@code +=}) have a baseline and are written; members the request carries are not.
+     */
+    void emitWriteBacks(StringBuilder ts, String indent, String module, SppClass owner, String value, boolean loadedOnly) {
         for (var layout : of(owner))
             if (writesBack(layout))
                 ts.append(indent).append("await ").append(module).append(".").append(writeBack(layout)).append("(trx, ")
-                        .append(value).append(");\n");
+                        .append(value).append(loadedOnly ? ", true" : "").append(");\n");
     }
 
     /**
@@ -231,10 +239,11 @@ final class TsMembers {
                 // Called by the owner's update right after the owner row: each loaded member whose ordinary columns differ
                 // from its image is written by update<Member> (its spp_version compare-and-set); an unchanged one costs no statement.
                 ts.append("export async function ").append(writeBack(layout)).append("(trx: Transaction<repository.Database>, owner: model.")
-                        .append(owner).append(") {\n")
+                        .append(owner).append(", loadedOnly = false) {\n")
                         .append("  for (const value of owner.").append(field).append(" ?? []) {\n")
                         .append("    const revision = storageRevision(value);\n")
                         .append("    const baseline = revision === null ? undefined : memberImages.get(revision);\n")
+                        .append("    if (loadedOnly && baseline === undefined) continue;\n")
                         .append("    if (baseline !== undefined && baseline.key !== memberKey(").append(encodedKey)
                         .append(")) throw new Rejection('MEMBER_KEY_CHANGED');\n")
                         .append("    if (baseline !== undefined && baseline.image === image").append(type).append("(value)) continue;\n")

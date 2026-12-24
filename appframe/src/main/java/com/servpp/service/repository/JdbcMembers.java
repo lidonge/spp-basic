@@ -281,6 +281,29 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     }
 
     /**
+     * The APP persist upsert: like {@link #writeBack(Object, List, boolean, java.util.function.Function)}, but the owner is
+     * the one the request carries, so a member copy is written only if its member was loaded from storage in this
+     * invocation (it has a baseline). A copy without one (a member the request carries) is skipped, never adopted and
+     * never refused as a changed key.
+     */
+    public static <O, T> void writeBackLoaded(O owner, List<T> list, boolean copy, java.util.function.Function<O, List<T>> view) {
+        if (list instanceof JdbcMembers<T> || owner == null) { writeBack(list); return; }
+        if (!copy && com.servpp.service.runtime.RoleArgumentAliases.original(owner) == owner) return;
+        var views = view.apply(owner);
+        if (views == list) { writeBack(views); return; }
+        if (!(views instanceof JdbcMembers<T> members) || members.remote != null) return;
+        if (list != null) for (Object copy2 : list) if (copy2 != null) members.adoptLoaded(copy2);
+        members.writeBack();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void adoptLoaded(Object copy) {
+        Object current = key.apply((T) copy);
+        if (current == null || !(identities.get(List.of(BASELINE, store, table.name(), rowId(current.toString()))) instanceof Baseline)) return;
+        adopt((T) copy);
+    }
+
+    /**
      * The built-in update of a played role writes a copy of the player: its stored collection holds copies of
      * the members, not the members of the view the player was read with. Each copy's changed ordinary facts are carried
      * onto the view's member of the same key, then the view writes back as above. A copy whose key no longer names a

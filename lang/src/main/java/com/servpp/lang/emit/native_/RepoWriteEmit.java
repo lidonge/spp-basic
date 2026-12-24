@@ -191,9 +191,10 @@ final class RepoWriteEmit {
             case "UPSERT" -> {
                 j.append(indent).append(repo).append(".save(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
                 // an upsert that hits the stored owner stores its changed existing members like the
-                // built-in update. Where it inserts, no member has a baseline, so the write-back writes nothing.
+                // built-in update, but only members this call loaded from storage (the owner is the request's, its
+                // members are not stored state). Where it inserts, no member has a baseline, so nothing is written.
                 // (insertIfAbsent writes nothing, members included: no write-back above.)
-                writeBackMembers(j, indent, self, cls, value, repo, ownerCopy);
+                writeBackMembers(j, indent, self, cls, value, repo, ownerCopy, true);
             }
             case "DELETE" -> {
                 // The key-only delete has no revision argument. Compare under the transaction's
@@ -251,6 +252,12 @@ final class RepoWriteEmit {
      */
     private static void writeBackMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo,
                                          boolean copy) {
+        writeBackMembers(j, indent, self, cls, value, repo, copy, false);
+    }
+
+    /** {@code loadedOnly}: member copies of a projected owner that were not loaded in this call are skipped, not refused. */
+    private static void writeBackMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo,
+                                         boolean copy, boolean loadedOnly) {
         if (cls == null) return;
         for (var field : cls.getSppFieldList()) {
             var layout = field.memberStorage();
@@ -260,7 +267,7 @@ final class RepoWriteEmit {
             // revisions from the snapshot store of the repository that writes the owner.
             String owner = "$sppMembersOwner";
             String key = com.servpp.lang.general.NameUtil.getNameCall(owner + "." + layout.ownerKey());
-            j.append(indent).append("com.servpp.service.repository.JdbcMembers.writeBack(").append(value).append(", ")
+            j.append(indent).append("com.servpp.service.repository.JdbcMembers.").append(loadedOnly ? "writeBackLoaded" : "writeBack").append("(").append(value).append(", ")
                     .append(value).append(".get").append(accessor(field)).append("()").append(", ").append(copy)
                     .append(", ").append(owner).append(" -> ").append(key).append(" == null ? null : ")
                     .append(RepoEmit.memberView(self, field, key, "java.util.",
