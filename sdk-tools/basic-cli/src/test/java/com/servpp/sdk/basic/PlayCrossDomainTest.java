@@ -2,11 +2,13 @@ package com.servpp.sdk.basic;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.apache.maven.plugin.AbstractMojoExecutionException;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.junit.runners.model.MultipleFailureException;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -135,6 +137,56 @@ public class PlayCrossDomainTest {
     @Test public void tsMismatchedTypesThatNativeAccepts() throws Exception {
         for (int variant : new int[]{2, 3, 4})
             TakeValueCopyTest.runTs(ts(fixture("play-xdomain-mismatch/v" + variant), "mismatch-v" + variant));
+    }
+
+    @Test public void tsMismatchedTypesThatNativeRejectsFailTheRead() throws Exception {
+        var failures = new ArrayList<Throwable>();
+        for (var variant : List.of(List.of("1", "extra-fact"), List.of("5", "missing-code"))) {
+            String name = "v" + variant.getFirst();
+            var source = temporary.newFolder("mismatch-" + name).toPath();
+            copyTree(fixture("play-xdomain-mismatch/" + name), source);
+            // The generated .spptest rejection assertion expects HTTP 400. Expose the ordinary HTTP routes.
+            Files.delete(source.resolve(name + ".spptest"));
+            var app = source.resolve("b/b.app");
+            Files.writeString(app, Files.readString(app) + "\nweb { expose showPayer; }\n");
+            var output = ts(source, "mismatch-" + name);
+            var tests = Files.createDirectories(output.resolve("test"));
+            var template = Path.of("src/main/resources/ts-nest");
+            for (String file : List.of("src/provider-fakes.ts", "test/database-case.ts", "vitest.config.ts"))
+                Files.copy(template.resolve(file), output.resolve(file));
+            // Use the exposed controller with the shared database harness.
+            Files.writeString(tests.resolve("controllers.ts"), "export const testControllers = [];\n");
+            var vitest = fixture("ts-nest");
+            Files.copy(vitest.resolve("played-read.ts"), tests.resolve("played-read.ts"));
+            String test = variant.get(1) + ".test.ts";
+            Files.copy(vitest.resolve(test), tests.resolve(test));
+            try {
+                TakeValueCopyTest.runTs(output);
+            } catch (AssertionError failure) {
+                failures.add(failure);
+            }
+        }
+        MultipleFailureException.assertEmpty(failures);
+    }
+
+    @Test public void nullPlayedModelAndEnumAgreeWithNative() throws Throwable {
+        var source = temporary.newFolder("play-xdomain-null").toPath();
+        copyTree(fixture("play-xdomain"), source);
+        Files.delete(source.resolve("play.spptest"));
+        Files.writeString(source.resolve("null.spptest"), """
+                domain a;
+                application twoApp;
+                test "null model and enum facts survive cross-domain play" scenario showPocket {
+                    given Pocket "P" { account = "P"; tag = null; kind = null; }
+                    request b.showPayer { ask = { account = "P" } }
+                    expect accepted;
+                    expect reply.payer.account == "P";
+                    expect reply.payer.tag == null;
+                    expect reply.payer.kind == null;
+                }
+                """);
+        assertEquals(1, nativeSuite(source, "null.spptest"));
+        TakeValueCopyTest.runTs(ts(source, "play-xdomain-null"));
     }
 
     /** A-377b: only a same-domain played role may be updated; the compiler keeps rejecting a cross-domain one. */
