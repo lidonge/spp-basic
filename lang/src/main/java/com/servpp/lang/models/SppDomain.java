@@ -3987,7 +3987,10 @@ public class SppDomain {
         return errors;
     }
 
-    /** A DateTime field is not an APP key in this version: no primary key, no unique index. */
+    /**
+     * A DateTime field is not an APP key in this version: no primary key, no unique index. An index over an array
+     * path, unique or not, is refused for every type.
+     */
     private void validateInstantKeys(AppTable appTable, SppClass target, List<String> errors) {
         for (SppFieldReference key : appTable.getPrimaryKeys()) {
             if (key.getSppField() != null && "DateTime".equals(key.getSppField().getType().getName()))
@@ -3995,14 +3998,14 @@ public class SppDomain {
                         + " is a DateTime: an instant is not an APP key; key the table by a String or number field.");
         }
         for (AppIndex index : appTable.getAppIndexes()) {
-            if (!index.isUnique()) continue;
             for (String path : index.getPaths()) {
                 String property = path.startsWith(target.getName() + ".") ? path.substring(target.getName().length() + 1) : path;
-                String collection = uniqueIndexCollectionError(index, appTable, target, property);
+                String collection = indexCollectionError(index, appTable, target, property);
                 if (collection != null) {
                     errors.add(collection);
                     continue;
                 }
+                if (!index.isUnique()) continue;
                 // APP's qualified-name resolver sees the element type even through an array.
                 SppField field = resolveFieldPath(target, property);
                 if (field != null && "DateTime".equals(field.getType().getName()))
@@ -4013,11 +4016,12 @@ public class SppDomain {
     }
 
     /**
-     * A unique index has no meaning over a collection: which element must be unique, and across which rows? Any
-     * segment of the path that is an array (the last one included, scalar arrays too) is refused. A segment that
-     * does not resolve ends the walk silently: the path may be a platform column or be reported elsewhere.
+     * An index has no meaning over a collection: a unique one asks which element must be unique and across which
+     * rows; a plain one would index the serialised array as one column, which no query uses. Any segment of the path
+     * that is an array (the last one included, scalar arrays too) is refused. A segment that does not resolve ends
+     * the walk silently: the path may be a platform column or be reported elsewhere.
      */
-    private String uniqueIndexCollectionError(AppIndex index, AppTable appTable, SppClass target, String property) {
+    private String indexCollectionError(AppIndex index, AppTable appTable, SppClass target, String property) {
         String[] parts = property.split("\\.");
         SppClass current = target;
         for (int i = 0; i < parts.length; i++) {
@@ -4027,10 +4031,11 @@ public class SppDomain {
             if (field.getArrayDimension() > 0) {
                 String element = field.getType() instanceof SppClass elementClass && isBusinessType(elementClass.getType())
                         ? elementClass.getName() : null;
-                return "Unique index " + index.getName() + " on table " + appTable.getName() + " uses " + target.getName() + "." + property
+                String kind = index.isUnique() ? "unique index" : "index";
+                return (index.isUnique() ? "Unique index " : "Index ") + index.getName() + " on table " + appTable.getName() + " uses " + target.getName() + "." + property
                         + ", " + (last ? "the collection " : "which passes through the collection ") + field.getName()
-                        + ": a unique index over a to-many path is not defined"
-                        + (element != null ? "; if " + element + " has its own table, declare the unique index there." : ".");
+                        + ": " + (index.isUnique() ? "a unique index" : "an index") + " over a to-many path is not defined"
+                        + (element != null ? "; if " + element + " has its own table, declare the " + kind + " there." : ".");
             }
             if (last) return null;
             if (!(field.getType() instanceof SppClass nested)) return null;
