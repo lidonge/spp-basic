@@ -60,11 +60,12 @@ referencing foreign key or mapped performer key unless a primary key or
 declared index already provides the leading prefix. For a composite foreign
 key, index the association to include all its key columns. A missing prefix
 produces `QUERY_NOT_INDEXED` or `QUERY_RANGE_ORDER`. Use `unique index` only
-when the business facts require uniqueness, and only over single-valued paths. A unique index
-whose path passes through a collection (`unique index k(Stamp.many.code)`) or ends on one
-(`unique index k(Stamp.many)`, a `String[]` too) is rejected at compile time, because "unique
-over which element, across which rows" has no answer; if the element type has its own table,
-declare the unique index on that table. Native startup DDL emits
+when the business facts require uniqueness. An index, unique or not, whose path passes through
+a collection (`index k(Stamp.many.code)`) or ends on one (`index k(Stamp.many)`, a `String[]`
+too) is rejected at compile time, the same on native, Spring and TypeScript. For a unique index
+"unique over which element, across which rows" has no answer; a plain index would index the
+serialised array as one column, which no query uses. If the element type has its own table,
+declare the index on that table. Native startup DDL emits
 `CREATE INDEX IF NOT EXISTS` for ordinary APP indexes. No index on a dotted
 path spanning multiple tables is needed.
 
