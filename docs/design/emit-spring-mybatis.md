@@ -834,8 +834,8 @@ with no remaining inputs is omitted. Arrays and scalars use their participant
 names directly. Successful resource replies keep the existing flat names
 and disambiguating prefixes. Rejected resource requests
 return `application/problem+json` with a stable `code`. The default status is
-404 for a missing participant, 409 for a conflict, 400 for an invalid request
-and 422 for other business rejections. APP can assign domain-specific statuses
+404 for a missing participant, 409 for a conflict, and 400 for an invalid request
+and for other business rejections. APP can assign domain-specific statuses
 with `@rejectionStatus`. The OpenAPI response description lists candidate
 codes for that operation and status. A malformed body or path value returns
 400 with `MALFORMED_REQUEST`.

@@ -69,9 +69,9 @@ with an APP index on the column); every target compares it as an instant, never 
 A request whose DateTime text is not a UTC instant, in the body, the path or the query, is refused before the scenario
 runs, in the shape the route gives any body it cannot read: the `/api` envelope answers 400
 `{"error": "SPP_DATETIME_INVALID"}` (native adds a `"detail"`); a REST route answers problem+json with the code and the
-status that route gives a business rejection. That status is the one declared in the APP; without one it is 400 on a
-native REST route and on a Spring route declared in the APP, 422 on a Spring resource route derived from the scenario,
-and 422 on every TypeScript REST route. Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
+status that route gives a business rejection. That status is the one declared in the APP (or the domain `fallback`);
+without one it is 400 on every target and every REST route, because `SPP_DATETIME_INVALID` matches none of the name
+rules of [`@rejectionStatus`](../app-interface-adapters.md). Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
 
 A `DateTime[]` on the TypeScript target keeps `null` elements in a request and in storage, as the native and Spring
 targets do; other TypeScript scalar arrays drop `null` elements. A technical service sees a DateTime fact as canonical

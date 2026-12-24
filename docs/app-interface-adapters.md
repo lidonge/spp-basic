@@ -117,9 +117,13 @@ Scenarios with collection participants
   known codes the declared APP table supplies candidates. The list is an
   approximation, since control flow can catch a rejection and an external
   provider can return another code.
-* Spring and Nest derived routes use their [resource status defaults](design/emit-spring-mybatis.md#phase-1i-resource-http-endpoints)
-  unless APP assigns a 4xx status. Spring routes with explicit request
-  projections follow the native status table and default to 400.
+* Without an entry and without `fallback`, a code that matches none of the name rules below answers 400 on native, on
+  Spring (APP routes and derived routes) and on Nest. Spring and Nest derived routes and every Nest REST route first
+  apply the name rules of their [resource status defaults](design/emit-spring-mybatis.md#phase-1i-resource-http-endpoints):
+  `PARTICIPANT_NOT_IDENTIFIED` and `*_NOT_FOUND` 404; `*_ALREADY_EXISTS`, `*_REUSED`, a code containing `STALE`,
+  `REQUEST_IN_PROGRESS` and `REQUEST_RECOVERY_REQUIRED` 409; `INVALID_*`, `*_REQUIRED` and `MALFORMED_REQUEST` 400.
+  Native and Spring routes with explicit request projections follow the native status table and answer 400 for those
+  codes too. Spring derived routes and Nest take a declared status only when it is 4xx.
 
 ### Reply presentation
 
@@ -227,3 +231,22 @@ loop. The SDK writes only the sink adapter and the cursor.
 
 Not decided: whether the journal relay is part of the open basic edition or an optional component, and the cursor
 storage when several application instances share one database.
+
+## Upgrade note: default rejection status
+
+**Default status of a business rejection (REST).** A business rejection that the APP does not map (`@rejectionStatus`),
+with no domain `fallback`, and whose code matches none of the name rules below now answers **400** on every target.
+Before, native and the Spring routes declared in the APP answered 400, while the Spring routes derived from a scenario
+and every TypeScript REST route answered 422. System codes in this class change too when no status is declared for
+them: `QUANTUM_BOUND_REJECTED`, `QUANTUM_TRANSFER_INVALID_AMOUNT`, `QUANTUM_AMOUNT_ARITHMETIC`,
+`PERSISTENCE_VERSION_CONFLICT` and `SPP_DATETIME_INVALID`. If a client, gateway rule or test relied on 422, either map
+the code in the APP (`@rejectionStatus(CODE="422") { }`, or `fallback="422"` for the whole domain) or update the client
+to 400. Declared 4xx statuses and `fallback` are unchanged. A status declared outside 4xx is not used by the Spring
+derived routes and by TypeScript (they answer the default), so such a code also moves from 422 to 400 there.
+
+The name rules are unchanged: a code ending in `_NOT_FOUND` (and `PARTICIPANT_NOT_IDENTIFIED`) answers 404,
+`_ALREADY_EXISTS`, `_REUSED`, a code containing `STALE`, `REQUEST_IN_PROGRESS` and `REQUEST_RECOVERY_REQUIRED` answer
+409, `INVALID_*`, `*_REQUIRED` and `MALFORMED_REQUEST` answer 400. A code that matches a name rule and has no declared
+status still differs by target: the Spring derived routes and the TypeScript routes answer 404 or 409, native and the
+Spring routes declared in the APP answer 400. Failures that are not business rejections (an unreadable request, 500)
+are unchanged. OpenAPI documents now list these codes under 400 instead of 422.

@@ -13,7 +13,7 @@ public final class RestProblems {
         if (code.endsWith("_ALREADY_EXISTS") || code.endsWith("_REUSED") || code.contains("STALE")
                 || code.equals("REQUEST_IN_PROGRESS") || code.equals("REQUEST_RECOVERY_REQUIRED")) return 409;
         if (code.startsWith("INVALID_") || code.endsWith("_REQUIRED") || code.equals("MALFORMED_REQUEST")) return 400;
-        return 422;
+        return 400;
     }
 
     public static ProblemDetail rejection(int status, String code) {

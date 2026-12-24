@@ -87,7 +87,7 @@ export class ProblemFilter implements ExceptionFilter {
       code === "MALFORMED_REQUEST"
     )
       return 400;
-    return 422;
+    return 400;
   }
 }
 

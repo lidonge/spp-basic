@@ -525,7 +525,7 @@ public class DateTimeNestedTargetsTest {
      * Runs inside the generated Spring project. The JSON columns hold canonical text; an invalid DateTime is refused on
      * the envelope route with 400 {"error": code} (like any unreadable envelope body, also pinned here), and with
      * problem+json and the status the route gives any business rejection without a declared status: 400 on the
-     * APP-declared route (/crew/rosters/{id}), 422 on the derived resource routes (POST /rosters, GET /rosters/{code},
+     * APP-declared route (/crew/rosters/{id}) and on the derived resource routes (POST /rosters, GET /rosters/{code},
      * GET /crew/read-from with the instant in the query); nothing is stored. The derived routes answer canonical text.
      */
     static final String SPRING_CHECKS = """
@@ -611,11 +611,11 @@ public class DateTimeNestedTargetsTest {
 
                 private void assertDateTimeRefused(MvcResult result, String what) throws Exception {
                     var response = result.getResponse();
-                    assertEquals(422, response.getStatus(), what + " " + response.getContentAsString());
+                    assertEquals(400, response.getStatus(), what + " " + response.getContentAsString());
                     assertTrue(String.valueOf(response.getContentType()).startsWith("application/problem+json"), what);
                     JsonNode problem = json.readTree(response.getContentAsString());
                     assertEquals("SPP_DATETIME_INVALID", problem.path("code").asText(), what + " " + response.getContentAsString());
-                    assertEquals(422, problem.path("status").asInt(), what);
+                    assertEquals(400, problem.path("status").asInt(), what);
                     assertEquals("Business rejection", problem.path("title").asText(), what);
                 }
 
@@ -660,9 +660,8 @@ public class DateTimeNestedTargetsTest {
     /**
      * Runs inside the generated TypeScript project (vitest, the generated database harness). The JSON columns hold
      * canonical text; an invalid DateTime is refused on the envelope route with 400 {"error": code} and on the REST
-     * routes (APP-declared and derived) with problem+json 422, the status this target gives every business rejection
-     * without a declared status (native and the Spring APP-declared route give 400, Spring derived routes 422: a
-     * difference of the targets, not of DateTime); a reply turns only instants into text, every other fact keeps the
+     * routes (APP-declared and derived) with problem+json 400, the status every target gives a business rejection
+     * without a declared status that matches no name rule; a reply turns only instants into text, every other fact keeps the
      * shared wire form.
      */
     static final String TS_CHECKS = """
@@ -720,9 +719,9 @@ public class DateTimeNestedTargetsTest {
                   expect(envelope.status, envelope.text).toBe(400);
                   expect(JSON.parse(envelope.text)).toEqual({ error: code });
                   const rest = await post(t.address, "/crew/rosters/x2", JSON.stringify({ starts }));
-                  expect(rest.status, rest.text).toBe(422);
+                  expect(rest.status, rest.text).toBe(400);
                   expect(rest.type).toContain("application/problem+json");
-                  expect(JSON.parse(rest.text)).toMatchObject({ code, status: 422, title: "Business rejection" });
+                  expect(JSON.parse(rest.text)).toMatchObject({ code, status: 400, title: "Business rejection" });
                 }
                 const stored = await sql<{ n: string }>`SELECT COUNT(*) AS n FROM "ROSTERS"`.execute(t.db);
                 expect(Number(stored.rows[0].n)).toBe(0);
@@ -733,9 +732,9 @@ public class DateTimeNestedTargetsTest {
             });
 
             async function refused(reply: { status: number; type: string; text: string }, what: string) {
-              expect(reply.status, what + " " + reply.text).toBe(422);
+              expect(reply.status, what + " " + reply.text).toBe(400);
               expect(reply.type).toContain("application/problem+json");
-              expect(JSON.parse(reply.text)).toMatchObject({ code: "SPP_DATETIME_INVALID", status: 422, title: "Business rejection" });
+              expect(JSON.parse(reply.text)).toMatchObject({ code: "SPP_DATETIME_INVALID", status: 400, title: "Business rejection" });
             }
 
             async function get(address: string, path: string) {

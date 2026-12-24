@@ -1499,7 +1499,9 @@ public class SpringTargetTest {
         assertTrue(controller, controller.contains("List<Row> rows"));
         assertTrue(controller, controller.contains("@PostMapping(\"/counters/count\")"));
         assertTrue(controller, controller.contains("@GetMapping(\"/counters/count\")"));
-        assertTrue(controller, controller.contains("description = \"LIMIT\""));
+        assertTrue(controller, java.util.regex.Pattern.compile("responseCode = \"400\",\\s*description = \"LIMIT, MALFORMED_REQUEST\"")
+                .matcher(controller).find());
+        assertFalse(controller, controller.contains("responseCode = \"422\""));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
