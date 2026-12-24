@@ -50,6 +50,24 @@ public final class ServiceScheduleBindings {
                         + " on " + value.owner() + "." + value.key() + "; expected a unique group value bound to a primary key");
             }
         }
+        for (var value : values.values()) {
+            if (rules.getPushGroups().stream().noneMatch(group -> group.name().equals(value.group()))) continue;
+            // The pushed fast path finds a resident row by a String key only; local groups are not restricted.
+            String ownerKey = keyType(domain, value.owner(), value.key());
+            if (!"String".equals(ownerKey))
+                errors.add("[" + PUSH_KEY_NOT_STRING + "] Push group " + value.group() + ": the owner key " + value.owner() + "."
+                        + value.key() + " of `group value " + value.group() + " " + value.type() + " on " + value.owner() + "."
+                        + value.key() + ";` is " + ownerKey + ", but a pushed group looks the resident " + value.type()
+                        + " up by a String key only. Make " + value.owner() + "." + value.key() + " a String, or choose a String key as owner."
+                        + " Run spp-basic explain " + PUSH_KEY_NOT_STRING + ".");
+            var residentKeys = keys.getOrDefault(value.type(), List.of());
+            String residentKey = residentKeys.size() == 1 ? keyType(domain, value.type(), residentKeys.getFirst()) : null;
+            if (residentKey != null && !"String".equals(residentKey))
+                errors.add("[" + PUSH_KEY_NOT_STRING + "] Push group " + value.group() + ": the primary key " + value.type() + "."
+                        + residentKeys.getFirst() + " of the resident " + value.type() + " is " + residentKey
+                        + ", but a pushed group holds a resident by a String key only. Make it a String."
+                        + " Run spp-basic explain " + PUSH_KEY_NOT_STRING + ".");
+        }
         var localValues = new LinkedHashMap<String, List<RuleBlock.GroupValue>>();
         for (var value : values.values()) {
             if (rules.getPushGroups().stream().noneMatch(group -> group.name().equals(value.group())))
@@ -195,6 +213,18 @@ public final class ServiceScheduleBindings {
     }
 
     public static final String RESIDENT_SOURCE_MISSING = "RESIDENT_SOURCE_MISSING";
+    public static final String PUSH_KEY_NOT_STRING = "PUSH_KEY_NOT_STRING";
+
+    /** The declared type name of {@code type.key}, or "unknown" when it cannot be found. */
+    private static String keyType(SppDomain domain, String type, String key) {
+        var field = domain.getSppClass(type) instanceof SppClass model ? model.getField(key) : null;
+        return field == null ? "unknown" : field.getType().getName();
+    }
+
+    private static boolean stringKey(SppLocalVar actual, String key) {
+        var field = actual.getType() instanceof SppClass model ? model.getField(key) : null;
+        return field != null && "String".equals(field.getType().getName());
+    }
 
     /** The hint names Group and Type; Owner.key only when the trigger has exactly one candidate owner (A-579). */
     private static String missingSource(String type, List<SppLocalVar> source, PushGroup group, Map<String, List<String>> keys,
@@ -205,7 +235,9 @@ public final class ServiceScheduleBindings {
         var candidates = new ArrayList<String>();
         counts.forEach((owner, count) -> {
             var key = keys.getOrDefault(owner, List.of());
-            if (count == 1 && key.size() == 1) candidates.add(owner + "." + key.getFirst());
+            if (count == 1 && key.size() == 1 && (group == null || stringKey(
+                    source.stream().filter(actual -> actual.getType().getName().equals(owner)).findFirst().orElseThrow(), key.getFirst())))
+                candidates.add(owner + "." + key.getFirst());
         });
         if (existing != null) {
             // The push group already has this line (one line per group and type): adding another is a different error.
@@ -214,17 +246,19 @@ public final class ServiceScheduleBindings {
                     + existing.owner() + ". Change the owner of the existing line"
                     + (candidates.isEmpty() ? " (the trigger service has no parameter that can own it)"
                     : " to one of: " + String.join(", ", candidates))
-                    + "; do not add a second line. Run spp-basic explain " + RESIDENT_SOURCE_MISSING + ".";
+                    + "; do not add a second line. This line is shared by all schedules in the group. Run spp-basic explain " + RESIDENT_SOURCE_MISSING + ".";
         }
         String groupName = group == null ? "<Group>" : group.name();
         String line = "group value " + groupName + " " + type + " on "
                 + (candidates.size() == 1 ? candidates.getFirst() : "<Owner>.<key>") + ";";
         String where = group == null ? "a local group (any name that is not a push group)" : "push group " + group.name();
         String owners = candidates.isEmpty()
-                ? " The trigger service has no parameter that can own it (a parameter that appears once and whose type has a single primary key)."
+                ? " The trigger service has no parameter that can own it (a parameter that appears once and whose type has a single"
+                + (group == null ? "" : " String") + " primary key)."
                 : candidates.size() == 1 ? "" : " Candidate owners: " + String.join(", ", candidates) + "; choose the one the business means.";
         return "; " + type + " has a primary key and a quantum field, so it is a resident instance"
                 + " in " + where + " and needs an explicit source. Add to APP: `" + line + "`." + owners
+                + (group == null ? "" : " This line is shared by all schedules in the group.")
                 + " Run spp-basic explain " + RESIDENT_SOURCE_MISSING + ".";
     }
 
