@@ -81,4 +81,24 @@ public class NameUtil {
                 .append(firstToLowerCase(parts[parts.length - 1], false));
         return ret.toString();
     }
+
+    private static final String REQUIRED = "com.servpp.service.runtime.ParticipantPaths.required(";
+
+    /**
+     * {@link #getNameCall(String)} of a participant path where every middle link (a segment between the root and the last
+     * one) is read through the required-link helper, and the root as well when {@code rootChecked} (a local bound from a
+     * .first or .last). A path of at most two parts has no middle link and renders as before.
+     */
+    public static String getCheckedCall(String name, boolean isSet, boolean rootChecked) {
+        String[] parts = name.split("\\.");
+        if (parts.length == 1) return name;
+        if (parts.length == 2 && !rootChecked) return getNameCall(name, isSet);
+        String chain = rootChecked ? REQUIRED + parts[0] + ")" : parts[0];
+        for (int i = 1; i < parts.length - 1; i++) {
+            chain += ".get" + firstToLowerCase(parts[i], false) + "()";
+            chain = REQUIRED + chain + ")";
+        }
+        String last = firstToLowerCase(parts[parts.length - 1], false);
+        return isSet ? chain + ".set" + last : chain + ".get" + last + "()";
+    }
 }

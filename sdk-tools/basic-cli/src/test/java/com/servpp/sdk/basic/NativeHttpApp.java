@@ -40,10 +40,9 @@ final class NativeHttpApp {
         var diagnostics = new ByteArrayOutputStream();
         assertEquals(diagnostics.toString(), 0, ToolProvider.getSystemJavaCompiler().run(null, diagnostics, diagnostics, arguments.toArray(String[]::new)));
         var urls = new ArrayList<>(List.of(classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()));
-        for (String entry : classpath.split(File.pathSeparator)) urls.add(new File(entry).toURI().toURL());
         var thread = Thread.currentThread();
         var previous = thread.getContextClassLoader();
-        try (var loader = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
+        try (var loader = new URLClassLoader(urls.toArray(URL[]::new), NativeHttpApp.class.getClassLoader())) {
             thread.setContextClassLoader(loader);
             var testClass = loader.loadClass(SppTestCompiler.PACKAGE + "." + generated.className());
             var nativeTest = loader.loadClass("org.junit.jupiter.api.Test").asSubclass(java.lang.annotation.Annotation.class);
@@ -58,9 +57,25 @@ final class NativeHttpApp {
                 }
             }
             var application = loader.loadClass(applicationClass);
-            try (var app = (AutoCloseable) application.getConstructor().newInstance();
+            // an application that persists is booted like its main(): runtime host, local application on its resources
+            java.lang.reflect.Method create = null, local = null;
+            for (var method : application.getDeclaredMethods()) {
+                method.setAccessible(true);
+                if (method.getName().equals("createRuntime") && method.getParameterCount() == 0) create = method;
+                if (method.getName().equals("local") && method.getParameterCount() == 1) local = method;
+            }
+            Object host = create == null ? null : create.invoke(null);
+            Object instance;
+            if (host == null) instance = application.getConstructor().newInstance();
+            else {
+                instance = local.invoke(null, host.getClass().getMethod("resources").invoke(host));
+                for (var method : host.getClass().getMethods())
+                    if (method.getName().equals("install") && method.getParameterCount() == 1
+                            && method.getParameterTypes()[0].isInstance(instance)) method.invoke(host, instance);
+            }
+            try (var app = (AutoCloseable) instance;
                  var server = (AutoCloseable) application.getMethod("serve", java.net.InetSocketAddress.class)
-                         .invoke(app, new java.net.InetSocketAddress("127.0.0.1", 0));
+                         .invoke(instance, new java.net.InetSocketAddress("127.0.0.1", 0));
                  var client = java.net.http.HttpClient.newHttpClient()) {
                 body.accept(client, (int) server.getClass().getMethod("port").invoke(server), loader);
             }

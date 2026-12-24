@@ -113,7 +113,7 @@ final class TsScenarios {
         ts.insert(0, providerImports(providerImports));
         if (roles.providerFakes())
             ts.insert(0, "import { applyProviderFake, fakeTransfers } from '../../provider-fakes';\n");
-        return ts.append("}\n").toString();
+        return withPaths(ts.append("}\n").toString());
     }
 
     private void emitScenario(StringBuilder ts, SppScenario scenario) throws CompilationException {
@@ -1521,11 +1521,18 @@ final class TsScenarios {
         String body = String.join("", rules.values());
         if (body.contains("new CheckRejection(")) fakes += "import { CheckRejection } from './problem';\n";
         if (body.contains("compositeKey(")) fakes += "import { compositeKey } from './settlement';\n";
-        return fakes + providerImports(ruleProviderImports) + expressionImports() + """
+        return withPaths(fakes + providerImports(ruleProviderImports) + expressionImports() + """
                 import * as model from './model';
                 import { Rejection } from './problem';
 
-                """ + body;
+                """ + body);
+    }
+
+    /** The checked-link helper is imported (and its file written) only by code that reads a path through a middle participant. */
+    static boolean usesPaths(String code) { return code.contains("requireParticipant("); }
+
+    private static String withPaths(String code) {
+        return usesPaths(code) ? "import { requireParticipant } from './paths';\n" + code : code;
     }
 
     ResourceRoutes.FieldUse fieldUsage(SppServiceCall call, String participant, String field)

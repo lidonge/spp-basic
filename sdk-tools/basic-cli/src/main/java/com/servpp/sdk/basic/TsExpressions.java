@@ -7,6 +7,7 @@ import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -199,22 +200,31 @@ final class TsExpressions {
         };
     }
 
-    /** base.a.b as read in a loop: the first member plain, the rest behind !. (the one read of a participant path). */
+    /** base.a.b.c as read in a loop: every link before the last behind requireParticipant (an empty one rejects). */
     private static String members(String base, String path) {
-        return base + "." + path.replace(".", "!.");
+        return chain(base, path.split("\\."), false);
+    }
+
+    private static String chain(String root, String[] members, boolean nonNullRoot) {
+        String result = root;
+        for (int index = 0; index < members.length; index++) {
+            result += (index == 0 && nonNullRoot ? "!." : ".") + members[index];
+            if (index < members.length - 1) result = "requireParticipant(" + result + ")";
+        }
+        return result;
     }
 
     private String referencePath(Reference reference, String name) throws CompilationException {
         boolean local = reference instanceof CalculationReference typed && typed.local;
-        String scoped = path(name, local);
-        return local ? "$local_" + scoped.replaceFirst("\\.", "!.") : scoped;
+        return path(name, local, local && ((CalculationReference) reference).checkedRoot());
     }
 
     private String path(String name) throws CompilationException {
-        return path(name, false);
+        return path(name, false, false);
     }
 
-    private String path(String name, boolean local) throws CompilationException {
+    /** A local root reads {@code $local_x!.m}; an endpoint local (bound from a .first or .last) is checked instead. */
+    private String path(String name, boolean local, boolean rootChecked) throws CompilationException {
         if (!name.matches("[A-Za-z_$][A-Za-z_$0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*"))
             throw unsupported("reference " + name);
         int dot = name.indexOf('.');
@@ -225,11 +235,13 @@ final class TsExpressions {
         int member = rooted.indexOf('.');
         String head = member < 0 ? rooted : rooted.substring(0, member);
         String tail = member < 0 ? "" : rooted.substring(member + 1);
-        String base = local ? SpringDomainEmitter.localName(head) : SpringDomainEmitter.variable(head);
-        if (!tail.isEmpty()) base += "." + tail.replace(".", "!.");
-        if (dot >= 0) base = tail.isEmpty() ? members(base, name.substring(dot + 1))
-                : base + "!." + name.substring(dot + 1).replace(".", "!.");
-        return base;
+        String base = local ? "$local_" + SpringDomainEmitter.localName(head) : SpringDomainEmitter.variable(head);
+        var links = new ArrayList<String>();
+        if (!tail.isEmpty()) links.addAll(List.of(tail.split("\\.")));
+        if (dot >= 0) links.addAll(List.of(name.substring(dot + 1).split("\\.")));
+        if (links.isEmpty()) return base;
+        if (rootChecked) base = "requireParticipant(" + base + ")";
+        return chain(base, links.toArray(String[]::new), local && !rootChecked);
     }
 
     private String function(CalculationFunction function) throws CompilationException {

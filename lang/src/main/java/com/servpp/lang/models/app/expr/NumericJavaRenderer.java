@@ -280,11 +280,20 @@ public final class NumericJavaRenderer {
     private String referenceName(Reference reference) {
         return reference instanceof CalculationReference ref && ref.local ? "$sppLocal_" + reference.getValue() : reference.getValue();
     }
+    private String setter(Reference ref) {
+        return NameUtil.getCheckedCall(referenceName(ref), true, ref instanceof CalculationReference cr && cr.checkedRoot());
+    }
     private String receiver(Reference ref) {
         if (ref == null) return null;
         String path = referenceName(ref);
         int dot = path.lastIndexOf('.');
-        return dot < 0 ? null : NameUtil.getNameCall(path.substring(0, dot));
+        if (dot < 0) return null;
+        String owner = path.substring(0, dot);
+        boolean rootChecked = ref instanceof CalculationReference cr && cr.checkedRoot();
+        if (rootChecked && owner.indexOf('.') < 0) return "com.servpp.service.runtime.ParticipantPaths.required(" + owner + ")";
+        // the object a property is written to (or read from) is itself a middle link of the whole path
+        return owner.indexOf('.') < 0 ? owner : "com.servpp.service.runtime.ParticipantPaths.required("
+                + NameUtil.getCheckedCall(owner, false, rootChecked) + ")";
     }
     private String localType(SppLocalVar local) {
         if ("char".equals(local.getType().getName())) { return "String" + local.getArrayString(); }
@@ -576,7 +585,7 @@ public final class NumericJavaRenderer {
                         : COLLECTIONS + ".bound(" + value + ", " + orderKeyLambda(field) + ", " + field.isArrayUnique()
                                 + ", " + binding + ")";
             }
-            return NameUtil.getNameCall(referenceName(target), true) + "(" + value + ")";
+            return setter(target) + "(" + value + ")";
         }
         String arrayType = localType(resolve(target));
         String component = arrayType.substring(0, arrayType.length() - 2);
@@ -691,7 +700,7 @@ public final class NumericJavaRenderer {
                     throw new IllegalArgumentException("PHY numeric assignment requires a field or parameter target.");
                 }
                 if (isNull(right) && assignment.getAssocOperation() == null && reference.getValue().contains("."))
-                    return NameUtil.getNameCall(referenceName(reference), true) + "(null)";
+                    return setter(reference) + "(null)";
                 SppLocalVar target = resolve(reference);
                 String adapter = target.getNumericAdapter();
                 if (adapter == null) { adapter = findAdapter(right); }
@@ -719,7 +728,7 @@ public final class NumericJavaRenderer {
                         && resolve(source) instanceof SppField fact && fact.isNullableNumeric())
                     converted = source.getExpr() + " == null ? null : " + converted;
                 return reference.getValue().contains(".")
-                        ? NameUtil.getNameCall(referenceName(reference), true) + "(" + converted + ")"
+                        ? setter(reference) + "(" + converted + ")"
                         : referenceName(reference) + " = " + converted;
             }
             if (operation.getOperation() instanceof IAssignOperation && left instanceof Reference reference) {
@@ -766,7 +775,7 @@ public final class NumericJavaRenderer {
                     value = "(" + expression(left) + " " + assignment.getAssocOperation() + " " + value + ")";
                 }
                 return reference.getValue().contains(".")
-                        ? NameUtil.getNameCall(referenceName(reference), true) + "(" + value + ")"
+                        ? setter(reference) + "(" + value + ")"
                         : referenceName(reference) + " = " + value;
             }
             if (operation instanceof OperationExpression comparison && comparison.ordering != null) {

@@ -759,15 +759,21 @@ final class SpringExpressions {
             throw unsupported("participant reassignment " + reference.getValue());
         String result = reference instanceof CalculationReference ref && ref.local
                 ? "$local_" + plainName(parts[0]) : variable(aliases.getOrDefault(parts[0], parts[0]));
+        if (parts.length > 1 && reference instanceof CalculationReference ref && ref.checkedRoot()) result = "SppPaths.required(" + result + ")";
         return accessChain(result, parts, 1, setter);
     }
 
-    /** The getter chain of parts[from..] on root: the one read of a participant path, in a loop or in a filter. */
+    /**
+     * The getter chain of parts[from..] on root: the one read of a participant path, in a loop or in a filter. Every
+     * link before the last is read through SppPaths.required: an empty middle participant rejects instead of throwing.
+     */
     private static String accessChain(String root, String[] parts, int from, boolean setter) throws CompilationException {
         String result = root;
         for (int index = from; index < parts.length; index++) {
             String name = upper(plainName(parts[index]));
-            result += setter && index == parts.length - 1 ? ".set" + name : ".get" + name + "()";
+            boolean last = index == parts.length - 1;
+            result += setter && last ? ".set" + name : ".get" + name + "()";
+            if (!last) result = "SppPaths.required(" + result + ")";
         }
         return result;
     }

@@ -36,6 +36,7 @@ public final class HttpRouteServer implements AutoCloseable {
 
     private final HttpServer server;
     private final ObjectMapper mapper;
+    private final ObjectMapper requestMapper;
     private final List<HttpPayloadRoute.Template> payloads = new ArrayList<>();
     private ObjectMapper payloadMapper;
     private final Map<String, Route> routes;
@@ -45,6 +46,8 @@ public final class HttpRouteServer implements AutoCloseable {
     public HttpRouteServer(Map<String, Route> routes, ObjectMapper mapper, InetSocketAddress address) throws IOException {
         this.routes = Map.copyOf(routes);
         this.mapper = mapper;
+        // only the mapper that decodes caller input reads a Date strictly; the runtime's own mapper keeps reading stored facts
+        this.requestMapper = mapper.copy().registerModule(SppDateJson.module());
         server = HttpServer.create(address, 0);
         server.setExecutor(executor);
         // An Error from anywhere in a request (binding, the service, a failure answer, the reply) is answered 500 and the
@@ -83,7 +86,7 @@ public final class HttpRouteServer implements AutoCloseable {
     /** Adds generated APP operations before the server starts. */
     public void registerPayload(HttpPayloadRoute route) {
         // A DateTime path, query or body value is read by the strict reader, as a model field is (SPP_DATETIME_INVALID).
-        if (payloadMapper == null) payloadMapper = DecimalJson.configure(mapper).registerModule(SppDateTimeJson.module());
+        if (payloadMapper == null) payloadMapper = DecimalJson.configure(mapper).registerModule(SppDateTimeJson.module()).registerModule(SppDateJson.module());
         payloads.add(new HttpPayloadRoute.Template(route));
         payloads.sort(Comparator.comparingInt(template -> template.names().size()));
     }
@@ -102,7 +105,7 @@ public final class HttpRouteServer implements AutoCloseable {
             byte[] body = exchange.getRequestBody().readNBytes(1024 * 1024 + 1);
             if (body.length > 1024 * 1024) { json(exchange, 413, Map.of("error", "REQUEST_TOO_LARGE")); return; }
             Object request;
-            try { request = mapper.readValue(body, route.requestType()); }
+            try { request = requestMapper.readValue(body, route.requestType()); }
             catch (com.fasterxml.jackson.core.JsonProcessingException undecodable) {
                 var invalid = SppDateTimeJson.rejection(undecodable);
                 if (invalid != null) { json(exchange, 400, Map.of("error", invalid.code(), "detail", invalid.getFailureReason())); return; }
@@ -125,6 +128,7 @@ public final class HttpRouteServer implements AutoCloseable {
             if (!checked.passed()) response.put("error", checked.code());
             json(exchange, checked.passed() ? 200 : 400, response);
         } catch (Exception failure) {
+            if (participantMissing(failure) != null) { json(exchange, 400, Map.of("error", ParticipantRejection.MISSING)); return; }
             Throwable cause = failure;
             while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
             String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
@@ -183,6 +187,12 @@ public final class HttpRouteServer implements AutoCloseable {
                 exchange.close();
             }
         }
+    }
+
+    private static ParticipantRejection participantMissing(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause())
+            if (cause instanceof ParticipantRejection rejection) return rejection;
+        return null;
     }
     private Object invoke(HttpExchange exchange, Route route, Object request, String requestedLocale) {
         String serial = exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial");
@@ -243,6 +253,8 @@ public final class HttpRouteServer implements AutoCloseable {
                 problem(exchange, 500, "INTERNAL_ERROR");
                 return true;
             } catch (RuntimeException failure) {
+                var missing = participantMissing(failure);
+                if (missing != null) { problem(exchange, operation.catalog().statusOf(missing.code()), missing.code()); return true; }
                 switch (FailureClassification.classify(failure)) {
                     case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
                     case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
