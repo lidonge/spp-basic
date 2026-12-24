@@ -237,7 +237,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                             com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN,
                             "Quantum settlement " + operation + " result is UNKNOWN for request "
                                     + command.key().requestKey() + ".", cause);
-                    // The command may have been applied and the query under its key could not say: not a rejection (A-578).
+                    // The command may have been applied and the query under its key could not say: not a rejection.
                     TransactionOutcomes.record(unknown, TransactionOutcomes.Outcome.UNKNOWN);
                     throw unknown;
                 }

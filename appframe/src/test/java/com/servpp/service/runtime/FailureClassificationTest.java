@@ -24,6 +24,11 @@ public class FailureClassificationTest {
         assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new IllegalStateException("REMOTE_DOMAIN_NOT_READY: start providers")));
     }
 
+    /** R2-B3: a retiring QService space coordinator did not take the command (not executed): safe to retry. */
+    @Test public void aRetiringSpaceCoordinatorIsInfrastructure() {
+        assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new IllegalStateException("COORDINATOR_RETIRED")));
+    }
+
     @Test public void aRolledBackInfrastructureFailureIsStillSafeToRetry() {
         var failure = new IllegalStateException("x", new SQLException("terminating connection", "57P01"));
         TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);

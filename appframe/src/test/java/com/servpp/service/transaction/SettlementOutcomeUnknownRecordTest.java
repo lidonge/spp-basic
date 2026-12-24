@@ -159,12 +159,78 @@ public class SettlementOutcomeUnknownRecordTest {
         assertEquals(Outcome.SUCCESS, boundary.getQuantumServiceOutcome());
     }
 
-    // K-B2: NOT_RECEIVED with no retries left is today's request failure, not an unknown outcome (R4).
-    @Test public void kB2NotReceivedIsNotAnUnknownOutcome() {
+    /**
+     * K-B2 (rewritten): the settle send got no usable answer and only the query under its key said NOT_RECEIVED. The
+     * query is read-only and does not seal the key: the unanswered send may still arrive and be applied. Not a safe
+     * retry (never SPP_INFRA_UNAVAILABLE) and not a rejection: an unknown outcome.
+     */
+    @Test public void kB2QueryDerivedNotReceivedIsAnUnknownOutcome() {
         var failure = commit(service(throwing(new IllegalStateException("lost reply")), NEVER,
                 queryAnswering(Outcome.NOT_RECEIVED)));
         assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
-        assertNotEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertFalse(failure.getMessage(), failure.getMessage().startsWith("QUANTUM_SETTLEMENT_NOT_RECEIVED"));
+        assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertEquals(FailureClassification.Kind.OUTCOME_UNKNOWN, FailureClassification.classify(failure));
+    }
+
+    /** R2-B1c: the settle reply itself was UNKNOWN and the query answered NOT_RECEIVED: the same unknown outcome. */
+    @Test public void anUnknownSettleReplyWhoseQuerySaysNotReceivedIsAnUnknownOutcome() {
+        var failure = commit(service(answering(Operation.SETTLE, Outcome.UNKNOWN), NEVER,
+                queryAnswering(Outcome.NOT_RECEIVED)));
+        assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
+        assertEquals(FailureClassification.Kind.OUTCOME_UNKNOWN, FailureClassification.classify(failure));
+    }
+
+    /**
+     * R2-B1d: an earlier send of this command was never answered (its query said NOT_RECEIVED); the last resend was
+     * answered NOT_RECEIVED directly. The earlier send may still arrive: an unknown outcome, not a safe retry.
+     */
+    @Test public void anUnansweredEarlierSendKeepsTheOutcomeUnknownEvenIfTheLastSendIsAnsweredNotReceived() {
+        var sends = new java.util.concurrent.atomic.AtomicInteger();
+        Function<SettlementCommand, SettlementResponse> lostThenNotReceived = command -> {
+            if (sends.getAndIncrement() == 0) throw new IllegalStateException("lost reply");
+            return answering(Operation.SETTLE, Outcome.NOT_RECEIVED).apply(command);
+        };
+        var adapter = new SettlementQuantumAccessAdapter(service(lostThenNotReceived, NEVER,
+                queryAnswering(Outcome.NOT_RECEIVED)), "commerce", DEFS, 1);
+        var failure = assertThrows(QuantumServiceOutcomeException.class,
+                () -> TransactionOutcomes.observe(() -> adapter.commit(context(), boundary())));
+        assertEquals(2, sends.get());
+        assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
+        assertEquals(FailureClassification.Kind.OUTCOME_UNKNOWN, FailureClassification.classify(failure));
+    }
+
+    /**
+     * R2-B1: the service answered NOT_RECEIVED directly to every SETTLE send (no execution fact, SettlementResponse
+     * contract) and the retries are used up: nothing was applied and a retry is safe, so SPP_INFRA_UNAVAILABLE.
+     */
+    @Test public void aSettleAnsweredNotReceivedDirectlyIsSafeToRetry() {
+        for (int retries : new int[] {0, 1}) {
+            var sends = new java.util.concurrent.atomic.AtomicInteger();
+            Function<SettlementCommand, SettlementResponse> notReceived = command -> {
+                sends.incrementAndGet();
+                return answering(Operation.SETTLE, Outcome.NOT_RECEIVED).apply(command);
+            };
+            var adapter = new SettlementQuantumAccessAdapter(service(notReceived, NEVER,
+                    key -> { throw new AssertionError("a direct answer is never queried"); }), "commerce", DEFS, retries);
+            var failure = assertThrows(QuantumServiceOutcomeException.class,
+                    () -> TransactionOutcomes.observe(() -> adapter.commit(context(), boundary())));
+            assertEquals(retries + 1, sends.get());
+            assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
+            assertTrue(failure.getMessage(), failure.getMessage().startsWith("QUANTUM_SETTLEMENT_NOT_RECEIVED: "));
+            assertNotEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+            assertEquals(FailureClassification.Kind.INFRA_UNAVAILABLE, FailureClassification.classify(failure));
+        }
+    }
+
+    /**
+     * K2-6: a REVERSE answered NOT_RECEIVED is not "nothing took effect" (the original transfer still stands): no code
+     * prefix, not an infrastructure failure. LocalBlocks reports the main failure as UNKNOWN in that recovery shape.
+     */
+    @Test public void aReverseAnsweredNotReceivedIsNotSafeToRetry() {
+        var failure = reverse(service(NEVER, answering(Operation.REVERSE, Outcome.NOT_RECEIVED), QUERY_FAILS));
+        assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
+        assertFalse(failure.getMessage(), failure.getMessage().contains("QUANTUM_SETTLEMENT_NOT_RECEIVED"));
         assertEquals(FailureClassification.Kind.REQUEST_FAILED, FailureClassification.classify(failure));
     }
 
@@ -238,6 +304,32 @@ public class SettlementOutcomeUnknownRecordTest {
             for (String field : new String[] {"recoveryStatus", "RecoveryStatus"})
                 if (json.has(field)) assertEquals(response.body(), "RECOVERY_REQUIRED", json.get(field).asText());
             assertTrue(response.body(), json.has("detail"));
+        }
+    }
+
+    /** R2-B2: a SETTLE answered NOT_RECEIVED directly, through the envelope: 503 SPP_INFRA_UNAVAILABLE, Retry-After 1. */
+    @Test public void rB7NotReceivedSettlementAnswers503InfraUnavailableOverHttp() throws Exception {
+        var adapter = new SettlementQuantumAccessAdapter(service(answering(Operation.SETTLE, Outcome.NOT_RECEIVED),
+                NEVER, QUERY_FAILS), "commerce", DEFS, 0);
+        Scenario body = new Scenario() {
+            @Override public String getName() { return "pay"; }
+            @Override public String startTransaction() { return "t"; }
+            @Override public void endTransaction(String id) { }
+            @Override public Object execute(Object... role) {
+                adapter.commit(context(), boundary());
+                return "settled";
+            }
+        };
+        try (var server = new HttpRouteServer(Map.of("pay", new HttpRouteServer.Route(Request.class, body, null)),
+                new ObjectMapper(), new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))) {
+            server.start();
+            server.markReady();
+            HttpResponse<String> response = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/api/pay"))
+                            .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(response.body(), 503, response.statusCode());
+            assertEquals("1", response.headers().firstValue("Retry-After").orElse(null));
+            assertEquals(FailureClassification.INFRA_UNAVAILABLE, new ObjectMapper().readTree(response.body()).get("error").asText());
         }
     }
 }
