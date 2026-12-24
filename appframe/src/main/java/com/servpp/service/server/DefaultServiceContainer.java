@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * @author lidong@date 2023-11-16@version 1.0
  */
 public class DefaultServiceContainer implements IServiceContainer {
-    private static DefaultServiceContainer instance;
+    private static volatile DefaultServiceContainer instance;
     private static ILogable logable = new ILogable() {
         @Override
         public Logger getLogger() {
@@ -31,9 +31,27 @@ public class DefaultServiceContainer implements IServiceContainer {
     DefaultServiceContainer(){
     }
     private Map<String,Service> serviceMap = new ConcurrentHashMap<>();
+    /** Decided at registration: a registered service runs APP after-schedules or belongs to a hosted push group. */
+    volatile boolean scheduling;
+
+    /**
+     * Whether the process container holds a service whose runs publish into a ScheduledServices Scope (A-1224); the
+     * front-end entry opens a Scope only then, so an application without schedules or push groups pays nothing.
+     */
+    public static boolean hasSchedulingServices() {
+        DefaultServiceContainer container = instance;
+        return container != null && container.scheduling;
+    }
+
+    private void noteScheduling(Service service) {
+        if (service instanceof com.servpp.service.runtime.ScheduledServices
+                || service instanceof com.servpp.service.transaction.HostedPushBinding.GeneratedService)
+            scheduling = true;
+    }
 
     public void loadFromList(List<Service> services){
         for(Service service:services){
+            noteScheduling(service);
             serviceMap.put(service.getName(),service);
         }
     }
@@ -78,11 +96,13 @@ public class DefaultServiceContainer implements IServiceContainer {
     }
 
     public Service registerService(String name, Service service){
+        noteScheduling(service);
         return serviceMap.put(name,service);
     }
 
     public void clear() {
         serviceMap.clear();
+        scheduling = false;
     }
 
 }

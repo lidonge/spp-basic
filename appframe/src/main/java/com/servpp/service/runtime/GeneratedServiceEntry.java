@@ -31,7 +31,9 @@ public final class GeneratedServiceEntry {
                 && kind.getGeneratedServiceKind() == GeneratedServiceKind.SCENARIO))
             throw new IllegalStateException("P0-b: front-end entries must be scenarios. Call the atomic service from its scenario.");
         ENTRY.set(entry);
-        try (var schedules = ScheduledServices.Invocation.entry()) { return inService(action); }
+        // Only a container with scheduling services opens a Scope (decided when they were registered).
+        try (var schedules = com.servpp.service.server.DefaultServiceContainer.hasSchedulingServices()
+                ? ScheduledServices.Invocation.entry() : null) { return inService(action); }
         finally { ENTRY.remove(); }
     }
 

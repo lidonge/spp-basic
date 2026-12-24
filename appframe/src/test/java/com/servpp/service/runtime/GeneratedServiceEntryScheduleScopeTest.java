@@ -9,15 +9,35 @@ import static org.junit.Assert.assertThrows;
 
 import com.servpp.service.Scenario;
 import com.servpp.service.ngr.ParallelGroup;
+import com.servpp.service.server.DefaultServiceContainer;
 import java.util.function.Supplier;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
  * A-1224 (A half): the front-end entry opens the ScheduledServices Scope when its thread has none, so a scheduled
  * run's published result reaches the request; a Scope the caller already opened stays the current one, and the entry
- * never leaves a Scope on its (pooled) thread.
+ * never leaves a Scope on its (pooled) thread. The entry opens one only in a container holding a scheduling service.
  */
 public class GeneratedServiceEntryScheduleScopeTest {
+    /** A trigger with APP after-schedules: its registration makes the container a scheduling one. */
+    private static final class Trigger implements com.servpp.service.Service, ScheduledServices {
+        public void runScheduledServices(Object[] arguments) { }
+        public Object execute(Object... role) { throw new AssertionError("not called"); }
+        public String getName() { return "d.trigger"; }
+    }
+
+    private static final Trigger TRIGGER = new Trigger();
+
+    @BeforeClass public static void registerATrigger() {
+        DefaultServiceContainer.getInstance().registerService(TRIGGER.getName(), TRIGGER);
+    }
+
+    @AfterClass public static void clearTheContainer() {
+        DefaultServiceContainer.getInstance().clear();
+    }
+
     private static Scenario scenario(Supplier<Object> body) {
         return new Scenario() {
             public String getName() { return "d.run"; }
@@ -128,5 +148,20 @@ public class GeneratedServiceEntryScheduleScopeTest {
         assertSame(left, seen[0]);
         assertSame(right, seen[1]);
         assertFalse(threadHasScope());
+    }
+
+    @Test public void a8_aContainerWithoutSchedulingServicesOpensNoScope() {
+        var container = DefaultServiceContainer.getInstance();
+        container.clear();
+        try {
+            Object seen = enter(scenario(() -> {
+                ScheduledServices.publish("d", "report", "r");
+                return published("report");
+            }));
+            assertNull("no Scope: nothing in the container publishes", seen);
+            assertFalse(threadHasScope());
+        } finally {
+            container.registerService(TRIGGER.getName(), TRIGGER);
+        }
     }
 }
