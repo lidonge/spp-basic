@@ -37,6 +37,7 @@ test "chain .first on int decimal decimal(15,2) decimal(15,2)? String" scenario 
     expect reply.shelf.dec == 0;
     expect reply.shelf.money == 0;
     expect reply.shelf.opt == 0;
+    expect reply.shelf.opt != null;
     expect reply.shelf.name == null;
 }
 test "chain .last on int decimal decimal(15,2) decimal(15,2)?" scenario typesLastRead {
@@ -52,6 +53,7 @@ test "chain .last on int decimal decimal(15,2) decimal(15,2)?" scenario typesLas
     expect reply.shelf.dec == 0;
     expect reply.shelf.money == 0;
     expect reply.shelf.opt == 0;
+    expect reply.shelf.opt != null;
 }
 test "chain .first in arithmetic" scenario arithRead {
     request openShelf { batch = { id = "K4" }; shelf = { code = "K4"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
