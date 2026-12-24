@@ -52,6 +52,7 @@ test('packaged LSP provides navigation with no account or authorization backend'
       capabilities: {}, workspaceFolders: [{ uri: rootUri, name: 'test' }] });
     assert.equal(initialized.result.capabilities.definitionProvider, true);
     assert.equal(initialized.result.capabilities.declarationProvider, true);
+    assert.equal(initialized.result.capabilities.referencesProvider, true);
     await send('initialized', {}, true);
     const uri = `${rootUri}/src/main/spp/test.spp`;
     await send('textDocument/didOpen', { textDocument: { uri, languageId: 'spp', version: 1,
@@ -60,6 +61,19 @@ test('packaged LSP provides navigation with no account or authorization backend'
     assert.equal(definition.error, undefined);
     assert.equal(definition.result.length, 1);
     assert.deepEqual(definition.result[0].targetSelectionRange.start, { line: 1, character: 17 });
+    const shortUri = `${rootUri}/src/main/spp/short.spp`;
+    const shortText = 'domain ledger;\nRole EpycFact { int rootPct; }\natomic calculate run(EpycFact) { epycFact.rootPct += 1; }\n';
+    await send('textDocument/didOpen', { textDocument: { uri: shortUri, languageId: 'spp', version: 1, text: shortText } }, true);
+    const shortPosition = { line: 2, character: shortText.split('\n')[2].indexOf('epycFact') };
+    const shortDefinition = await send('textDocument/definition', { textDocument: { uri: shortUri }, position: shortPosition });
+    assert.equal(shortDefinition.error, undefined);
+    assert.equal(shortDefinition.result.length, 1);
+    assert.deepEqual(shortDefinition.result[0].targetSelectionRange.start, { line: 1, character: 5 });
+    const references = await send('textDocument/references', { textDocument: { uri: shortUri }, position: shortPosition,
+      context: { includeDeclaration: true } });
+    assert.equal(references.error, undefined);
+    assert.deepEqual(references.result.map(location => [location.range.start.line, location.range.start.character]),
+      [[1, 5], [2, 21], [2, 33]]);
     await send('shutdown', null);
     await send('exit', null, true);
     child.stdin.end();

@@ -151,3 +151,28 @@ test('late language responses are discarded after document changes or cancellati
   assert.equal(executed, false);
   host.controller.dispose();
 });
+
+test('references are discarded like the other late language responses', async () => {
+  const host = harness();
+  await host.controller.refresh();
+  const client = host.clients.at(-1);
+  assert.equal(typeof client.options.middleware.provideReferences, 'function');
+  const cancellation = { isCancellationRequested: false };
+  let release;
+  const response = new Promise(resolve => { release = resolve; });
+  const late = client.options.middleware.provideReferences(host.document, {}, { includeDeclaration: true }, cancellation, () => response);
+  await new Promise(resolve => setImmediate(resolve));
+  host.document.version++;
+  release(['stale-location']);
+  assert.equal(await late, undefined);
+  const live = await client.options.middleware.provideReferences(host.document, {}, { includeDeclaration: true }, cancellation,
+    () => ['fresh-location']);
+  assert.deepEqual(live, ['fresh-location']);
+  cancellation.isCancellationRequested = true;
+  let executed = false;
+  const cancelled = await client.options.middleware.provideReferences(host.document, {}, { includeDeclaration: true }, cancellation,
+    () => { executed = true; return 'should-not-run'; });
+  assert.equal(cancelled, undefined);
+  assert.equal(executed, false);
+  host.controller.dispose();
+});

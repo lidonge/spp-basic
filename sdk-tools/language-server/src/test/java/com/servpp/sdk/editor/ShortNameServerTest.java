@@ -1,0 +1,191 @@
+package com.servpp.sdk.editor;
+
+import org.eclipse.lsp4j.*;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+
+import static org.junit.Assert.*;
+
+/** LSP-level behaviour for short names: hover and references. */
+public class ShortNameServerTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    static final String MODEL = ShortNameTest.MODEL;
+    static final String LOGIC = ShortNameTest.LOGIC
+            + "atomic calculate both(Hold, Hold[]) { hold.units += 1; holds.units += 1; }\n";
+    static final String MORE = "domain ledger;\natomic calculate more(EpycFact) { epycFact.rootPct += 2; EpycFact.rootPct += 3; }\n";
+
+    private record Fixture(Path root, Path model, Path logic, Path more) {
+        String uri(Path file) { return file.toUri().toString(); }
+    }
+
+    private Fixture fixture() throws Exception {
+        Path root = temporary.getRoot().toPath();
+        Path dir = root.resolve("src/main/spp");
+        Files.createDirectories(dir);
+        var fixture = new Fixture(root, dir.resolve("model.spp"), dir.resolve("logic.spp"), dir.resolve("more.spp"));
+        Files.writeString(fixture.model(), MODEL);
+        Files.writeString(fixture.logic(), LOGIC);
+        Files.writeString(fixture.more(), MORE);
+        Files.writeString(dir.resolve("remote.spp"), ShortNameTest.OTHER);
+        return fixture;
+    }
+
+    private EditorServer start(Fixture fixture) throws Exception {
+        var server = new EditorServer();
+        var initialize = new InitializeParams();
+        initialize.setWorkspaceFolders(List.of(new WorkspaceFolder(fixture.root().toUri().toString(), "test")));
+        server.initialize(initialize).get(10, TimeUnit.SECONDS);
+        return server;
+    }
+
+    private static Position position(String text, String fragment, int offset) {
+        int index = text.indexOf(fragment);
+        assertTrue(fragment, index >= 0);
+        int line = (int) text.substring(0, index).chars().filter(c -> c == '\n').count();
+        return new Position(line, index + offset - (text.lastIndexOf('\n', index - 1) + 1));
+    }
+
+    private String hover(EditorServer server, Fixture fixture, Path file, String text, String fragment, int offset) throws Exception {
+        var hover = server.hover(new HoverParams(new TextDocumentIdentifier(fixture.uri(file)), position(text, fragment, offset)))
+                .get(10, TimeUnit.SECONDS);
+        assertNotNull(fragment, hover);
+        return hover.getContents().getRight().getValue();
+    }
+
+    // 19
+    @Test public void initializeAdvertisesReferences() throws Exception {
+        var fixture = fixture();
+        try (var server = new EditorServer()) {
+            var initialize = new InitializeParams();
+            initialize.setWorkspaceFolders(List.of(new WorkspaceFolder(fixture.root().toUri().toString(), "test")));
+            var result = server.initialize(initialize).get(10, TimeUnit.SECONDS);
+            assertTrue(result.getCapabilities().getReferencesProvider().getLeft());
+        }
+    }
+
+    // 16
+    @Test public void hoverOnShortNameShowsTheTypeAndWhereTheNameComesFrom() throws Exception {
+        var fixture = fixture();
+        try (var server = start(fixture)) {
+            String text = hover(server, fixture, fixture.logic(), LOGIC, "epycFact.rootPct += 1", 0);
+            assertTrue(text, text.contains("Role EpycFact"));
+            assertTrue(text, text.contains("domain ledger"));
+            assertTrue(text, text.contains("model.spp:2"));
+            assertTrue(text, text.contains("Short name epycFact"));
+            assertTrue(text, text.contains("calcA"));
+        }
+    }
+
+    // 17
+    @Test public void hoverOnFieldAfterShortName() throws Exception {
+        var fixture = fixture();
+        try (var server = start(fixture)) {
+            String text = hover(server, fixture, fixture.logic(), LOGIC, "epycFact.rootPct += 1", 10);
+            assertTrue(text, text.contains("int rootPct"));
+        }
+    }
+
+    // 18
+    @Test public void hoverOnValueTypeShortName() throws Exception {
+        var fixture = fixture();
+        try (var server = start(fixture)) {
+            String text = hover(server, fixture, fixture.logic(), LOGIC, "longValue +=", 0);
+            assertTrue(text, text.contains("long longValue"));
+            assertTrue(text, text.contains("Short name longValue"));
+        }
+    }
+
+    // C5: arrays and the Hold / Hold[] pair
+    @Test public void hoverDistinguishesScalarAndArrayShortNames() throws Exception {
+        var fixture = fixture();
+        try (var server = start(fixture)) {
+            String array = hover(server, fixture, fixture.logic(), LOGIC, "hold.units += 1; holds.units", 17);
+            assertTrue(array, array.contains("Short name holds of Hold[]"));
+            assertTrue(array, array.contains("parameter of both"));
+            String scalar = hover(server, fixture, fixture.logic(), LOGIC, "hold.units += 1; holds", 0);
+            assertTrue(scalar, scalar.contains("Short name hold of Hold "));
+            assertFalse(scalar, scalar.contains("Hold[]"));
+            String calc = hover(server, fixture, fixture.logic(), LOGIC, "holds) {", 0);
+            assertTrue(calc, calc.contains("Hold[]"));
+        }
+    }
+
+    // 19-23
+    @Test public void referencesOfTheRoleCoverShortNamesAndTypeSpellings() throws Exception {
+        var fixture = fixture();
+        try (var server = start(fixture)) {
+            var all = references(server, fixture, fixture.model(), MODEL, "EpycFact {", 0, true);
+            var expected = expected(fixture, "(?<![A-Za-z0-9_])[eE]pycFact(?![A-Za-z0-9_])", true);
+            assertEquals(expected, all);
+            assertTrue(all.size() >= 12);
+            var without = references(server, fixture, fixture.model(), MODEL, "EpycFact {", 0, false);
+            assertEquals(all.size() - 1, without.size());
+            assertTrue(without.stream().noneMatch(l -> l.getUri().endsWith("model.spp") && l.getRange().getStart().getLine() == 1
+                    && l.getRange().getStart().getCharacter() == 5));
+        }
+    }
+
+    @Test public void referencesOfAFieldCoverShortNameAndTypeNameWritings() throws Exception {
+        var fixture = fixture();
+        try (var server = start(fixture)) {
+            var all = references(server, fixture, fixture.model(), MODEL, "rootPct;", 0, true);
+            assertEquals(expected(fixture, "(?<![A-Za-z0-9_])rootPct(?![A-Za-z0-9_])", true), all);
+            var fromUse = references(server, fixture, fixture.more(), MORE, "epycFact.rootPct", 10, true);
+            assertEquals(all, fromUse);
+        }
+    }
+
+    @Test public void referencesFromAShortNameUseResolveTheSameAsTheRole() throws Exception {
+        var fixture = fixture();
+        try (var server = start(fixture)) {
+            var fromUse = references(server, fixture, fixture.logic(), LOGIC, "epycFact.rootPct += 1", 0, true);
+            assertEquals(references(server, fixture, fixture.model(), MODEL, "EpycFact {", 0, true), fromUse);
+        }
+    }
+
+    // C6 support: references never returns a same-spelled but unrelated name
+    @Test public void referencesAreResolvedNotMatchedByText() throws Exception {
+        var fixture = fixture();
+        Files.writeString(fixture.more().resolveSibling("noise.spp"), "domain elsewhere;\nRole EpycFact { int rootPct; }\n"
+                + "atomic calculate n(EpycFact) { epycFact.rootPct += 1; }\n");
+        try (var server = start(fixture)) {
+            var all = references(server, fixture, fixture.model(), MODEL, "rootPct;", 0, true);
+            assertTrue(all.stream().noneMatch(l -> l.getUri().endsWith("noise.spp")));
+        }
+    }
+
+    private List<Location> references(EditorServer server, Fixture fixture, Path file, String text, String fragment, int offset,
+                                      boolean declaration) throws Exception {
+        var params = new ReferenceParams(new TextDocumentIdentifier(fixture.uri(file)), position(text, fragment, offset),
+                new ReferenceContext(declaration));
+        return new ArrayList<>(server.references(params).get(30, TimeUnit.SECONDS));
+    }
+
+    /** Every word match of the pattern in the three project files, as start locations in the server's order (uri, position). */
+    private List<Location> expected(Fixture fixture, String regex, boolean unused) throws Exception {
+        List<Location> result = new ArrayList<>();
+        for (Path file : List.of(fixture.model(), fixture.logic(), fixture.more())) {
+            String text = Files.readString(file);
+            var matcher = Pattern.compile(regex).matcher(text);
+            while (matcher.find()) {
+                int line = (int) text.substring(0, matcher.start()).chars().filter(c -> c == '\n').count();
+                int col = matcher.start() - (text.lastIndexOf('\n', matcher.start() - 1) + 1);
+                result.add(new Location(fixture.uri(file), new Range(new Position(line, col), new Position(line, col + matcher.end() - matcher.start()))));
+            }
+        }
+        result.sort(Comparator.comparing(Location::getUri)
+                .thenComparingInt((Location l) -> l.getRange().getStart().getLine())
+                .thenComparingInt(l -> l.getRange().getStart().getCharacter()));
+        return result;
+    }
+}
