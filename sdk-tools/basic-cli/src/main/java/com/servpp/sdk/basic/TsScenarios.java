@@ -42,6 +42,7 @@ final class TsScenarios {
     private final Set<SppService> rulesWithCalls = new HashSet<>();
     private final Set<String> providerImports = new TreeSet<>();
     private final Set<String> ruleProviderImports = new TreeSet<>();
+    private final Set<SppCompilationUnit> playedFactTypes = new LinkedHashSet<>();
     private Map<String, TsScenarios> peers;
     private boolean orderKeysInProject;
 
@@ -57,6 +58,10 @@ final class TsScenarios {
 
     List<SppScenario> all() {
         return scenarios;
+    }
+
+    Set<SppCompilationUnit> playedFactTypes() {
+        return playedFactTypes;
     }
 
     static List<SppLocalVar> parameters(SppService service) {
@@ -870,10 +875,11 @@ final class TsScenarios {
         String model = argument.getType().getName();
         var table = argument.getType() instanceof SppClass type ? repository.playerTable(type) : null;
         String verb = callee.getServiceType() == query ? "find" : callee.getPersistenceOperation();
-        if (table == null && ("find".equals(verb) || "update".equals(verb) && transactional) && args.size() == 1
+        if (("find".equals(verb) || table == null && "update".equals(verb) && transactional) && args.size() == 1
                 && argument.getArrayDimension() == 0 && !argument.isParticipantCollection()
                 && argument.getType() instanceof SppClass role
-                && emitForeignFind(ts, indent, role, argument, verb, transactional, identities, db)) return;
+                && (table == null || table.model() != role)
+                && emitForeignFind(ts, indent, role, argument, verb, transactional, identities, db, table != null)) return;
         if (table == null || args.size() != 1 || verb == null
                 || argument.getArrayDimension() != 0 && !argument.isParticipantCollection()
                 || !Set.of("find", "insert", "update", "delete").contains(verb)
@@ -920,7 +926,8 @@ final class TsScenarios {
 
     /** A role played by a fact of another domain of the same LOCAL application: read that domain's row, copy the mapped facts. */
     private boolean emitForeignFind(StringBuilder ts, String indent, SppClass role, SppParameter argument,
-                                    String verb, boolean transactional, Set<String> identities, String db) throws CompilationException {
+                                    String verb, boolean transactional, Set<String> identities, String db,
+                                    boolean hasLocalPlayerTable) throws CompilationException {
         var play = domain.getRuleBlock().getRolePlays().stream()
                 .filter(candidate -> candidate.role().equals(role.getName())).findFirst().orElse(null);
         if (play == null || !play.codeTables().isEmpty()) return false;
@@ -929,10 +936,16 @@ final class TsScenarios {
         if (table == null) return false;
         var inverse = new LinkedHashMap<String, String>();
         play.fields().forEach((roleFact, playerFact) -> inverse.put(playerFact, roleFact));
+        String owner = play.providerDomain();
+        boolean sameDomain = owner.equals(domain.getName());
+        // The whole-row lookup can find a consumer table by the foreign player's simple name.
+        // Reads that need A-618 conversion must use the declared provider in that case as well.
+        if (hasLocalPlayerTable && inverse.entrySet().stream().noneMatch(entry ->
+                convertsPlayedFact(table.model().getField(entry.getKey()), role.getField(entry.getValue()), sameDomain)))
+            return false;
         for (var key : table.keys())
             if (!inverse.containsKey(key.property()))
                 throw unsupported("foreign role lookup without key " + key.property() + " on " + role.getName());
-        String owner = play.providerDomain();
         providerImports.add(owner);
         String parameter = readPath(argument.getName()) + (argument.getName().contains(".") ? "!" : "");
         String type = play.providerType();
@@ -969,12 +982,27 @@ final class TsScenarios {
         if (identities.contains(argument.getName()))
             ts.append(indent).append("  ").append(identityFlag(argument.getName())).append(" = $found;\n");
         ts.append(indent).append("  if ($found) {\n");
-        inverse.forEach((playerFact, roleFact) -> ts.append(indent).append("    ").append(parameter).append(".")
-                .append(roleFact).append(" = $player.").append(playerFact).append(";\n"));
+        inverse.forEach((playerFact, roleFact) -> {
+            var origin = table.model().getField(playerFact);
+            var fact = role.getField(roleFact);
+            String value = "$player." + playerFact;
+            if (convertsPlayedFact(origin, fact, sameDomain)) {
+                playedFactTypes.add(fact.getType());
+                value = "model.$readPlayedFact(" + value + ", " + quote(role.getName() + "." + roleFact)
+                        + ", input => " + readExact(fact, "input", "model.") + ")";
+            }
+            ts.append(indent).append("    ").append(parameter).append(".").append(roleFact)
+                    .append(" = ").append(value).append(";\n");
+        });
         ts.append(indent).append("  }\n");
         TsMembers.emitLoads(ts, indent + "  ", "$members", TsMembers.of(role), executor, parameter);
         ts.append(indent).append("}\n");
         return true;
+    }
+
+    private static boolean convertsPlayedFact(SppField origin, SppField fact, boolean sameDomain) {
+        return origin != null && fact != null && origin.getType() != fact.getType()
+                && SpringDomainEmitter.sameNamedModel(origin, fact, sameDomain);
     }
 
     private static void emitBusinessNumbers(StringBuilder ts, String indent, SppService callee,

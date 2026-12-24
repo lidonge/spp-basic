@@ -4744,7 +4744,7 @@ final class SpringDomainEmitter {
      * A cross-domain model or enum fact read into the role's own type of the same name, with the same array dimension:
      * two Java classes, so it is converted by the provider JSON binding (decided here, at compile time).
      */
-    private static boolean sameNamedModel(SppField origin, SppField fact, boolean sameDomain) {
+    static boolean sameNamedModel(SppField origin, SppField fact, boolean sameDomain) {
         if (sameDomain || origin.getArrayDimension() != fact.getArrayDimension()
                 || origin.getNumericAdapter() != null || fact.getNumericAdapter() != null) return false;
         if (origin.getType() instanceof SppEnum && fact.getType() instanceof SppEnum

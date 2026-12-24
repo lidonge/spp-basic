@@ -108,7 +108,8 @@ final class TsNestEmitter {
             copy("src/member-transactions.ts");
         write("src/ibm037.ts", ibm037());
         // DateTime helpers: a file of their own, written only when some domain has a DateTime (dates.ts stays as is)
-        if (ordered.values().stream().anyMatch(SppDomain::usesDateTime)) copy("src/datetimes.ts");
+        boolean instants = ordered.values().stream().anyMatch(SppDomain::usesDateTime);
+        if (instants) copy("src/datetimes.ts");
         if (multiple) write("src/repository.ts", database.append("}\n").toString());
         var api = writeApplication(parts);
         var paths = new ResourceRoutes.Paths();
@@ -118,7 +119,7 @@ final class TsNestEmitter {
         var testControllers = new StringBuilder();
         var testNames = new ArrayList<String>();
         for (var part : parts) {
-            var controller = part.files().emitDomain(part, paths, services.get(part.domain().getName()), api);
+            var controller = part.files().emitDomain(part, paths, services.get(part.domain().getName()), api, instants);
             if (!testInputs.isEmpty()) {
                 String file = "test-controller";
                 String name = "TestController" + testNames.size();
@@ -253,7 +254,8 @@ final class TsNestEmitter {
         return new TsOpenApi(statuses, fallback);
     }
 
-    private TsController emitDomain(DomainOutput part, ResourceRoutes.Paths paths, String service, TsOpenApi api) throws IOException, CompilationException {
+    private TsController emitDomain(DomainOutput part, ResourceRoutes.Paths paths, String service, TsOpenApi api,
+                                    boolean instants) throws IOException, CompilationException {
         var domain = part.domain();
         var repository = part.repository();
         var scenarios = part.scenarios();
@@ -271,7 +273,7 @@ final class TsNestEmitter {
             write("src/order-keys.ts", "export * from '../../order-keys';\n");
         if (scenarios.all().stream().anyMatch(SppScenario::isUsesSystemResult)) copy("src/outcome.ts");
         if (service.contains("await optimisticStep(")) copy("src/retry.ts");
-        write("src/model.ts", models(domain));
+        write("src/model.ts", models(domain, scenarios.playedFactTypes(), instants));
         repository.emit(this);
         if (repository.hasQuantum() || service.contains("new Settlement(")) copy("src/settlement.ts");
         write("src/service.ts", service);
@@ -362,7 +364,8 @@ final class TsNestEmitter {
         return "export const ibm037Ranks: readonly number[] = " + Arrays.toString(ranks) + ";\n";
     }
 
-    private static String models(SppDomain domain) throws CompilationException {
+    private static String models(SppDomain domain, Set<SppCompilationUnit> playedTypes, boolean instants)
+            throws CompilationException {
         var ts = new StringBuilder("""
                 import { inputBoolean, inputDecimal, inputInteger, inputString, type Decimal } from './decimal';
                 import { inputList, inputObject } from './wire';
@@ -373,6 +376,13 @@ final class TsNestEmitter {
         if (domain.usesDateTime()) {
             ts.insert(ts.indexOf("import { Rejection"), "import { inputInstant } from './datetimes';\n");
             ts.append("export { inputInstant };\n");
+        }
+        var exactTypes = new HashSet<SppCompilationUnit>();
+        if (!playedTypes.isEmpty()) {
+            playedTypes.forEach(type -> collectExactTypes(type, exactTypes));
+            ts.insert(0, instants
+                    ? "import { preserveNumber } from './wire';\nimport { wireFact } from '../../datetimes';\n"
+                    : "import { preserveNumber, wireFact } from './wire';\n");
         }
         ts.append("export { inputBoolean, inputDate, inputDecimal, inputInteger, inputList, inputString };\n\n");
         for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
@@ -385,17 +395,78 @@ final class TsNestEmitter {
                     ts.append("  ").append(field.getName()).append(": ").append(type(field, "")).append(";\n");
                 ts.append("}\n\nexport function read").append(model.getName()).append("(value: unknown): ")
                         .append(model.getName()).append(" {\n  const input = inputObject(value);\n  return {\n");
-                for (var field : fields) {
-                    String source = "input." + field.getName();
-                    String decoded = field.isSystemResult() ? "null" : decode(field, source, "");
-                    if (field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName()))
-                        decoded = source + " === undefined ? false : " + decoded;
-                    ts.append("    ").append(field.getName()).append(": ").append(decoded).append(",\n");
-                }
-                ts.append("  };\n}\n\n");
+                emitModelFields(ts, fields, false);
             }
         }
+        if (!exactTypes.isEmpty()) emitExactReaders(ts, domain, exactTypes);
         return ts.toString();
+    }
+
+    private static void emitModelFields(StringBuilder ts, List<SppField> fields, boolean exact) throws CompilationException {
+        for (var field : fields) {
+            String source = "input." + field.getName();
+            String decoded = "null";
+            if (!field.isSystemResult())
+                decoded = exact && exactType(field.getType()) ? readExact(field, source, "") : decode(field, source, "");
+            if (field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName()))
+                decoded = source + " === undefined ? false : " + decoded;
+            ts.append("    ").append(field.getName()).append(": ").append(decoded).append(",\n");
+        }
+        ts.append("  };\n}\n\n");
+    }
+
+    private static boolean exactType(SppCompilationUnit type) {
+        return type instanceof SppEnum || type instanceof SppClass model && model.getType() != null;
+    }
+
+    private static void collectExactTypes(SppCompilationUnit type, Set<SppCompilationUnit> found) {
+        if (!exactType(type) || !found.add(type)) return;
+        if (type instanceof SppClass model)
+            for (var field : model.getSppFieldList())
+                if (!field.isSystemResult()) collectExactTypes(field.getType(), found);
+    }
+
+    static String readExact(SppField fact, String value, String qualifier) {
+        String reader = qualifier + "$readExact" + fact.getType().getName();
+        return fact.getArrayDimension() == 0 ? reader + "(" + value + ")"
+                : qualifier + "inputList(" + value + ", " + reader + ")";
+    }
+
+    private static void emitExactReaders(StringBuilder ts, SppDomain domain, Set<SppCompilationUnit> exactTypes)
+            throws CompilationException {
+        // A-618: bind the provider's wire facts to the consumer's types, preserving numeric tokens.
+        ts.append("""
+                export function $readPlayedFact<T>(value: unknown, fact: string, read: (input: unknown) => T): T {
+                  try {
+                    return read(JSON.parse(JSON.stringify(wireFact(value ?? null)), preserveNumber));
+                  } catch (cause) {
+                    const reason = cause instanceof $SppRejection ? 'incompatible value'
+                      : cause instanceof Error ? cause.message : String(cause);
+                    throw new Error(`Cannot read played fact ${fact}: ${reason}`, { cause });
+                  }
+                }
+
+                """);
+        for (var type : new TreeMap<>(domain.getMapsOfClass()).values()) {
+            if (!exactTypes.contains(type)) continue;
+            String name = type.getName();
+            ts.append("export function $readExact").append(name).append("(value: unknown): ")
+                    .append(name).append(" | null {\n  if (value == null) return null;\n");
+            if (type instanceof SppEnum) {
+                ts.append("  try {\n    return read").append(name).append("(value, true);\n")
+                        .append("  } catch (cause) {\n    throw new Error(`Unexpected wire code ${JSON.stringify(value)} for enum ")
+                        .append(name).append("`, { cause });\n  }\n}\n\n");
+            } else if (type instanceof SppClass model) {
+                var fields = model.getSppFieldList();
+                ts.append("  const input = inputObject(value);\n")
+                        .append("  const keys: readonly string[] = [")
+                        .append(String.join(", ", fields.stream().map(field -> quote(field.getName())).toList()))
+                        .append("];\n  for (const key of Object.keys(input)) {\n")
+                        .append("    if (!keys.includes(key)) throw new Error(`Unknown field ${JSON.stringify(key)} in ")
+                        .append(name).append("`);\n  }\n  return {\n");
+                emitModelFields(ts, fields, true);
+            }
+        }
     }
 
     private static void emitEnum(StringBuilder ts, SppEnum enumeration) {
