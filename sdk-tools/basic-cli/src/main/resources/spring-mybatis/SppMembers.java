@@ -168,6 +168,7 @@ public final class SppMembers<T> extends AbstractList<T> {
             T value = read.apply(rowId(k));
             remember(value, value);
             if (value != null) stored().add(value);
+            if (work != null && value != null) seen().add(row(k));
             return value;
         });
     }
@@ -207,6 +208,20 @@ public final class SppMembers<T> extends AbstractList<T> {
     private void rejectOtherOwner(String id) {
         if (!jdbc.queryForList("SELECT owner_key FROM " + links + " WHERE member_key=? AND owner_key<>?", String.class, id, owner()).isEmpty())
             throw new BusinessException("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS");
+    }
+
+    /** The member rows that stored-collection views read or attached in one invocation (held by its unit of work). */
+    private static final class Rows {
+        private final Set<String> seen = new HashSet<>();
+    }
+
+    private Set<String> seen() {
+        return work.view(work, Rows.class, Rows::new).seen;
+    }
+
+    /** The member row {@code id} of this member table (every view of the member type has the same references). */
+    private String row(String id) {
+        return references + "/" + id;
     }
 
     /** The baseline of {@code member}: an independent image of the row {@code stored} as read or inserted, once per member. */
@@ -327,6 +342,17 @@ public final class SppMembers<T> extends AbstractList<T> {
         return prefix + "-" + ISSUER.next();
     }
 
+    /**
+     * Whether {@code value}, appended under the key of the stored row {@code stored}, is a new object that collides with
+     * that row rather than the member or a copy of it: it is not the stored instance, has no baseline, and no view
+     * read or attached a member under this key in this invocation (a copy is always taken from such a member). Its
+     * values are then dropped and the stored row is kept (docs/reference/app-collection-bindings.md); the owner's
+     * update does not write the new object over the stored row.
+     */
+    private boolean collides(T value, T stored, String id) {
+        return work != null && value != stored && work.baseline(value) == null && !seen().contains(row(id));
+    }
+
     private void change(T value, boolean add, Predicate<T> removable) {
         Object memberKey = key.apply(value);
         if (memberKey == null) throw new BusinessException("MEMBER_KEY_REQUIRED");
@@ -334,14 +360,21 @@ public final class SppMembers<T> extends AbstractList<T> {
         if (placed != null) { changeScoped(value, id, add, removable); return; }
         if (add) {
             T stored = read.apply(id);
+            T member = value;
             if (stored == null) {
                 insert.accept(value);
                 stored = value;
-            } else if (!isStored(value)) rejectOtherOwner(id);
-            remember(value, stored);
-            link(id, value);
-            stored().add(value);
-            loaded.put(id, value);
+            } else if (!isStored(value)) {
+                rejectOtherOwner(id);
+                // A new object carrying the key of a stored member that no view read or attached in this invocation: the
+                // stored row is kept and the object's values are dropped
+                if (collides(value, stored, id)) member = stored;
+            }
+            remember(member, stored);
+            if (work != null) seen().add(row(id));
+            link(id, member);
+            stored().add(member);
+            loaded.put(id, member);
         } else {
             if (jdbc.update("DELETE FROM " + links + " WHERE owner_key=? AND member_key=?", owner(), id) == 0) return;
             if (!removable.test(value)) throw new BusinessException("QUANTUM_REMOVE_NONZERO");
