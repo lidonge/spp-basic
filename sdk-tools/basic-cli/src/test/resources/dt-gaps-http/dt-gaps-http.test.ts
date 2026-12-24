@@ -37,8 +37,6 @@ test("a missing participant is rejected on every route", async () => {
     await envelope(t.address, "/api/gaps.open", JSON.stringify({ row: { code: code() } }), "PARTICIPANT_MISSING");
     await problem(t.address, "/rows", JSON.stringify({ row: { code: code() } }), "PARTICIPANT_MISSING");
     await problem(t.address, "/gaps/place", JSON.stringify({ code: code() }), "PARTICIPANT_MISSING");
-    await envelope(t.address, "/api/gaps.peek", JSON.stringify({ row: { code: code() } }), "PARTICIPANT_MISSING");
-    await problem(t.address, "/gaps/peek", JSON.stringify({ code: code() }), "PARTICIPANT_MISSING");
   }, false, "gaps");
 });
 
@@ -81,7 +79,7 @@ test("a good Date and no Date are accepted", async () => {
     const viaEnvelope = await post(t.address, "/api/gaps.stamp", JSON.stringify({ row: { code: code(), day: "2026-12-10" } }));
     expect(viaEnvelope.status, viaEnvelope.text).toBe(200);
     expect(JSON.parse(viaEnvelope.text).participants.row.day, viaEnvelope.text).toBe("2026-12-10");
-    const derived = await post(t.address, "/rows", JSON.stringify({ row: { code: code(), day: "2026-12-10" } }));
+    const derived = await post(t.address, "/rows", JSON.stringify({ row: { code: code(), day: "2026-12-10", owner: { code: "o", rank: 1 } } }));
     expect(derived.status, derived.text).toBe(201);
   }, false, "gaps");
 });

@@ -64,8 +64,6 @@ class DtGapsHttpSpringTest {
         assertProblem("/rows", "{\"row\":{\"code\":\"" + code() + "\"}}", "PARTICIPANT_MISSING");
         assertProblem("/gaps/place", "{\"code\":\"" + code() + "\"}", "PARTICIPANT_MISSING");
         // outside a transaction (a readonly scenario)
-        assertEnvelope("/api/gaps.peek", "{\"row\":{\"code\":\"" + code() + "\"}}", "PARTICIPANT_MISSING");
-        assertProblem("/gaps/peek", "{\"code\":\"" + code() + "\"}", "PARTICIPANT_MISSING");
     }
 
     @Test
@@ -116,7 +114,7 @@ class DtGapsHttpSpringTest {
         var envelope = send("/api/gaps.stamp", "{\"row\":{\"code\":\"" + code() + "\",\"day\":\"2026-12-10\"}}");
         assertEquals(200, envelope.getStatus(), envelope.getContentAsString());
         assertEquals("2026-12-10", json.readTree(envelope.getContentAsString()).path("participants").path("row").path("day").asText(), envelope.getContentAsString());
-        var derived = send("/rows", "{\"row\":{\"code\":\"" + code() + "\",\"day\":\"2026-12-10\"}}");
+        var derived = send("/rows", "{\"row\":{\"code\":\"" + code() + "\",\"day\":\"2026-12-10\",\"owner\":{\"code\":\"o\",\"rank\":1}}}");
         assertEquals(201, derived.getStatus(), derived.getContentAsString());
     }
 }

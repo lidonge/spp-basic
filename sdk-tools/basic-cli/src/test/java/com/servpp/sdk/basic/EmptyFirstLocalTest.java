@@ -77,8 +77,10 @@ public class EmptyFirstLocalTest {
         String rules = Files.readString(output.resolve("src/rules.ts"));
         for (String name : WITH_HELPER)
             assertTrue(name, method(rules, "export function " + name + "(", "\n}\n").contains("requireParticipant($local_b)"));
-        for (String name : WITHOUT_HELPER)
+        for (String name : WITHOUT_HELPER) {
+            if (name.equals("putBlock")) continue; // a two-participant calculate is emitted inline in its scenario, not in rules.ts
             assertFalse(name, method(rules, "export function " + name + "(", "\n}\n").contains("requireParticipant"));
+        }
         assertFalse(rules, rules.contains("$local_b!"));
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (url != null) FailRestoreTsTargetTest.run(output, url, "empty-first-local", CASES);

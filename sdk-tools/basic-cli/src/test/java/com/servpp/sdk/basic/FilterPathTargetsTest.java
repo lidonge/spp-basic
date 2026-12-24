@@ -58,7 +58,7 @@ public class FilterPathTargetsTest {
                 try { return Files.readString(file); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
             }).reduce("", String::concat);
         }
-        assertTrue(rules, rules.contains(".getSlot().getStart()"));
+        assertTrue(rules, rules.contains(".getSlot()).getStart()"));
         assertFalse(rules, rules.contains("getSlot.start") || rules.contains("getSlot.room"));
         // pathOnly/loopOnly and guardedPath/guardedLoop: the filter reads the path with the loop's expression, only the
         // element variable differs
