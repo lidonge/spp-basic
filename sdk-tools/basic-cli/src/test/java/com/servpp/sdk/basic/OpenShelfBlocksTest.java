@@ -17,7 +17,7 @@ import static org.junit.Assert.fail;
  */
 public class OpenShelfBlocksTest {
     /** Fixture name and the number of cases of its racks.spptest. */
-    static final String[][] SUITES = {{"openshelf-blocks", "6"}, {"openshelf-after", "3"}, {"openshelf-snapshot", "3"}, {"openshelf-persist", "3"}};
+    static final String[][] SUITES = {{"openshelf-blocks", "6"}, {"openshelf-after", "3"}, {"openshelf-snapshot", "4"}, {"openshelf-persist", "3"}, {"openshelf-composite", "1"}};
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
@@ -57,6 +57,26 @@ public class OpenShelfBlocksTest {
     @Test public void keyRulesOnNative() throws Throwable {
         var fixture = fixture("openshelf-keys");
         assertEquals(4, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
+    }
+
+    /**
+     * Pin: a host with a composite primary key cannot have a member table, so a += on its stored collection is refused at
+     * compile time on every target. This is what makes the single-key condition of the Spring member insert redundant.
+     */
+    @Test public void aPlusEqualsOnACompositeKeyHostIsACompileErrorOnEveryTarget() throws Exception {
+        var fixture = fixture("openshelf-composite-add");
+        for (var target : new String[]{"native", "spring-mybatis", "ts-nest"}) {
+            var output = temporary.newFolder().toPath().resolve("out");
+            var command = new java.util.ArrayList<>(java.util.List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                    System.getProperty("java.class.path"), "com.servpp.sdk.basic.Main"));
+            if (target.equals("native")) command.addAll(java.util.List.of("generate", "--source", fixture.toString(), "--output", output.toString()));
+            else command.addAll(java.util.List.of("build", "--target", target, "--source", fixture.toString(), "--out", output.toString()));
+            command.addAll(java.util.List.of("--environment", "develop"));
+            var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            String message = new String(process.getInputStream().readAllBytes());
+            org.junit.Assert.assertTrue(target + ": " + message, process.waitFor() != 0);
+            org.junit.Assert.assertTrue(target + ": " + message, message.contains("Stored collection Shelf.blocks needs a single owner and member key"));
+        }
     }
 
     @Test public void onSpring() {

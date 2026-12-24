@@ -26,3 +26,11 @@ test "a supplied member changed after the insert is stored with its new value, o
     expect reply.shelf.blocks.size == 1;
     expect reply.shelf.blocks[0].amount == 99;
 }
+test "a supplied member removed after the insert in the same transaction is not stored" scenario openDrop {
+    request openDrop { batch = { id = "B" }; shelf = { code = "D"; blocks = [{ blockNo = "31"; pos = 1; amount = 5 }, { blockNo = "32"; pos = 2; amount = 6 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "D" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 6;
+}

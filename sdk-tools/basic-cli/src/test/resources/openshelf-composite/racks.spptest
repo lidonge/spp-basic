@@ -1,0 +1,12 @@
+domain racks;
+application racksApp;
+test "a composite-key host stores the members its request supplies, in its own row, and reads them back" scenario openShelf {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S"; zone = "Z1"; blocks = [{ blockNo = "1"; pos = 1; amount = 5 }, { blockNo = "2"; pos = 2; amount = 6 }] } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S"; zone = "Z1" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].amount == 6;
+}

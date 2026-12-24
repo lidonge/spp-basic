@@ -1,0 +1,11 @@
+domain racks;
+// openshelf-composite-add (pin, A-1224): a host with a composite primary key cannot have a member table, so a += on its
+// collection is a compile error on every target (the same domain without the += is openshelf-composite).
+Entity Shelf { String code; String zone; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { String shelf; String zone; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; String zone = zone; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
