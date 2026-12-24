@@ -1,0 +1,93 @@
+domain nb;
+application nbApp;
+test "found owner: oneFound" scenario oneFound {
+    given Book "C" { account = "C" }
+    request { ask = { account = "C"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "C" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "found owner: twoFound" scenario twoFound {
+    given Book "D" { account = "D" }
+    request { ask = { account = "D"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "D" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "existing member: bump, then the owner update stores it" scenario bumpSave {
+    given Book "E" { account = "E" }
+    request seed { ask = { account = "E"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "E"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request showBook { ask = { account = "E" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "member changed before the transaction is stored by the owner update" scenario bumpOutside {
+    given Book "H" { account = "H" }
+    request seed { ask = { account = "H"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "H"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request showBook { ask = { account = "H" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "three appended members, all changed, keep their order" scenario three {
+    given Book "J" { account = "J" }
+    request { ask = { account = "J"; blockNo = "0"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "J" } }
+    expect reply.book.blocks.size == 3;
+    expect reply.book.blocks[0].blockNo == "1";
+    expect reply.book.blocks[2].blockNo == "3";
+    expect reply.book.blocks[0].amount == 105;
+    expect reply.book.blocks[1].amount == 105;
+    expect reply.book.blocks[2].amount == 105;
+}
+test "appended and removed again in one transaction" scenario appendRemove {
+    given Book "K" { account = "K" }
+    request { ask = { account = "K"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "K" } }
+    expect reply.book.blocks.size == 0;
+}
+test "appended, changed and removed again in one transaction" scenario appendBumpRemove {
+    given Book "L" { account = "L" }
+    request { ask = { account = "L"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "L" } }
+    expect reply.book.blocks.size == 0;
+}
+test "a stored member changed and removed in the next transaction" scenario bumpRemove {
+    given Book "M" { account = "M" }
+    request seed { ask = { account = "M"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "M"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request showBook { ask = { account = "M" } }
+    expect reply.book.blocks.size == 0;
+}
+test "a rejected transaction stores nothing; the next one stores the changed member" scenario attachRefused {
+    given Book "N" { account = "N" }
+    request { ask = { account = "N"; blockNo = "1"; amount = 2000 } }
+    expect rejected;
+    request { ask = { account = "N"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "N" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "two transactions of one request each store the member" scenario twoBlocks {
+    given Book "Q" { account = "Q" }
+    request seed { ask = { account = "Q"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "Q"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request showBook { ask = { account = "Q" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 205;
+}

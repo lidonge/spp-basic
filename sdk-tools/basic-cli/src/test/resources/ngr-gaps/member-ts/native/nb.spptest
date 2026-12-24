@@ -1,0 +1,52 @@
+domain nb;
+application nbApp;
+test "a member appended and changed, then the owner update stores it" scenario attachBump {
+    given Book "A" { account = "A" }
+    request { ask = { account = "A" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "A" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "a new member with a key stored under another owner of the same collection is refused" scenario seed {
+    given Book "G" { account = "G" }
+    given Book "H" { account = "H" }
+    request { ask = { account = "G" }; block = { blockNo = "8"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "H" }; block = { blockNo = "8"; amount = 9 } }
+    expect rejected;
+    request showBook { ask = { account = "G" } }
+    expect reply.book.blocks[0].amount == 5;
+}
+test "a new member of another collection with a stored key does not overwrite the stored row" scenario seedBin {
+    given Book "D" { account = "D" }
+    given Bin "E" { code = "E" }
+    request seed { ask = { account = "D"; code = "E" }; block = { blockNo = "4"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "D"; code = "E" }; block = { blockNo = "4"; amount = 9 } }
+    expect accepted;
+    request showBook { ask = { account = "D" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 5;
+}
+test "created owner: append, change, then the owner update stores it" scenario createAttach {
+    request { ask = { account = "B" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "B" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "members the request brings with a new owner are stored by its insert" scenario createWith {
+    request { ask = { account = "R" }; book = { account = "R"; blocks = [{ blockNo = "11"; amount = 5 }, { blockNo = "12"; amount = 6 }] } }
+    expect accepted;
+    request showBook { ask = { account = "R" } }
+    expect reply.book.blocks.size == 2;
+    expect reply.book.blocks[1].amount == 6;
+}
+test "members a new owner brings, changed after its insert, are stored by the owner update" scenario createBump {
+    request { ask = { account = "T" }; book = { account = "T"; blocks = [{ blockNo = "21"; amount = 5 }] } }
+    expect accepted;
+    request showBook { ask = { account = "T" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}

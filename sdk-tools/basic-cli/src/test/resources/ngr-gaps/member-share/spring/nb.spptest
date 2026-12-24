@@ -1,0 +1,45 @@
+domain nb;
+application nbApp;
+test "a stored member changed and attached to a second owner is stored by that owner's update" scenario shareSave {
+    given Book "A" { account = "A" }
+    given Bin "C" { code = "C" }
+    request seed { ask = { account = "A"; code = "C"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "A"; code = "C"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request showBin { ask = { code = "C" } }
+    expect reply.bin.kept.size == 1;
+    expect reply.bin.kept[0].amount == 6;
+    request showBook { ask = { account = "A" } }
+    expect reply.book.blocks[0].amount == 6;
+}
+test "a new member of another collection with a stored key does not overwrite the stored row" scenario seedBin {
+    given Book "D" { account = "D" }
+    given Bin "E" { code = "E" }
+    request seed { ask = { account = "D"; code = "E"; blockNo = "4"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "D"; code = "E"; blockNo = "4"; amount = 9 } }
+    expect accepted;
+    request showBook { ask = { account = "D" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 5;
+}
+test "a list fact of a stored member changed in a loop is stored by the owner update" scenario markSave {
+    given Book "F" { account = "F" }
+    request seed { ask = { account = "F"; blockNo = "6"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "F"; blockNo = "6"; amount = 0 } }
+    expect accepted;
+    request showBook { ask = { account = "F" } }
+    expect reply.book.blocks[0].marks.size == 1;
+}
+test "a new member with a key stored under another owner of the same collection is dropped (the stored row is kept)" scenario seed {
+    given Book "G" { account = "G" }
+    given Book "H" { account = "H" }
+    request { ask = { account = "G"; blockNo = "8"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "H"; blockNo = "8"; amount = 9 } }
+    expect accepted;
+    request showBook { ask = { account = "G" } }
+    expect reply.book.blocks[0].amount == 5;
+}

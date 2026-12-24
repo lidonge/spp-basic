@@ -1,0 +1,19 @@
+domain nb;
+// A member copied into another participant (slip.held), changed, then moved: removed from one collection and appended
+// to a second collection of its owner and to a collection of a second owner in one transaction. Its facts are stored
+// once, with the value at commit, and the revision check is against the row as it was when appended.
+Entity Book { String account; business("Edit count") long version; Block[] blocks ordered by blockNo unique; Block[] parked ordered by blockNo unique; }
+Entity Bin { String code; business("Edit count") long version; Block[] kept ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Role Slip { boolean found; Block held; }
+Contract Ask { String account; String code; String blockNo; long amount; }
+take Ask as Book { String account = account; }
+take Ask as Bin { String code = code; }
+atomic calculate attach(Book, Ask) { Block b = new Block(); b.blockNo = ask.blockNo; b.amount = ask.amount; book.blocks += b; }
+atomic calculate pick(Book, Ask, Slip) { Block h = book.blocks[blockNo == ask.blockNo].first; slip.found = h != null; slip.held = h; }
+atomic calculate move(Book, Bin, Slip) { Block h = slip.held; h.amount += 1; book.blocks -= h; book.parked += h; bin.kept += h; }
+atomic update saveBook(Book);
+Scenario seed(Ask, Book) { findBook by ask; transaction { attach; saveBook; } }
+Scenario park(Ask, Book, Bin, Slip) { findBook by ask; findBin by ask; pick; if (slip.found) { transaction { move; saveBook; } } }
+readonly Scenario showBook(Ask, Book) { findBook by ask; }
+readonly Scenario showBin(Ask, Bin) { findBin by ask; }
