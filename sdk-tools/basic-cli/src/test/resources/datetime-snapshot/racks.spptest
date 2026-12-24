@@ -1,7 +1,7 @@
 domain racks;
 application racksApp;
 test "A snapshot member keeps its DateTime through updates, removal and re-adding" scenario addBlock {
-    request openShelf { batch = { id = "B" }; shelf = { code = "S"; size = 0 } }
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
     expect accepted;
     request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 5; placed = "2026-12-10T09:00:00.5Z" } }
     expect accepted;
