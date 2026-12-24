@@ -1,5 +1,6 @@
 package com.servpp.sdk.editor;
 
+import com.servpp.lang.ParticipantNames;
 import com.servpp.lang.antlr.AppParser;
 import com.servpp.lang.antlr.SppParser;
 import com.servpp.lang.lint.RedundancyLint;
@@ -20,6 +21,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.function.Predicate;
+import java.util.HashSet;
+import java.util.Set;
+import org.eclipse.lsp4j.Location;
 
 public final class ProjectAnalysis {
     private final Map<String, DocumentAnalysis> documents = new LinkedHashMap<>();
@@ -27,6 +31,13 @@ public final class ProjectAnalysis {
     private final List<SourceSymbol> effectiveSymbols;
     private final String physicalProfile;
     private final String environment;
+    /** The compiler's own naming rules (domain-wide short names), loaded from every well-formed business source. */
+    private final ParticipantNames names = new ParticipantNames();
+    /** Upper bound on resolve calls one references request may make; the token-text filter keeps real requests far below it. */
+    static final int MAX_REFERENCE_CHECKS = 250_000;
+
+    /** The parameter a short name stands for, where it comes from and the service it belongs to. */
+    public record ShortNameInfo(SourceSymbol parameter, String shortName, String service) { }
 
     public ProjectAnalysis(Collection<SourceDocument> sources) {
         this(sources, "", System.getProperty("spp.environment", "develop"));
@@ -36,6 +47,9 @@ public final class ProjectAnalysis {
         this.physicalProfile = physicalProfile;
         this.environment = environment;
         for (SourceDocument source : sources) documents.put(source.uri(), new DocumentAnalysis(source));
+        // Editor files are often half typed: only a tree that ParticipantNames can read without a null is given to it.
+        for (DocumentAnalysis analysis : documents.values())
+            if (analysis.document().tree() instanceof SppParser.ProgramContext program && readable(program)) names.add(program);
         List<SourceSymbol> raw = documents.values().stream().flatMap(document -> document.symbols().stream()).toList();
         List<SourceSymbol> normalized = new ArrayList<>();
         for (SourceSymbol symbol : raw) {
@@ -139,6 +153,14 @@ public final class ProjectAnalysis {
             if (ancestor instanceof SppParser.EntitytypeContext || ancestor instanceof SppParser.RoletypeContext
                     || ancestor instanceof SppParser.ParticipantConstructionContext)
                 return topLevel(domain, token.getText(), ProjectAnalysis::isType);
+            if (ancestor instanceof SppParser.ShortNamesContext && ancestor.getParent() instanceof ParserRuleContext declaration) {
+                String type = declaration instanceof SppParser.RoleContext role && role.Identifier() != null ? role.Identifier().getText()
+                        : declaration instanceof SppParser.EntityContext entity && entity.Identifier() != null ? entity.Identifier().getText() : null;
+                return type == null ? List.of() : topLevel(domain, type, ProjectAnalysis::isType);
+            }
+            if (ancestor instanceof SppParser.ReadKeyContext key && key.Identifier() != null
+                    && key.Identifier().getSymbol().getTokenIndex() == token.getTokenIndex())
+                return participantTypes(locals(analysis, token.getText(), token.getTokenIndex()));
             if (ancestor instanceof SppParser.MapfieldContext field)
                 return resolveMapping(analysis, field, token);
             if (ancestor instanceof SppParser.AtomiccallContext call && call.Identifier() != null
@@ -253,6 +275,7 @@ public final class ProjectAnalysis {
                     : topLevel(first, parts.get(1).getText(), ProjectAnalysis::isType);
         }
         List<SourceSymbol> current = locals(analysis, first, token.getTokenIndex());
+        if (selected == 0) current = participantTypes(current);
         if (current.isEmpty()) current = topLevel(domain, first,
                 symbol -> isType(symbol) || symbol.kind() == SymbolKind.Constant);
         for (int part = 1; part <= selected; part++) {
@@ -273,7 +296,7 @@ public final class ProjectAnalysis {
 
     private List<SourceSymbol> locals(DocumentAnalysis analysis, String name, int tokenIndex) {
         List<SourceSymbol> found = analysis.symbols().stream().filter(symbol -> symbol.kind() == SymbolKind.Variable
-                && symbol.name().equals(name) && symbol.visibleAt(tokenIndex)
+                && named(symbol, name) && symbol.visibleAt(tokenIndex)
                 && (symbol.implicit() || symbol.nameToken().getTokenIndex() <= tokenIndex)).sorted(
                 Comparator.comparingInt((SourceSymbol symbol) -> symbol.visibility().getStart().getTokenIndex()).reversed())
                 .toList();
@@ -299,8 +322,55 @@ public final class ProjectAnalysis {
         }
         if (serviceName == null) return List.of();
         List<SourceSymbol> services = services(analysis.document().domain(), serviceName);
-        return symbols().stream().filter(symbol -> symbol.kind() == SymbolKind.Variable && symbol.name().equals(name)
+        return symbols().stream().filter(symbol -> symbol.kind() == SymbolKind.Variable && named(symbol, name)
                 && services.contains(symbol.owner()) && symbol.context() instanceof SppParser.ParameterDeclarationContext).toList();
+    }
+
+    /** A variable answers to its own name; an implicit parameter also to the short name the compiler gives it. */
+    private boolean named(SourceSymbol symbol, String name) {
+        return symbol.name().equals(name) || name.equals(shortName(symbol));
+    }
+
+    /** The compiler's short name of an implicit service parameter, or null for any other symbol. */
+    String shortName(SourceSymbol symbol) {
+        if (!symbol.implicit() || symbol.kind() != SymbolKind.Variable
+                || !(symbol.context() instanceof SppParser.ParameterDeclarationContext parameter) || !shaped(parameter)) return null;
+        return names.name(symbol.domain(), ParticipantNames.shape(parameter));
+    }
+
+    /** Role and entity parameters link to their type; local variables, explicit names and value types stay themselves. */
+    private List<SourceSymbol> participantTypes(List<SourceSymbol> found) {
+        List<SourceSymbol> result = new ArrayList<>();
+        for (SourceSymbol symbol : found) {
+            List<SourceSymbol> types = symbol.implicit() && symbol.kind() == SymbolKind.Variable
+                    && symbol.context() instanceof SppParser.ParameterDeclarationContext parameter && parameter.type() == null
+                    ? topLevel(symbol.domain(), DocumentAnalysis.baseType(symbol.type()), ProjectAnalysis::isType) : List.of();
+            result.addAll(types.isEmpty() ? List.of(symbol) : types);
+        }
+        return result.stream().distinct().toList();
+    }
+
+    /** Whether ParticipantNames.add can read the tree: it dereferences these parts without a null check. */
+    private static boolean readable(SppParser.ProgramContext program) {
+        if (program.servicedomain() == null || program.servicedomain().domainname() == null
+                || program.compilationUnits() == null) return false;
+        for (var unit : program.compilationUnits().compilationUnit()) {
+            var entity = unit.entity();
+            var role = unit.role();
+            if (entity == null && role == null) continue;
+            var identifier = entity == null ? role.Identifier() : entity.Identifier();
+            var shortNames = entity == null ? role.shortNames() : entity.shortNames();
+            if (identifier == null) return false;
+            if (shortNames != null && shortNames.Identifier().isEmpty()) return false;
+        }
+        return true;
+    }
+
+    /** Whether ParticipantNames.shape can read the parameter without a null. */
+    private static boolean shaped(SppParser.ParameterDeclarationContext parameter) {
+        var type = parameter.type();
+        if (type == null) return parameter.roletype() != null && parameter.roletype().Identifier() != null;
+        return type.quantumNumber() != null ? type.quantumNumber().numberType() != null : type.primitiveType() != null;
     }
 
     private List<SourceSymbol> topLevel(String domain, String name, Predicate<SourceSymbol> predicate) {
@@ -358,6 +428,87 @@ public final class ProjectAnalysis {
             }
         }
         return result.stream().distinct().toList();
+    }
+
+    /** The short-name parameter under the cursor (first segment of a path, or a by-key name), if there is one. */
+    public ShortNameInfo shortNameAt(String uri, Position position) {
+        DocumentAnalysis analysis = documents.get(uri);
+        if (analysis == null) return null;
+        Token token = analysis.document().identifierAt(position);
+        if (token == null) return null;
+        ParseTree leaf = analysis.nodeFor(token);
+        if (leaf == null) return null;
+        for (ParseTree ancestor = leaf.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
+            String first = null;
+            if (ancestor instanceof SppParser.ReadKeyContext key && key.Identifier() != null
+                    && key.Identifier().getSymbol().getTokenIndex() == token.getTokenIndex()) first = token.getText();
+            else if (ancestor instanceof SppParser.QualifiedNameContext || ancestor instanceof AppParser.QualifiedNameContext) {
+                List<Token> parts = new ArrayList<>();
+                identifiers(ancestor, parts);
+                if (parts.isEmpty() || parts.get(0).getTokenIndex() != token.getTokenIndex()
+                        || ancestor.getParent() instanceof SppParser.EntityContext) return null;
+                first = segmentName(analysis.document(), parts.get(0));
+            }
+            if (first == null) continue;
+            for (SourceSymbol symbol : locals(analysis, first, token.getTokenIndex())) {
+                String shortName = shortName(symbol);
+                if (shortName != null && shortName.equals(first)) return new ShortNameInfo(symbol, shortName, symbol.owner().name());
+            }
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * Every use of the symbols under the cursor. Only tokens spelled like the target (its name, its short names,
+     * its type spelling) are resolved, and resolve() decides each one: no fuzzy matching.
+     */
+    public List<Location> references(String uri, Position position, boolean includeDeclaration) {
+        List<SourceSymbol> targets = resolve(uri, position);
+        if (targets.isEmpty()) return List.of();
+        Set<String> spellings = spellings(targets);
+        List<Location> result = new ArrayList<>();
+        int checked = 0;
+        for (DocumentAnalysis analysis : documents.values().stream().sorted(Comparator.comparing(d -> d.document().uri())).toList()) {
+            SourceDocument document = analysis.document();
+            for (Token token : document.tokens()) {
+                if (token.getChannel() != Token.DEFAULT_CHANNEL || !spellings.contains(token.getText())) continue;
+                if (++checked > MAX_REFERENCE_CHECKS) throw new IllegalStateException("Too many reference candidates.");
+                var range = document.range(token);
+                if (!includeDeclaration && targets.stream().anyMatch(target -> !target.implicit()
+                        && target.document().uri().equals(document.uri())
+                        && target.nameToken().getTokenIndex() == token.getTokenIndex())) continue;
+                if (resolve(document.uri(), range.getStart()).stream().anyMatch(targets::contains))
+                    result.add(new Location(document.uri(), range));
+            }
+        }
+        result.sort(Comparator.comparing(Location::getUri)
+                .thenComparingInt((Location location) -> location.getRange().getStart().getLine())
+                .thenComparingInt(location -> location.getRange().getStart().getCharacter()));
+        return result.stream().distinct().toList();
+    }
+
+    private Set<String> spellings(List<SourceSymbol> targets) {
+        Set<String> result = new HashSet<>();
+        for (SourceSymbol target : targets) {
+            result.add(target.name());
+            if (isType(target)) for (int dimensions = 0; dimensions <= 2; dimensions++) {
+                result.add(names.name(target.domain(), new ParticipantNames.Shape(target.name(), dimensions, false)));
+                result.add(com.servpp.lang.general.NameUtil.participantName(target.name(), dimensions));
+            }
+            if (target.kind() == SymbolKind.Variable || target.kind() == SymbolKind.Field) {
+                result.add(DocumentAnalysis.baseType(target.type()));
+                String shortName = shortName(target);
+                if (shortName != null) result.add(shortName);
+            }
+        }
+        for (String spelling : List.copyOf(result)) {
+            if (spelling.isEmpty()) continue;
+            result.add(com.servpp.lang.general.NameUtil.firstToLowerCase(spelling, false));
+            result.add(com.servpp.lang.general.NameUtil.firstToLowerCase(spelling, true));
+            result.add(Character.toUpperCase(spelling.charAt(0)) + spelling.substring(1));
+        }
+        return result;
     }
 
     private static boolean isAncestor(ParseTree ancestor, ParseTree node) {

@@ -44,8 +44,13 @@ public final class DocumentAnalysis {
 
     private SourceSymbol add(TerminalNode name, String type, SymbolKind kind, SourceSymbol owner,
                              ParserRuleContext context, ParserRuleContext visibility, boolean implicit, String detail) {
-        if (name == null || name.getSymbol().getStartIndex() < 0 || name.getSymbol().getTokenIndex() < 0) return null;
-        SourceSymbol symbol = new SourceSymbol(document, name.getText(), type, kind, owner, name.getSymbol(),
+        return name == null ? null : add(name.getSymbol(), name.getText(), type, kind, owner, context, visibility, implicit, detail);
+    }
+
+    private SourceSymbol add(Token name, String text, String type, SymbolKind kind, SourceSymbol owner,
+                             ParserRuleContext context, ParserRuleContext visibility, boolean implicit, String detail) {
+        if (name == null || name.getStartIndex() < 0 || name.getTokenIndex() < 0) return null;
+        SourceSymbol symbol = new SourceSymbol(document, text, type, kind, owner, name,
                 context, visibility, implicit, detail);
         symbols.add(symbol);
         return symbol;
@@ -105,9 +110,15 @@ public final class DocumentAnalysis {
             String type = parameter.type() != null ? typeText(parameter.type()) : parameter.roletype().getText();
             boolean implicit = parameter.Identifier() == null;
             TerminalNode identifier = implicit ? (parameter.roletype() == null ? null : parameter.roletype().Identifier()) : parameter.Identifier();
-            SourceSymbol symbol = add(identifier, type, SymbolKind.Variable, owner, context, owner.context(),
-                    implicit, type + " " + (implicit ? inferredName(type) : identifier.getText()));
-            if (symbol != null && implicit) replaceName(symbol, inferredName(type));
+            if (identifier == null && implicit && parameter.type() != null) {
+                // A value-type parameter (long, int ...) is written as its type only; the type token anchors the symbol.
+                add(parameter.type().getStart(), baseType(type), type, SymbolKind.Variable, owner, context, owner.context(),
+                        true, type);
+            } else {
+                SourceSymbol symbol = add(identifier, type, SymbolKind.Variable, owner, context, owner.context(),
+                        implicit, type + " " + (implicit ? inferredName(type) : identifier.getText()));
+                if (symbol != null && implicit) replaceName(symbol, inferredName(type));
+            }
         } else if (context instanceof SppParser.CalculationLocalContext local && owner != null
                 && (local.primitiveType() != null || !local.Identifier().isEmpty())) {
             String type = local.primitiveType() == null ? local.Identifier(0).getText() : local.primitiveType().getText();

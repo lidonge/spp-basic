@@ -104,6 +104,7 @@ function createLanguageController(context, output) {
           },
           provideDefinition: provide,
           provideDeclaration: provide,
+          provideReferences: provide,
           provideHover: provide,
           provideDocumentSymbols: provide,
           provideWorkspaceSymbols: async (query, cancellation, next) => {

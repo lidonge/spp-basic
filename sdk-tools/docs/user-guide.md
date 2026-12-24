@@ -290,7 +290,10 @@ root or JAR path.
 Files ending in `.spp`, `.enum`, `.app`, `.phy` and `.rdb` use the S++ language
 mode. Syntax support is available without Java or login; trusted-workspace
 semantic features need the local language server. Use F12 / Go to Definition,
-Go to Declaration, hover, the Outline view and workspace symbols. Editor
+Go to Declaration, Find All References, hover, the Outline view and workspace
+symbols. A service parameter's short name (`account` for an `Account` parameter,
+or a name declared with `short`) and the fields after it link to the type and its
+fields, and hover shows which service the parameter belongs to. Editor
 analysis is offline and does not require a member account.
 
 Useful Command Palette entries include **S++: Language Service Status**,

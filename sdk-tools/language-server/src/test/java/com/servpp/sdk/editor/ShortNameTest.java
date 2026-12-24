@@ -232,6 +232,38 @@ public class ShortNameTest {
         }
     }
 
+    // 23 (project level): the order does not depend on the order the index hands over its files
+    @Test public void referencesAreOrderedByFileAndPositionWhateverTheDocumentOrder() {
+        var more = doc("more.spp", "domain ledger;\natomic calculate more(EpycFact) { epycFact.rootPct += 2; }\n");
+        var project = new ProjectAnalysis(List.of(more, logic, model, other));
+        var found = project.references(model.uri(), model.position(model.text().indexOf("EpycFact {")), true);
+        assertTrue(found.size() > 5);
+        for (int i = 1; i < found.size(); i++) {
+            var a = found.get(i - 1);
+            var b = found.get(i);
+            int byUri = a.getUri().compareTo(b.getUri());
+            assertTrue(byUri < 0 || byUri == 0 && (a.getRange().getStart().getLine() < b.getRange().getStart().getLine()
+                    || a.getRange().getStart().getLine() == b.getRange().getStart().getLine()
+                    && a.getRange().getStart().getCharacter() < b.getRange().getStart().getCharacter()));
+        }
+    }
+
+    // references of a value-type short name: the target is the parameter itself
+    @Test public void referencesOfAValueTypeShortName() {
+        var project = project();
+        var found = project.references(logic.uri(), logic.position(logic.text().indexOf("longValue +=")), true);
+        assertEquals(1, found.size());
+        assertEquals(5, found.get(0).getRange().getStart().getLine());
+    }
+
+    // references of a role with declared short names: p and ps are found although they look nothing like Payer
+    @Test public void referencesOfARoleIncludeItsDeclaredShortNames() {
+        var found = project().references(model.uri(), model.position(model.text().indexOf("Payer short")), true);
+        var lines = found.stream().filter(l -> l.getUri().equals(logic.uri())).map(l -> l.getRange().getStart().getLine()).toList();
+        assertTrue(lines.toString(), lines.contains(3));   // p.cap += 1;
+        assertTrue(lines.toString(), lines.contains(16));  // ps.cap += 1;
+    }
+
     // helpers
     static SourceDocument doc(String name, String text) { return new SourceDocument("file:///project/" + name, 1, text); }
 

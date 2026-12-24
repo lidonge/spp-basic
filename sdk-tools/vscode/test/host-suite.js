@@ -100,12 +100,14 @@ async function run() {
       assert.deepEqual(declarations[0].targetSelectionRange, definitions[0].targetSelectionRange);
       const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', languageDocument.uri, position);
       assert.ok(hovers.some(hover => hover.contents.some(content => /int(?:\s|&nbsp;|\\ )+amount/.test(String(content.value || content)))), JSON.stringify(hovers));
+      const references = await vscode.commands.executeCommand('vscode.executeReferenceProvider', languageDocument.uri, position);
+      assert.ok(references?.length >= 2 && references.some(location => location.range.start.line === 1), JSON.stringify(references));
       const outline = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', languageDocument.uri);
       assert.ok(outline.some(symbol => symbol.name === 'ledger' && symbol.children.some(type => type.name === 'Facts'
         && type.children.some(child => child.name === 'amount'))));
       const symbols = await vscode.commands.executeCommand('vscode.executeWorkspaceSymbolProvider', 'twice');
       assert.ok(symbols.some(symbol => symbol.name === 'twice'));
-      Object.assign(languageResults, { definitions: true, declarations: true, hover: true, outline: true, workspaceSymbols: true });
+      Object.assign(languageResults, { definitions: true, declarations: true, hover: true, references: true, outline: true, workspaceSymbols: true });
       const originalText = languageDocument.getText();
       const renameEditor = await vscode.window.showTextDocument(languageDocument);
       const replaceAll = async text => renameEditor.edit(builder => builder.replace(new vscode.Range(

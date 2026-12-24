@@ -52,6 +52,7 @@ public final class EditorServer implements LanguageServer, LanguageClientAware, 
             capabilities.setTextDocumentSync(TextDocumentSyncKind.Full);
             capabilities.setDefinitionProvider(true);
             capabilities.setDeclarationProvider(true);
+            capabilities.setReferencesProvider(true);
             capabilities.setHoverProvider(true);
             capabilities.setDocumentSymbolProvider(true);
             capabilities.setWorkspaceSymbolProvider(true);
@@ -80,6 +81,14 @@ public final class EditorServer implements LanguageServer, LanguageClientAware, 
         });
     }
 
+    @Override public CompletableFuture<List<? extends Location>> references(ReferenceParams params) {
+        return task(true, () -> {
+            String uri = index.canonicalUri(params.getTextDocument().getUri());
+            return index.project(uri).references(uri, params.getPosition(),
+                    params.getContext() != null && params.getContext().isIncludeDeclaration());
+        });
+    }
+
     @Override public CompletableFuture<Hover> hover(HoverParams params) {
         return task(true, () -> {
             String uri = index.canonicalUri(params.getTextDocument().getUri());
@@ -88,13 +97,17 @@ public final class EditorServer implements LanguageServer, LanguageClientAware, 
             if (!implicit.isEmpty()) return new Hover(new MarkupContent(MarkupKind.PLAINTEXT, implicit));
             List<SourceSymbol> matches = project.resolve(uri, params.getPosition());
             if (matches.isEmpty()) return null;
+            var shortName = project.shortNameAt(uri, params.getPosition());
             StringBuilder content = new StringBuilder();
             if (matches.size() > 1) content.append("Ambiguous symbol: ").append(matches.size()).append(" candidates\n\n");
             for (SourceSymbol symbol : matches) {
                 if (content.length() > 16000) break;
-                content.append(symbol.detail()).append("\ndomain ").append(symbol.domain())
+                content.append(shortName != null && symbol.equals(shortName.parameter())
+                                ? shortName.parameter().type() + " " + shortName.shortName() : symbol.detail()).append("\ndomain ").append(symbol.domain())
                         .append("\n").append(symbol.document().uri()).append(":")
                         .append(symbol.selectionRange().getStart().getLine() + 1);
+                if (shortName != null) content.append("\nShort name ").append(shortName.shortName()).append(" of ")
+                        .append(shortName.parameter().type()).append(" (parameter of ").append(shortName.service()).append(")");
                 if (symbol.implicit()) content.append("\nImplicit participant name derived by S++ rules.");
                 if (symbol.document().uri().endsWith(".phy")) content.append("\nPhysical configuration")
                         .append(symbol.environment().isEmpty() ? "" : "; environment " + symbol.environment())

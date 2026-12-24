@@ -99,7 +99,8 @@ public class ProjectAnalysisTest {
                 + "atomic calculate run(Facts[], Facts one) { Facts[].Account[].amount += 1; one.accountArray.amount += 1; }");
         assertTrue(document.problems().toString(), document.problems().isEmpty());
         var project = new ProjectAnalysis(List.of(document));
-        assertEquals("FactsArray", resolve(project, document, "Facts[].Account", 0).get(0).name());
+        // written by type name, the first segment links to the type declaration (before short names it was the parameter)
+        assertEquals("Facts", resolve(project, document, "Facts[].Account", 0).get(0).name());
         assertEquals("accountArray", resolve(project, document, "Account[].amount", 0).get(0).name());
         assertEquals("Account", resolve(project, document, "amount +=", 0).get(0).owner().name());
     }

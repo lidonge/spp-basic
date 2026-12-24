@@ -1,7 +1,7 @@
 # S++ Tools (basic)
 
 Local S++ syntax highlighting, diagnostics, formatting, completion, outline and
-definition navigation, plus an offline compiler with no account or scenario quota.
+definition navigation, short names, fields and find-all-references, plus an offline compiler with no account or scenario quota.
 The extension runs on the workspace host and needs Java 25 or newer. Remote SSH
 workspaces therefore need Java and the bundled JARs on the remote host.
 
