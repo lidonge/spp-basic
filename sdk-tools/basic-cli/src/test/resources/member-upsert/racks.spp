@@ -1,0 +1,33 @@
+domain racks;
+// mwb-upsert: an APP explicit persist upsert that hits an existing owner row writes back the
+// changed existing members exactly like the built-in update (same transaction, under the member row's check);
+// insertIfAbsent that hits an existing owner row writes nothing, members included. mwb-ts-explicit-update-test: an
+// explicit persist update (not the built-in update) writes back the same way.
+const long BUMP = 100;
+const String OLD_BLOCK = "1";
+const String THIRD_BLOCK = "3";
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+atomic calculate bumpThird(Shelf) {
+    Block third = shelf.blocks[blockNo == THIRD_BLOCK].first;
+    third.amount = third.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+atomic update saveShelf(Shelf);
+atomic update ensureShelf(Shelf);
+atomic update storeShelf(Shelf);
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario bumpSaved(Batch, Line, Shelf) { findShelf by line; transaction { bump; saveShelf; } }
+Scenario bumpEnsured(Batch, Line, Shelf) { findShelf by line; transaction { bump; ensureShelf; } }
+Scenario bumpStored(Batch, Line, Shelf) { findShelf by line; transaction { bumpThird; storeShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

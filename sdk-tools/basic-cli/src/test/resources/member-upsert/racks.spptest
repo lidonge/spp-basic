@@ -1,0 +1,39 @@
+domain racks;
+application racksApp;
+test "an upsert on an existing owner writes back the changed member" scenario bumpSaved {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpSaved { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+}
+test "an insertIfAbsent on an existing owner writes nothing, members included" scenario bumpEnsured {
+    request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
+    expect accepted;
+    request addBlock { batch = { id = "C" }; line = { shelf = "T" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpEnsured { batch = { id = "C" }; line = { shelf = "T" } }
+    expect accepted;
+    request showShelf { batch = { id = "C" }; line = { shelf = "T" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.blocks[0].amount == 5;
+}
+test "an explicit persist update writes back the changed member" scenario bumpStored {
+    request openShelf { batch = { id = "D" }; shelf = { code = "V" } }
+    expect accepted;
+    request addBlock { batch = { id = "D" }; line = { shelf = "V" }; block = { blockNo = "3"; pos = 3; amount = 5 } }
+    expect accepted;
+    request bumpStored { batch = { id = "D" }; line = { shelf = "V" } }
+    expect accepted;
+    request showShelf { batch = { id = "D" }; line = { shelf = "V" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+}
