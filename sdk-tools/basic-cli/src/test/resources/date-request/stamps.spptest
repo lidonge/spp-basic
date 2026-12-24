@@ -1,0 +1,75 @@
+domain stamps;
+application stampsApp;
+test "A Date is read back as written, in an array, a nested participant and a Date array" scenario keep {
+    request { card = { code = "k1"; day = "2026-12-10"; days = [ "0001-01-01", "9999-12-31", "2024-02-29" ];
+        marks = [ { code = "a"; day = "2026-03-08" }, { code = "b"; day = "2026-03-09" }, { code = "c" } ];
+        lead = { code = "L"; day = "1969-12-31" } } }
+    expect accepted;
+    request show { card = { code = "k1" } }
+    expect accepted;
+    expect reply.card.day == "2026-12-10";
+    expect reply.card.days[0] == "0001-01-01";
+    expect reply.card.days[1] == "9999-12-31";
+    expect reply.card.days[2] == "2024-02-29";
+    expect reply.card.marks[0].day == "2026-03-08";
+    expect reply.card.marks[1].day == "2026-03-09";
+    expect reply.card.marks[2].day == null;
+    expect reply.card.lead.day == "1969-12-31";
+}
+test "The proleptic leap day of year 0000 is a real calendar day" scenario keep {
+    request { card = { code = "z0"; day = "0000-02-29" } }
+    expect accepted;
+}
+test "A null Date and a missing Date stay empty" scenario keep {
+    request { card = { code = "k2"; day = null } }
+    expect accepted;
+    request show { card = { code = "k2" } }
+    expect accepted;
+    expect reply.card.day == null;
+    request { card = { code = "k3" } }
+    expect accepted;
+}
+test "A computed Date is written as the same text a request may send" scenario step {
+    request { card = { code = "k4"; day = "2024-02-28" } }
+    expect accepted;
+    expect reply.card.next == "2024-02-29";
+    request { card = { code = "k5"; day = "2026-12-31" } }
+    expect accepted;
+    expect reply.card.next == "2027-01-01";
+    request keep { card = { code = "k6"; day = "2027-01-01" } }
+    expect accepted;
+}
+test "A Date that is not a real calendar day written YYYY-MM-DD is refused" scenario keep {
+    request { card = { code = "b1"; day = "2026-02-30" } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "b2"; day = "2026-02-29" } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "b3"; day = "2026-1-1" } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "b4"; day = "2026-12-10T00:00:00Z" } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "b5"; day = "+2026-12-10" } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "b6"; day = "" } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "b7"; day = "2026-12-10 " } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "b8"; day = "2026-13-01" } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "b9"; day = "2026/12/10" } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "ba"; day = 20261210 } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "bb"; day = [ 2026, 12, 10 ] } }
+    expect rejected SPP_DATE_INVALID;
+    request show { card = { code = "b1" } }
+    expect rejected PARTICIPANT_NOT_IDENTIFIED;
+}
+test "A bad Date inside an array element, a nested participant and a Date array is refused" scenario keep {
+    request { card = { code = "n1"; marks = [ { code = "a"; day = "2026-02-30" } ] } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "n2"; lead = { code = "L"; day = "2026-2-3" } } }
+    expect rejected SPP_DATE_INVALID;
+    request { card = { code = "n3"; days = [ "2026-12-10", "2026-12-32" ] } }
+    expect rejected SPP_DATE_INVALID;
+}

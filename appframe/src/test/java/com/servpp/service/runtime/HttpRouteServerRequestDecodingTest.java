@@ -61,6 +61,8 @@ public class HttpRouteServerRequestDecodingTest {
         @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = SppDateTimeJson.Writer.class)
         @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = SppDateTimeJson.Reader.class)
         public java.time.Instant at;
+        /** No annotation: the request-side mapper of the entry makes a Date strict, not the model. */
+        public java.time.LocalDate day;
     }
 
     private abstract static class Probe implements Scenario {
@@ -461,6 +463,112 @@ public class HttpRouteServerRequestDecodingTest {
         assertEquals("the service never ran", 0, serviceCalls);
         assertEquals(200, post("{\"at\":\"2026-12-10T10:00:00Z\"}").statusCode());
     }
+    /** A server whose application mapper carries Jackson's lenient java.time module, as the generated application's does. */
+    private HttpRouteServer lenientServer(Probe probe, ObjectMapper application, HttpPayloadRoute.Request bind) throws Exception {
+        var lenient = new HttpRouteServer(Map.of("probe", new HttpRouteServer.Route(Request.class, probe, null)), application,
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+        lenient.registerPayload(new HttpPayloadRoute("POST", "/probe", new HttpRouteServer.Route(Request.class, probe, null),
+                new com.servpp.service.interfaces.InterfaceCatalog(java.util.List.of(), Map.of(), null), bind, null));
+        lenient.start();
+        lenient.markReady();
+        return lenient;
+    }
+
+    private HttpResponse<String> postTo(HttpRouteServer target, String path, String body) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + target.port() + path))
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /**
+     * A Date in a request body is a real calendar day written YYYY-MM-DD; a bad day, a short form, a time, a sign, a
+     * number, an array and an empty text are refused while decoding, before the service runs, in the shape the entry
+     * gives a bad DateTime: /api answers 400 {"error": SPP_DATE_INVALID, "detail": reason}; the REST route answers
+     * problem+json with the status its catalog gives the code (400 here). null and a missing Date are accepted.
+     */
+    @Test public void anInvalidDateIsRefusedInTheShapeOfEachEntry() throws Exception {
+        Probe probe = new Probe() {
+            @Override public Object execute(Object... role) { serviceCalls++; return "ok"; }
+        };
+        var lenient = lenientServer(probe, new ObjectMapper().findAndRegisterModules(), null);
+        try {
+            for (String day : new String[] { "\"2026-02-30\"", "\"2026-2-3\"", "\"2026-12-10T00:00:00Z\"", "20261210", "[2026,12,10]",
+                    "\"\"", "\"+2026-12-10\"", "\"2026-12-10 \"", "\"2026-02-29\"" }) {
+                var envelope = postTo(lenient, "/api/probe", "{\"day\":" + day + "}");
+                assertEquals(day + " " + envelope.body(), 400, envelope.statusCode());
+                JsonNode json = new ObjectMapper().readTree(envelope.body());
+                assertEquals(envelope.body(), "SPP_DATE_INVALID", json.get("error").asText());
+                assertNotNull(json.get("detail"));
+                assertEquals(envelope.body(), 2, json.size());
+                var problem = postTo(lenient, "/probe", "{\"day\":" + day + "}");
+                assertEquals(day + " " + problem.body(), 400, problem.statusCode());
+                assertEquals("application/problem+json", problem.headers().firstValue("Content-Type").orElse(""));
+                JsonNode body = new ObjectMapper().readTree(problem.body());
+                assertEquals(problem.body(), "SPP_DATE_INVALID", body.get("code").asText());
+                assertEquals(problem.body(), "Business rejection", body.get("title").asText());
+                assertEquals(problem.body(), 400, body.get("status").asInt());
+            }
+            assertEquals("the service never ran", 0, serviceCalls);
+            for (String day : new String[] { "\"2026-12-10\"", "\"2024-02-29\"", "\"0000-02-29\"", "null" })
+                assertEquals(day, 200, postTo(lenient, "/api/probe", "{\"day\":" + day + "}").statusCode());
+            assertEquals(200, postTo(lenient, "/api/probe", "{}").statusCode());
+        } finally {
+            lenient.close();
+        }
+    }
+
+    /**
+     * The strict Date reader belongs to the request-side mappers of the server (a copy), not to the mapper the
+     * application passes in: that one also reads the runtime's stored facts, and a Date stored by Jackson's default
+     * java.time module as [year, month, day] is still read through it.
+     */
+    @Test public void theApplicationMapperKeepsReadingLegacyDates() throws Exception {
+        var application = new ObjectMapper().findAndRegisterModules();
+        Probe probe = new Probe() {
+            @Override public Object execute(Object... role) { serviceCalls++; return "ok"; }
+        };
+        var lenient = lenientServer(probe, application, (json, path, query, body) -> new Request());
+        try {
+            assertEquals(java.time.LocalDate.of(2026, 12, 10), application.readValue("[2026,12,10]", java.time.LocalDate.class));
+            assertEquals(java.time.LocalDate.of(2026, 12, 10), application.readValue("\"2026-12-10\"", java.time.LocalDate.class));
+        } finally {
+            lenient.close();
+        }
+    }
+
+    /** The binding of an APP payload route reads a Date from the query or the body with the route's mapper: strict as well. */
+    @Test public void aPayloadRouteReadsADateStrictly() throws Exception {
+        Probe probe = new Probe() {
+            @Override public Object execute(Object... role) { serviceCalls++; return "ok"; }
+        };
+        HttpPayloadRoute.Request bind = (json, path, query, body) -> {
+            var request = new Request();
+            var fromQuery = query.get("day");
+            if (fromQuery != null)
+                request.day = json.readValue(json.getNodeFactory().textNode(fromQuery).traverse(json), java.time.LocalDate.class);
+            var fromBody = body == null ? null : body.at("/day");
+            if (fromBody != null && !fromBody.isMissingNode() && !fromBody.isNull())
+                request.day = json.readValue(fromBody.traverse(json), java.time.LocalDate.class);
+            return request;
+        };
+        var lenient = lenientServer(probe, new ObjectMapper().findAndRegisterModules(), bind);
+        try {
+            for (String[] item : new String[][] { { "?day=2026-02-30", "{}" }, { "?day=2026-2-3", "{}" }, { "?day=20261210", "{}" },
+                    { "", "{\"day\":\"2026-12-10T00:00:00Z\"}" }, { "", "{\"day\":20261210}" }, { "", "{\"day\":[2026,12,10]}" } }) {
+                var problem = postTo(lenient, "/probe" + item[0], item[1]);
+                assertEquals(item[0] + item[1] + " " + problem.body(), 400, problem.statusCode());
+                assertEquals("application/problem+json", problem.headers().firstValue("Content-Type").orElse(""));
+                JsonNode body = new ObjectMapper().readTree(problem.body());
+                assertEquals(problem.body(), "SPP_DATE_INVALID", body.get("code").asText());
+                assertEquals(problem.body(), 400, body.get("status").asInt());
+            }
+            assertEquals("the service never ran", 0, serviceCalls);
+            assertEquals(200, postTo(lenient, "/probe?day=2026-12-10", "{}").statusCode());
+            assertEquals(200, postTo(lenient, "/probe", "{\"day\":\"2024-02-29\"}").statusCode());
+        } finally {
+            lenient.close();
+        }
+    }
+
     /**
      * The generated binding and reply of an APP payload route (CrewInterface-style): a DateTime from the query or the
      * body is read as {@code Instant.class} by the route's mapper, and the reply projects the Instant itself. Both go

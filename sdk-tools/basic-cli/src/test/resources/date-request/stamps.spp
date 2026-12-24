@@ -1,0 +1,18 @@
+domain stamps;
+Role Mark { String code; Date day; }
+Contract Card short card {
+    String code;
+    Date day;
+    Date next;
+    Date[] days;
+    Mark[] marks;
+    Mark lead;
+    boolean ok;
+}
+atomic calculate advance(Card) { card.next = card.day + 1 days; card.ok = true; }
+Scenario keep(Card) { transaction { insertCard; } }
+Scenario step(Card) { transaction { advance; insertCard; } }
+readonly Scenario show(Card) {
+    findCard;
+    identify(card);
+}
