@@ -2,7 +2,7 @@
   "name": "spp-tools-basic",
   "displayName": "S++ Tools (basic)",
   "description": "Local S++ editing, offline compilation and Java generation without an account or scenario quota.",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "publisher": "servpp",
   "private": true,
   "license": "Apache-2.0",
