@@ -269,8 +269,9 @@ final class RepoWriteEmit {
     /**
      * The built-in insert of an owner also stores the members of its stored collections that the request supplied inside
      * it, right after the owner row, in the same transaction: each goes through the path of {@code +=}
-     * ({@link com.servpp.service.repository.JdbcMembers#change}), so the order key, the key across owners, the numbering
-     * and the baseline are those of {@code +=}. The owner's collection becomes the stored view, as after a read. Not for the
+     * ({@link com.servpp.service.repository.JdbcMembers#change}), so the order key, the key across owners and the baseline
+     * are those of {@code +=}. No numbering here: a {@code number(...)} rule is only accepted on a service with a {@code +=}
+     * body (APP_MEMBER_NUMBER), never on the built-in insert. The owner's collection becomes the stored view, as after a read. Not for the
      * copy of a played role, nor a spptest seed (they do not run in a service's transaction). A-580, L-1223-member-writeback.
      */
     private static void insertMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo, boolean copy) {
@@ -280,13 +281,12 @@ final class RepoWriteEmit {
             if (layout == null) continue;
             String owner = "$sppMembersOwner";
             String key = com.servpp.lang.general.NameUtil.getNameCall(owner + "." + layout.ownerKey());
-            String prefix = self.memberNumbers.get(layout.element().getName() + "." + layout.key());
             j.append(indent).append(value).append(".set").append(accessor(field)).append("(com.servpp.service.repository.JdbcMembers.insertSupplied(")
                     .append(value).append(", ").append(value).append(".get").append(accessor(field)).append("(), ")
                     .append(owner).append(" -> ").append(key).append(" == null ? null : ")
                     .append(RepoEmit.memberView(self, field, key, "java.util.",
                             RepoEmit.snapshotMember(self, layout.element()) ? repo : null))
-                    .append(", ").append(str(layout.key())).append(", ").append(prefix == null ? "null" : str(prefix)).append("));\n");
+                    .append("));\n");
         }
     }
 

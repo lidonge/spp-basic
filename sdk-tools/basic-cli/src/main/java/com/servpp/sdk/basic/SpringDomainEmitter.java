@@ -4346,7 +4346,7 @@ final class SpringDomainEmitter {
             line(java, 2, "}");
             if (members) {
                 line(java, 2, "if (" + inserted + ") {");
-                emitMemberInserts(java, 3, table.model(), argument, key, null);
+                emitMemberInserts(java, 3, table.model(), argument, key);
                 line(java, 2, "}");
             }
             return;
@@ -4468,7 +4468,7 @@ final class SpringDomainEmitter {
             insertedExit(java, 2, table, key);
             if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
             if (table.hasRevision() && recordInsertRevision) rememberWritten(java, 2, mapper, argument, key);
-            if (table.keys().size() == 1) emitMemberInserts(java, 2, table.model(), argument, key, callee);
+            if (table.keys().size() == 1) emitMemberInserts(java, 2, table.model(), argument, key);
         } else {
             rejectPersistenceIf(java, 2, mapper + "." + operation + "("
                     + ("delete".equals(operation) ? key : argument) + ") != 1", "PERSISTENCE_NOT_FOUND");
@@ -4926,11 +4926,11 @@ final class SpringDomainEmitter {
 
     /**
      * The built-in insert of an owner also stores the members its request supplied inside the owner's stored collections,
-     * in the same transaction, through the path of {@code +=} ({@code SppMembers.change}: same order key, same numbering,
-     * same baseline); the owner's collection becomes the stored view, as after a read. A resident bound collection
+     * in the same transaction, through the path of {@code +=} ({@code SppMembers.change}: same order key, same
+     * baseline; none is numbered, as {@code number(...)} is only accepted on a {@code +=} service); the owner's collection becomes the stored view, as after a read. A resident bound collection
      * (A-614) holds its members in this process and has no member SQL: unchanged. A-1224, A-580.
      */
-    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key, SppService service) {
+    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key) {
         if (!insertsMembers(owner)) return;
         for (var field : owner.getSppFieldList()) {
             var layout = field.memberStorage();
@@ -4938,11 +4938,8 @@ final class SpringDomainEmitter {
             var member = tables.get(layout.element().getName());
             var binding = domain.boundCollection(field);
             if (member == null || binding != null && project.residentBoundCollections(domain)) continue;
-            String prefix = service == null ? null : service.memberNumbers.get(layout.element().getName() + "." + layout.key());
-            String number = prefix == null ? "null" : "($view, $m) -> $m.set" + upper(layout.key()) + "(SppMembers.number($view, $m.get"
-                    + upper(layout.key()) + "(), " + quote(prefix) + "))";
             line(java, depth, "if (" + key + " != null) " + argument + ".set" + upper(field.getName()) + "(SppMembers.insertSupplied("
-                    + getter(argument, field.getName()) + ", " + membersView(field, layout, member, binding, key) + ", " + number + "));");
+                    + getter(argument, field.getName()) + ", " + membersView(field, layout, member, binding, key) + "));");
         }
     }
 
