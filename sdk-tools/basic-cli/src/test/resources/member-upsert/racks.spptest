@@ -37,3 +37,35 @@ test "an explicit persist update writes back the changed member" scenario bumpSt
     expect reply.shelf.revs == 1;
     expect reply.shelf.blocks[0].amount == 105;
 }
+test "an upsert that inserts the owner has no member to write back" scenario createSaved {
+    request createSaved { batch = { id = "E" }; shelf = { code = "W" } }
+    expect accepted;
+    request showShelf { batch = { id = "E" }; line = { shelf = "W" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 0;
+}
+test "an upsert write-back is rolled back with the owner when the transaction fails" scenario bumpThenFail {
+    request openShelf { batch = { id = "F" }; shelf = { code = "X" } }
+    expect accepted;
+    request addBlock { batch = { id = "F" }; line = { shelf = "X" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpThenFail { batch = { id = "F" }; line = { amount = 0; shelf = "X" } }
+    expect accepted;
+    expect reply.batch.total == 1;
+    request showShelf { batch = { id = "F" }; line = { shelf = "X" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.blocks[0].amount == 5;
+}
+test "an upsert on an owner with no ordinary column writes back the changed member" scenario bumpCrate {
+    request openCrate { batch = { id = "G" }; crate = { code = "K" } }
+    expect accepted;
+    request addItem { batch = { id = "G" }; pick = { code = "K" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpCrate { batch = { id = "G" }; pick = { code = "K" } }
+    expect accepted;
+    request showCrate { batch = { id = "G" }; pick = { code = "K" } }
+    expect accepted;
+    expect reply.crate.items[0].amount == 105;
+}
