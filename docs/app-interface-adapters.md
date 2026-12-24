@@ -237,11 +237,12 @@ storage when several application instances share one database.
 **Default status of a business rejection (REST).** A business rejection that the APP does not map (`@rejectionStatus`),
 with no domain `fallback`, and whose code matches none of the name rules below now answers **400** on every target.
 Before, native and the Spring routes declared in the APP answered 400, while the Spring routes derived from a scenario
-and every TypeScript REST route answered 422. System codes in this class change too when no status is declared for
-them: `QUANTUM_BOUND_REJECTED`, `QUANTUM_TRANSFER_INVALID_AMOUNT`, `QUANTUM_AMOUNT_ARITHMETIC`,
-`PERSISTENCE_VERSION_CONFLICT` and `SPP_DATETIME_INVALID`. If a client, gateway rule or test relied on 422, either map
+and every TypeScript REST route answered 422. System codes change in the same way when no status is declared for them: every
+system code that matches no name rule, for example `QUANTUM_BOUND_REJECTED`, `QUANTUM_TRANSFER_INVALID_AMOUNT`,
+`QUANTUM_AMOUNT_ARITHMETIC`, `PERSISTENCE_VERSION_CONFLICT`, `SPP_DATETIME_INVALID` and the `SPP_DATE_*` and `SPP_TEXT_*`
+codes. If a client, gateway rule or test relied on 422, either map
 the code in the APP (`@rejectionStatus(CODE="422") { }`, or `fallback="422"` for the whole domain) or update the client
-to 400. Declared 4xx statuses and `fallback` are unchanged. A status declared outside 4xx is not used by the Spring
+to 400. Declared 4xx statuses and `fallback` are unchanged. A status or `fallback` declared outside 4xx is not used by the Spring
 derived routes and by TypeScript (they answer the default), so such a code also moves from 422 to 400 there.
 
 The name rules are unchanged: a code ending in `_NOT_FOUND` (and `PARTICIPANT_NOT_IDENTIFIED`) answers 404,
