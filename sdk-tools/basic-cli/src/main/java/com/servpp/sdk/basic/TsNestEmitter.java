@@ -374,8 +374,8 @@ final class TsNestEmitter {
 
                 """);
         if (domain.usesDateTime()) {
-            ts.insert(ts.indexOf("import { Rejection"), "import { inputInstant, inputInstantList } from './datetimes';\n");
-            ts.append("export { inputInstant, inputInstantList };\n");
+            ts.insert(ts.indexOf("import { Rejection"), "import { inputInstant } from './datetimes';\n");
+            ts.append("export { inputInstant };\n");
         }
         var exactTypes = new HashSet<SppCompilationUnit>();
         if (!playedTypes.isEmpty()) {
@@ -535,7 +535,7 @@ final class TsNestEmitter {
 
     static String decode(SppLocalVar field, String value, String qualifier) throws CompilationException {
         if (field.getArrayDimension() == 1) {
-            if ("DateTime".equals(field.getType().getName())) return qualifier + "inputInstantList(" + value + ")";
+            if ("DateTime".equals(field.getType().getName())) return qualifier + "inputList(" + value + ", " + qualifier + "inputInstant, true)";
             return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier) + ")";
         }
         if (field instanceof SppField fact && fact.defaultsToZero()) value = "(" + value + " ?? 0)";
