@@ -245,7 +245,11 @@ public class DurableAsyncServiceTest {
         assertTrue("not killed mid-journal: " + before + " of " + total, before == total / 6);
         assertTrue(Files.size(file) > 0);
         var calls = new AtomicInteger();
-        try (var recovered = boot(row -> { calls.incrementAndGet(); insert(row); })) { recovered.awaitIdle(); }
+        // Keep the file database open across replay. Each delivery still opens a connection and commits its own row.
+        try (var keepDatabaseOpen = DriverManager.getConnection(db);
+             var recovered = boot(row -> { calls.incrementAndGet(); insert(row); })) {
+            recovered.awaitIdle();
+        }
         assertEquals(total, count());
         try (var connection = DriverManager.getConnection(db);
              var rows = connection.createStatement().executeQuery("select count(distinct id) from entries")) {

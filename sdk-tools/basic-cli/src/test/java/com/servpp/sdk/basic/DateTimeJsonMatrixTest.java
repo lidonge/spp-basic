@@ -57,7 +57,9 @@ public class DateTimeJsonMatrixTest {
         Path output = emit(source, "spring-mybatis", variant);
         Path extra = output.resolve("src/test/java/com/servpp/generated/matrix/ArchiveStorageChecksTest.java");
         Files.createDirectories(extra.getParent());
-        Files.copy(FIXTURE.resolve(extra.getFileName()), extra);
+        String checks = Files.readString(FIXTURE.resolve(extra.getFileName()));
+        Files.writeString(extra, checks.replace("EXPECTED_DATABASE",
+                "org.postgresql.Driver".equals(driver) ? "PostgreSQL" : "H2"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             DateTimeTargetsTest.verifyInZone(output, ZONE);
             assertEquals(CASES + 2, DateTimeTargetsTest.springSuiteTests(output, "matrix"));

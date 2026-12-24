@@ -87,7 +87,8 @@ test "DateTime facts in array elements, a nested participant and a DateTime arra
     expect reply.roster.late == 2;
     expect reply.roster.loopLate == 2;
     expect Roster "r1".starts == "2026-12-10T10:00:00.000Z";
-    request keep { roster = { code = "lead2"; lead = { code = "L2"; dep = "1969-12-31T23:59:59.875Z"; arr = null } } }
+    request plan { roster = { code = "lead2"; starts = "2026-12-10T10:00:00Z";
+        lead = { code = "L2"; dep = "1969-12-31T23:59:59.875Z"; arr = null } } }
     expect accepted;
     request readRoster { roster = { code = "lead2" } }
     expect accepted;

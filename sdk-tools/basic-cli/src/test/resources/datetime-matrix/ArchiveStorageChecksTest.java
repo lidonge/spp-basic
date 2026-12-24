@@ -42,6 +42,7 @@ class ArchiveStorageChecksTest {
 
         var version = db.execute((org.springframework.jdbc.core.ConnectionCallback<String>)
                 c -> c.getMetaData().getDatabaseProductName());
+        assertEquals("EXPECTED_DATABASE", version);
         if ("PostgreSQL".equals(version)) {
             assertEquals("Pacific/Auckland", db.queryForObject("show timezone", String.class));
         }
