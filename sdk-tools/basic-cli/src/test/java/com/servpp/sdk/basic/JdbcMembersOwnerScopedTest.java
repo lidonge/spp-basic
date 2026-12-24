@@ -160,7 +160,7 @@ public class JdbcMembersOwnerScopedTest {
         });
     }
 
-    /** FR5a residual 1: a Role projected from another stored row is a new member; under owner + number it cannot alias. */
+    /** A Role projected from another stored row is a new member; under owner + number it cannot alias. */
     @Test public void aRoleProjectedFromAStoredRowOfAnotherTypeIsAnIndependentMember() throws Exception {
         inTransaction(none -> attach(owner("A"), block("5", 5)));
         Class<?> blockType = blockTable.create().getClass();
@@ -179,7 +179,7 @@ public class JdbcMembersOwnerScopedTest {
         });
     }
 
-    /** FR5a residual 2: read, removed and retaken in one call; the old object appended again is its own row. */
+    /** A member read, removed and retaken in one call; the old object appended again is its own row. */
     @Test public void aMemberReadRemovedAndRetakenInTheSameCallStaysIndependent() {
         inTransaction(none -> attach(owner("A"), block("6", 5)));
         ReadIdentityCache.execute(() -> {
