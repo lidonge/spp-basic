@@ -196,7 +196,7 @@ public class ArraySemanticsTest {
         assertEquals(errors.toString(), 1, errors.size());
         assertTrue(errors.toString(), errors.getFirst().startsWith("[PUSH_KEY_NOT_STRING] Push group Book: the owner key "
                 + "Group.ordinary of `group value Book Reserve on Group.ordinary;` is int, but a pushed group looks the resident "
-                + "Reserve up by a String key only."));
+                + "Reserve up by a String (or enum) key only."));
         assertFalse(errors.toString(), errors.getFirst().contains("HostedPush"));
         assertTrue(com.servpp.lang.lint.DiagnosticPages.explain("PUSH_KEY_NOT_STRING").isPresent());
         // a local group is not restricted, and a String owner key is accepted in a push group
@@ -238,6 +238,121 @@ public class ArraySemanticsTest {
         assertTrue(errors.toString(), errors.getFirst().contains("Add to APP: `group value Book Reserve on Holder.code;`. "
                 + "This line is shared by all schedules in the group."));
         assertFalse(errors.toString(), errors.getFirst().contains("Count.no"));
+    }
+
+    private static final String ENUM_MODEL = RESIDENT_MODEL + """
+            Enum Side { BUY:"B", SELL:"S" }
+            Role Desk { Side side; int rank; }
+            quantum update record(Desk desk) { desk.rank = 1; }
+            quantum update turn(Desk desk, Reserve reserve) { if (reserve.amount == 0) { desk.rank += 1; } }
+            """;
+
+    private static final String ENUM_SCHEDULE = """
+            application arraysApp { deploy arrays; }
+            quantumStore localValues { attribute Reserve.amount; }
+            primary { Desk.side; Reserve.id; }
+            schedule turn(desk, reserve) after record;
+            """;
+
+    /** An enum field is a String on the wire (its wire value), so it is a valid key in a pushed group; int still is not. */
+    @Test public void pushedEnumOwnerKeyIsAccepted() throws Exception {
+        var pushed = compile(ENUM_MODEL, ENUM_SCHEDULE + "push group Book services record, turn;\ngroup value Book Reserve on Desk.side;")
+                .validateBusinessCalculations();
+        assertTrue(pushed.toString(), pushed.isEmpty());
+        var local = compile(ENUM_MODEL, ENUM_SCHEDULE + "group value Local Reserve on Desk.side;").validateBusinessCalculations();
+        assertTrue(local.toString(), local.isEmpty());
+        // an enum owner key does not excuse an int primary key of the resident
+        String intResident = ENUM_MODEL.replace("Role Reserve { String id;", "Role Reserve { int id;");
+        var errors = compile(intResident, ENUM_SCHEDULE + "push group Book services record, turn;\ngroup value Book Reserve on Desk.side;")
+                .validateBusinessCalculations();
+        assertEquals(errors.toString(), 1, errors.size());
+        assertTrue(errors.toString(), errors.getFirst().startsWith("[PUSH_KEY_NOT_STRING] Push group Book: the primary key "
+                + "Reserve.id of the resident Reserve is int"));
+        // and an int owner key beside an enum resident key still reports the owner
+        String enumResident = ENUM_MODEL.replace("Role Reserve { String id;", "Role Reserve { Side id;");
+        var owner = compile(enumResident, ENUM_SCHEDULE.replace("Desk.side", "Desk.rank")
+                + "push group Book services record, turn;\ngroup value Book Reserve on Desk.rank;").validateBusinessCalculations();
+        assertEquals(owner.toString(), 1, owner.size());
+        assertTrue(owner.toString(), owner.getFirst().startsWith("[PUSH_KEY_NOT_STRING] Push group Book: the owner key Desk.rank"));
+    }
+
+    @Test public void pushedResidentEnumPrimaryKeyIsAccepted() throws Exception {
+        String model = MODEL + """
+                Enum Side { BUY:"B", SELL:"S" }
+                Role Reserve { Side id; quantum decimal(24,0) amount; }
+                quantum update round(Group group, Reserve reserve) { if (reserve.amount == 0) { group.ordinary += 1; } }
+                quantum update record(Group group) { group.ordinary = 1; }
+                """;
+        var errors = compile(model, RESIDENT_SCHEDULE + "push group Book services record, round;\ngroup value Book Reserve on Group.book;")
+                .validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.isEmpty());
+    }
+
+    /** The candidate-owner hint lists enum-keyed and String-keyed owners, never an int-keyed one. */
+    @Test public void pushedHintListsEnumKeyedOwners() throws Exception {
+        String model = RESIDENT_MODEL + """
+                Enum Side { BUY:"B", SELL:"S" }
+                Role Holder { String code; }
+                Role Count { int no; }
+                Role Desk { Side side; }
+                quantum update record(Group group, Count count, Holder holder, Desk desk) { group.ordinary = 1; }
+                """;
+        String app = RESIDENT_SCHEDULE.replace("primary { Group.book; Reserve.id; }",
+                "primary { Count.no; Reserve.id; Holder.code; Desk.side; }") + "push group Book services record, round;";
+        var errors = compile(model, app).validateBusinessCalculations();
+        assertEquals(errors.toString(), 1, errors.size());
+        assertTrue(errors.toString(), errors.getFirst().contains("Candidate owners: Holder.code, Desk.side; choose the one the business means."));
+        assertFalse(errors.toString(), errors.getFirst().contains("Count.no"));
+        // only an enum-keyed owner: it is the single candidate and fills the line
+        var single = compile(model, app.replace("Count.no; ", "").replace("Holder.code; ", "")
+                .replace("record, round;", "record, round;")).validateBusinessCalculations();
+        assertEquals(single.toString(), 1, single.size());
+        assertTrue(single.toString(), single.getFirst().contains("Add to APP: `group value Book Reserve on Desk.side;`."));
+    }
+
+    /** opexv11 shape: a resident type with no primary key and no quantum field (a config) needs no key; nothing is added for it. */
+    @Test public void pushedResidentWithoutPrimaryKeyIsAccepted() throws Exception {
+        String model = MODEL + """
+                Role Market short config { int scale; boolean available; }
+                quantum update record(Group group) { group.ordinary = 1; }
+                quantum update round(Group group, Market market) { group.ordinary += market.scale; }
+                """;
+        String app = """
+                application arraysApp { deploy arrays; }
+                quantumStore localValues { attribute Item.amount; }
+                primary { Group.book; }
+                schedule round(group, market) after record;
+                """;
+        var pushed = compile(model, app + "push group Book services record, round;\ngroup value Book Market on Group.book;")
+                .validateBusinessCalculations();
+        assertTrue(pushed.toString(), pushed.isEmpty());
+        var local = compile(model, app + "group value Local Market on Group.book;").validateBusinessCalculations();
+        assertTrue(local.toString(), local.isEmpty());
+        assertTrue(pushed.toString(), pushed.stream().noneMatch(e -> e.contains("PUSH_KEY_NOT_STRING") || e.contains("Invalid push group value")));
+    }
+
+    /** The tables form of a primary key is checked like the primary block: int is reported, String passes. */
+    @Test public void pushedKeysDeclaredInTablesAreChecked() throws Exception {
+        String model = MODEL + """
+                Role Reserve { int number; String id; quantum decimal(24,0) amount; }
+                quantum update round(Group group, Reserve reserve) { if (reserve.amount == 0) { group.ordinary += 1; } }
+                quantum update record(Group group) { group.ordinary = 1; }
+                """;
+        String app = """
+                application arraysApp { deploy arrays; }
+                quantumStore localValues { attribute Reserve.amount; }
+                primary { Group.book; }
+                tables roles { table RESERVE(Reserve) { primarykey(Reserve.%s); } }
+                schedule round(group, reserve) after record;
+                push group Book services record, round;
+                group value Book Reserve on Group.book;
+                """;
+        var intKey = compile(model, app.formatted("number")).validateBusinessCalculations();
+        assertEquals(intKey.toString(), 1, intKey.size());
+        assertTrue(intKey.toString(), intKey.getFirst().startsWith("[PUSH_KEY_NOT_STRING] Push group Book: the primary key "
+                + "Reserve.number of the resident Reserve is int"));
+        var stringKey = compile(model, app.formatted("id")).validateBusinessCalculations();
+        assertTrue(stringKey.toString(), stringKey.isEmpty());
     }
 
     /** The removed implicit branch ran before the output-only check: such a participant is an error, never new Reserve(). */

@@ -3,6 +3,7 @@ package com.servpp.lang.models.app;
 import com.servpp.lang.general.NameUtil;
 import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppEnum;
 import com.servpp.lang.models.SppField;
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.app.expr.ParticipantFactFlow;
@@ -52,20 +53,22 @@ public final class ServiceScheduleBindings {
         }
         for (var value : values.values()) {
             if (rules.getPushGroups().stream().noneMatch(group -> group.name().equals(value.group()))) continue;
-            // The pushed fast path finds a resident row by a String key only; local groups are not restricted.
+            // The pushed fast path finds a resident row by a String key only (an enum travels as its wire String);
+            // local groups are not restricted.
             String ownerKey = keyType(domain, value.owner(), value.key());
-            if (!"String".equals(ownerKey))
+            if (!stringLike(domain, value.owner(), value.key()))
                 errors.add("[" + PUSH_KEY_NOT_STRING + "] Push group " + value.group() + ": the owner key " + value.owner() + "."
                         + value.key() + " of `group value " + value.group() + " " + value.type() + " on " + value.owner() + "."
                         + value.key() + ";` is " + ownerKey + ", but a pushed group looks the resident " + value.type()
-                        + " up by a String key only. Make " + value.owner() + "." + value.key() + " a String, or choose a String key as owner."
+                        + " up by a String (or enum) key only. Make " + value.owner() + "." + value.key()
+                        + " a String or an enum, or choose a String or enum key as owner."
                         + " Run spp-basic explain " + PUSH_KEY_NOT_STRING + ".");
             var residentKeys = keys.getOrDefault(value.type(), List.of());
             String residentKey = residentKeys.size() == 1 ? keyType(domain, value.type(), residentKeys.getFirst()) : null;
-            if (residentKey != null && !"String".equals(residentKey))
+            if (residentKey != null && !stringLike(domain, value.type(), residentKeys.getFirst()))
                 errors.add("[" + PUSH_KEY_NOT_STRING + "] Push group " + value.group() + ": the primary key " + value.type() + "."
                         + residentKeys.getFirst() + " of the resident " + value.type() + " is " + residentKey
-                        + ", but a pushed group holds a resident by a String key only. Make it a String."
+                        + ", but a pushed group holds a resident by a String (or enum) key only. Make it a String or an enum."
                         + " Run spp-basic explain " + PUSH_KEY_NOT_STRING + ".");
         }
         var localValues = new LinkedHashMap<String, List<RuleBlock.GroupValue>>();
@@ -221,9 +224,19 @@ public final class ServiceScheduleBindings {
         return field == null ? "unknown" : field.getType().getName();
     }
 
+    private static boolean stringLike(SppDomain domain, String type, String key) {
+        var field = domain.getSppClass(type) instanceof SppClass model ? model.getField(key) : null;
+        return field != null && stringLike(field);
+    }
+
     private static boolean stringKey(SppLocalVar actual, String key) {
         var field = actual.getType() instanceof SppClass model ? model.getField(key) : null;
-        return field != null && "String".equals(field.getType().getName());
+        return field != null && stringLike(field);
+    }
+
+    /** A String, or an enum (it is held by its wire String). */
+    private static boolean stringLike(SppLocalVar field) {
+        return field.getType() instanceof SppEnum || "String".equals(field.getType().getName());
     }
 
     /** The hint names Group and Type; Owner.key only when the trigger has exactly one candidate owner (A-579). */
