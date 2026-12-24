@@ -1,0 +1,30 @@
+domain racks;
+// Played-role write-back on a member table with APP concurrency: snapshot (Fable diff review, L-1223-member-writeback).
+// A member is changed alternately through a played role (write-back by the role update) and through the member own
+// repository update; the repository update checks the row against its mirror image, so no stale mirror row may remain.
+const long BUMP = 100;
+const long ONE = 1;
+const String OLD_BLOCK = "1";
+Entity Shelf { String code; long revs; Block[] blocks ordered by blockNo unique; }
+Role Slot { String code; long revs; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Role Line { long amount; String shelf; }
+Role Tag { String shelf; String no; }
+Contract Batch { String id; }
+Role Pick { String shelf; }
+take Pick as Shelf { String code = shelf; }
+take Line as Slot { String code = shelf; }
+take Tag as Shelf { String code = shelf; }
+take Tag as Block { String blockNo = no; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Slot) {
+    Block old = slot.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+    slot.revs = slot.revs + 1;
+}
+atomic calculate bumpOne(Block) { block.amount = block.amount + ONE; }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
+Scenario bumpSlot(Batch, Line, Slot) { transaction { findSlot by line; bump; updateSlot; } }
+Scenario bumpBlock(Batch, Tag, Block) { findBlock by tag; transaction { bumpOne; updateBlock; } }
+readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }

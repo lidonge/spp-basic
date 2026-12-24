@@ -22,6 +22,12 @@ public class MemberWriteBackRoleTest {
         assertEquals(2, FailRestoreNativeTest.runNativeSuite(temporary, fixture(), fixture().resolve("racks.spptest")));
     }
 
+    /** The played-role write-back on a member table with APP concurrency: snapshot leaves no stale mirror row (alternating with repository updates). */
+    @Test public void aPlayedRoleWriteBackOnASnapshotMemberTableAlternatesWithRepositoryUpdatesOnNative() throws Throwable {
+        Path snapshot = Path.of("src", "test", "resources", "member-update-role-snapshot").toAbsolutePath();
+        assertEquals(1, FailRestoreNativeTest.runNativeSuite(temporary, snapshot, snapshot.resolve("racks.spptest")));
+    }
+
     @Test public void springAndTsRefuseThePlayedRoleUpdateAtBuildTime() throws Throwable {
         for (String target : new String[]{"spring-mybatis", "ts-nest"}) {
             var out = temporary.newFolder().toPath();

@@ -1,0 +1,25 @@
+domain racks;
+application racksApp;
+test "played-role write-back and repository update of a snapshot member alternate without a false conflict" scenario bumpSlot {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request bumpSlot { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request bumpSlot { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
+    expect accepted;
+    request bumpSlot { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 3;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 308;
+}
