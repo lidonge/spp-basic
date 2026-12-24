@@ -39,7 +39,18 @@ public class FailRestoreNativeTest {
         assertEquals(3, runNativeSuite(native_, native_.resolve("racks.spptest")));
     }
 
+    /** The stored-member suite (L-1223-member-writeback): member writes rolled back into the fail block, then written again. */
+    @Test public void failBlockOverStoredMemberWritesOnTheNativeTarget() throws Throwable {
+        Path stored = Path.of("src", "test", "resources", "fail-restore-stored").toAbsolutePath();
+        assertEquals(4, runNativeSuite(stored, stored.resolve("racks.spptest")));
+    }
+
     private int runNativeSuite(Path source, Path suite) throws Throwable {
+        return runNativeSuite(temporary, source, suite);
+    }
+
+    /** Generates the native project of {@code source}, compiles the spptest {@code suite} with it and runs every case. */
+    static int runNativeSuite(TemporaryFolder temporary, Path source, Path suite) throws Throwable {
         var output = temporary.newFolder().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
                 "--environment", "develop"});

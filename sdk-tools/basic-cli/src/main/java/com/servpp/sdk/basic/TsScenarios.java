@@ -833,6 +833,7 @@ final class TsScenarios {
                 if (alternate) ts.append(", ").append(quote(operation));
                 ts.append(");\n");
             }
+            if (operation.equals("update")) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument);
             if (collection) ts.append(indent).append("}\n");
         }
     }
@@ -885,9 +886,18 @@ final class TsScenarios {
                 || !Set.of("find", "insert", "update", "delete").contains(verb)
                 || !transactional && !verb.equals("find")
                 || !verb.equals("find") && !table.model().getName().equals(model)
-                || verb.equals("update") && table.ordinary().isEmpty()
+                || verb.equals("update") && table.ordinary().isEmpty() && !bareOwnerUpdate(table)
                 || verb.equals("delete") && table.hasQuantum())
             throw unsupported("CRUD " + callee.getFuncName());
+        if (verb.equals("update") && table.ordinary().isEmpty()) {
+            // An owner without ordinary facts: its update writes back its changed members, no owner UPDATE (S13).
+            String target = argument.isParticipantCollection() ? "$member" : readPath(argument.getName()) + (argument.getName().contains(".") ? "!" : "");
+            if (argument.isParticipantCollection())
+                ts.append(indent).append("for (const $member of ").append(readPath(argument.getName())).append(") {\n");
+            repository.members().emitWriteBacks(ts, argument.isParticipantCollection() ? indent + "  " : indent, "$members", table.model(), target);
+            if (argument.isParticipantCollection()) ts.append(indent).append("}\n");
+            return;
+        }
         String parameter = readPath(argument.getName()) + (argument.getName().contains(".") ? "!" : "");
         boolean lookup = verb.equals("find");
         boolean identified = lookup && identities.contains(argument.getName());
@@ -904,6 +914,8 @@ final class TsScenarios {
             ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
                     .append(transactional ? "trx" : db).append(", $member")
                     .append(lookup && transactional ? ", true" : "").append(");\n");
+            if ("update".equals(verb))
+                repository.members().emitWriteBacks(ts, indent + "    ", "$members", table.model(), "$member");
             if (hydrate) {
                 ts.append(indent).append("    const $hydrated = $identified && ")
                         .append(roles.hydrate(callee, 0, "$member", executor, lock)).append(";\n");
@@ -922,6 +934,13 @@ final class TsScenarios {
         ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
                 .append(executor).append(", ").append(parameter)
                 .append(lookup && transactional ? ", true" : "").append(lookupEnd).append(";\n");
+        if ("update".equals(verb)) repository.members().emitWriteBacks(ts, indent, "$members", table.model(), parameter);
+    }
+
+    /** L-1223-member-writeback S13: an owner row whose only facts beside its key are stored member collections. */
+    private boolean bareOwnerUpdate(SpringDomainEmitter.Table table) {
+        return table.performer() == null && table.relationships() == null && !table.hasQuantum()
+                && repository.members().writesBack(table.model());
     }
 
     /** A role played by a fact of another domain of the same LOCAL application: read that domain's row, copy the mapped facts. */

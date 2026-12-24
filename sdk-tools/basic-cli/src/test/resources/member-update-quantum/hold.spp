@@ -1,0 +1,22 @@
+domain hold;
+// Defect member-writeback (L-1223-member-writeback), T8: a member with a quantum fact. The quantum position moves only by
+// a transfer in a quantum service; the owner's update writes back the changed ordinary fact and never the quantum one.
+Entity Account { String code; long uses; quantum long free; Hold[] holds ordered by eventNo unique; }
+Role Hold { String eventNo; long note; quantum long reserved; }
+Contract Request { String code; String eventNo; long amount; long note; }
+take Request as Account { String code = code; }
+quantum update place(Account, Request) {
+    Hold h = new Hold();
+    h.eventNo = request.eventNo;
+    account.holds += h;
+    account.free -> h.reserved : request.amount;
+}
+atomic calculate annotate(Account, Request) {
+    Hold h = account.holds[eventNo == request.eventNo].first;
+    h.note = request.note;
+    account.uses = account.uses + 1;
+}
+Scenario seed(Account, Request) { transaction { insertAccount; } }
+Scenario openHold(Account, Request) { findAccount by request; transaction { place bounds { account.free: [null, null]; }; } }
+Scenario noteHold(Account, Request) { findAccount by request; transaction { annotate; updateAccount; } }
+readonly Scenario inspect(Account, Request) { findAccount by request; }

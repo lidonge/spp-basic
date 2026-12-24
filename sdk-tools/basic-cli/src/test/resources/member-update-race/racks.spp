@@ -1,0 +1,41 @@
+domain racks;
+// Defect member-writeback (L-1223-member-writeback), T7 on spring-mybatis and ts-nest: one member row read through two
+// owners is two instances there (no identity across views, Fable condition 4); a write through the second one against
+// its stale baseline is a version conflict, never a lost or blind write. Native shares the instance (JdbcMembersWriteBackTest).
+const long BUMP = 100;
+const String NEW_BLOCK = "2";
+Entity Shelf { String code; long revs; Block[] blocks ordered by blockNo unique; }
+Entity Rack { String code; long uses; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Role Line { String shelf; }
+Contract Batch { String id; long seen; }
+take Line as Shelf { String code = shelf; }
+take Line as Rack { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate rackPut(Rack, Block) { rack.blocks += block; }
+atomic calculate peek(Shelf, Batch) {
+    Block other = shelf.blocks[blockNo == NEW_BLOCK].first;
+    batch.seen = other.amount;
+}
+atomic calculate rackBump(Rack) {
+    Block other = rack.blocks[blockNo == NEW_BLOCK].first;
+    other.amount = other.amount + BUMP;
+    rack.uses = rack.uses + 1;
+}
+atomic calculate shelfBump(Shelf) {
+    Block other = shelf.blocks[blockNo == NEW_BLOCK].first;
+    other.amount = other.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openRack(Batch, Rack) { transaction { insertRack; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario rackAdd(Batch, Line, Block, Rack) { findRack by line; transaction { rackPut; updateRack; } }
+Scenario raceStale(Batch, Line, Shelf, Rack) {
+    findShelf by line;
+    findRack by line;
+    peek;
+    transaction { rackBump; updateRack; }
+    transaction { shelfBump; updateShelf; }
+}
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

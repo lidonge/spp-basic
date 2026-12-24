@@ -32,6 +32,16 @@ public class MemberSnapshotNativeTest {
         assertEquals(1, runNativeSuite(temporary, fixture, fixture.resolve("racks.spptest")));
     }
 
+    /**
+     * Fable snapmembers review M1 (L-1223-member-writeback): a snapshot member changed alternately through the owner's
+     * built-in update (write-back) and through its own repository update; the write-back leaves no stale mirror row, so
+     * the next repository update is not taken for a conflict. Suite resources/member-snapshot-writeback.
+     */
+    @Test public void writeBackAndRepositoryUpdateOfASnapshotMemberAlternateOnNative() throws Throwable {
+        Path fixture = Path.of("src", "test", "resources", "member-snapshot-writeback").toAbsolutePath();
+        assertEquals(1, runNativeSuite(temporary, fixture, fixture.resolve("racks.spptest")));
+    }
+
     @Test public void snapshotMemberTableIsReadAndAppendedOnNative() throws Throwable {
         Path fixture = Path.of("src", "test", "resources", "member-snapshot").toAbsolutePath();
         assertEquals(1, runNativeSuite(temporary, fixture, fixture.resolve("racks.spptest")));

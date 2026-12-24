@@ -1,0 +1,19 @@
+domain racks;
+// Defect member-writeback (L-1223-member-writeback), T11/S13: an owner whose only facts beside its key are a stored member
+// collection. Native accepts its update; it writes back the changed members and issues no owner UPDATE, on every target.
+const long BUMP = 100;
+const String OLD_BLOCK = "1";
+Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Role Line { String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+}
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario bumpBlock(Batch, Line, Shelf) { findShelf by line; transaction { bump; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

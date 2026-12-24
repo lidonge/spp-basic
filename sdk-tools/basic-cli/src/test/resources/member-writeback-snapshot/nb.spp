@@ -1,0 +1,16 @@
+domain nb;
+Entity Book { String account; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Contract Ask { String account; String blockNo; long amount; }
+take Ask as Book { String account = account; }
+atomic calculate attach(Book, Ask) {
+    Block b = new Block();
+    b.blockNo = ask.blockNo;
+    b.amount = ask.amount;
+    book.blocks += b;
+}
+Scenario addBlock(Ask, Book) {
+    findBook by ask;
+    transaction { attach; }
+}
+readonly Scenario showBook(Ask, Book) { findBook by ask; }

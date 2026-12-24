@@ -78,6 +78,34 @@ final class TsMembers {
                     .append(db).append(", ").append(owner).append(");\n");
     }
 
+    private static String writeBack(MemberStorage layout) {
+        return "writeBack" + layout.array().getParent().getName() + "_" + layout.array().getName();
+    }
+
+    /**
+     * Whether the owner's update writes changed members of {@code layout} back (L-1223-member-writeback): a member row
+     * with ordinary columns. A member row with quantum columns carries no row revision on ts-nest, and its update<Member>
+     * has no version compare-and-set (A-370 applies to rows without quantum columns): its image is carried by a
+     * revision-less storage revision of its own, replaced on every write, and its write has no concurrency check (gap).
+     */
+    private boolean writesBack(MemberStorage layout) {
+        var member = repository.table(layout.element().getName());
+        return member != null && !member.ordinary().isEmpty();
+    }
+
+    /** Whether the owner's update writes back members of at least one of its stored collections. */
+    boolean writesBack(SppClass owner) {
+        return of(owner).stream().anyMatch(this::writesBack);
+    }
+
+    /** After the owner's built-in update: the write-back of each of its stored collections that has one. */
+    void emitWriteBacks(StringBuilder ts, String indent, String module, SppClass owner, String value) {
+        for (var layout : of(owner))
+            if (writesBack(layout))
+                ts.append(indent).append("await ").append(module).append(".").append(writeBack(layout)).append("(trx, ")
+                        .append(value).append(");\n");
+    }
+
     static String change(MemberStorage layout) {
         return "change" + layout.array().getParent().getName() + "_" + layout.array().getName();
     }
@@ -94,6 +122,18 @@ final class TsMembers {
                 import { canonicalBlank } from './text';
 
                 """);
+        boolean images = layouts.stream().anyMatch(this::writesBack);
+        if (images) ts.append("""
+                import { storageRevision, rememberStorageRevision, writeStoredJson } from './wire';
+                import { writeDateColumn } from './dates';
+                import { encodeStoredText } from './text';
+
+                // L-1223-member-writeback: the baseline image of each member row as read, inserted or last written, keyed by
+                // its storage revision object, so a restored revision (checkpointParticipants) restores its image with it.
+                const memberImages = new WeakMap<object, { key: string; image: string }>();
+
+                """);
+        var imaged = new HashSet<String>();
         for (var layout : layouts) {
             var member = repository.table(layout.element().getName());
             String type = member.model().getName();
@@ -118,7 +158,39 @@ final class TsMembers {
                     .append("  owner.").append(field).append(" = rows.map((row) => {\n")
                     .append("    const value = model.read").append(type).append("({});\n")
                     .append("    repository.hydrate").append(type).append("(value, row);\n")
+                    .append(writesBack(layout) ? "    remember" + type + "(value);\n" : "")
                     .append("    return value;\n  });\n}\n\n");
+            if (writesBack(layout) && imaged.add(type)) {
+                ts.append("function image").append(type).append("(value: model.").append(type).append("): string {\n")
+                        .append("  return JSON.stringify([");
+                var columns = new ArrayList<String>();
+                for (var column : member.ordinary())
+                    columns.add(TsRepository.encodeValue(member, column, TsRepository.fact("value", column.property()), true));
+                ts.append(String.join(", ", columns)).append("]);\n}\n\n")
+                        .append("function remember").append(type).append("(value: model.").append(type).append(") {\n")
+                        .append("  ").append(member.hasQuantum() ? "let" : "const").append(" revision = storageRevision(value);\n");
+                if (member.hasQuantum())
+                    ts.append("  if (revision === null) {\n")
+                            .append("    revision = { key: JSON.stringify([").append(table).append(", memberKey(").append(encodedKey).append(")]), revision: '' };\n")
+                            .append("    rememberStorageRevision(value, revision);\n  }\n");
+                ts.append("  if (revision !== null) memberImages.set(revision, { key: memberKey(").append(encodedKey)
+                        .append("), image: image").append(type).append("(value) });\n}\n\n");
+            }
+            if (writesBack(layout)) {
+                // Called by the owner's update right after the owner row: each loaded member whose ordinary columns differ
+                // from its image is written by update<Member> (its spp_version compare-and-set); an unchanged one costs no statement.
+                ts.append("export async function ").append(writeBack(layout)).append("(trx: Transaction<repository.Database>, owner: model.")
+                        .append(owner).append(") {\n")
+                        .append("  for (const value of owner.").append(field).append(" ?? []) {\n")
+                        .append("    const revision = storageRevision(value);\n")
+                        .append("    const baseline = revision === null ? undefined : memberImages.get(revision);\n")
+                        .append("    if (baseline !== undefined && baseline.key !== memberKey(").append(encodedKey)
+                        .append(")) throw new Rejection('MEMBER_KEY_CHANGED');\n")
+                        .append("    if (baseline !== undefined && baseline.image === image").append(type).append("(value)) continue;\n")
+                        .append("    await repository.update").append(type).append("(trx, value);\n")
+                        .append(member.hasQuantum() ? "    rememberStorageRevision(value, null);\n" : "")
+                        .append("    remember").append(type).append("(value);\n  }\n}\n\n");
+            }
 
             ts.append("export async function ").append(change(layout)).append("(trx: Transaction<repository.Database>, ")
                     .append("owner: model.").append(owner).append(", value: model.").append(type)
@@ -133,8 +205,14 @@ final class TsMembers {
                     .append("  if (row.rows.length === 0) {\n")
                     .append("    if (!add) return;\n")
                     .append("    throw new Rejection('PERSISTENCE_NOT_FOUND');\n  }\n")
-                    .append("  if (add) {\n")
-                    .append("    await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key)\n")
+                    .append("  if (add) {\n");
+            if (writesBack(layout))
+                // The baseline of an added member is the stored row as this transaction holds it.
+                ts.append("    const $stored = model.read").append(type).append("({});\n")
+                        .append("    repository.hydrate").append(type).append("($stored, row.rows[0]);\n")
+                        .append("    remember").append(type).append("($stored);\n")
+                        .append("    rememberStorageRevision(value, storageRevision($stored));\n");
+            ts.append("    await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key)\n")
                     .append("      VALUES (${id}, ${key}, ${value.").append(layout.order()).append("?.toString() ?? null})`.execute(trx);\n")
                     .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)
                     .append(", value, (item) => item.").append(layout.order()).append(", ").append(layout.numeric()).append(");\n")

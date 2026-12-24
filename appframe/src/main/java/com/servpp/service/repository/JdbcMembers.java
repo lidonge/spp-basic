@@ -1,6 +1,7 @@
 package com.servpp.service.repository;
 
 import com.servpp.service.jdbc.JdbcTransactionScope;
+import com.servpp.service.ngr.LocalTx;
 import com.servpp.service.ngr.QuantumGraph;
 import com.servpp.service.ngr.QuantumStores;
 import com.servpp.service.ngr.ModelFacts;
@@ -79,13 +80,163 @@ public final class JdbcMembers<T> extends AbstractList<T> {
 
     @SuppressWarnings("unchecked")
     private T load(Connection connection, String id) {
-        return loaded.computeIfAbsent(id, k -> (T) identities.computeIfAbsent(List.of(store, table.name(), k), ignored -> {
+        var known = loaded.get(id);
+        if (known != null) return known;
+        // No computeIfAbsent on the identity map: remembering the baseline writes into the same map, and a write
+        // from inside the mapping function breaks a ConcurrentHashMap (Recursive update) or a HashMap
+        // (L-1223-member-writeback).
+        var identity = List.of(store, table.name(), id);
+        var member = (T) identities.get(identity);
+        if (member == null) {
             var value = (T) table.create();
-            table.populate(table.rowsByKey(connection, List.of(k), false).getFirst(), value);
-            hydrate.accept(value, store.findCurrentValues(attributes, k));
-            ReadIdentityCache.memberRead(value);
-            return value;
-        }));
+            var row = table.rowsByKey(connection, List.of(id), false).getFirst();
+            table.populate(row, value);
+            hydrate.accept(value, store.findCurrentValues(attributes, id));
+            var shared = (T) identities.putIfAbsent(identity, value);
+            if (shared == null) {
+                ReadIdentityCache.memberRead(value);
+                remember(id, value, row);
+                member = value;
+            } else {
+                member = shared;
+            }
+        }
+        candidates().add(id);
+        loaded.put(id, member);
+        return member;
+    }
+
+    // ----- write-back of changed members (L-1223-member-writeback; book ch.15: the built-in update saves complete facts, A-580)
+
+    /** The member row as this invocation read it, or as its own insert or write-back last wrote it. */
+    private record Baseline(Object member, TableOps.Row row) { }
+
+    private static final String BASELINE = "member-baseline", CANDIDATES = "member-candidates";
+
+    /**
+     * Baselines and the per-owner candidate keys live in the invocation's member identity scope, with the shared member
+     * instances: one baseline per member row however many views reach it, kept when a service re-reads the owner and
+     * installs a new view, and discarded together with the identities on a rollback.
+     */
+    private void remember(String id, Object member, TableOps.Row row) {
+        identities.put(List.of(BASELINE, store, table.name(), id), new Baseline(member, row));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Set<String> candidates() {
+        return (Set<String>) identities.computeIfAbsent(List.of(CANDIDATES, store, links, owner), k -> new LinkedHashSet<String>());
+    }
+
+    /**
+     * Called by the owner's generated built-in update right after the owner row is written, once per stored member
+     * collection of the owner: stores every changed member this invocation loaded through the collection. Only a member
+     * whose ordinary columns differ from its baseline is written ({@link TableOps#changedColumns}, the comparison of
+     * {@link TableOps#verifyImage}), by the member table's key, through {@link TableOps#updateChanged}; quantum attributes
+     * are not columns of the member table. Under the same optimistic control as an ordinary update of the table: the
+     * version compare-and-set, or the row lock and image check. A member removed from this owner is not a candidate.
+     */
+    public static <T> void writeBack(List<T> list) {
+        if (list instanceof JdbcMembers<T> members) members.writeBack();
+    }
+
+    /**
+     * The owner's built-in update in the generated form: {@code owner} is the object the update writes and {@code list}
+     * its stored collection. {@code view} makes a view of the owner's stored collection (null without an owner key).
+     * When the owner is a copy, its collection holds copies of the members, and they are written through that view:
+     * {@code copy} for the copy a projected update makes of the stored player, or a call-site copy of a role passed to
+     * its player's update (A-377b). The view shares the invocation's member instances and baselines (Fable condition 2),
+     * so a member read earlier in the invocation keeps its baseline (Fable diff review B2, L-1223-member-writeback).
+     */
+    public static <O, T> void writeBack(O owner, List<T> list, boolean copy, java.util.function.Function<O, List<T>> view) {
+        if (list instanceof JdbcMembers<T> || owner == null) { writeBack(list); return; }
+        // Not a copy: a plain list holds no member read from storage in this invocation.
+        if (!copy && com.servpp.service.runtime.RoleArgumentAliases.original(owner) == owner) return;
+        writeBack(view.apply(owner), list);
+    }
+
+    /**
+     * The built-in update of a played role (A-377b) writes a copy of the player: its stored collection holds copies of
+     * the members, not the members of the view the player was read with. Each copy's changed ordinary facts are carried
+     * onto the view's member of the same key, then the view writes back as above. A copy whose key no longer names a
+     * member of the view is refused as a changed key (A-1223-mwb Q1); a copy without a view to write through is refused
+     * rather than dropped (L-1223-member-writeback).
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> void writeBack(List<T> views, List<?> copies) {
+        if (views == copies) { writeBack(views); return; }
+        if (!(views instanceof JdbcMembers<T> members)) {
+            if (copies != null && !copies.isEmpty()) throw new IllegalStateException("MEMBER_WRITEBACK_VIEW_REQUIRED");
+            return;
+        }
+        if (members.remote != null) return;
+        if (copies != null) for (Object copy : copies) if (copy != null) members.adopt((T) copy);
+        members.writeBack();
+    }
+
+    private void adopt(T copy) {
+        Object current = key.apply(copy);
+        T member = current == null ? null : findByKey(current);
+        if (member == null) throw new IllegalStateException("MEMBER_KEY_CHANGED");
+        if (member == copy) return;
+        String id = current.toString();
+        var baseline = identities.get(List.of(BASELINE, store, table.name(), id)) instanceof Baseline b && b.member() == member ? b : null;
+        // An unchanged copy leaves the member as it is (a change made to the member itself is kept).
+        if (baseline != null && table.changedColumns(copy, baseline.row().columns()).isEmpty()) return;
+        table.copyFacts(copy, member);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void writeBack() {
+        // The remote member store (spp-distributed) keeps its own member state: not written here.
+        if (remote != null) return;
+        var ids = new LinkedHashSet<String>(loaded.keySet());
+        if (identities.get(List.of(CANDIDATES, store, links, owner)) instanceof Set<?> scoped) ids.addAll((Set<String>) scoped);
+        LocalTx tx = null;
+        for (String id : ids) {
+            Object member = identities.get(List.of(store, table.name(), id));
+            if (member == null) member = loaded.get(id);
+            if (member == null) continue;
+            Object current = key.apply((T) member);
+            if (current == null || !current.toString().equals(id)) throw new IllegalStateException("MEMBER_KEY_CHANGED");
+            var baseline = identities.get(List.of(BASELINE, store, table.name(), id)) instanceof Baseline b && b.member() == member ? b : null;
+            if (baseline != null && table.changedColumns(member, baseline.row().columns()).isEmpty()) continue;
+            if (tx == null) {
+                tx = JdbcTransactionScope.currentOwner(store.getDataSource());
+                if (tx == null) throw new IllegalStateException("MEMBER_TRANSACTION_REQUIRED");
+            }
+            write(tx, id, member, baseline);
+        }
+    }
+
+    private void write(LocalTx tx, String id, Object member, Baseline baseline) {
+        var connection = tx.connection();
+        TableOps.Row image;
+        Long expected = null;
+        if (baseline == null) {
+            // No baseline in this invocation (a stored member it did not read through a collection): the row as stored
+            // now, under its lock, is the baseline.
+            var rows = table.rowsByKey(connection, List.of(id), true);
+            if (rows.isEmpty()) throw new IllegalStateException("PERSISTENCE_NOT_FOUND");
+            image = rows.getFirst();
+            if (table.changedColumns(member, image.columns()).isEmpty()) { remember(id, member, image); return; }
+            if (table.versioned()) expected = Long.valueOf(image.revision());
+        } else {
+            image = baseline.row();
+            if (table.versioned()) expected = Long.valueOf(image.revision());
+            else {
+                var locked = table.rowsByKey(connection, List.of(id), true);
+                if (locked.isEmpty()) throw new IllegalStateException("PERSISTENCE_NOT_FOUND");
+                // As prepareMappedUpdate: the baseline as a model, checked against the row under its lock.
+                Object previous = table.create();
+                table.populate(image, previous);
+                table.verifyImage(previous, locked.getFirst().columns());
+            }
+        }
+        long next = table.updateChanged(connection, id, member, table.changedColumns(member, image.columns()), expected);
+        if (snapshots != null) forgetMirror(connection, id);
+        remember(id, member, table.memberImage(member, image, expected == null ? image.revision() : Long.toString(next)));
+        // The database rollback undoes the write; the baseline, the shared instances and this view go with it (S9).
+        tx.onRollback(() -> { identities.clear(); loaded.clear(); rows = null; });
     }
 
     @SuppressWarnings("unchecked")
@@ -218,6 +369,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         try {
             if (add && table.rowsByKey(connection, List.of(id), false).isEmpty()) {
                 table.insert(connection, id, value, false);
+                remember(id, value, table.memberImage(value, null, "0"));
                 com.servpp.service.ngr.QuantumCall.provision(value);
                 for (String attribute : attributes)
                     if (!QuantumGraph.opened(value, attribute, id)) store.insertInitialValue(attribute, id, BigDecimal.ZERO);
@@ -237,7 +389,11 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             if (add) {
                 identities.put(List.of(store, table.name(), id), value);
                 loaded.put(id, value);
-            } else loaded.remove(id);
+                candidates().add(id);
+            } else {
+                loaded.remove(id);
+                candidates().remove(id);
+            }
             if (rows instanceof spp.lib.SppCollection<T> bound) {
                 if (add) bound.insertOrdered(value, order, unique);
                 else bound.removeIdentity(value);
@@ -274,6 +430,19 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         }
     }
 
+    /**
+     * A member table with APP {@code concurrency: snapshot}: a repository update of the member checks the row against
+     * the image in its mirror row. After a write-back that image is stale, so the mirror row is deleted on the same
+     * connection and the row returns to the first-writer state: its revision reads as 0, a reader that saw the old
+     * revision gets a conflict, and the next repository update checks its own read image against the row under the row
+     * lock and writes a new mirror row (Fable snapmembers review M1, L-1223-member-writeback).
+     */
+    private void forgetMirror(Connection connection, String id) {
+        try {
+            if (snapshots.find(connection, table.businessType(), id).isPresent()) snapshots.delete(connection, table.businessType(), id);
+        } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
+    }
+
     private void deleteUnreferenced(Connection connection, String id, T value) {
         for (String ref : references) {
             try (var statement = connection.prepareStatement("SELECT 1 FROM " + ref + " WHERE member_key=?")) {
@@ -284,8 +453,6 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         if (table.rowsByKey(connection, List.of(id), false).isEmpty()) return;
         table.delete(connection, id, value);
         // The mirror row carries the revision of the deleted row; a member added again under the key starts without one.
-        if (snapshots != null) try {
-            if (snapshots.find(connection, table.businessType(), id).isPresent()) snapshots.delete(connection, table.businessType(), id);
-        } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
+        if (snapshots != null) forgetMirror(connection, id);
     }
 }

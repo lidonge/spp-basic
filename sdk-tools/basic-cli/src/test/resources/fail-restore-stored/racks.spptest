@@ -35,6 +35,24 @@ test "after a fail block over stored members a second transaction writes the sam
     expect reply.shelf.blocks[0].amount == 5;
     expect reply.shelf.blocks[1].blockNo == "3";
     expect reply.shelf.blocks[1].amount == 9;
+    expect reply.shelf.revs == 0;
+}
+test "after a fail block over a member write the next transaction writes the member against its stored value" scenario stackThenBump {
+    given Account "F1" { status = "F"; uses = 0 }
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { account = "F1"; amount = 5; shelf = "S" } }
+    expect accepted;
+    request stackThenBump { batch = { id = "B" }; line = { account = "F1"; amount = 9; shelf = "S" } }
+    expect accepted;
+    expect reply.batch.total == 2000;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+    request showShelf { batch = { id = "B" }; line = { account = "F1"; shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+    expect reply.shelf.revs == 0;
 }
 test "control: the same second write with no fail block before it" scenario addOnly {
     given Account "F1" { status = "F"; uses = 0 }

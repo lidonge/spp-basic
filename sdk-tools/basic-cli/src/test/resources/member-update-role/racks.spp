@@ -1,0 +1,29 @@
+domain racks;
+// Defect member-writeback (L-1223-member-writeback), A-377b same-domain played-role update: the role's built-in update
+// writes a copy of its player, so the player's member views must receive the copy's changed members.
+const long BUMP = 100;
+const String OLD_BLOCK = "1";
+const String MOVED_BLOCK = "9";
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Slot { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+Role Pick { String shelf; }
+take Pick as Shelf { String code = shelf; }
+take Line as Slot { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Slot) {
+    Block old = slot.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+    slot.revs = slot.revs + 1;
+}
+atomic calculate rekey(Slot) {
+    Block old = slot.blocks[blockNo == OLD_BLOCK].first;
+    old.blockNo = MOVED_BLOCK;
+}
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
+Scenario bumpSlot(Batch, Line, Slot) { transaction { findSlot by line; bump; updateSlot; } }
+Scenario rekeySlot(Batch, Line, Slot) { transaction { findSlot by line; rekey; updateSlot; } }
+readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }

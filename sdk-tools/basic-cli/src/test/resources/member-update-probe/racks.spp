@@ -1,0 +1,82 @@
+domain racks;
+// Defect member-writeback (L-1223-member-writeback): a field of an existing stored member changed in a calculate is
+// stored by the owner's built-in update (book ch.15: the update saves the complete facts; A-580). Shared by native,
+// spring-mybatis and ts-nest.
+const long BUMP = 100;
+const String OLD_BLOCK = "1";
+const String NEW_BLOCK = "2";
+const String MOVED_BLOCK = "9";
+Enum Rej { NOT_POSITIVE }
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+// A second owner of the same member rows (its own links).
+Entity Rack { String code; long uses; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; long seen; long total; }
+take Line as Shelf { String code = shelf; }
+take Line as Rack { String code = shelf; }
+atomic check checkPositive(Line) { require(line.amount > 0, Rej.NOT_POSITIVE); }
+atomic calculate noteFailure(Batch) { batch.total = batch.total + 1; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+atomic calculate bumpNew(Shelf) {
+    Block added = shelf.blocks[blockNo == NEW_BLOCK].first;
+    added.amount = added.amount + BUMP;
+}
+atomic calculate dropOld(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    shelf.blocks -= old;
+}
+// T10 (A-1223-mwb Q1): the key of a stored member changed; there is no row to write it by.
+atomic calculate rekey(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.blockNo = MOVED_BLOCK;
+}
+// Reads the shelf's members before any transaction, so their baselines are taken then.
+atomic calculate peek(Shelf, Batch) {
+    Block other = shelf.blocks[blockNo == NEW_BLOCK].first;
+    batch.seen = other.amount;
+}
+atomic calculate rackTouch(Rack) { rack.uses = rack.uses + 1; }
+atomic calculate rackPut(Rack, Block) { rack.blocks += block; }
+atomic calculate rackBump(Rack) {
+    Block other = rack.blocks[blockNo == NEW_BLOCK].first;
+    other.amount = other.amount + BUMP;
+    rack.uses = rack.uses + 1;
+}
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openRack(Batch, Rack) { transaction { insertRack; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario rackAdd(Batch, Line, Block, Rack) { findRack by line; transaction { rackPut; updateRack; } }
+Scenario bumpBlock(Batch, Line, Shelf) { findShelf by line; transaction { bump; updateShelf; } }
+// T3: a member added and then changed in the same transaction.
+Scenario addThenBump(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; bumpNew; updateShelf; } }
+// T4: a member changed and then removed in the same transaction.
+Scenario bumpThenDrop(Batch, Line, Shelf) { findShelf by line; transaction { bump; dropOld; updateShelf; } }
+// T5: no owner update, no member write (the owner's own fields are saved the same way).
+Scenario bumpUnsaved(Batch, Line, Shelf, Rack) {
+    findShelf by line;
+    findRack by line;
+    transaction { bump; rackTouch; updateRack; }
+}
+// Fable condition 1: a pure field change rolled back into the fail block; the second transaction must still write it.
+Scenario bumpThenBump(Batch, Line, Shelf) {
+    findShelf by line;
+    transaction { bump; updateShelf; checkPositive; } fail(batch) { noteFailure; }
+    transaction { bump; updateShelf; }
+}
+// T2: the shelf's untouched member 2 is written by the rack in between; the shelf's update writes only member 1.
+Scenario untouchedStale(Batch, Line, Shelf, Rack) {
+    findShelf by line;
+    findRack by line;
+    peek;
+    transaction { rackBump; updateRack; }
+    transaction { bump; updateShelf; }
+}
+Scenario rekeyBlock(Batch, Line, Shelf) { findShelf by line; transaction { rekey; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
+readonly Scenario showRack(Batch, Line, Rack) { findRack by line; }

@@ -1,0 +1,110 @@
+domain racks;
+application racksApp;
+test "a field of an existing stored member changed in a calculate is stored by the owner's update" scenario bumpBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+}
+test "a member added and then changed in one transaction is stored changed" scenario addThenBump {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request addThenBump { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "2"; pos = 2; amount = 5 } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].blockNo == "2";
+    expect reply.shelf.blocks[1].amount == 105;
+}
+test "a member changed and then removed in one transaction is removed, not written" scenario bumpThenDrop {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpThenDrop { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 0;
+}
+test "without the owner's update a changed member is not stored" scenario bumpUnsaved {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request openRack { batch = { id = "B" }; rack = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpUnsaved { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks[0].amount == 105;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.blocks[0].amount == 5;
+}
+test "a member write rolled back into the fail block does not hide the same change in the next transaction" scenario bumpThenBump {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpThenBump { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
+    expect accepted;
+    expect reply.batch.total == 1;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+}
+test "an untouched member is not written by the owner's update" scenario untouchedStale {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request openRack { batch = { id = "B" }; rack = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "2"; pos = 2; amount = 5 } }
+    expect accepted;
+    request rackAdd { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "2"; pos = 2; amount = 5 } }
+    expect accepted;
+    request untouchedStale { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.batch.seen == 5;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 105;
+    expect reply.shelf.blocks[1].amount == 105;
+    request showRack { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.rack.uses == 1;
+    expect reply.rack.blocks[0].amount == 105;
+}
+test "a changed member key is refused, nothing is written" scenario rekeyBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request rekeyBlock { batch = { id = "B" }; line = { shelf = "S" } }
+    expect rejected MEMBER_KEY_CHANGED;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].blockNo == "1";
+    expect reply.shelf.blocks[0].amount == 5;
+}

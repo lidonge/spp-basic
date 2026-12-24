@@ -15,6 +15,9 @@ public final class SppMembers<T> extends AbstractList<T> {
     private final Function<T, Object> key, order;
     private final Function<String,T> read;
     private final Consumer<T> insert, delete;
+    private final UnaryOperator<T> image;
+    /** The invocation's unit of work: the baseline of each member row read or written lives there (L-1223-member-writeback). */
+    private final UnitOfWork work;
     private final Map<String,T> loaded = new LinkedHashMap<>();
     private final UnaryOperator<List<T>> materialize;
     private List<T> rows;
@@ -25,15 +28,16 @@ public final class SppMembers<T> extends AbstractList<T> {
      */
     public record Shape<T>(String links, List<String> references, Function<T,Object> key, Function<T,Object> order,
                            Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
-                           UnaryOperator<List<T>> materialize) { }
+                           UnaryOperator<List<T>> materialize, UnaryOperator<T> image) { }
 
     public SppMembers(JdbcTemplate jdbc, String links, Object owner, List<String> references, Function<T,Object> key,
                       Function<T,Object> order, Function<String,T> read, Consumer<T> insert, Consumer<T> delete,
-                      UnaryOperator<List<T>> materialize) {
-        this(jdbc, new Shape<>(links, references, key, order, read, insert, delete, materialize), owner);
+                      UnaryOperator<List<T>> materialize, UnaryOperator<T> image, UnitOfWork work) {
+        this(jdbc, new Shape<>(links, references, key, order, read, insert, delete, materialize, image), owner, work);
     }
 
-    public SppMembers(JdbcTemplate jdbc, Shape<T> shape, Object owner) {
+    /** {@code image}: the generated independent copy of a member row (its deep copy with the stored revision). */
+    public SppMembers(JdbcTemplate jdbc, Shape<T> shape, Object owner, UnitOfWork work) {
         String links = shape.links();
         Function<T,Object> key = shape.key(), order = shape.order();
         UnaryOperator<List<T>> materialize = shape.materialize();
@@ -47,6 +51,8 @@ public final class SppMembers<T> extends AbstractList<T> {
         this.read = shape.read();
         this.insert = shape.insert();
         this.delete = shape.delete();
+        this.image = shape.image();
+        this.work = work;
     }
 
     private String owner() {
@@ -54,7 +60,45 @@ public final class SppMembers<T> extends AbstractList<T> {
         return owner;
     }
 
-    private T load(String id) { return loaded.computeIfAbsent(id, read); }
+    private T load(String id) {
+        return loaded.computeIfAbsent(id, k -> {
+            T value = read.apply(k);
+            remember(value, value);
+            return value;
+        });
+    }
+
+    /** The baseline of {@code member}: an independent image of the row {@code stored} as read or inserted, once per member. */
+    private void remember(T member, T stored) {
+        if (work != null && member != null && stored != null && work.baseline(member) == null) work.remember(member, image.apply(stored));
+    }
+
+    /**
+     * L-1223-member-writeback: called by the owner's generated built-in update right after the owner row is written.
+     * {@code write} is the generated write of one member: it compares the member with its baseline over the ordinary
+     * columns, returns false for an unchanged one (no statement), else checks and writes it as an ordinary update of the
+     * member table and advances the baseline. Only the members this view loaded are candidates; a removed one is not.
+     * A member whose key no longer names its row is refused (A-1223-mwb Q1). The database rollback undoes a write; the
+     * view then reads its members again, and the unit of work's checkpoint restores the baselines (S9).
+     */
+    public static <T> void writeBack(List<T> list, Predicate<T> write) {
+        if (list instanceof SppMembers<T> members) members.writeBack(write);
+    }
+
+    private void writeBack(Predicate<T> write) {
+        boolean written = false;
+        for (var entry : List.copyOf(loaded.entrySet())) {
+            T member = entry.getValue();
+            if (member == null) continue;
+            if (!entry.getKey().equals(String.valueOf(key.apply(member)))) throw BusinessException.executionFailure("MEMBER_KEY_CHANGED");
+            written |= write.test(member);
+        }
+        if (written) TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) { loaded.clear(); rows = null; }
+            }
+        });
+    }
 
     public static <T> T findByKey(List<T> list, Object key, Function<T, Object> keyOf) {
         if (list instanceof SppMembers<T> members) return members.lookup(key);
@@ -112,7 +156,12 @@ public final class SppMembers<T> extends AbstractList<T> {
     private void change(T value, boolean add, Predicate<T> removable) {
         String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
         if (add) {
-            if (read.apply(id) == null) insert.accept(value);
+            T stored = read.apply(id);
+            if (stored == null) {
+                insert.accept(value);
+                stored = value;
+            }
+            remember(value, stored);
             jdbc.update("INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)", owner(), id, order.apply(value));
             loaded.put(id, value);
         } else {

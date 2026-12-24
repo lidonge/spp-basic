@@ -15,6 +15,15 @@ public record MemberStorage(SppField array, SppClass element, String key, String
         return com.servpp.lang.models.app.NumericBinding.isNumeric(element.getField(order()).getType().getName());
     }
 
+    /**
+     * Whether a member row has an ordinary fact (not its key, not quantum, not a stored collection) that the owner's
+     * built-in update can write back (L-1223-member-writeback). A member of key and quantum facts only has none.
+     */
+    public boolean writable() {
+        return element.getSppFieldList().stream().anyMatch(field -> !field.isQuantum() && !field.getName().equals(key)
+                && field.memberStorage() == null);
+    }
+
     public List<String> ddl() {
         String type = numeric() ? "DECIMAL(38,12)" : "VARCHAR(512)";
         return List.of("CREATE TABLE IF NOT EXISTS " + links + " (owner_key VARCHAR(512) NOT NULL, member_key VARCHAR(512) NOT NULL, "

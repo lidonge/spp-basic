@@ -153,6 +153,13 @@ final class RepoWriteEmit {
     static void writeRow(StringBuilder j, String indent, SppService self, Write write, SppClass cls, String value, String repo,
                          PersistenceVersion version, boolean internalBaseline, String expected, String expectedId,
                          String roleArgument) {
+        writeRow(j, indent, self, write, cls, value, repo, version, internalBaseline, expected, expectedId, roleArgument, false);
+    }
+
+    /** {@code ownerCopy}: {@code value} is a copy of the stored owner, so its stored collections hold member copies. */
+    static void writeRow(StringBuilder j, String indent, SppService self, Write write, SppClass cls, String value, String repo,
+                         PersistenceVersion version, boolean internalBaseline, String expected, String expectedId,
+                         String roleArgument, boolean ownerCopy) {
         String id = fresh("$sppId");
         objectId(j, indent, self, write, cls, value, id);
         canonicalize(j, indent, write, cls, value);
@@ -188,6 +195,7 @@ final class RepoWriteEmit {
             case "UPDATE" -> {
                 if (version == null) {
                     j.append(indent).append(repo).append(".updateFromRead(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
+                    writeBackMembers(j, indent, self, cls, value, repo, ownerCopy);
                     carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
                     return;
                 }
@@ -200,6 +208,7 @@ final class RepoWriteEmit {
                     j.append(indent).append(repo).append(".compareAndSetPlatform(").append(type).append(", ").append(id).append(", ").append(value).append(", ")
                             .append(str(proposed.substring("@platform:".length()))).append(", ").append(expected).append(");\n");
                     j.append(indent).append(SNAP).append(".remember(").append(value).append(", ").append(repo).append(", ").append(type).append(", ").append(id).append(");\n");
+                    writeBackMembers(j, indent, self, cls, value, repo, ownerCopy);
                     carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
                     return;
                 }
@@ -207,9 +216,34 @@ final class RepoWriteEmit {
                 j.append(indent).append(repo).append(".compareAndSet(").append(type).append(", ").append(id).append(", ").append(value).append(", ")
                         .append(str(proposed)).append(", ").append(expected).append(");\n");
                 if (internalBaseline) j.append(indent).append(SNAP).append(".remember(").append(value).append(");\n");
+                writeBackMembers(j, indent, self, cls, value, repo, ownerCopy);
                 carryRoleWriteRevision(j, indent, roleArgument, value, type, id);
             }
             default -> throw new IllegalStateException("SPP_REPOSITORY_WRITE: operation " + write.operation() + " (" + self.getFuncName() + ")");
+        }
+    }
+
+    /**
+     * L-1223-member-writeback: the built-in update of an owner also stores the changed existing members of its stored
+     * collections, right after the owner row (book ch.15: the update saves the complete facts; A-580). None for a member
+     * row without an ordinary fact. UPSERT/INSERT/DELETE do not write members back.
+     */
+    private static void writeBackMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo,
+                                         boolean copy) {
+        if (cls == null) return;
+        for (var field : cls.getSppFieldList()) {
+            var layout = field.memberStorage();
+            if (layout == null || !layout.writable()) continue;
+            // A copy of the owner (a played-role update, A-377b) holds copies of the members: they are written through a
+            // view of the owner's stored collection (Fable diff review B2). A concurrency: snapshot member table takes its
+            // revisions from the snapshot store of the repository that writes the owner.
+            String owner = "$sppMembersOwner";
+            String key = com.servpp.lang.general.NameUtil.getNameCall(owner + "." + layout.ownerKey());
+            j.append(indent).append("com.servpp.service.repository.JdbcMembers.writeBack(").append(value).append(", ")
+                    .append(value).append(".get").append(accessor(field)).append("()").append(", ").append(copy)
+                    .append(", ").append(owner).append(" -> ").append(key).append(" == null ? null : ")
+                    .append(RepoEmit.memberView(self, field, key, "java.util.",
+                            RepoEmit.snapshotMember(self, layout.element()) ? repo : null)).append(");\n");
         }
     }
 
@@ -537,7 +571,7 @@ final class RepoWriteEmit {
         j.append(in).append("    }\n");
         j.append(in).append("    ").append(LDS).append(".mergeRole($sppPlayer, ").append(value).append(", ").append(fieldMap(reversed)).append(");\n");
         j.append(in).append("} else $sppPlayer = ").append(LDS).append(".projectRole(").append(value).append(", ").append(playerType).append(".class, ").append(fieldMap(fields)).append(");\n");
-        writeRow(j, in, self, rule.write(), player, "$sppPlayer", "$sppRepo", rule.version(), internal, expected, expectedId, value);
+        writeRow(j, in, self, rule.write(), player, "$sppPlayer", "$sppRepo", rule.version(), internal, expected, expectedId, value, true);
         j.append(in).append(LDS).append(".mergeRole(").append(value).append(", $sppPlayer, ").append(fieldMap(fields)).append(");\n");
         j.append(in).append(SNAP).append(".transfer($sppPlayer, ").append(value).append(");\n");
         // A successful write to the performer's row advances its own revision.
