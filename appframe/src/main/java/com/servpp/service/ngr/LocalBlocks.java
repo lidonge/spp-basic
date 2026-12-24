@@ -120,7 +120,7 @@ public final class LocalBlocks {
         return !hostedPushesCommitted(context).isEmpty() && Boolean.TRUE.equals(context.getAttribute(OTHER_UPDATE));
     }
 
-    /** The failure left committed hosted pushes: UNKNOWN / RECOVERY_REQUIRED (A-385, A-453), the pushes named in the trace. */
+    /** The failure left committed hosted pushes: the outcome is UNKNOWN / RECOVERY_REQUIRED and the trace names the pushes. */
     private static void unreversed(Throwable failure, List<String> pushes) {
         TransactionOutcomes.recordUnreversed(failure);
         com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("hostedPush", "RECOVERY_REQUIRED",
@@ -878,6 +878,10 @@ public final class LocalBlocks {
                 }
                 QuantumBoundaries.rollback(context, cause);
                 QuantumGraph.finishRings(context, false);
+            } catch (RuntimeException | Error thrown) {
+                // The rollback step's failure is what propagates: it carries the unreversed outcome too.
+                if (thrown != cause && leftHostedPush(context)) TransactionOutcomes.recordUnreversed(thrown);
+                throw thrown;
             } finally {
                 // Even when a rollback step throws: a committed hosted push stays and is reported.
                 try { if (leftHostedPush(context)) unreversed(cause, hostedPushesCommitted(context)); }

@@ -33,8 +33,8 @@ import org.junit.Test;
 /**
  * A push-group member bound to QService runs and commits there on its own: a local failure of the block cannot undo
  * it. When the block also made other updates, the failure reverses what it can (rollback = reverse transfers) and the
- * outcome is reported UNKNOWN / RECOVERY_REQUIRED (A-385, A-453), never REVERSED or ROLLED_BACK. A push alone followed
- * by a failing check keeps today's result (R-1, out of scope).
+ * outcome is reported UNKNOWN / RECOVERY_REQUIRED, never REVERSED or ROLLED_BACK. A push alone followed by a failing
+ * check keeps its earlier result.
  */
 public class HostedPushReversalTest {
     /** The flags TxEmit writes for a quantum update call ({@link LocalBlocks#QUANTUM_UPDATE} and metadata bits). */
@@ -408,6 +408,7 @@ public class HostedPushReversalTest {
         assertEquals("RING_ROLLBACK_FAILED", result.failure().getMessage());
         assertTrue("the frame failed with the check", frameFailure != null && frameFailure != result.failure());
         assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(frameFailure));
+        assertRecoveryRequired(result);
         assertTrue(notReversedTrace("TRACE-HP-5I", "place"));
     }
 
@@ -447,7 +448,7 @@ public class HostedPushReversalTest {
         assertEquals("T never settled", 10, journal.findCurrentValue("Stock.available").orElseThrow().intValueExact());
     }
 
-    /** T5c: an unbound push member runs locally (A-580): fully reversed, REVERSED as before. */
+    /** T5c: an unbound push member runs locally like any update: fully reversed, REVERSED as before. */
     @Test
     public void anUnboundPushMemberIsReversedLikeAnyUpdate() {
         var place = new Push("place", false);
