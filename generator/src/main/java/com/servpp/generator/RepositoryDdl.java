@@ -1,6 +1,7 @@
 package com.servpp.generator;
 
 import com.servpp.service.repository.SqlIdentifiers;
+import com.servpp.service.repository.TableOps;
 import com.servpp.service.runtime.AppDdlCatalog;
 
 import java.util.ArrayList;
@@ -19,9 +20,7 @@ public final class RepositoryDdl {
     public static List<String> statements(AppDdlCatalog.Table table, AppDdlCatalog catalog) {
         var statements = new ArrayList<String>();
         statements.add(createTableSql(table, catalog));
-        if (table.versioned())
-            statements.add("alter table " + safeIdentifier(table.name(), "APP DDL table") + " add column if not exists "
-                    + AppDdlCatalog.Table.VERSION_COLUMN + " bigint default 0 not null");
+        if (table.versioned()) statements.add(TableOps.addVersionColumnSql(table.name()));
         statements.addAll(createIndexSql(table));
         var role = catalog.roleStorage().get(table.businessType());
         if (role != null && !role.performerTable().isBlank())

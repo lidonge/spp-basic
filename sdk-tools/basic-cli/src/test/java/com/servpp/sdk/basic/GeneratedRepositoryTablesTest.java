@@ -145,6 +145,119 @@ public class GeneratedRepositoryTablesTest {
         return new JdbcObjectRepository(store, json).useAppDdlCatalog(catalog).useTables(tables);
     }
 
+    @Test public void versionColumnUpgradeIsSkippedWhenTheColumnAlreadyExists() throws Exception {
+        generate(false);
+        versionColumnScenario();
+    }
+
+    @FunctionalInterface private interface Scenario { void run() throws Exception; }
+
+    /** Runs a scenario on PostgreSQL (a throw-away schema of SPP_TS_TEST_DATABASE_URL); skipped when it is not set. */
+    private void onPostgres(Scenario scenario) throws Exception {
+        String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        org.junit.Assume.assumeTrue("SPP_TS_TEST_DATABASE_URL not set", url != null);
+        generate(false);
+        var uri = java.net.URI.create(url);
+        String jdbc = "jdbc:postgresql://" + uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort()) + uri.getPath();
+        String schema = "vc_" + UUID.randomUUID().toString().replace("-", "");
+        String user = uri.getUserInfo() == null ? null : uri.getUserInfo().split(":")[0];
+        String password = uri.getUserInfo() == null || !uri.getUserInfo().contains(":") ? null : uri.getUserInfo().split(":", 2)[1];
+        source = new DriverManagerJdbcDataSource("org.postgresql.Driver", jdbc + "?currentSchema=" + schema, user, password);
+        try (var connection = new DriverManagerJdbcDataSource("org.postgresql.Driver", jdbc, user, password).getConnection();
+             var statement = connection.createStatement()) {
+            statement.execute("create schema " + schema);
+        }
+        try {
+            TableOps.createTables(source, tables);
+            scenario.run();
+        } finally {
+            try (var connection = new DriverManagerJdbcDataSource("org.postgresql.Driver", jdbc, user, password).getConnection();
+                 var statement = connection.createStatement()) {
+                statement.execute("drop schema " + schema + " cascade");
+            }
+        }
+    }
+
+    @Test public void versionColumnUpgradeIsSkippedWhenTheColumnAlreadyExistsOnPostgres() throws Exception {
+        onPostgres(this::versionColumnScenario);
+    }
+
+    @Test public void sameNamedRelationsOfAnotherSchemaDoNotHideTheUpgradeOrTheIndex() throws Exception {
+        generate(false);
+        otherSchemaScenario();
+    }
+
+    @Test public void sameNamedRelationsOfAnotherSchemaDoNotHideTheUpgradeOrTheIndexOnPostgres() throws Exception {
+        onPostgres(this::otherSchemaScenario);
+    }
+
+    /** The metadata lookup is limited to the current schema: another schema's EVIDENCE / FACTS must not count. */
+    private void otherSchemaScenario() throws Exception {
+        var subject = tables.stream().filter(table -> table.name().equals("EVIDENCE") || table.name().equals("FACTS")).toList();
+        sql("create schema other_schema");
+        try {
+            sql("create table other_schema.\"EVIDENCE\" (code varchar(50) primary key, spp_version bigint default 0 not null)");
+            sql("create view other_schema.\"FACTS\" as select code, spp_version from other_schema.\"EVIDENCE\"");
+            sql("drop table \"EVIDENCE\"");
+            sql("drop table \"FACTS\"");
+            sql("create table \"EVIDENCE\" (code varchar(50) primary key)");   // old table: no version column
+
+            TableOps.createTables(source, subject);
+
+            sql("insert into \"EVIDENCE\" (code, spp_version) values ('mine', 3)");   // upgraded although another schema has the column
+            try (var connection = source.getConnection();
+                 var indexes = connection.getMetaData().getIndexInfo(connection.getCatalog(), connection.getSchema(), "FACTS", false, false)) {
+                boolean found = false;
+                while (indexes.next()) {
+                    String index = indexes.getString("INDEX_NAME");
+                    found |= index != null && index.toLowerCase(Locale.ROOT).contains("bygroup");
+                }
+                assertTrue("the index of FACTS is created", found);
+            }
+        } finally {
+            sql("drop schema other_schema cascade");
+        }
+    }
+
+    /** Regression: an existing version column means the upgrade statement is not run (3343cda5 made it fail on a relation that cannot be altered). */
+    private void versionColumnScenario() throws Exception {
+        var subject = tables.stream().filter(table -> table.name().equals("EVIDENCE") || table.name().equals("FACTS")).toList();
+        assertEquals(2, subject.size());
+        sql("drop table \"EVIDENCE\"");
+        sql("drop table \"FACTS\"");
+        sql("create table LEGACY_EVIDENCE (code varchar(50) primary key, revision bigint not null)");
+        sql("insert into LEGACY_EVIDENCE values ('external', 7)");
+        sql("create view \"EVIDENCE\" as select code, revision as spp_version from LEGACY_EVIDENCE");
+        sql("create view \"FACTS\" as select code, revision as spp_version from LEGACY_EVIDENCE");
+
+        // the view that declares an index is not supported as an APP table: still a loud failure (only EVIDENCE has none)
+        assertThrows(IllegalStateException.class, () -> TableOps.createTables(source, subject));
+        var evidenceOnly = subject.stream().filter(table -> table.name().equals("EVIDENCE")).toList();
+        TableOps.createTables(source, evidenceOnly);   // no ALTER on the existing view
+        try (var connection = source.getConnection(); var statement = connection.createStatement();
+             var rows = statement.executeQuery("select spp_version from \"EVIDENCE\" where code = 'external'")) {
+            assertTrue(rows.next());
+            assertEquals(7L, rows.getLong(1));
+        }
+
+        // plain tables that already have the column (FACTS with its index): running the DDL again is a no-op
+        sql("drop view \"EVIDENCE\"");
+        sql("drop view \"FACTS\"");
+        TableOps.createTables(source, subject);
+        TableOps.createTables(source, subject);
+
+        // a table without the column still gets it
+        sql("drop table \"EVIDENCE\"");
+        sql("create table \"EVIDENCE\" (code varchar(50) primary key)");
+        TableOps.createTables(source, subject);
+        sql("insert into \"EVIDENCE\" (code, spp_version) values ('upgraded', 2)");
+
+        // a relation that lacks the column and cannot be altered still fails loudly
+        sql("drop table \"EVIDENCE\"");
+        sql("create view \"EVIDENCE\" as select code from LEGACY_EVIDENCE");
+        assertThrows(IllegalStateException.class, () -> TableOps.createTables(source, subject));
+    }
+
     // ----- exact numerics (was ExactNativeNumericReadTest)
 
     @Test public void exactDecimalAndWideIntegerColumnsReadExactly() throws Exception {

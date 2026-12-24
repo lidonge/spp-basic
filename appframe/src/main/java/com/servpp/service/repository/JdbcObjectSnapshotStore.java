@@ -871,12 +871,27 @@ public class JdbcObjectSnapshotStore {
         }
     }
 
-    private boolean hasColumn(Connection connection, String table, String columnName) throws SQLException {
+    static boolean hasColumn(Connection connection, String table, String columnName) throws SQLException {
+        return hasColumn(connection, table, columnName, false);
+    }
+
+    /**
+     * Whether the column exists in the table of the connection's current catalog and schema. The names are matched
+     * literally ({@code _} and {@code %} are escaped). With {@code exactTableName} only the given physical name is
+     * tried (APP tables are quoted upper case); otherwise the upper and lower case forms too (unquoted names).
+     */
+    static boolean hasColumn(Connection connection, String table, String columnName, boolean exactTableName) throws SQLException {
         DatabaseMetaData metaData = connection.getMetaData();
-        for (String tablePattern : List.of(table, table.toUpperCase(Locale.ROOT), table.toLowerCase(Locale.ROOT))) {
+        String catalog = connection.getCatalog();
+        String schema = connection.getSchema();
+        String escape = metaData.getSearchStringEscape();
+        List<String> tables = exactTableName ? List.of(table)
+                : List.of(table, table.toUpperCase(Locale.ROOT), table.toLowerCase(Locale.ROOT));
+        for (String tablePattern : tables) {
             for (String columnPattern : List.of(columnName, columnName.toUpperCase(Locale.ROOT),
                     columnName.toLowerCase(Locale.ROOT))) {
-                try (ResultSet resultSet = metaData.getColumns(null, null, tablePattern, columnPattern)) {
+                try (ResultSet resultSet = metaData.getColumns(catalog, schema, literal(tablePattern, escape),
+                        literal(columnPattern, escape))) {
                     if (resultSet.next()) {
                         return true;
                     }
@@ -884,6 +899,11 @@ public class JdbcObjectSnapshotStore {
             }
         }
         return false;
+    }
+
+    private static String literal(String name, String escape) {
+        if (escape == null || escape.isEmpty()) return name;
+        return name.replace(escape, escape + escape).replace("_", escape + "_").replace("%", escape + "%");
     }
 
     private static ObjectSnapshot readSnapshot(ResultSet resultSet) throws SQLException {
