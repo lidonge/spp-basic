@@ -269,9 +269,80 @@ public class DateTimeOperatorsTest {
         assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("to-many") || e.contains("DateTime")));
     }
 
-    @Test public void aNonUniqueIndexThroughACollectionAddsNoSemanticError() {
-        var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(Stamp.many.code);", "keep; issue;");
-        assertTrue(errors.toString(), errors.stream().allMatch(e -> e.startsWith("Default repository for ")));
+    /** A non-unique index over a to-many path is refused too: same test as the unique one, "Index" in the message. */
+    @Test public void aNonUniqueIndexThroughACollectionIsRefused() {
+        for (String clauses : List.of("Stamp.many.code", "Stamp.code, Stamp.many.code", "Stamp.many.code, Stamp.code")) {
+            var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(" + clauses + ");", "keep; issue;");
+            assertEquals(clauses + " -> " + errors, 1, errors.stream().filter(e -> e.contains("to-many")).distinct().count());
+            assertTrue(clauses + " -> " + errors, errors.stream().anyMatch(e -> e.startsWith("Index k on table STAMPS uses Stamp.many.code, which passes through the collection many: an index over a to-many path is not defined; if Holder has its own table, declare the index there.")));
+        }
+    }
+
+    @Test public void aNonUniqueIndexWhoseLastSegmentIsACollectionIsRefused() {
+        var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(Stamp.many);", "keep; issue;");
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.startsWith("Index k on table STAMPS uses Stamp.many, the collection many")
+                && e.contains("an index over a to-many path") && e.contains("if Holder has its own table")));
+    }
+
+    /** The element has a member table: the index is refused whether or not the array is also mapped there. */
+    @Test public void aNonUniqueIndexOverAnElementArrayWithAMemberTableIsRefused() {
+        var errors = appErrors(NESTED_APP_KEYS, """
+                domain clock;
+                tables contracts { table STAMPS(Stamp) { primarykey(Stamp.code); index k(Stamp.many); } table HOLDERS(Holder) { primarykey(Holder.code); } }
+                scope { local { keep; issue; } }
+                """);
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.startsWith("Index k on table STAMPS uses Stamp.many, the collection many")
+                && e.contains("to-many") && e.contains("declare the index there")));
+    }
+
+    @Test public void aNonUniqueIndexOverAScalarArrayIsRefusedWithoutAnElementTable() {
+        String spp = "domain clock;\nContract Stamp short stamp { String code; String[] tags; }\n"
+                + "atomic update issueStamp(Stamp);\nScenario keep(Stamp) { transaction { insertStamp; } }\nScenario issue(Stamp) { transaction { issueStamp; } }\n";
+        var errors = appErrors(spp, "domain clock;\ntables contracts { table STAMPS(Stamp) { primarykey(Stamp.code); index k(Stamp.tags); } }\nscope { local { keep; issue; } }\n");
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.startsWith("Index k on table STAMPS uses Stamp.tags, the collection tags")
+                && e.contains("to-many") && !e.contains("own table")));
+    }
+
+    /** A composite index with one array path reports that path once; the scalar path is not reported. */
+    @Test public void aCompositeNonUniqueIndexWithOneArrayPathReportsItOnce() {
+        var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(Stamp.code, Stamp.many.code);", "keep; issue;");
+        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("to-many")).distinct().count());
+        assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("uses Stamp.code")));
+    }
+
+    /** Every offending path of one index is reported: one error each. */
+    @Test public void everyArrayPathOfANonUniqueIndexIsReported() {
+        var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(Stamp.many.code, Stamp.many);", "keep; issue;");
+        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("uses Stamp.many.code")).distinct().count());
+        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("uses Stamp.many, the collection many")).distinct().count());
+    }
+
+    @Test public void aNonUniqueIndexOnAnUnresolvedPathOrANonArrayReferenceIsNotRefused() {
+        for (String index : List.of("index k(Stamp.nowhere.code);", "index k(Stamp.holder.code);", "index k(Stamp.holder.owner.at);")) {
+            var errors = nestedAppKeyErrors("primarykey(Stamp.code); " + index, "keep; issue;");
+            assertTrue(index + " -> " + errors, errors.stream().noneMatch(e -> e.contains("to-many")));
+        }
+    }
+
+    /** A path that is a declared platform column does not resolve on the participant and is not refused. */
+    @Test public void anIndexOnADeclaredPlatformColumnIsNotRefused() {
+        for (String index : List.of("index byRef(stampRef);", "unique index byRef(stampRef);")) {
+            var errors = appErrors(NESTED_APP_KEYS, """
+                    domain clock;
+                    tables contracts { table STAMPS(Stamp) { primarykey notnull String stampRef; %s } }
+                    scope { local { keep; issue; } }
+                    """.formatted(index));
+            assertTrue(index + " -> " + errors, errors.stream().noneMatch(e -> e.contains("to-many")));
+        }
+    }
+
+    @Test public void aNonUniqueIndexOnTheMemberTableItselfStaysAccepted() {
+        var errors = appErrors(NESTED_APP_KEYS, """
+                domain clock;
+                tables contracts { table STAMPS(Stamp) { primarykey(Stamp.code); } table HOLDERS(Holder) { primarykey(Holder.code); index h(Holder.code); } }
+                scope { local { keep; issue; } }
+                """);
+        assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("to-many")));
     }
 
     @Test public void theUniqueIndexOnTheMemberTableItselfStaysAccepted() {
