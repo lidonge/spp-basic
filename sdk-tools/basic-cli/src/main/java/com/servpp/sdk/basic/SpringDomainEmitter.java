@@ -5019,14 +5019,16 @@ final class SpringDomainEmitter {
             String image = value + "Image";
             String type = member.model().getName();
             String mapper = member.variable();
-            String key = getter(value, member.key());
+            // Every key column (an owner-scoped member row is keyed by SPP_OWNER and its key).
+            var keys = member.keys().stream().map(column -> getter(value, column)).toList();
+            String key = String.join(", ", keys);
             line(java, 2, "SppMembers.writeBack(" + getter(argument, field.getName()) + ", " + value + " -> {");
             // A member without a baseline in this invocation (not read through a collection): the row as stored now.
             line(java, 3, "if ($work.baseline(" + value + ") == null) $work.remember(" + value + ", " + mapper + ".sppCurrent(" + key + "));");
             line(java, 3, "var " + image + " = (" + type + ") $work.resolvedBaseline(" + value + ");");
             line(java, 3, "if (" + image + " != null && !(" + String.join(" || ", ordinaryChanged(member, image, value)) + ")) return false;");
             var check = new StringBuilder();
-            emitOptimisticCheck(check, member, value, key, mapper, type, List.of(key));
+            emitOptimisticCheck(check, member, value, key, mapper, type, keys);
             java.append(check.toString().indent(2));
             line(java, 3, value + ".setSppRevision(java.util.UUID.randomUUID().toString());");
             rejectPersistenceIf(java, 3, mapper + ".update(" + value + ") != 1", "PERSISTENCE_NOT_FOUND");
@@ -5472,7 +5474,9 @@ final class SpringDomainEmitter {
             remaining.remove(path);
             String minimum = bound == null ? "null" : scenarioExpressions.memberBound(bound.minimum, endpoint.receiver());
             String maximum = bound == null ? "null" : scenarioExpressions.memberBound(bound.maximum, endpoint.receiver());
-            emitSettlementPosition(java, 4, type, position, minimum, maximum, true);
+            emitSettlementPosition(java, 4, type, position, minimum, maximum, true,
+                    endpoint.receiver().equals(member) && endpoint.keyProperties().contains(OWNER_PROPERTY)
+                            ? expressions.placement(transfers, loop.local.getName()) : null);
         }
         if (!remaining.isEmpty()) throw unsupported("bound on a fact outside the transfer in " + scenario.getFuncName());
         java.append(staging);
@@ -5594,13 +5598,14 @@ final class SpringDomainEmitter {
             var receiver = eachPicks.get(each.local.getName()).receiver();
             line(java, 3, "var $steps = new java.util.ArrayList<Runnable>();");
             line(java, 3, "for (var " + receiver + " : SppCollections.iterable(" + expressions.value(each.condition) + ")) {");
+            String placement = expressions.placement(each.body, each.local.getName());
             for (var position : positions.values()) {
                 var endpoint = position.endpoint();
                 if (!endpoint.receiver().equals(receiver)) continue;
                 var bound = bounds.get(memberBoundPath(atomic, endpoint));
                 emitSettlementPosition(java, 4, type, position,
                         scenarioExpressions.bound(bound == null ? null : bound.minimum),
-                        scenarioExpressions.bound(bound == null ? null : bound.maximum), true);
+                        scenarioExpressions.bound(bound == null ? null : bound.maximum), true, placement);
             }
             emitScalarUses(java, 4, call, each.body, expressions, positions, eachPicks);
             line(java, 4, "$steps.add(() -> {");
@@ -5616,7 +5621,7 @@ final class SpringDomainEmitter {
                 var argument = call.getSppParameterList().get(formals.indexOf(atomic.getLocalVar(ref.getValue())));
                 eachPicks.put(plan.local.getName(), settlementMember(atomic, plan.local, argument, receiver));
             }
-            var loop = new MemberStages(scenarioExpressions, bounds, new HashSet<>());
+            var loop = new MemberStages(scenarioExpressions, bounds, new HashSet<>(), plan.body);
             var body = new StringBuilder();
             emitScalarStages(body, 4, call, plan.body, SpringExpressions.collectionSettlement(atomic, aliases),
                     positions, eachPicks, loop);
@@ -5650,7 +5655,9 @@ final class SpringDomainEmitter {
         project.useTransferJournal();
     }
 
-    private record MemberStages(SpringExpressions scenario, Map<String, QuantumCallBound> bounds, Set<String> used) { }
+    /** {@code body}: the loop body, where a member registered before it is appended finds the array it goes to. */
+    private record MemberStages(SpringExpressions scenario, Map<String, QuantumCallBound> bounds, Set<String> used,
+                                List<? extends IJavaStatement> body) { }
 
     /** Register positions after lookup or insertion in the branch that uses them. Collect
      * the legs in source order, sharing the scalar prefix's ordered lock and net apply. */
@@ -5680,9 +5687,11 @@ final class SpringDomainEmitter {
             String boundPath = memberBoundPath(path, endpoint);
             loop.used().add(boundPath);
             var bound = loop.bounds().get(boundPath);
+            String root = ref.getValue().split("\\.")[0];
             emitSettlementPosition(java, depth + 1, project.basePackage() + ".SppScalarSettlement", position,
                     bound == null ? "null" : loop.scenario().memberBound(bound.minimum, endpoint.receiver()),
-                    bound == null ? "null" : loop.scenario().memberBound(bound.maximum, endpoint.receiver()), true);
+                    bound == null ? "null" : loop.scenario().memberBound(bound.maximum, endpoint.receiver()), true,
+                    endpoint.keyProperties().contains(OWNER_PROPERTY) ? expressions.placement(loop.body(), root) : null);
         }
         line(java, depth + 1, "$steps.add(() -> {");
         emitScalarStages(java, depth + 2, call, List.of(transfer), expressions, positions, members);
@@ -5702,14 +5711,27 @@ final class SpringDomainEmitter {
 
     private void emitSettlementPosition(StringBuilder java, int depth, String type, ScalarPosition position,
                                         String minimum, String maximum, boolean loop) throws CompilationException {
+        emitSettlementPosition(java, depth, type, position, minimum, maximum, loop, null);
+    }
+
+    /**
+     * {@code placement}: the owner-scoped array the loop body appends the member to; registered before that append, the
+     * member is identified by that array while it is in none yet.
+     */
+    private void emitSettlementPosition(StringBuilder java, int depth, String type, ScalarPosition position,
+                                        String minimum, String maximum, boolean loop, String placement) throws CompilationException {
         var endpoint = position.endpoint();
+        String rowIdentity = endpoint.rowIdentity();
+        String owner = getter(endpoint.receiver(), OWNER_PROPERTY);
+        if (placement != null && endpoint.keyProperties().contains(OWNER_PROPERTY))
+            rowIdentity = rowIdentity.replace(owner, "SppMembers.placedOr(" + owner + ", " + placement + ")");
         boolean integer = Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
         String hydrate = integer ? "$value." + (endpoint.column().type().equals("INTEGER")
                 ? "intValueExact()" : "longValueExact()") : "$value";
         String register = loop ? "includeMember(" + endpoint.receiver() + ", " : "include(";
         line(java, depth, "var " + position.variable() + " = $settlement." + register + quote(endpoint.table().name())
                 + ", " + (endpoint.receiver().startsWith("$local_") && !loop ? endpoint.receiver() + " == null ? null : " : "")
-                + endpoint.rowIdentity() + ", " + quote(endpoint.attribute()) + ", " + position.scale()
+                + rowIdentity + ", " + quote(endpoint.attribute()) + ", " + position.scale()
                 + ", new " + type + ".Bounds(" + minimum + ", " + maximum + "),");
         line(java, depth + 1, "() -> {");
         if (project.externalQuantumStore(domain)) {

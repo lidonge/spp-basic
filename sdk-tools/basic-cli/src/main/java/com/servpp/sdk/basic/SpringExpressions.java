@@ -68,6 +68,28 @@ final class SpringExpressions {
                 .decimal(prefab.getReturnExpression());
     }
 
+    /**
+     * The owner-scoped array {@code body} appends {@code local} to (its path expression), or null: a member a settlement
+     * registers before the body places it is identified by that array until it is in one.
+     */
+    String placement(java.util.List<? extends IJavaStatement> body, String local) throws CompilationException {
+        for (var statement : body) {
+            String found = null;
+            if (statement instanceof AssignExpression assignment && assignment.getLeft() instanceof Reference target
+                    && assignment.getOperation() instanceof IAssignOperation operation && "+".equals(operation.getAssocOperation())
+                    && assignment.getRight() instanceof Reference item && local.equals(item.getValue())
+                    && target.getValue().contains(".") && field(target) instanceof SppField array && array.memberStorage() != null && array.memberStorage().ownerScoped())
+                found = path(target, false);
+            else if (statement instanceof com.servpp.lang.models.app.expr.CalculationRule rule) {
+                found = placement(rule.getWhenTrue(), local);
+                if (found == null && rule.getWhenFalse() != null) found = placement(rule.getWhenFalse(), local);
+            } else if (statement instanceof CalculationControl block && block.kind == CalculationControl.Kind.BLOCK)
+                found = placement(block.body, local);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
     String assignment(AssignExpression assignment) throws CompilationException {
         if (!(assignment.getLeft() instanceof Reference target)
                 || !(assignment.getOperation() instanceof IAssignOperation operation))

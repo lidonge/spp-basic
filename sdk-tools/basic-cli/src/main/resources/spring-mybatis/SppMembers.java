@@ -109,6 +109,15 @@ public final class SppMembers<T> extends AbstractList<T> {
         return new String(Base64.getUrlDecoder().decode(parts[index]), java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    /**
+     * The owner column value of an owner-scoped member, or, while it is in no array yet, that of the array the update
+     * appends it to (a settlement registers its positions before the append). Null when neither names one.
+     */
+    public static String placedOr(String placed, List<?> list) {
+        if (placed != null) return placed;
+        return list instanceof SppMembers<?> members && members.placed != null ? members.scope() : null;
+    }
+
     /** The owner column value of an owner-scoped row identity the view passes to its read. */
     public static String scopeOf(String id) { return part(id, 0); }
 

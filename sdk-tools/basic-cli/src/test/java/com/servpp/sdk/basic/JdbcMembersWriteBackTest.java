@@ -185,7 +185,9 @@ public class JdbcMembersWriteBackTest {
     }
 
     /** Review condition 4 (native): one member row under two owners is one instance and one baseline: written once, no conflict. */
-    @Test public void oneMemberUnderTwoOwnersIsWrittenOnce() {
+    @Test public void oneMemberUnderTwoOwnersIsWrittenOnce() throws Throwable {
+        // A member under two owners needs a system-wide key: the numbered fixture (number(...)).
+        generate(Path.of("src", "test", "resources", "ngr-gaps", "member-owner-keys-numbered"));
         inTransaction(none -> {
             Object shared = block("1", 5);
             attach(owner("A"), shared);

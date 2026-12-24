@@ -102,8 +102,22 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 k -> Collections.synchronizedMap(new IdentityHashMap<Object, Set<String>>()));
     }
 
+    private static final String HOMES = "member-homes";
+
+    /**
+     * The owner column value of the array an owner-scoped member object was last read from or added to. Unlike its
+     * memberships it is kept when the member is removed, so a quantum update that removes a member and moves its value
+     * in one step still names the position the member's row had.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<Object, String> homes(Map<List<?>, Object> identities) {
+        return (Map<Object, String>) identities.computeIfAbsent(List.of(HOMES),
+                k -> Collections.synchronizedMap(new IdentityHashMap<Object, String>()));
+    }
+
     private void joined(Object member) {
         memberships(identities).computeIfAbsent(member, k -> new LinkedHashSet<>()).add(scope);
+        homes(identities).put(member, scope);
     }
 
     private void left(Object member) {
@@ -113,19 +127,43 @@ public final class JdbcMembers<T> extends AbstractList<T> {
 
     /**
      * The quantum position identity of a member whose key is unique only within its array of its owner: the owner
-     * column value of the one array it is in, and its key, as its row is identified. A member in no array yet (a
-     * transfer to it before it is added) has no owner to name, and one in two arrays has two: both are refused rather
+     * column value of the one array it is in, and its key, as its row is identified. A member just removed keeps the
+     * position of the array it left. A member never in an array (a transfer to it before it is added) has no owner to
+     * name, and one in two arrays has two: both are refused rather
      * than keyed by the member key alone.
      */
     public static String positionId(Object member, String type, Object key) {
         if (key == null || key.toString().isBlank())
             throw new IllegalStateException("STRUCTURED_QUANTUM_REQUIRES_KEY_VALUE: " + type);
-        var scopes = memberships(ReadIdentityCache.memberIdentities()).get(member);
-        if (scopes == null || scopes.isEmpty())
+        var identities = ReadIdentityCache.memberIdentities();
+        var scopes = memberships(identities).get(member);
+        if (scopes == null || scopes.isEmpty()) {
+            String home = homes(identities).get(member);
+            if (home != null) return CompositeObjectId.encode(List.of(home, key.toString()));
+            String copied = copiedOwner(identities, member, key.toString());
+            if (copied != null) return CompositeObjectId.encode(List.of(copied, key.toString()));
             throw new IllegalStateException("MEMBER_OWNER_UNKNOWN: a " + type + " (key " + key + ") moves quantum value before it is"
                     + " in an array; its array and owner identify it, so add it to its array before the transfer");
+        }
         if (scopes.size() > 1) throw shared(type, key.toString());
         return CompositeObjectId.encode(List.of(scopes.iterator().next(), key.toString()));
+    }
+
+    /**
+     * The owner of the stored member an argument value copy stands for: the one row of its type and key read in this
+     * invocation. A copy shares the stored member's positions (as for system-wide keys); with no such row, or rows of
+     * that key under two owners, it has no owner to name.
+     */
+    private static String copiedOwner(Map<List<?>, Object> identities, Object member, String key) {
+        if (!com.servpp.service.ngr.QuantumGraph.isArgument(member)) return null;
+        var owners = new LinkedHashSet<String>();
+        for (var entry : identities.entrySet()) {
+            var value = entry.getValue();
+            if (entry.getKey().size() != 3 || value == member || value == null || value.getClass() != member.getClass()) continue;
+            var parts = CompositeObjectId.decode(String.valueOf(entry.getKey().get(2)), 2);
+            if (parts.size() == 2 && parts.get(1).equals(key)) owners.add(parts.get(0));
+        }
+        return owners.size() == 1 ? owners.iterator().next() : null;
     }
 
     private static IllegalStateException shared(String type, String key) {

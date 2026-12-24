@@ -41,6 +41,12 @@ public final class QuantumGraph {
     private final Set<Object> arguments = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Object> stored = Collections.newSetFromMap(new IdentityHashMap<>());
 
+    /** Whether {@code value} is an argument row of the current graph call (a value copy, see {@link #argument}). */
+    public static boolean isArgument(Object value) {
+        var graph = CURRENT.get();
+        return graph != null && value != null && graph.arguments.contains(value);
+    }
+
     /** A value copy can carry its own ordinary facts while sharing the stored member's positions. */
     public <T> T argument(T value) {
         arguments.add(value);
@@ -144,8 +150,22 @@ public final class QuantumGraph {
             registered.get(owner).remove(property);
             return;
         }
-        call.addGraph(group, attributeId, keyed ? key.get() : temporary(owner), owner, property, reader, writer, created, keyed,
-                keyed && moves ? key : null);
+        String id = keyed ? (moves ? ownerKey(key) : key.get()) : null;
+        call.addGraph(group, attributeId, id == null ? temporary(owner) : id, owner, property, reader, writer, created, keyed,
+                keyed && moves ? key : null, keyed && id == null);
+    }
+
+    /**
+     * The key of a member identified by its array, or null while it is in none yet (a collection argument the body
+     * appends): its position is then named when the call books, never by its bare key.
+     */
+    private static String ownerKey(Supplier<String> key) {
+        try {
+            return key.get();
+        } catch (IllegalStateException e) {
+            if (e.getMessage() != null && e.getMessage().startsWith("MEMBER_OWNER_UNKNOWN")) return null;
+            throw e;
+        }
     }
 
     private String temporary(Object owner) {
