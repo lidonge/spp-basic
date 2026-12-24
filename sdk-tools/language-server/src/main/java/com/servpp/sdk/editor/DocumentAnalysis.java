@@ -24,8 +24,8 @@ public final class DocumentAnalysis {
     }
 
     public SourceDocument document() { return document; }
-    public List<SourceSymbol> symbols() { return List.copyOf(symbols); }
-    public List<Mapping> mappings() { return List.copyOf(mappings); }
+    public List<SourceSymbol> symbols() { return java.util.Collections.unmodifiableList(symbols); }
+    public List<Mapping> mappings() { return java.util.Collections.unmodifiableList(mappings); }
 
     public ParseTree nodeFor(Token token) { return nodeFor(document.tree(), token.getTokenIndex()); }
 

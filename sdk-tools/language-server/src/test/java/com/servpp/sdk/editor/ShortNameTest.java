@@ -162,7 +162,8 @@ public class ShortNameTest {
         var clash = doc("clash.spp", "domain ledger;\natomic calculate cl(Hold, Hold) { hold.units += 1; }\n");
         var project = new ProjectAnalysis(List.of(model, clash));
         var found = at(project, clash, "hold.units", 0);
-        assertTrue(found.size() <= 2);
+        assertEquals(1, found.size());   // both parameters bear the same name; they link to the one type
+        assertEquals("Hold", found.get(0).name());
         at(project, clash, "hold.units", 5);
     }
 
@@ -262,6 +263,31 @@ public class ShortNameTest {
         var lines = found.stream().filter(l -> l.getUri().equals(logic.uri())).map(l -> l.getRange().getStart().getLine()).toList();
         assertTrue(lines.toString(), lines.contains(3));   // p.cap += 1;
         assertTrue(lines.toString(), lines.contains(16));  // ps.cap += 1;
+    }
+
+    // R3: a half-typed Role with no name and no short names does not hide the other short names of its file
+    @Test public void aNamelessRoleDoesNotHideTheShortNamesOfItsFile() {
+        var partial = doc("partial.spp", "domain ledger;\nRole Payer short p { long cap; }\nRole\n");
+        var use = doc("use.spp", "domain ledger;\natomic calculate go(Payer) { p.cap += 1; }\n");
+        var project = new ProjectAnalysis(List.of(partial, use, other));
+        assertEquals("Payer", at(project, use, "p.cap", 0).get(0).name());
+        assertEquals("cap", at(project, use, "p.cap", 2).get(0).name());
+    }
+
+    // R2: the cap counts names only, and a request past the cap fails instead of occupying the worker
+    @Test public void referenceCapCountsNamesNotKeywordsAndStopsOversizedRequests() {
+        int old = ProjectAnalysis.referenceLimit;
+        try {
+            ProjectAnalysis.referenceLimit = 1;
+            var project = project();   // many int/long keywords, but one use of longValue
+            var found = project.references(logic.uri(), logic.position(logic.text().indexOf("longValue +=")), true);
+            assertEquals(1, found.size());
+            var failure = assertThrows(ProjectAnalysis.ReferenceLimitExceeded.class,
+                    () -> project.references(model.uri(), model.position(model.text().indexOf("EpycFact {")), true));
+            assertEquals(1, failure.limit());
+        } finally {
+            ProjectAnalysis.referenceLimit = old;
+        }
     }
 
     // helpers

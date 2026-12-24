@@ -108,7 +108,7 @@ public final class EditorServer implements LanguageServer, LanguageClientAware, 
                         .append(symbol.selectionRange().getStart().getLine() + 1);
                 if (shortName != null) content.append("\nShort name ").append(shortName.shortName()).append(" of ")
                         .append(shortName.parameter().type()).append(" (parameter of ").append(shortName.service()).append(")");
-                if (symbol.implicit()) content.append("\nImplicit participant name derived by S++ rules.");
+                if (symbol.implicit() || shortName != null) content.append("\nImplicit participant name derived by S++ rules.");
                 if (symbol.document().uri().endsWith(".phy")) content.append("\nPhysical configuration")
                         .append(symbol.environment().isEmpty() ? "" : "; environment " + symbol.environment())
                         .append(project.active(symbol) ? " (active)" : " (inactive)");
@@ -205,6 +205,9 @@ public final class EditorServer implements LanguageServer, LanguageClientAware, 
                 if (stopped) throw new IllegalStateException();
                 if (requiresInitialization && !initialized) throw new IllegalStateException();
                 return action.run();
+            } catch (ProjectAnalysis.ReferenceLimitExceeded failure) {
+                throw new ResponseErrorException(new ResponseError(-32602, "Find All References stopped: too many candidate names to check ("
+                        + failure.limit() + "). Search from a more specific symbol.", null));
             } catch (Exception failure) {
                 throw new ResponseErrorException(new ResponseError(-32602, "Cannot analyze this S++ workspace or request. Check source roots, file limits and syntax.", null));
             }

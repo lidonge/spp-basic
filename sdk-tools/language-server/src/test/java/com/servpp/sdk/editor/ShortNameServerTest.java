@@ -164,6 +164,23 @@ public class ShortNameServerTest {
         }
     }
 
+    // R2: an oversized request fails with its own message and the server keeps answering
+    @Test public void oversizedReferencesRequestFailsAndLaterRequestsStillWork() throws Exception {
+        var fixture = fixture();
+        int old = ProjectAnalysis.referenceLimit;
+        ProjectAnalysis.referenceLimit = 2;
+        try (var server = start(fixture)) {
+            var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> references(server, fixture, fixture.model(), MODEL, "EpycFact {", 0, true));
+            assertTrue(failure.getCause().getMessage(), failure.getCause().getMessage().contains("Find All References stopped"));
+            var target = server.definition(new DefinitionParams(new TextDocumentIdentifier(fixture.uri(fixture.logic())),
+                    position(LOGIC, "epycFact.rootPct += 1", 0))).get(10, TimeUnit.SECONDS).getRight();
+            assertEquals(1, target.size());
+        } finally {
+            ProjectAnalysis.referenceLimit = old;
+        }
+    }
+
     private List<Location> references(EditorServer server, Fixture fixture, Path file, String text, String fragment, int offset,
                                       boolean declaration) throws Exception {
         var params = new ReferenceParams(new TextDocumentIdentifier(fixture.uri(file)), position(text, fragment, offset),

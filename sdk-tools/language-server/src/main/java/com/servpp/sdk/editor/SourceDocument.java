@@ -143,13 +143,18 @@ public final class SourceDocument {
                 ? range(start).getEnd() : range(stop).getEnd());
     }
 
+    /** Whether a default-channel token is a name (an Identifier, or the contextual App name commit), not a keyword or literal. */
+    public boolean isName(Token token) {
+        return token.getChannel() == Token.DEFAULT_CHANNEL && token.getType() != Token.EOF
+                && ("Identifier".equals(parser.getVocabulary().getSymbolicName(token.getType()))
+                || parser instanceof AppParser && token.getText().equals("commit"));
+    }
+
     public Token identifierAt(Position position) {
         int cursor = offset(position);
         Token boundary = null;
         for (Token token : tokens.getTokens()) {
-            if (token.getChannel() != Token.DEFAULT_CHANNEL || token.getType() == Token.EOF) continue;
-            if (!"Identifier".equals(parser.getVocabulary().getSymbolicName(token.getType()))
-                    && !(parser instanceof AppParser && token.getText().equals("commit"))) continue;
+            if (!isName(token)) continue;
             int start = utf16Offset(token.getStartIndex());
             int end = utf16Offset(token.getStopIndex() + 1);
             if (cursor >= start && cursor < end) return token;

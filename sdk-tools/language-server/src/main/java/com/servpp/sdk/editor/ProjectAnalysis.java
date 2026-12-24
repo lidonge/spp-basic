@@ -33,8 +33,24 @@ public final class ProjectAnalysis {
     private final String environment;
     /** The compiler's own naming rules (domain-wide short names), loaded from every well-formed business source. */
     private final ParticipantNames names = new ParticipantNames();
-    /** Upper bound on resolve calls one references request may make; the token-text filter keeps real requests far below it. */
-    static final int MAX_REFERENCE_CHECKS = 250_000;
+        /**
+     * Upper bound on the names one references request may bind. A bound name costs about 20 microseconds on a
+     * 2.2 GHz Zen 1 core (1000 files, 30000 candidates: 0.6 s), so 100000 caps one request at roughly 2 s of the
+     * single editor worker. Tests lower it.
+     */
+    static final int DEFAULT_REFERENCE_LIMIT = 100_000;
+    static volatile int referenceLimit = DEFAULT_REFERENCE_LIMIT;
+    private final Map<String, List<SourceSymbol>> symbolsByUri = new java.util.HashMap<>();
+    private final Map<String, List<SourceSymbol>> topLevelByName = new java.util.HashMap<>();
+    private final Map<String, List<SourceSymbol>> servicesByName = new java.util.HashMap<>();
+    private final Map<SourceSymbol, List<SourceSymbol>> membersByOwner = new java.util.HashMap<>();
+
+    /** A references request that would resolve more candidate names than the limit allows. */
+    public static final class ReferenceLimitExceeded extends IllegalStateException {
+        private final int limit;
+        ReferenceLimitExceeded(int limit) { super("Too many reference candidates."); this.limit = limit; }
+        public int limit() { return limit; }
+    }
 
     /** The parameter a short name stands for, where it comes from and the service it belongs to. */
     public record ShortNameInfo(SourceSymbol parameter, String shortName, String service) { }
@@ -69,6 +85,16 @@ public final class ProjectAnalysis {
         }
         allSymbols = List.copyOf(normalized);
         effectiveSymbols = allSymbols.stream().filter(this::active).toList();
+        // Lookup tables, built once: resolve() must not scan every symbol of the project for each name it binds.
+        for (SourceSymbol symbol : allSymbols) symbolsByUri.computeIfAbsent(symbol.document().uri(), unused -> new ArrayList<>()).add(symbol);
+        for (SourceSymbol symbol : effectiveSymbols) {
+            if (symbol.owner() != null) membersByOwner.computeIfAbsent(symbol.owner(), unused -> new ArrayList<>()).add(symbol);
+            else {
+                topLevelByName.computeIfAbsent(key(symbol.domain(), symbol.name()), unused -> new ArrayList<>()).add(symbol);
+                if (isService(symbol)) servicesByName.computeIfAbsent(key(symbol.domain(),
+                        com.servpp.lang.general.NameUtil.firstToLowerCase(symbol.name(), false)), unused -> new ArrayList<>()).add(symbol);
+            }
+        }
     }
 
     private Map<String, List<Diagnostic>> lint;
@@ -134,14 +160,18 @@ public final class ProjectAnalysis {
 
     public List<SourceSymbol> documentSymbols(String uri) {
         DocumentAnalysis document = documents.get(uri);
-        return document == null ? List.of() : allSymbols.stream().filter(symbol -> symbol.document().uri().equals(uri)).toList();
+        return document == null ? List.of() : symbolsByUri.getOrDefault(uri, List.of());
     }
 
     public List<SourceSymbol> resolve(String uri, Position position) {
         DocumentAnalysis analysis = documents.get(uri);
         if (analysis == null) return List.of();
-        Token token = analysis.document().identifierAt(position);
+        return resolve(analysis, analysis.document().identifierAt(position));
+    }
+
+    private List<SourceSymbol> resolve(DocumentAnalysis analysis, Token token) {
         if (token == null) return List.of();
+        String uri = analysis.document().uri();
         for (SourceSymbol symbol : documentSymbols(uri))
             if (!symbol.implicit() && symbol.nameToken().getTokenIndex() == token.getTokenIndex()) return List.of(symbol);
         ParseTree leaf = analysis.nodeFor(token);
@@ -321,9 +351,12 @@ public final class ProjectAnalysis {
                 }
         }
         if (serviceName == null) return List.of();
-        List<SourceSymbol> services = services(analysis.document().domain(), serviceName);
-        return symbols().stream().filter(symbol -> symbol.kind() == SymbolKind.Variable && named(symbol, name)
-                && services.contains(symbol.owner()) && symbol.context() instanceof SppParser.ParameterDeclarationContext).toList();
+        List<SourceSymbol> parameters = new ArrayList<>();
+        for (SourceSymbol service : services(analysis.document().domain(), serviceName))
+            for (SourceSymbol symbol : membersByOwner.getOrDefault(service, List.of()))
+                if (symbol.kind() == SymbolKind.Variable && named(symbol, name)
+                        && symbol.context() instanceof SppParser.ParameterDeclarationContext) parameters.add(symbol);
+        return parameters;
     }
 
     /** A variable answers to its own name; an implicit parameter also to the short name the compiler gives it. */
@@ -358,10 +391,10 @@ public final class ProjectAnalysis {
             var entity = unit.entity();
             var role = unit.role();
             if (entity == null && role == null) continue;
-            var identifier = entity == null ? role.Identifier() : entity.Identifier();
             var shortNames = entity == null ? role.shortNames() : entity.shortNames();
-            if (identifier == null) return false;
-            if (shortNames != null && shortNames.Identifier().isEmpty()) return false;
+            if (shortNames == null) continue; // add() reads neither the name nor anything else of a unit without short names
+            var identifier = entity == null ? role.Identifier() : entity.Identifier();
+            if (identifier == null || shortNames.Identifier().isEmpty()) return false;
         }
         return true;
     }
@@ -374,14 +407,11 @@ public final class ProjectAnalysis {
     }
 
     private List<SourceSymbol> topLevel(String domain, String name, Predicate<SourceSymbol> predicate) {
-        return symbols().stream().filter(symbol -> symbol.owner() == null && domain.equals(symbol.domain())
-                && name.equals(symbol.name()) && predicate.test(symbol)).toList();
+        return topLevelByName.getOrDefault(key(domain, name), List.of()).stream().filter(predicate).toList();
     }
 
     private List<SourceSymbol> services(String domain, String name) {
-        String canonical = com.servpp.lang.general.NameUtil.firstToLowerCase(name, false);
-        return symbols().stream().filter(symbol -> isService(symbol) && symbol.owner() == null && domain.equals(symbol.domain())
-                && canonical.equals(com.servpp.lang.general.NameUtil.firstToLowerCase(symbol.name(), false))).toList();
+        return servicesByName.getOrDefault(key(domain, com.servpp.lang.general.NameUtil.firstToLowerCase(name, false)), List.of());
     }
 
     private List<SourceSymbol> resolveMapping(DocumentAnalysis document, SppParser.MapfieldContext field, Token token) {
@@ -403,7 +433,7 @@ public final class ProjectAnalysis {
     }
 
     private List<SourceSymbol> members(SourceSymbol owner, String name) {
-        return symbols().stream().filter(candidate -> owner.equals(candidate.owner()) && (candidate.name().equals(name)
+        return membersByOwner.getOrDefault(owner, List.of()).stream().filter(candidate -> (candidate.name().equals(name)
                 || candidate.implicit() && com.servpp.lang.general.NameUtil.participantName(DocumentAnalysis.baseType(candidate.type()),
                 (candidate.type().length() - candidate.type().replace("[]", "").length()) / 2).equals(name))).toList();
     }
@@ -472,13 +502,14 @@ public final class ProjectAnalysis {
         for (DocumentAnalysis analysis : documents.values().stream().sorted(Comparator.comparing(d -> d.document().uri())).toList()) {
             SourceDocument document = analysis.document();
             for (Token token : document.tokens()) {
-                if (token.getChannel() != Token.DEFAULT_CHANNEL || !spellings.contains(token.getText())) continue;
-                if (++checked > MAX_REFERENCE_CHECKS) throw new IllegalStateException("Too many reference candidates.");
+                // Only names enter resolve(); keywords and literals (int, long ...) are neither counted nor resolved.
+                if (!spellings.contains(token.getText()) || !document.isName(token)) continue;
+                if (++checked > referenceLimit) throw new ReferenceLimitExceeded(referenceLimit);
                 var range = document.range(token);
                 if (!includeDeclaration && targets.stream().anyMatch(target -> !target.implicit()
                         && target.document().uri().equals(document.uri())
                         && target.nameToken().getTokenIndex() == token.getTokenIndex())) continue;
-                if (resolve(document.uri(), range.getStart()).stream().anyMatch(targets::contains))
+                if (resolve(analysis, token).stream().anyMatch(targets::contains))
                     result.add(new Location(document.uri(), range));
             }
         }
@@ -510,6 +541,8 @@ public final class ProjectAnalysis {
         }
         return result;
     }
+
+    private static String key(String domain, String name) { return domain + '\0' + name; }
 
     private static boolean isAncestor(ParseTree ancestor, ParseTree node) {
         for (ParseTree parent = node.getParent(); parent != null; parent = parent.getParent()) if (parent == ancestor) return true;
