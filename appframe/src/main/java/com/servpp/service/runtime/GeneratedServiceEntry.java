@@ -31,7 +31,7 @@ public final class GeneratedServiceEntry {
                 && kind.getGeneratedServiceKind() == GeneratedServiceKind.SCENARIO))
             throw new IllegalStateException("P0-b: front-end entries must be scenarios. Call the atomic service from its scenario.");
         ENTRY.set(entry);
-        try { return inService(action); }
+        try (var schedules = ScheduledServices.Invocation.entry()) { return inService(action); }
         finally { ENTRY.remove(); }
     }
 

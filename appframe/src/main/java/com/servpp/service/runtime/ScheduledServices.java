@@ -38,7 +38,8 @@ public interface ScheduledServices {
         var scope = Invocation.SCOPE.get();
         var address = new Scope.Address(domain, group, type, key);
         for (; scope != null; scope = scope.previous) {
-            Object value = scope.residents.get(address);
+            var bound = scope.residents;
+            Object value = bound == null ? null : bound.get(address);
             if (value != null) return type.cast(value);
         }
         throw new IllegalStateException("SCHEDULE_GROUP_VALUE_MISSING: " + domain + "." + group + "." + type.getSimpleName());
@@ -46,7 +47,7 @@ public interface ScheduledServices {
 
     static void publish(String domain, String name, Object result) {
         var scope = Invocation.SCOPE.get();
-        if (scope != null) scope.results.put(new Scope.Result(domain, name), result);
+        if (scope != null) scope.results().put(new Scope.Result(domain, name), result);
     }
 
     final class Scope implements AutoCloseable {
@@ -54,22 +55,48 @@ public interface ScheduledServices {
         private record Result(String domain, String name) { }
 
         private final Scope previous = Invocation.SCOPE.get();
-        private final Map<Address, Object> residents = new ConcurrentHashMap<>();
-        private final Map<Result, Object> results = new ConcurrentHashMap<>();
+        // Allocated on the first bind / publish: most entries never schedule. Workers publish concurrently (bindWorker).
+        private volatile Map<Address, Object> residents;
+        private volatile Map<Result, Object> results;
 
-        private Scope() { Invocation.SCOPE.set(this); }
+        /** Opened by a front-end entry: its thread had no Scope, and none may stay on it after the entry. */
+        private final boolean entry;
+
+        private Scope() { this(false); }
+
+        private Scope(boolean entry) {
+            this.entry = entry;
+            Invocation.SCOPE.set(this);
+        }
 
         public <T> void bind(String domain, String group, Class<T> type, Object key, T value) {
             if (key == null) throw new IllegalArgumentException("SCHEDULE_GROUP_KEY_MISSING: " + domain + "." + group + "." + type.getSimpleName());
-            residents.put(new Address(domain, group, type, key), java.util.Objects.requireNonNull(value));
+            residents().put(new Address(domain, group, type, key), java.util.Objects.requireNonNull(value));
         }
 
         public <T> T result(String domain, String name, Class<T> type) {
-            return type.cast(results.get(new Result(domain, name)));
+            var published = results;
+            return published == null ? null : type.cast(published.get(new Result(domain, name)));
+        }
+
+        private Map<Address, Object> residents() {
+            var bound = residents;
+            if (bound == null) synchronized (this) { if ((bound = residents) == null) residents = bound = new ConcurrentHashMap<>(); }
+            return bound;
+        }
+
+        private Map<Result, Object> results() {
+            var published = results;
+            if (published == null) synchronized (this) { if ((published = results) == null) results = published = new ConcurrentHashMap<>(); }
+            return published;
         }
 
         @Override public void close() {
-            if (Invocation.SCOPE.get() != this) throw new IllegalStateException("SCHEDULE_SCOPE_ORDER");
+            boolean current = Invocation.SCOPE.get() == this;
+            // An entry's Scope had nothing outside it: clear the thread even when an inner Scope was left open.
+            if (entry) Invocation.SCOPE.set(null);
+            if (!current) throw new IllegalStateException("SCHEDULE_SCOPE_ORDER");
+            if (entry) return;
             if (previous == null) Invocation.SCOPE.remove();
             else Invocation.SCOPE.set(previous);
         }
@@ -110,6 +137,13 @@ public interface ScheduledServices {
         private static final ThreadLocal<Scope> SCOPE = new ThreadLocal<>();
         private static final ThreadLocal<Service> MANAGED = new ThreadLocal<>();
         private Invocation() { }
+
+        /**
+         * The Scope of a front-end entry (A-1224): a new one when this thread has none, closed with the entry; null when
+         * the caller (a test harness) already opened one, which stays the Scope that publishes reach.
+         */
+        static Scope entry() { return SCOPE.get() == null ? new Scope(true) : null; }
+
         /** The current Scope's result for a package test; null when the thread has no Scope. */
         static <T> T result(String domain, String name, Class<T> type) {
             var scope = SCOPE.get();
