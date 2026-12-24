@@ -7,6 +7,8 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -157,6 +159,31 @@ public class BusinessTraceContextOccurrenceTest {
             });
             assertEquals(List.of("#0", "null", false, "#1", "T"), seen);
         }
+    }
+
+    /** R-B8: two branch lineages that reach the same position of an outer scope still count on one table. */
+    @Test public void rB8BranchesShareTheCountersOfTheScope() {
+        List<String> seen = new ArrayList<>();
+        BusinessTraceContext.execute("T", () -> BusinessTraceContext.execute("U", () -> {
+            BusinessTraceContext.bind(() -> {
+                BusinessTraceContext.bind(() -> BusinessTraceContext.execute("T", () -> seen.add(next()))).run();
+                BusinessTraceContext.execute("T", () -> { BusinessTraceContext.bind(() -> seen.add(next())).run(); return null; });
+            }).run();
+            return null;
+        }));
+        assertEquals(List.of(">0.0#0", ">0.0#1"), seen);
+    }
+
+    /** R-B9: branches of an inner serial that re-enter the outer one keep their own, bind-ordered position there. */
+    @Test public void rB9BranchesOfAnInnerSerialKeepTheirPathInTheOuterScope() {
+        Map<String, String> seen = new TreeMap<>();
+        BusinessTraceContext.execute("T", () -> BusinessTraceContext.execute("U", () -> {
+            Runnable a = BusinessTraceContext.bind(() -> BusinessTraceContext.execute("T", () -> seen.put("a", next())));
+            Runnable b = BusinessTraceContext.bind(() -> BusinessTraceContext.execute("T", () -> seen.put("b", next())));
+            b.run(); a.run();
+            return null;
+        }));
+        assertEquals(Map.of("a", ">0#0", "b", ">1#0"), seen);
     }
 
     /** K-B1: no scope, no marker; the serial reads as before. */
