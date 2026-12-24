@@ -37,3 +37,18 @@ test "control: a collection without its own table is stored with the owner as be
     expect reply.shelf.notes.size == 2;
     expect reply.shelf.blocks.size == 1;
 }
+test "a supplied member without its key is refused, the owner row with it" scenario openShelf {
+    request openShelf { batch = { id = "B" }; shelf = { code = "L"; blocks = [{ pos = 1; amount = 5 }] } }
+    expect rejected MEMBER_KEY_REQUIRED;
+    request openShelf { batch = { id = "B" }; shelf = { code = "L"; blocks = [{ blockNo = "91"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "L" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+}
+test "control: a += of a member without its key is refused the same way" scenario addBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "M" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "M" }; block = { pos = 1; amount = 5 } }
+    expect rejected MEMBER_KEY_REQUIRED;
+}
