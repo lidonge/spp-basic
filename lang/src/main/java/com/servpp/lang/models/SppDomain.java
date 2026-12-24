@@ -3991,14 +3991,15 @@ public class SppDomain {
     private void validateInstantKeys(AppTable appTable, SppClass target, List<String> errors) {
         for (SppFieldReference key : appTable.getPrimaryKeys()) {
             if (key.getSppField() != null && "DateTime".equals(key.getSppField().getType().getName()))
-                errors.add("Primary key " + target.getName() + "." + key.getSppField().getName() + " on table " + appTable.getName()
+                errors.add("Primary key " + target.getName() + "." + key.getObjectPath() + " on table " + appTable.getName()
                         + " is a DateTime: an instant is not an APP key; key the table by a String or number field.");
         }
         for (AppIndex index : appTable.getAppIndexes()) {
             if (!index.isUnique()) continue;
             for (String path : index.getPaths()) {
                 String property = path.startsWith(target.getName() + ".") ? path.substring(target.getName().length() + 1) : path;
-                SppField field = property.contains(".") ? null : target.getField(property);
+                // APP's qualified-name resolver sees the element type even through an array.
+                SppField field = resolveFieldPath(target, property);
                 if (field != null && "DateTime".equals(field.getType().getName()))
                     errors.add("Unique index " + index.getName() + " on table " + appTable.getName() + " uses " + target.getName() + "." + property
                             + ", a DateTime: an instant is not an APP key; index it without unique.");

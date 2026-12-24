@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.servpp.service.runtime.SppDateTimeJson;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.Objects;
 /** Portable, versioned S++ execution trace. Locations are relative to the S++ source root. */
 public record SppTrace(int version, String id, List<Step> steps) {
     static final ObjectMapper JSON = JsonMapper.builder().findAndAddModules()
+            .addModule(SppDateTimeJson.outputModule())
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
 

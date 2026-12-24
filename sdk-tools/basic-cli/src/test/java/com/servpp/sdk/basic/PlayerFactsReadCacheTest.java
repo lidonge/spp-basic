@@ -19,8 +19,12 @@ public class PlayerFactsReadCacheTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     private Path build(String fixture) throws Exception {
+        return build(fixture, fixture);
+    }
+
+    private Path build(String fixture, String variant) throws Exception {
         var source = Path.of("src/test/resources", fixture).toAbsolutePath();
-        var output = temporary.getRoot().toPath().resolve(fixture);
+        var output = temporary.getRoot().toPath().resolve(variant);
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--environment", "testing", "--out", output.toString()});
         return output;
@@ -31,11 +35,15 @@ public class PlayerFactsReadCacheTest {
     }
 
     private static void verify(Path output, String domain, String test) throws Exception {
+        verify(output, domain, test, null);
+    }
+
+    private static void verify(Path output, String domain, String test, String pgUrl) throws Exception {
         if (!Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) return;
         var target = output.resolve("src/test/java/com/servpp/generated/" + domain + "/" + test + ".java");
         Files.createDirectories(target.getParent());
         Files.copy(Path.of("src/test/resources/spring-mybatis/" + test + ".java"), target);
-        SpringTargetTest.verify(output);
+        DateTimeTargetsTest.verifyInZone(output, "Pacific/Auckland", pgUrl);
     }
 
     @Test public void aRoleWritingAPlayedNestedObjectInPlaceLeavesTheCachedRowUnchanged() throws Exception {
@@ -46,6 +54,8 @@ public class PlayerFactsReadCacheTest {
         assertTrue(store, store.contains("participant.setKind(row.getKind());"));
         assertFalse(store, store.contains("projectInto("));
         verify(output, "shelf", "PlayerFactsSpringTest");
+        DateTimeJsonMatrixTest.springDatabase(url -> verify(
+                build("player-facts", "player-facts-pg"), "shelf", "PlayerFactsSpringTest", url));
     }
 
     @Test public void aPlayedRoleUpdateCopiesNestedFactsAndItsBaselineIsNotSharedWithTheRole() throws Exception {

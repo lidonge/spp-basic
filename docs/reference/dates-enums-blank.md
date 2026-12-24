@@ -49,13 +49,16 @@ never mix implicitly: write `t.date` or `DateTime(d)` (midnight UTC). A `const D
 
 Java and Spring emit `java.time.Instant` (`SppDateTimes`), TypeScript a millisecond number (`datetimes.ts`); none of
 them depends on the JVM, Node or database session zone. The column is `timestamp(3) with time zone` and has no APP
-override. A DateTime cannot be a primary key, a unique index, a business number or an ordering key, and is refused in
-quantum services and push groups.
+override. A DateTime cannot be a primary key, a unique index, a business number or an ordering key. The key restriction
+also applies to DateTime fields reached through a participant path. DateTime operators are refused in quantum services
+and push groups. A push group also rejects a member whose request, reply or reachable participants carry a DateTime
+field, because a DateTime has no push wire form yet.
 
 A DateTime inside an array element or a nested participant (`Leg[] legs` with `DateTime dep`, `Leg lead`, a
 `DateTime[]` field) is stored in the participant's JSON facts as the same canonical text on every target, so a value
 read back equals the value written. The same holds for an inline performer column (`performers inline`) and for the
-stored result an idempotent request replays. Inside a filter a path must end on the compared field itself: `legs[dep >= cutoff]`
+stored result an idempotent request replays.
+Inside a filter a path must end on the compared field itself: `legs[dep >= cutoff]`
 works, `legs[dep.date == d]` is refused (a property such as `.date` at the end of a filter path). Compute it in a loop
 (`for (Leg l : roster.legs) { if (l.dep.date == d) ... }`) or compare an instant range
 (`legs[dep >= DateTime(d) && dep < DateTime(d) + 1 days]`).
@@ -69,6 +72,17 @@ runs, in the shape the route gives any body it cannot read: the `/api` envelope 
 status that route gives a business rejection. That status is the one declared in the APP; without one it is 400 on a
 native REST route and on a Spring route declared in the APP, 422 on a Spring resource route derived from the scenario,
 and 422 on every TypeScript REST route. Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
+
+### Upgrade notes
+
+- A `DateTime[]` on the TypeScript target now keeps `null` elements in a request and in storage, as the native and
+  Spring targets do. Earlier TypeScript builds dropped them, so a stored array could be shorter than the one written
+  (A-1224-ts-datetime-null). Other TypeScript scalar arrays still drop `null` elements.
+- A technical service call (`TechnicalCall`) now carries a DateTime fact as canonical text
+  (`YYYY-MM-DDTHH:MM:SS.SSSZ`), where earlier builds passed the epoch number. An interceptor that read the number must
+  read the text.
+- A dotted path to a DateTime (`Stamp.holder.at`) is now refused in a primary key or a unique index, and the diagnostic
+  names the full path. A non-unique index, or a unique index on a String the path reaches, is unaffected.
 
 ## Enum with values
 

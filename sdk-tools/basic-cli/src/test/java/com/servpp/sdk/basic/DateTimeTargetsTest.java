@@ -143,7 +143,7 @@ public class DateTimeTargetsTest {
             Path pgSource = source(jdbcUrl(pg), "org.postgresql.Driver");
             Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", pgSource.toString(), "--tests", pgSource.toString(),
                     "--environment", "testing", "--out", pgOut.toString()});
-            verifyInZone(pgOut, "Asia/Shanghai");
+            verifyInZone(pgOut, "Asia/Shanghai", jdbcUrl(pg));
             assertEquals(SUITE_TESTS, springSuiteTests(pgOut, "instants"));
         }
     }
@@ -268,12 +268,28 @@ public class DateTimeTargetsTest {
     }
 
     static void verifyInZone(Path project, String zone) throws Exception {
+        verifyInZone(project, zone, null);
+    }
+
+    static void verifyInZone(Path project, String zone, String pgUrl) throws Exception {
         String repository = System.getProperty("maven.repo.local");
-        var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify", "-Duser.timezone=" + zone, "-DargLine=-Duser.timezone=" + zone));
+        var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify", "-Duser.timezone=" + zone,
+                "-DargLine=-Duser.timezone=" + zone + " \"-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir") + "\""));
         if (repository != null) command.add("-Dmaven.repo.local=" + repository);
         Path log = project.resolve("verify.log");
         var builder = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
         builder.environment().put("TZ", zone);
+        if (pgUrl != null) {
+            var initializer = project.resolve("src/test/java/com/servpp/generated/DateTimePgInitializer.java");
+            Files.createDirectories(initializer.getParent());
+            Files.copy(Path.of("src/test/resources/datetime-matrix/DateTimePgInitializer.java"), initializer);
+            var factories = project.resolve("src/test/resources/META-INF/spring.factories");
+            Files.createDirectories(factories.getParent());
+            Files.writeString(factories, """
+                    org.springframework.context.ApplicationContextInitializer=com.servpp.generated.DateTimePgInitializer
+                    """);
+            builder.environment().put("SPP_DATETIME_PG_URL", pgUrl);
+        }
         Process maven = builder.start();
         try {
             assertTrue("Emitted Maven project timed out", maven.waitFor(5, TimeUnit.MINUTES));

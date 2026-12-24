@@ -43,10 +43,22 @@ export function inputAt(value: unknown, path: readonly string[]): unknown {
 export function inputList<T>(
   value: unknown,
   decode: (item: unknown) => T | null,
-): T[] {
+  keepNull: true,
+): Array<T | null>;
+export function inputList<T>(
+  value: unknown,
+  decode: (item: unknown) => T | null,
+  keepNull?: false,
+): T[];
+export function inputList<T>(
+  value: unknown,
+  decode: (item: unknown) => T | null,
+  keepNull = false,
+): Array<T | null> {
   if (value == null) return [];
   if (!Array.isArray(value)) throw new Rejection("INVALID_REQUEST");
-  return value.map(decode).filter((item): item is T => item !== null);
+  const items = value.map((item) => decode(item));
+  return keepNull ? items : items.filter((item) => item !== null);
 }
 
 export function wireFact(value: unknown): unknown {

@@ -511,7 +511,8 @@ final class TsNestEmitter {
 
     static String type(SppLocalVar field, String qualifier) throws CompilationException {
         String scalar = scalarType(field, qualifier);
-        if (field.getArrayDimension() == 1) return scalar + "[]";
+        if (field.getArrayDimension() == 1)
+            return "DateTime".equals(field.getType().getName()) ? "(number | null)[]" : scalar + "[]";
         if (field.getArrayDimension() != 0) throw unsupported("multidimensional field " + field.getName());
         return scalar + " | null";
     }
@@ -533,8 +534,10 @@ final class TsNestEmitter {
     }
 
     static String decode(SppLocalVar field, String value, String qualifier) throws CompilationException {
-        if (field.getArrayDimension() == 1)
+        if (field.getArrayDimension() == 1) {
+            if ("DateTime".equals(field.getType().getName())) return qualifier + "inputList(" + value + ", " + qualifier + "inputInstant, true)";
             return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier) + ")";
+        }
         if (field instanceof SppField fact && fact.defaultsToZero()) value = "(" + value + " ?? 0)";
         return decodeScalar(field, value, qualifier);
     }

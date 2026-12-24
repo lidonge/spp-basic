@@ -5,6 +5,7 @@ import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.GeneratedApplication;
 import com.servpp.service.runtime.GeneratedApplications;
 import com.servpp.service.runtime.LocalResources;
+import com.servpp.service.runtime.SppDateTimeJson;
 import com.servpp.service.server.DefaultServiceContainer;
 import java.util.UUID;
 
@@ -16,7 +17,7 @@ import java.util.UUID;
 public final class SppTestApp implements AutoCloseable {
     private static final java.util.concurrent.locks.ReentrantLock RUNTIME = new java.util.concurrent.locks.ReentrantLock();
     public final ObjectMapper mapper = com.servpp.service.interfaces.DecimalJson.configure(
-            new ObjectMapper().findAndRegisterModules());
+            new ObjectMapper().findAndRegisterModules().registerModule(SppDateTimeJson.outputModule()));
     public final String domain;
     public final String jdbcUrl;
     public final LocalResources runtime;

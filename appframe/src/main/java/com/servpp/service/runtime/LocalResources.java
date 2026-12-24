@@ -30,7 +30,8 @@ public final class LocalResources {
         physicalRuntime = LocalPhysicalRuntime.jdbc(source);
         generatedServiceRuntime = GeneratedServiceRuntime.jsonSnapshots(source, mapper, resolver);
         // Dates in snapshot maps use the same ISO representation as generated models.
-        snapshotMapper = mapper.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        snapshotMapper = mapper.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .registerModule(SppDateTimeJson.outputModule());
         localTestDataSource = injected;
     }
 

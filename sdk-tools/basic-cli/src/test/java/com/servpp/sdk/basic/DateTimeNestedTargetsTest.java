@@ -85,7 +85,7 @@ public class DateTimeNestedTargetsTest {
             Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", pgSource.toString(), "--tests", pgSource.toString(),
                     "--environment", "testing", "--out", pgOut.toString()});
             addSpringChecks(pgOut);
-            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai");
+            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai", DateTimeTargetsTest.jdbcUrl(database));
             assertEquals(SUITE_TESTS + SPRING_EXTRA_TESTS, DateTimeTargetsTest.springSuiteTests(pgOut, "crew"));
         } finally {
             try (var connection = java.sql.DriverManager.getConnection(admin); var statement = connection.createStatement()) {
@@ -136,12 +136,20 @@ public class DateTimeNestedTargetsTest {
                     expect accepted;
                     request openHold { request = { code = "A"; eventNo = "A2"; amount = 3; until = 10; at = "0001-01-01T00:00:00Z" } }
                     expect accepted;
+                    request openHold { request = { code = "A"; eventNo = "A3"; amount = 1; until = 40; at = "2026-11-01T01:30:00Z" } }
+                    expect accepted;
+                    request openHold { request = { code = "A"; eventNo = "A4"; amount = 1; until = 50; at = null } }
+                    expect accepted;
                     request inspectBook { request = { code = "A" } }
                     expect accepted;
                     expect reply.account.holds[0].placedAt == "2026-11-01T01:30:00.500Z";
                     expect reply.account.holds[1].placedAt == "0001-01-01T00:00:00.000Z";
+                    expect reply.account.holds[2].placedAt == "2026-11-01T01:30:00.000Z";
+                    expect reply.account.holds[3].placedAt == null;
                     expect reply.expiry.queue[0].placedAt == "0001-01-01T00:00:00.000Z";
                     expect reply.expiry.queue[1].placedAt == "2026-11-01T01:30:00.500Z";
+                    expect reply.expiry.queue[2].placedAt == "2026-11-01T01:30:00.000Z";
+                    expect reply.expiry.queue[3].placedAt == null;
                 }
                 """);
         return source;
@@ -164,12 +172,22 @@ public class DateTimeNestedTargetsTest {
     }
 
     @Test public void springSharedMemberStorageKeepsADateTimeMemberField() throws Exception {
-        Path source = members();
-        Path out = temporary.getRoot().toPath().resolve("spring-members");
+        springMembers(members(), "spring-members", null);
+        DateTimeJsonMatrixTest.springDatabase(url -> {
+            Path source = members();
+            Path phy = source.resolve("book.phy");
+            Files.writeString(phy, Files.readString(phy).replace("jdbc:h2:mem:book;DB_CLOSE_DELAY=-1", url)
+                    .replace("org.h2.Driver", "org.postgresql.Driver"));
+            springMembers(source, "spring-members-pg", url);
+        });
+    }
+
+    private void springMembers(Path source, String variant, String pgUrl) throws Exception {
+        Path out = temporary.getRoot().toPath().resolve(variant);
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
                 "--environment", "testing", "--out", out.toString()});
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
-            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
+            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai", pgUrl);
             assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "book"));
         }
     }
@@ -202,9 +220,27 @@ public class DateTimeNestedTargetsTest {
     }
 
     @Test public void springConsumerDomainRepliesAPlayedDateTimeAsCanonicalText() throws Exception {
-        Path out = temporary.getRoot().toPath().resolve("spring-crossdomain");
-        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", CROSS_DOMAIN.toString(), "--tests",
-                CROSS_DOMAIN.toString(), "--environment", "testing", "--out", out.toString()});
+        springConsumer(CROSS_DOMAIN, "spring-crossdomain", null);
+        DateTimeJsonMatrixTest.springDatabase(url -> {
+            Path source = temporary.newFolder().toPath();
+            try (var files = Files.walk(CROSS_DOMAIN)) {
+                for (Path file : files.filter(Files::isRegularFile).toList()) {
+                    Path copy = source.resolve(CROSS_DOMAIN.relativize(file));
+                    Files.createDirectories(copy.getParent());
+                    Files.copy(file, copy);
+                }
+            }
+            Path phy = source.resolve("a/a.phy");
+            Files.writeString(phy, Files.readString(phy).replace("jdbc:h2:mem:two;DB_CLOSE_DELAY=-1", url)
+                    .replace("org.h2.Driver", "org.postgresql.Driver"));
+            springConsumer(source, "spring-crossdomain-pg", url);
+        });
+    }
+
+    private void springConsumer(Path source, String variant, String pgUrl) throws Exception {
+        Path out = temporary.getRoot().toPath().resolve(variant);
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests",
+                source.toString(), "--environment", "testing", "--out", out.toString()});
         String payer = Files.readString(out.resolve("src/main/java/com/servpp/generated/b/Payer.java"));
         assertTrue(payer, payer.contains("@JsonSerialize(using = SppDateTimes.Writer.class)")
                 && payer.contains("@JsonDeserialize(using = SppDateTimes.Reader.class)"));
@@ -212,9 +248,9 @@ public class DateTimeNestedTargetsTest {
         Files.createDirectories(check.getParent());
         Files.writeString(check, SPRING_CONSUMER_CHECKS);
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
-            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai");
+            DateTimeTargetsTest.verifyInZone(out, "Asia/Shanghai", pgUrl);
             assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "a"));
-            assertEquals(1, DateTimeTargetsTest.springSuiteTests(out, "b"));
+            assertEquals(2, DateTimeTargetsTest.springSuiteTests(out, "b"));
         }
     }
 
@@ -332,7 +368,7 @@ public class DateTimeNestedTargetsTest {
             Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", pgSource.toString(), "--tests", pgSource.toString(),
                     "--environment", "testing", "--out", pgOut.toString()});
             addSeatsChecks(pgOut);
-            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai");
+            DateTimeTargetsTest.verifyInZone(pgOut, "Asia/Shanghai", DateTimeTargetsTest.jdbcUrl(database));
             assertEquals(1 + 2, DateTimeTargetsTest.springSuiteTests(pgOut, "seats"));
         } finally {
             try (var connection = java.sql.DriverManager.getConnection(admin); var statement = connection.createStatement()) {
@@ -385,10 +421,10 @@ public class DateTimeNestedTargetsTest {
                 @Test void theInlinePerformerColumnHoldsCanonicalText() throws Exception {
                     var reply = http.perform(MockMvcRequestBuilders.post("/api/seats.storeSeat").contentType("application/json")
                             .content("{\\"booking\\":{\\"code\\":\\"b9\\",\\"seat\\":{\\"person\\":{\\"pid\\":\\"P9\\","
-                                    + "\\"joined\\":\\"2026-12-10T09:00:00.5Z\\"},\\"row\\":1}}}")).andReturn().getResponse();
+                                    + "\\"joined\\":\\"2026-12-10T09:00:00.5Z\\",\\"zero\\":\\"2026-12-10T09:00:00Z\\",\\"past\\":\\"1969-12-31T23:59:59.875Z\\",\\"missing\\":null},\\"row\\":1}}}")).andReturn().getResponse();
                     assertEquals(200, reply.getStatus(), reply.getContentAsString());
                     var found = new StringBuilder();
-                    for (var row : db.queryForList("SELECT * FROM SEATS"))
+                    for (var row : db.queryForList("SELECT * FROM \\"SEATS\\""))
                         for (var entry : row.entrySet()) {
                             Object value = entry.getValue();
                             if (value instanceof java.sql.Clob clob) value = clob.getSubString(1, (int) clob.length());
@@ -404,13 +440,27 @@ public class DateTimeNestedTargetsTest {
                         var reply = http.perform(MockMvcRequestBuilders.post("/api/seats.mark").contentType("application/json")
                                 .cookie(new jakarta.servlet.http.Cookie("spp-client", "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"))
                                 .header("X-SPP-Request-Serial", "replay-1")
-                                .content("{\\"stamp\\":{\\"code\\":\\"s1\\",\\"at\\":\\"2026-12-10T09:00:00.5Z\\"}}"))
+                                .content("{\\"stamp\\":{\\"code\\":\\"s1\\",\\"at\\":\\"2026-12-10T09:00:00.5Z\\",\\"zero\\":\\"2026-12-10T09:00:00Z\\",\\"past\\":\\"1969-12-31T23:59:59.875Z\\",\\"missing\\":null}}"))
                                 .andReturn().getResponse();
                         assertEquals(200, reply.getStatus(), reply.getContentAsString());
                         var body = json.readTree(reply.getContentAsString());
                         assertEquals(replayed, body.path("replayed").asBoolean(), body.toString());
-                        assertEquals("2026-12-10T09:00:00.500Z", body.path("participants").path("stamp").path("at").asText(), body.toString());
+                        var stamp = body.path("participants").path("stamp");
+                        assertEquals("2026-12-10T09:00:00.000Z", stamp.path("zero").textValue());
+                        assertEquals("1969-12-31T23:59:59.875Z", stamp.path("past").textValue());
+                        assertTrue(stamp.path("missing").isNull());
+                        assertEquals("2026-12-10T09:00:00.500Z", stamp.path("at").asText(), body.toString());
                         assertEquals(1, body.path("participants").path("stamp").path("times").asInt(), body.toString());
+                    }
+                    var stored = db.queryForList("SELECT response FROM \\"SPP_REQUEST_OUTCOMES\\" WHERE response IS NOT NULL",
+                            String.class);
+                    assertFalse(stored.isEmpty());
+                    for (String response : stored) {
+                        var stamp = json.readTree(response).path("participants").path("stamp");
+                        assertEquals("2026-12-10T09:00:00.500Z", stamp.path("at").textValue());
+                        assertEquals("2026-12-10T09:00:00.000Z", stamp.path("zero").textValue());
+                        assertEquals("1969-12-31T23:59:59.875Z", stamp.path("past").textValue());
+                        assertTrue(stamp.path("missing").isNull());
                     }
                 }
             }
@@ -435,7 +485,7 @@ public class DateTimeNestedTargetsTest {
 
             test("A replayed result keeps its DateTime", async () => {
               await databaseCase(async (t) => {
-                const body = JSON.stringify({ stamp: { code: "s1", at: "2026-12-10T09:00:00.5Z" } });
+                const body = JSON.stringify({ stamp: { code: "s1", at: "2026-12-10T09:00:00.5Z", zero: "2026-12-10T09:00:00Z", past: "1969-12-31T23:59:59.875Z", missing: null } });
                 for (const replayed of [false, true]) {
                   const response = await fetch(t.address + "/api/seats.mark", { method: "POST", body, headers: {
                     "content-type": "application/json", cookie: "spp-client=6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
@@ -444,8 +494,21 @@ public class DateTimeNestedTargetsTest {
                   expect(response.status, text).toBe(200);
                   const reply = JSON.parse(text);
                   expect(reply.replayed, text).toBe(replayed);
+                  expect(reply.participants.stamp, text).toMatchObject({
+                    zero: "2026-12-10T09:00:00.000Z", past: "1969-12-31T23:59:59.875Z", missing: null,
+                  });
                   expect(reply.participants.stamp.at, text).toBe("2026-12-10T09:00:00.500Z");
                   expect(Number(reply.participants.stamp.times), text).toBe(1);
+                }
+                const stored = await sql<{ response: string }>`
+                  SELECT response FROM "SPP_REQUEST_OUTCOMES" WHERE response IS NOT NULL
+                `.execute(t.db);
+                expect(stored.rows.length).toBeGreaterThan(0);
+                for (const row of stored.rows) {
+                  expect(JSON.parse(row.response).stamp).toMatchObject({
+                    at: "2026-12-10T09:00:00.500Z", zero: "2026-12-10T09:00:00.000Z",
+                    past: "1969-12-31T23:59:59.875Z", missing: null,
+                  });
                 }
               }, false, "seats");
             });
@@ -497,7 +560,7 @@ public class DateTimeNestedTargetsTest {
 
                 private java.util.List<String> texts(String code) throws Exception {
                     var found = new java.util.ArrayList<String>();
-                    for (var row : db.queryForList("SELECT * FROM ROSTERS WHERE CODE = ?", code))
+                    for (var row : db.queryForList("SELECT * FROM \\"ROSTERS\\" WHERE \\"CODE\\" = ?", code))
                         for (Object value : row.values()) {
                             if (value instanceof java.sql.Clob clob) value = clob.getSubString(1, (int) clob.length());
                             if (value instanceof String text) found.add(text);
@@ -536,7 +599,7 @@ public class DateTimeNestedTargetsTest {
                         assertEquals(400, problem.path("status").asInt(), rest.getContentAsString());
                         assertEquals("Business rejection", problem.path("title").asText(), rest.getContentAsString());
                     }
-                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM ROSTERS WHERE CODE IN ('x1', 'x2')", Integer.class));
+                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM \\"ROSTERS\\" WHERE \\"CODE\\" IN ('x1', 'x2')", Integer.class));
                     var accepted = post("/crew/rosters/x3", "{\\"starts\\":\\"2027-01-01T00:00:00Z\\"}").getResponse();
                     assertEquals(200, accepted.getStatus(), accepted.getContentAsString());
                     assertEquals("2027-01-01T00:00:00.000Z", json.readTree(accepted.getContentAsString()).path("starts").asText());
@@ -562,7 +625,7 @@ public class DateTimeNestedTargetsTest {
                             "\\"code\\":\\"p3\\",\\"starts\\":\\"2026-12-10T10:00:00Z\\",\\"marks\\":[\\"x\\"]",
                             "\\"code\\":\\"p5\\",\\"starts\\":\\"2026-12-10T10:00:00.123456789Z\\"" })
                         assertDateTimeRefused(post("/rosters", "{\\"roster\\":{" + roster + "}}"), roster);
-                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM ROSTERS", Integer.class));
+                    assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM \\"ROSTERS\\"", Integer.class));
                     var created = post("/rosters", "{\\"roster\\":{\\"code\\":\\"p4\\",\\"starts\\":\\"2026-12-10T10:00:00Z\\","
                             + "\\"legs\\":[{\\"code\\":\\"a\\",\\"dep\\":\\"2026-12-10T09:00:00.5Z\\",\\"arr\\":\\"2026-12-10T11:00:00Z\\"}],"
                             + "\\"lead\\":{\\"code\\":\\"L\\",\\"dep\\":\\"2026-12-10T08:00:00Z\\",\\"arr\\":\\"2026-12-10T12:00:00Z\\"},"
@@ -620,7 +683,7 @@ public class DateTimeNestedTargetsTest {
                 code: "s1", starts: "2027-01-01T00:00:00Z",
                 legs: [{ code: "a", dep: "2026-12-10T09:00:00.5Z", arr: "0001-01-01T00:00:00Z" }],
                 lead: { code: "L", dep: "2026-11-01T01:30:00Z", arr: "9999-12-31T23:59:59.999Z" },
-                marks: ["2026-12-10T09:00:00Z"],
+                marks: ["2026-12-10T09:00:00Z", "1969-12-31T23:59:59.875Z", null],
               },
             };
 
@@ -633,9 +696,15 @@ public class DateTimeNestedTargetsTest {
                 const all = texts.join("\\n");
                 expect(all).toContain('"dep":"2026-12-10T09:00:00.500Z"');
                 expect(all).toContain('"arr":"0001-01-01T00:00:00.000Z"');
-                expect(all).toContain('["2026-12-10T09:00:00.000Z"]');
+                expect(all).toContain('["2026-12-10T09:00:00.000Z","1969-12-31T23:59:59.875Z",null]');
                 expect(all).not.toMatch(/"(dep|arr)":\\s*-?[0-9]/);
                 for (const text of texts) if (text.includes('"code":"L"')) expect(text).toContain('"arr":"9999-12-31T23:59:59.999Z"');
+                // Existing rows written before null entries were retained use the same array of canonical strings.
+                const legacy = ["1969-12-31T23:59:59.875Z", "2026-12-10T09:00:00.000Z"];
+                await sql`UPDATE "ROSTERS" SET "MARKS" = ${JSON.stringify(legacy)} WHERE "CODE" = 's1'`.execute(t.db);
+                const read = await post(t.address, "/api/crew.readRoster", '{"roster":{"code":"s1"}}');
+                expect(read.status, read.text).toBe(200);
+                expect(JSON.parse(read.text).participants.roster.marks).toEqual(legacy);
               }, false, "crew");
             });
 

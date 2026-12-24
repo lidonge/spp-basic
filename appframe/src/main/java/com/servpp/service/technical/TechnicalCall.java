@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.repository.RepositoryParticipantSnapshots;
 import com.servpp.service.runtime.ChangeTrackedParticipant;
 import com.servpp.service.runtime.PropertyChanges;
+import com.servpp.service.runtime.SppDateTimeJson;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.transaction.ScenarioCommitEvidence;
 import java.lang.reflect.Array;
@@ -14,7 +15,8 @@ import java.util.*;
 
 /** Invocation control and read-only participant facts; never exposes mutable business objects. */
 public final class TechnicalCall {
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
+            .registerModule(SppDateTimeJson.outputModule());
     private final Object[] arguments;
     private final ScenarioCommitEvidence.Scope evidence;
     private List<Participant> participants;
