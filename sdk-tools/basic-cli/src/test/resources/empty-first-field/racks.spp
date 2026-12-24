@@ -5,8 +5,8 @@ domain racks;
 // (Block b = ....first; b.amount) is not in this fixture: it moves to missing-participant-uniform.
 const String MISSING = "9";
 Enum Rej { BAD }
-Entity Shelf { String code; long revs; int small; decimal(12,3) dec; decimal(15,2) money; decimal(15,2)? opt; String tag; String name; boolean flag; Block[] blocks ordered by pos unique; }
-Role Block { String blockNo; long pos; long amount; int qty; decimal(12,3) rate; decimal(15,2) price; decimal(15,2)? bonus; String name; }
+Entity Shelf { String code; long revs; int small; decimal(12,3) dec; decimal(15,2) money; decimal(15,2)? opt; int? qtyOpt; long? amountOpt; int qtyNon; long amountNon; String tag; String name; boolean flag; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; int qty; decimal(12,3) rate; decimal(15,2) price; decimal(15,2)? bonus; int? qtyOpt; long? amountOpt; String name; }
 Role Line { long amount; String shelf; }
 Contract Batch { String id; }
 take Line as Shelf { String code = shelf; }
@@ -63,6 +63,29 @@ atomic calculate readOneMany(Shelf) { Block b = shelf.blocks[name == "bn"].one; 
 atomic calculate readAt(Shelf) { shelf.revs = shelf.blocks[5].amount; }
 // control: the same read guarded by a null test
 atomic calculate readGuarded(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; if (b != null) { shelf.revs = b.amount; } else { shelf.revs = 7; } }
+// A chain read of a nullable number assigned to a nullable field keeps no value; into an ordinary
+// field or inside arithmetic / a comparison it reads 0 (same result as reading a stored null field of the same type).
+atomic calculate readOpts(Shelf) {
+    shelf.qtyOpt = shelf.blocks[blockNo == MISSING].first.qtyOpt;
+    shelf.amountOpt = shelf.blocks[blockNo == MISSING].first.amountOpt;
+    shelf.qtyNon = shelf.blocks[blockNo == MISSING].first.qtyOpt;
+    shelf.amountNon = shelf.blocks[blockNo == MISSING].first.amountOpt;
+}
+atomic calculate readOptsLast(Shelf) {
+    shelf.qtyOpt = shelf.blocks[blockNo == MISSING].last.qtyOpt;
+    shelf.amountOpt = shelf.blocks[blockNo == MISSING].last.amountOpt;
+    shelf.qtyNon = shelf.blocks[blockNo == MISSING].last.qtyOpt;
+    shelf.amountNon = shelf.blocks[blockNo == MISSING].last.amountOpt;
+}
+atomic calculate copyStored(Shelf, Block) { shelf.opt = block.bonus; shelf.qtyOpt = block.qtyOpt; shelf.amountOpt = block.amountOpt; }
+atomic calculate readPriceToOpt(Shelf) { shelf.opt = shelf.blocks[blockNo == MISSING].first.price; }
+atomic calculate readBonusArith(Shelf) { shelf.money = shelf.blocks[blockNo == MISSING].first.bonus + 1.00; }
+atomic calculate readBonusCompare(Shelf) { if (shelf.blocks[blockNo == MISSING].first.bonus < 1.00) { shelf.revs = 3; } else { shelf.revs = 4; } }
+atomic calculate readBonusCompound(Shelf) { shelf.opt += shelf.blocks[blockNo == MISSING].first.bonus; }
+atomic calculate storedNullTests(Shelf, Block) {
+    if (block.bonus == null) { shelf.revs = 1; } else { shelf.revs = 2; }
+    if (block.bonus != null) { shelf.small = 1; } else { shelf.small = 2; }
+}
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
 Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
 Scenario chainRead(Batch, Line, Shelf) { findShelf by line; transaction { readChain; updateShelf; } }
@@ -81,4 +104,12 @@ Scenario oneExactRead(Batch, Line, Shelf) { findShelf by line; transaction { rea
 Scenario oneManyRead(Batch, Line, Shelf) { findShelf by line; transaction { readOneMany; updateShelf; } }
 Scenario atRead(Batch, Line, Shelf) { findShelf by line; transaction { readAt; updateShelf; } }
 Scenario guardedRead(Batch, Line, Shelf) { findShelf by line; transaction { readGuarded; updateShelf; } }
+Scenario optsRead(Batch, Line, Shelf) { findShelf by line; transaction { readOpts; updateShelf; } }
+Scenario optsLastRead(Batch, Line, Shelf) { findShelf by line; transaction { readOptsLast; updateShelf; } }
+Scenario priceToOpt(Batch, Line, Shelf) { findShelf by line; transaction { readPriceToOpt; updateShelf; } }
+Scenario bonusArith(Batch, Line, Shelf) { findShelf by line; transaction { readBonusArith; updateShelf; } }
+Scenario bonusCompare(Batch, Line, Shelf) { findShelf by line; transaction { readBonusCompare; updateShelf; } }
+Scenario bonusCompound(Batch, Line, Shelf) { findShelf by line; transaction { readBonusCompound; updateShelf; } }
+Scenario copyStoredRead(Batch, Line, Block, Shelf) { findShelf by line; transaction { copyStored; updateShelf; } }
+Scenario storedNullRead(Batch, Line, Block, Shelf) { findShelf by line; transaction { storedNullTests; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

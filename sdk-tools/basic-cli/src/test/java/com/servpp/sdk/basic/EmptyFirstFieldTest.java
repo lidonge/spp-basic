@@ -13,7 +13,7 @@ import static org.junit.Assert.assertEquals;
  */
 public class EmptyFirstFieldTest {
     /** The cases of resources/empty-first-field/racks.spptest. */
-    static final int CASES = 16;
+    static final int CASES = 31;
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 

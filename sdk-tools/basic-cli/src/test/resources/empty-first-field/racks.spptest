@@ -36,8 +36,7 @@ test "chain .first on int decimal decimal(15,2) decimal(15,2)? String" scenario 
     expect reply.shelf.small == 0;
     expect reply.shelf.dec == 0;
     expect reply.shelf.money == 0;
-    expect reply.shelf.opt == 0;
-    expect reply.shelf.opt != null;
+    expect reply.shelf.opt == null;
     expect reply.shelf.name == null;
 }
 test "chain .last on int decimal decimal(15,2) decimal(15,2)?" scenario typesLastRead {
@@ -52,8 +51,7 @@ test "chain .last on int decimal decimal(15,2) decimal(15,2)?" scenario typesLas
     expect reply.shelf.small == 0;
     expect reply.shelf.dec == 0;
     expect reply.shelf.money == 0;
-    expect reply.shelf.opt == 0;
-    expect reply.shelf.opt != null;
+    expect reply.shelf.opt == null;
 }
 test "chain .first in arithmetic" scenario arithRead {
     request openShelf { batch = { id = "K4" }; shelf = { code = "K4"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
@@ -199,4 +197,208 @@ test "local .one of more than one element is rejected (PICK_MATCH_AMBIGUOUS)" sc
     request showShelf { batch = { id = "K19" }; line = { shelf = "K19" } }
     expect accepted;
     expect reply.shelf.revs == 9;
+}
+test "R0 copy of a stored null: decimal? int? long? stay no value" scenario copyStoredRead {
+    request openShelf { batch = { id = "N0" }; shelf = { code = "N0"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request copyStoredRead { batch = { id = "N0" }; line = { shelf = "N0" }; block = { blockNo = "2"; pos = 2; qty = 4 } }
+    expect accepted;
+    request showShelf { batch = { id = "N0" }; line = { shelf = "N0" } }
+    expect accepted;
+    expect reply.shelf.opt == null;
+    expect reply.shelf.qtyOpt == null;
+    expect reply.shelf.amountOpt == null;
+}
+test "R0 copy of a supplied zero and of a value" scenario copyStoredRead {
+    request openShelf { batch = { id = "N1" }; shelf = { code = "N1"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request copyStoredRead { batch = { id = "N1" }; line = { shelf = "N1" }; block = { blockNo = "2"; pos = 2; qty = 4; bonus = 0.00; qtyOpt = 0; amountOpt = 0 } }
+    expect accepted;
+    request showShelf { batch = { id = "N1" }; line = { shelf = "N1" } }
+    expect accepted;
+    expect reply.shelf.opt == 0;
+    expect reply.shelf.opt != null;
+    expect reply.shelf.qtyOpt == 0;
+    expect reply.shelf.qtyOpt != null;
+    expect reply.shelf.amountOpt == 0;
+    expect reply.shelf.amountOpt != null;
+}
+test "R0 copy of a stored value" scenario copyStoredRead {
+    request openShelf { batch = { id = "N2" }; shelf = { code = "N2"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request copyStoredRead { batch = { id = "N2" }; line = { shelf = "N2" }; block = { blockNo = "2"; pos = 2; qty = 4; bonus = 1.50; qtyOpt = 3; amountOpt = 4 } }
+    expect accepted;
+    request showShelf { batch = { id = "N2" }; line = { shelf = "N2" } }
+    expect accepted;
+    expect reply.shelf.opt == 1.50;
+    expect reply.shelf.qtyOpt == 3;
+    expect reply.shelf.amountOpt == 4;
+}
+test "R3 chain .first on int? long? into nullable fields is no value, into ordinary fields 0" scenario optsRead {
+    request openShelf { batch = { id = "N3" }; shelf = { code = "N3"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N3" }; line = { shelf = "N3" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn"; bonus = 1.00; qtyOpt = 3; amountOpt = 4 } }
+    expect accepted;
+    request optsRead { batch = { id = "N3" }; line = { shelf = "N3" } }
+    expect accepted;
+    request showShelf { batch = { id = "N3" }; line = { shelf = "N3" } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == null;
+    expect reply.shelf.amountOpt == null;
+    expect reply.shelf.qtyNon == 0;
+    expect reply.shelf.amountNon == 0;
+}
+test "R3 chain .last on int? long? into nullable fields is no value, into ordinary fields 0" scenario optsLastRead {
+    request openShelf { batch = { id = "N4" }; shelf = { code = "N4"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N4" }; line = { shelf = "N4" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn"; bonus = 1.00; qtyOpt = 3; amountOpt = 4 } }
+    expect accepted;
+    request optsLastRead { batch = { id = "N4" }; line = { shelf = "N4" } }
+    expect accepted;
+    request showShelf { batch = { id = "N4" }; line = { shelf = "N4" } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == null;
+    expect reply.shelf.amountOpt == null;
+    expect reply.shelf.qtyNon == 0;
+    expect reply.shelf.amountNon == 0;
+}
+test "R3 chain .first on an empty collection into int? long?" scenario optsRead {
+    request openShelf { batch = { id = "N5" }; shelf = { code = "N5"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request optsRead { batch = { id = "N5" }; line = { shelf = "N5" } }
+    expect accepted;
+    request showShelf { batch = { id = "N5" }; line = { shelf = "N5" } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == null;
+    expect reply.shelf.amountOpt == null;
+    expect reply.shelf.qtyNon == 0;
+    expect reply.shelf.amountNon == 0;
+}
+test "R4 matched member with stored null: no value on every target" scenario optsRead {
+    request openShelf { batch = { id = "N6" }; shelf = { code = "N6"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N6" }; line = { shelf = "N6" }; block = { blockNo = "9"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn" } }
+    expect accepted;
+    request typesRead { batch = { id = "N6" }; line = { shelf = "N6" } }
+    expect accepted;
+    request optsRead { batch = { id = "N6" }; line = { shelf = "N6" } }
+    expect accepted;
+    request showShelf { batch = { id = "N6" }; line = { shelf = "N6" } }
+    expect accepted;
+    expect reply.shelf.opt == null;
+    expect reply.shelf.small == 4;
+    expect reply.shelf.dec == 2.500;
+    expect reply.shelf.money == 3.00;
+    expect reply.shelf.name == "bn";
+    expect reply.shelf.qtyOpt == null;
+    expect reply.shelf.amountOpt == null;
+    expect reply.shelf.qtyNon == 0;
+    expect reply.shelf.amountNon == 0;
+}
+test "R4 matched member with a supplied zero is present" scenario optsRead {
+    request openShelf { batch = { id = "N7" }; shelf = { code = "N7"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N7" }; line = { shelf = "N7" }; block = { blockNo = "9"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn"; bonus = 0.00; qtyOpt = 0; amountOpt = 0 } }
+    expect accepted;
+    request typesRead { batch = { id = "N7" }; line = { shelf = "N7" } }
+    expect accepted;
+    request optsRead { batch = { id = "N7" }; line = { shelf = "N7" } }
+    expect accepted;
+    request showShelf { batch = { id = "N7" }; line = { shelf = "N7" } }
+    expect accepted;
+    expect reply.shelf.opt == 0;
+    expect reply.shelf.opt != null;
+    expect reply.shelf.qtyOpt == 0;
+    expect reply.shelf.qtyOpt != null;
+    expect reply.shelf.amountOpt == 0;
+    expect reply.shelf.amountOpt != null;
+}
+test "R4 matched member with values" scenario optsRead {
+    request openShelf { batch = { id = "N8" }; shelf = { code = "N8"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N8" }; line = { shelf = "N8" }; block = { blockNo = "9"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn"; bonus = 1.00; qtyOpt = 3; amountOpt = 4 } }
+    expect accepted;
+    request typesRead { batch = { id = "N8" }; line = { shelf = "N8" } }
+    expect accepted;
+    request optsRead { batch = { id = "N8" }; line = { shelf = "N8" } }
+    expect accepted;
+    request showShelf { batch = { id = "N8" }; line = { shelf = "N8" } }
+    expect accepted;
+    expect reply.shelf.opt == 1.00;
+    expect reply.shelf.qtyOpt == 3;
+    expect reply.shelf.amountOpt == 4;
+    expect reply.shelf.qtyNon == 3;
+    expect reply.shelf.amountNon == 4;
+}
+test "R5 bonus in arithmetic and comparison, no match, reads 0" scenario bonusCompare {
+    request openShelf { batch = { id = "N9" }; shelf = { code = "N9"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N9" }; line = { shelf = "N9" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn"; bonus = 1.00 } }
+    expect accepted;
+    request bonusArith { batch = { id = "N9" }; line = { shelf = "N9" } }
+    expect accepted;
+    request bonusCompare { batch = { id = "N9" }; line = { shelf = "N9" } }
+    expect accepted;
+    request showShelf { batch = { id = "N9" }; line = { shelf = "N9" } }
+    expect accepted;
+    expect reply.shelf.money == 1.00;
+    expect reply.shelf.revs == 3;
+}
+test "R5 compound assignment of a chain read keeps the target value" scenario bonusCompound {
+    request openShelf { batch = { id = "N10" }; shelf = { code = "N10"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N10" }; line = { shelf = "N10" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn"; bonus = 1.00 } }
+    expect accepted;
+    request bonusCompound { batch = { id = "N10" }; line = { shelf = "N10" } }
+    expect accepted;
+    request showShelf { batch = { id = "N10" }; line = { shelf = "N10" } }
+    expect accepted;
+    expect reply.shelf.opt == 5.00;
+    expect reply.shelf.opt != null;
+}
+test "R7 stored field == null and != null, stored null" scenario storedNullRead {
+    request openShelf { batch = { id = "N14" }; shelf = { code = "N14"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request storedNullRead { batch = { id = "N14" }; line = { shelf = "N14" }; block = { blockNo = "2"; pos = 2; qty = 4 } }
+    expect accepted;
+    request showShelf { batch = { id = "N14" }; line = { shelf = "N14" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.small == 2;
+}
+test "R7 stored field == null and != null, stored zero" scenario storedNullRead {
+    request openShelf { batch = { id = "N15" }; shelf = { code = "N15"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request storedNullRead { batch = { id = "N15" }; line = { shelf = "N15" }; block = { blockNo = "2"; pos = 2; qty = 4; bonus = 0.00 } }
+    expect accepted;
+    request showShelf { batch = { id = "N15" }; line = { shelf = "N15" } }
+    expect accepted;
+    expect reply.shelf.revs == 2;
+    expect reply.shelf.small == 1;
+}
+test "R8 chain .first of an ordinary decimal into a nullable field reads 0, present" scenario priceToOpt {
+    request openShelf { batch = { id = "N16" }; shelf = { code = "N16"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N16" }; line = { shelf = "N16" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn"; bonus = 1.00 } }
+    expect accepted;
+    request priceToOpt { batch = { id = "N16" }; line = { shelf = "N16" } }
+    expect accepted;
+    request showShelf { batch = { id = "N16" }; line = { shelf = "N16" } }
+    expect accepted;
+    expect reply.shelf.opt == 0;
+    expect reply.shelf.opt != null;
+}
+test "R9 matched stored null in arithmetic and comparison reads 0" scenario bonusCompare {
+    request openShelf { batch = { id = "N17" }; shelf = { code = "N17"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; qtyOpt = 7; amountOpt = 8; qtyNon = 9; amountNon = 10; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "N17" }; line = { shelf = "N17" }; block = { blockNo = "9"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; name = "bn" } }
+    expect accepted;
+    request bonusArith { batch = { id = "N17" }; line = { shelf = "N17" } }
+    expect accepted;
+    request bonusCompare { batch = { id = "N17" }; line = { shelf = "N17" } }
+    expect accepted;
+    request showShelf { batch = { id = "N17" }; line = { shelf = "N17" } }
+    expect accepted;
+    expect reply.shelf.money == 1.00;
+    expect reply.shelf.revs == 3;
 }
