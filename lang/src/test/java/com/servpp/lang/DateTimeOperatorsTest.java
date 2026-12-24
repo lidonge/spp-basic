@@ -204,6 +204,59 @@ public class DateTimeOperatorsTest {
         }
     }
 
+    private static final String NESTED_APP_KEYS = """
+            domain clock;
+            Contract Owner { DateTime at; }
+            Contract Holder { String code; DateTime at; Owner owner; }
+            Contract Stamp short stamp { String code; Holder holder; Holder[] many; }
+            atomic update issueStamp(Stamp);
+            Scenario keep(Stamp) { transaction { insertStamp; } }
+            Scenario issue(Stamp) { transaction { issueStamp; } }
+            """;
+
+    private static List<String> nestedAppKeyErrors(String table, String scope) {
+        return appErrors(NESTED_APP_KEYS, """
+                domain clock;
+                tables contracts { table STAMPS(Stamp) { %s } }
+                scope { local { %s } }
+                """.formatted(table, scope));
+    }
+
+    @Test public void aDateTimeReachedThroughAReferenceIsNotAUniqueIndexKey() {
+        var missed = new java.util.LinkedHashMap<String, List<String>>();
+        for (String clauses : List.of("Stamp.holder.at", "Stamp.holder.owner.at",
+                "Stamp.code, Stamp.holder.at", "Stamp.many.at")) {
+            String path = clauses.substring(clauses.lastIndexOf(' ') + 1);
+            var errors = nestedAppKeyErrors("primarykey(Stamp.code); unique index k(" + clauses + ");", "keep; issue;");
+            if (errors.stream().noneMatch(e -> e.contains("Unique index") && e.contains(path + ", a DateTime"))) {
+                missed.put(clauses, errors);
+            }
+        }
+        assertTrue(missed.toString(), missed.isEmpty());
+    }
+
+    @Test public void nestedDateTimeAndNonDateTimeIndexesRemainAvailable() {
+        for (String index : List.of("index k(Stamp.holder.at);", "unique index k(Stamp.holder.code);")) {
+            var errors = nestedAppKeyErrors("primarykey(Stamp.code); " + index, "keep; issue;");
+            assertTrue(index + " -> " + errors,
+                    errors.stream().allMatch(e -> e.startsWith("Default repository for ")));
+        }
+    }
+
+    @Test public void aNestedDateTimePrimaryKeyDiagnosticNamesTheWholePath() {
+        var errors = nestedAppKeyErrors("primarykey(Stamp.holder.at);", "keep; issue;");
+        assertTrue(errors.toString(),
+                errors.stream().anyMatch(e -> e.contains("Primary key Stamp.holder.at") && e.contains("DateTime")));
+    }
+
+    @Test public void nestedDateTimeBusinessNumbersAreRefused() {
+        var auto = nestedAppKeyErrors("primarykey(Stamp.code); auto Stamp.holder.at prefix \"S\";", "keep; issue;");
+        assertTrue(auto.toString(), auto.stream().anyMatch(e -> e.contains("auto numbering requires")));
+        var number = nestedAppKeyErrors("primarykey(Stamp.code);",
+                "keep; persist stamp insert keys (code) number(stamp.holder.at, \"S\") issueStamp; issue;");
+        assertTrue(number.toString(), number.stream().anyMatch(e -> e.contains("number") || e.contains("stamp.holder.at")));
+    }
+
     private static List<String> appErrors(String spp, String app) {
         var found = new java.util.ArrayList<String>();
         try (var observed = com.servpp.lang.lint.CompilerDiagnostics.observeErrors(d -> found.add(d.message()))) {

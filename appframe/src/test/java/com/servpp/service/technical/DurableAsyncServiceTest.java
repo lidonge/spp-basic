@@ -1,5 +1,8 @@
 package com.servpp.service.technical;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.servpp.service.runtime.SppDateTimeJson;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -12,7 +15,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -30,6 +36,51 @@ public class DurableAsyncServiceTest {
     private Path file;
 
     public record Entry(String key, String text) { }
+
+    public record TimedEntry(@JsonDeserialize(contentUsing = SppDateTimeJson.Reader.class) List<Instant> times,
+                             LocalDate day) { }
+
+    private static final TimedEntry TIMED = new TimedEntry(Arrays.asList(
+            Instant.parse("2026-12-10T09:00:00.125Z"), Instant.parse("2026-12-10T09:00:00Z"),
+            Instant.parse("1969-12-31T23:59:58.875Z"), null), LocalDate.of(2026, 12, 10));
+
+    @Test public void M19_durableCallsDeliverDateTimeArguments() throws Exception {
+        var delivered = new java.util.concurrent.LinkedBlockingQueue<TimedEntry>();
+        try (var service = new DurableAsyncService()) {
+            service.bind(SERVICE, TimedEntry.class, delivered::add);
+            assertTrue(service.intercept(SERVICE, TIMED));
+            assertEquals(TIMED, delivered.poll(5, TimeUnit.SECONDS));
+            service.awaitIdle();
+        }
+    }
+
+    @Test public void M19_pendingFramesFromTheOldWriterAreDeliveredOnRestart() throws Exception {
+        var jackson = new ObjectMapper().findAndRegisterModules();
+        byte[] bytes = jackson.writeValueAsBytes(TIMED);
+        assertTrue(jackson.readTree(bytes).path("times").get(0).isNumber());
+        assertTrue(jackson.readTree(bytes).path("day").isArray());
+        try (var log = new CallLog(file, false)) {
+            log.append(bytes);
+        }
+        var delivered = new java.util.concurrent.LinkedBlockingQueue<TimedEntry>();
+        try (var service = new DurableAsyncService()) {
+            service.bind(SERVICE, TimedEntry.class, delivered::add);
+            assertEquals(TIMED, delivered.poll(5, TimeUnit.SECONDS));
+            service.awaitIdle();
+        }
+    }
+
+    @Test public void M19_technicalCallExposesCanonicalDateTimeFacts() {
+        var call = new TechnicalCall(new Object[]{TIMED}, null);
+        call.returned(TIMED);
+        for (var facts : List.of(call.argumentFacts().get(0), call.resultFacts())) {
+            assertEquals("2026-12-10T09:00:00.125Z", facts.path("times").get(0).textValue());
+            assertEquals("2026-12-10T09:00:00.000Z", facts.path("times").get(1).textValue());
+            assertEquals("1969-12-31T23:59:58.875Z", facts.path("times").get(2).textValue());
+            assertTrue(facts.path("times").get(3).isNull());
+            assertTrue(facts.path("day").isArray());
+        }
+    }
 
     @Before public void setup() throws Exception {
         String dir = temp.getRoot().getAbsolutePath();
