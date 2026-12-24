@@ -30,7 +30,12 @@ public class MemberWriteBackReadCacheTest {
         try (var files = Files.list(Path.of("src", "test", "resources", fixture).toAbsolutePath())) {
             for (var file : (Iterable<Path>) files::iterator) Files.copy(file, source.resolve(file.getFileName()));
         }
-        Files.writeString(source.resolve("racks.app"), cachedMembers(provider), StandardOpenOption.APPEND);
+        // A fixture that already declares the member table gets the key on that declaration.
+        var app = source.resolve("racks.app");
+        String declared = "table SPP_BLOCK(Block) {";
+        String text = Files.readString(app);
+        if (text.contains(declared)) Files.writeString(app, text.replace(declared, declared + " readCache: " + provider + ";"));
+        else Files.writeString(app, cachedMembers(provider), StandardOpenOption.APPEND);
         return source;
     }
 

@@ -4,9 +4,9 @@ domain racks;
 const long BUMP = 100;
 const String OLD_BLOCK = "1";
 const String MOVED_BLOCK = "9";
-Entity Shelf { String code; long revs; Block[] blocks ordered by blockNo unique; }
-Role Slot { String code; long revs; Block[] blocks ordered by blockNo unique; }
-Role Block { String blockNo; long amount; }
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Slot { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
 Role Line { long amount; String shelf; }
 Contract Batch { String id; }
 Role Pick { String shelf; }

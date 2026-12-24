@@ -3,9 +3,9 @@ application racksApp;
 test "a member changed through a played role is stored by the role update" scenario bumpSlot {
     request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
     expect accepted;
-    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 5 } }
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
     expect accepted;
-    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "2"; amount = 7 } }
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "2"; pos = 2; amount = 7 } }
     expect accepted;
     request bumpSlot { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
     expect accepted;
@@ -26,7 +26,7 @@ test "a member changed through a played role is stored by the role update" scena
 test "a member key changed through a played role is refused, nothing is written" scenario rekeySlot {
     request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
     expect accepted;
-    request addBlock { batch = { id = "C" }; pick = { shelf = "T" }; block = { blockNo = "1"; amount = 5 } }
+    request addBlock { batch = { id = "C" }; pick = { shelf = "T" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
     expect accepted;
     request rekeySlot { batch = { id = "C" }; line = { amount = 0; shelf = "T" } }
     expect rejected MEMBER_KEY_CHANGED;

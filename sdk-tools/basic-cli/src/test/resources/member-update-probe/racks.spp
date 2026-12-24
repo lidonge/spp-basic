@@ -7,10 +7,10 @@ const String OLD_BLOCK = "1";
 const String NEW_BLOCK = "2";
 const String MOVED_BLOCK = "9";
 Enum Rej { NOT_POSITIVE }
-Entity Shelf { String code; long revs; Block[] blocks ordered by blockNo unique; }
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
 // A second owner of the same member rows (its own links).
-Entity Rack { String code; long uses; Block[] blocks ordered by blockNo unique; }
-Role Block { String blockNo; long amount; }
+Entity Rack { String code; long uses; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
 Role Line { long amount; String shelf; }
 Contract Batch { String id; long seen; long total; }
 take Line as Shelf { String code = shelf; }
