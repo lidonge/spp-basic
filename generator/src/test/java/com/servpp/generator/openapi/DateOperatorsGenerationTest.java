@@ -66,6 +66,29 @@ public class DateOperatorsGenerationTest {
                 .map(s -> s.getJavaStatement()).collect(java.util.stream.Collectors.joining("\n"));
     }
 
+    @Test public void generatedMetadataIncludesMembersOfComputedDates() throws Exception {
+        Path root = Files.createTempDirectory("spp-date-metadata");
+        Path source = root.resolve("sample.spp");
+        Files.writeString(source, """
+                domain sample;
+                Role Input { Date date; }
+                Role Result { int year; }
+                atomic calculate readYear(Input, Result) {
+                    result.year = (input.date + 1 day).year;
+                }
+                """);
+        var project = new SppProject();
+        new SppCompiler(source.toFile(), project).compile();
+        var domain = project.getDomain("sample");
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        Path java = Files.createDirectory(root.resolve("java"));
+        new OpenApiGenerator().generate(domain, java.toFile(), "sample.generated");
+        String service = Files.readString(java.resolve("service/SimpleReadYear.java"));
+        assertTrue(service, service.contains("CalculationMetadataProvider"));
+        assertTrue(service, service.contains("getCalculationAssignments()"));
+        assertTrue(service, service.contains("new CalculationAssignment(\"Result.year\", java.util.List.of(\"Input.date\")"));
+    }
+
     @Test public void generatedDateOperatorsExecute() throws Exception {
         Path source = Files.createTempFile("spp-date-ops", ".spp");
         Files.writeString(source, DOMAIN);
