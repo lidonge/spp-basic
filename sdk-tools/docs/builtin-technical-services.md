@@ -229,7 +229,12 @@ and its SPP code. A request body that cannot be decoded (bad JSON, an unknown en
 and nothing took effect. `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be completing,
 for example while a saga compensation is in flight. Both carry `Retry-After`. Retry with the same
 `X-SPP-Request-Serial` and the same idempotency key, so that the retry meets the earlier attempt instead of acting
-twice. Other request failures stay `400`.
+twice. A quantum service command that was sent but got no answer the client can rely on (a timeout or a broken
+connection after the request left, a reply that cannot be read, or the service reporting the result in doubt) also
+answers `503 SPP_OUTCOME_UNKNOWN`: the transaction is not compensated automatically, the failure facts carry
+`TransactionOutcome` `UNKNOWN` and `RecoveryStatus` `RECOVERY_REQUIRED`, and the participants are not restored. A retry can meet the earlier attempt only
+when the caller sent `X-SPP-Request-Serial`; without it each attempt carries a new key. Other request failures stay
+`400`.
 
 Record-level value interceptors (`intercept Entity { insert: service -> field; }`, serial numbers and context
 identifiers) are described in the [user guide](user-guide.md#technical-values-serial-numbers-context-identifiers-and-interceptors).

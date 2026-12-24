@@ -28,7 +28,8 @@ import java.util.Optional;
  *
  * <p>Outcomes: SUCCESS marks the boundary. BUSINESS_FAILED, NOT_RECEIVED and UNKNOWN are recorded
  * on the boundary and raised as {@link QuantumServiceOutcomeException}; a service failure or an
- * identity mismatch is UNKNOWN. NOT_RECEIVED is first retried under the same key, up to
+ * identity mismatch is UNKNOWN. UNKNOWN is also reported to {@link TransactionOutcomes}, so the request answers
+ * {@code 503 SPP_OUTCOME_UNKNOWN}. NOT_RECEIVED is first retried under the same key, up to
  * {@code notReceivedRetries} times (none by default). A service that settles on the caller's own
  * ledger ({@link LedgerQuantumSettlement}) hands over the boundary itself, and its bound
  * rejection ({@link QuantumBoundRejection}) propagates unchanged, keeping its precedence over
@@ -232,9 +233,13 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 SettlementResponse answer = queryQuietly(command);
                 if (answer == null || answer.outcome() == Outcome.UNKNOWN) {
                     boundary.recordQuantumServiceOutcome(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN);
-                    throw new QuantumServiceOutcomeException(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN,
+                    QuantumServiceOutcomeException unknown = new QuantumServiceOutcomeException(
+                            com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN,
                             "Quantum settlement " + operation + " result is UNKNOWN for request "
                                     + command.key().requestKey() + ".", cause);
+                    // The command may have been applied and the query under its key could not say: not a rejection (A-578).
+                    TransactionOutcomes.record(unknown, TransactionOutcomes.Outcome.UNKNOWN);
+                    throw unknown;
                 }
                 response = answer;
             }

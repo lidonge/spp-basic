@@ -359,7 +359,15 @@ a store, peer domain or coordinator could not be reached and nothing took effect
 completing. Both carry `Retry-After` and `"retry": "same-request-key"`: retry
 with the same `X-SPP-Request-Serial` and the same idempotency key, so that the
 retry meets the earlier attempt instead of acting twice. Never issue a new key
-for a retry. Other request failures answer `400`. With the S++ Enterprise DTM
+for a retry. A quantum service command that was sent but got no answer the
+client can rely on (a timeout or a broken connection after the request left, a
+reply that cannot be read, or the service reporting the result in doubt) also
+answers `503 SPP_OUTCOME_UNKNOWN`: the transaction is not compensated
+automatically, the `fail` block sees `TransactionOutcome` `UNKNOWN` and
+`RecoveryStatus` `RECOVERY_REQUIRED`, and the participants are not restored. A retry can meet
+the earlier attempt only when the caller sent `X-SPP-Request-Serial`; without
+it each attempt carries a new key, so check the business result before acting
+again. Other request failures answer `400`. With the S++ Enterprise DTM
 coordinator, a retry of a request whose earlier attempt already completed answers
 `400` with an error that starts with `SPP_REQUEST_ALREADY_COMPLETED`: the first
 attempt took effect and nothing runs again, so look up its business receipt
