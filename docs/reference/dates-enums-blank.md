@@ -81,9 +81,9 @@ back (known limitation).
 A request whose DateTime text is not a UTC instant, in the body, the path or the query, is refused before the scenario
 runs, in the shape the route gives any body it cannot read: the `/api` envelope answers 400
 `{"error": "SPP_DATETIME_INVALID"}` (native adds a `"detail"`); a REST route answers problem+json with the code and the
-status that route gives a business rejection. That status is the one declared in the APP;
-without one it is 400 on every target and every REST route, because `SPP_DATETIME_INVALID` matches none of the name
-rules of [`@rejectionStatus`](../app-interface-adapters.md). A Spring route derived from the scenario ignores both a declared status and `fallback` for an unreadable DateTime in the body and answers 400. Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
+status declared for that code in the APP. If the code has no entry, the route uses the declared `fallback`, or 400
+when there is none. Spring derived routes and Nest use only 4xx entries and fallbacks, as described under
+[`@rejectionStatus`](../app-interface-adapters.md). Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
 
 An array of participants such as `Leg[]` requires an object at each position. A request containing
 `{"legs":[{},null]}` fails before the scenario runs. Native, Spring and TypeScript answer HTTP 400 with

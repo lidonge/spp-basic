@@ -7179,16 +7179,22 @@ final class SpringDomainEmitter {
         line(java, 1, "}");
     }
 
-    private void emitMalformedRequest(StringBuilder java) {
+    private void emitMalformedRequest(StringBuilder java, Map<String, Integer> statuses, int fallback) {
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({"
                 + "org.springframework.http.converter.HttpMessageNotReadableException.class, "
                 + "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})");
         if (domain.usesDateTime() || instantModels || dateModels) {
-            // a body that is unreadable only because a DateTime text is not a UTC instant rejects with that code
+            // Preserve Date and DateTime rejections wrapped by the request decoder.
             line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest(Exception unreadable) {");
             line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
-            line(java, 2, "return code == null ? " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\")");
-            line(java, 3, ": " + project.basePackage() + ".RestProblems.rejection(" + project.basePackage() + ".RestProblems.status(code, 0), code);");
+            if (statuses.isEmpty() && fallback == 400) {
+                line(java, 2, "return code == null ? " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\")");
+                line(java, 3, ": " + project.basePackage() + ".RestProblems.rejection(" + project.basePackage() + ".RestProblems.status(code, 0), code);");
+            } else {
+                line(java, 2, "if (code == null) return malformedRequest();");
+                emitRejectionStatus(java, 2, statuses, Integer.toString(fallback));
+                line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(status, code);");
+            }
             line(java, 1, "}");
             line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest() {");
             line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\");");
@@ -7203,26 +7209,32 @@ final class SpringDomainEmitter {
     private void emitResourceErrors(StringBuilder java) {
         var statuses = InterfaceDeclarations.rejectionStatuses(domain);
         Integer fallback = InterfaceDeclarations.fallbackStatus(domain);
-        emitMalformedRequest(java);
+        statuses.values().removeIf(status -> status < 400 || status >= 500);
+        if (fallback != null && (fallback < 400 || fallback >= 500)) fallback = null;
+        emitMalformedRequest(java, statuses, Objects.requireNonNullElse(fallback, 400));
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({BusinessException.class, ArithmeticException.class})");
         line(java, 1, "public org.springframework.http.ProblemDetail rejection(RuntimeException rejected) {");
         line(java, 2, "String code = rejected instanceof BusinessException ? rejected.getMessage() : \"QUANTUM_AMOUNT_ARITHMETIC\";");
-        statuses.values().removeIf(status -> status < 400 || status >= 500);
-        String defaultStatus = project.basePackage() + ".RestProblems.status(code, "
-                + (fallback != null && fallback >= 400 && fallback < 500 ? fallback : "0") + ")";
+        String defaultStatus = project.basePackage() + ".RestProblems.status(code, " + Objects.requireNonNullElse(fallback, 0) + ")";
         if (statuses.isEmpty()) {
             line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(" + defaultStatus + ", code);");
             line(java, 1, "}");
             return;
         }
-        line(java, 2, "int status = switch (code) {");
-        statuses.forEach((code, status) -> {
-            if (status >= 400 && status < 500) line(java, 3, "case " + quote(code) + " -> " + status + ";");
-        });
-        line(java, 3, "default -> " + defaultStatus + ";");
-        line(java, 2, "};");
+        emitRejectionStatus(java, 2, statuses, defaultStatus);
         line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(status, code);");
         line(java, 1, "}");
+    }
+
+    private void emitRejectionStatus(StringBuilder java, int depth, Map<String, Integer> statuses, String defaultStatus) {
+        if (statuses.isEmpty()) {
+            line(java, depth, "int status = " + defaultStatus + ";");
+            return;
+        }
+        line(java, depth, "int status = switch (code) {");
+        statuses.forEach((code, status) -> line(java, depth + 1, "case " + quote(code) + " -> " + status + ";"));
+        line(java, depth + 1, "default -> " + defaultStatus + ";");
+        line(java, depth, "};");
     }
 
     private void emitOperation(StringBuilder java, SppScenario scenario, int success, boolean projected) {
@@ -7576,14 +7588,7 @@ final class SpringDomainEmitter {
         var statuses = InterfaceDeclarations.rejectionStatuses(domain);
         int fallback = Objects.requireNonNullElse(InterfaceDeclarations.fallbackStatus(domain), 400);
         line(java, 3, "String code = rejected.getMessage();");
-        if (statuses.isEmpty()) {
-            line(java, 3, "int status = " + fallback + ";");
-        } else {
-            line(java, 3, "int status = switch (code) {");
-            for (var status : statuses.entrySet()) line(java, 4, "case " + quote(status.getKey()) + " -> " + status.getValue() + ";");
-            line(java, 4, "default -> " + fallback + ";");
-            line(java, 3, "};");
-        }
+        emitRejectionStatus(java, 3, statuses, Integer.toString(fallback));
         line(java, 3, "return ResponseEntity.status(status).contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
                 + ".body(" + project.basePackage() + ".RestProblems.rejection(status, code));");
         if (decodesJson) {
@@ -7593,7 +7598,7 @@ final class SpringDomainEmitter {
         }
         line(java, 2, "}");
         line(java, 1, "}");
-        if (malformedHandler) emitMalformedRequest(java);
+        if (malformedHandler) emitMalformedRequest(java, statuses, fallback);
     }
 
     private void emitResponseProjection(StringBuilder java, int depth, SppScenario scenario,
