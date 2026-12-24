@@ -1,0 +1,27 @@
+domain racks;
+// mwb-upsert on a member table with APP concurrency: snapshot (no version column): an upsert that hits the owner writes
+// the changed member back under the row check and deletes the member's revision mirror row, so a later repository
+// update of the member checks its own read image: no false conflict in either order.
+const long BUMP = 100;
+const long ONE = 1;
+const String OLD_BLOCK = "1";
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Role Tag { String shelf; String no; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+take Tag as Block { String blockNo = no; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+atomic calculate bumpOne(Block) { block.amount = block.amount + ONE; }
+atomic update saveShelf(Shelf);
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario bumpSaved(Batch, Line, Shelf) { findShelf by line; transaction { bump; saveShelf; } }
+Scenario bumpBlock(Batch, Tag, Block) { findBlock by tag; transaction { bumpOne; updateBlock; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

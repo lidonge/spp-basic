@@ -20,7 +20,7 @@ public class MemberWriteBackUpsertProjectionTest {
     static Path fixture() { return Path.of("src", "test", "resources", "member-upsert-projection").toAbsolutePath(); }
 
     @Test public void aMemberChangedThroughAProjectedRoleUpsertIsStoredOnNative() throws Throwable {
-        assertEquals(1, FailRestoreNativeTest.runNativeSuite(temporary, fixture(), fixture().resolve("racks.spptest")));
+        assertEquals(3, FailRestoreNativeTest.runNativeSuite(temporary, fixture(), fixture().resolve("racks.spptest")));
     }
 
     @Test public void springAndTsRefuseTheProjectedRoleUpsertWithTheirCodes() throws Exception {

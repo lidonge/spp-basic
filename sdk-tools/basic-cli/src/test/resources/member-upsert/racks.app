@@ -14,5 +14,5 @@ scope { local {
     persist shelf insertIfAbsent keys (code) ensureShelf;
     persist shelf update keys (code) storeShelf;
     persist crate upsert keys (code) saveCrate;
-    openShelf; addBlock; bumpSaved; bumpEnsured; bumpStored; showShelf; createSaved; bumpThenFail; openCrate; addItem; bumpCrate; showCrate;
+    openShelf; addBlock; bumpSaved; bumpEnsured; bumpStored; showShelf; saveNew; createSaved; bumpThenFail; openCrate; addItem; bumpCrate; showCrate;
 } }

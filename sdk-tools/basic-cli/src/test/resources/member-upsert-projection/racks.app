@@ -11,5 +11,5 @@ tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }
 play Slot by racks.Shelf { code = code; revs = revs; blocks = blocks; }
 scope { local {
     persist slot upsert keys (code) storeSlot;
-    openShelf; addBlock; bumpStored; showShelf;
+    openShelf; addBlock; bumpStored; showShelf; saveSlot;
 } }

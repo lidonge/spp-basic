@@ -16,3 +16,24 @@ test "a member changed through a role projected by an explicit persist upsert is
     expect reply.shelf.blocks[0].amount == 105;
     expect reply.shelf.blocks[1].amount == 7;
 }
+test "a projected role upsert that hits the owner accepts request members and leaves the stored member alone" scenario saveSlot {
+    request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
+    expect accepted;
+    request addBlock { batch = { id = "C" }; pick = { shelf = "T" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request saveSlot { batch = { id = "C" }; slot = { code = "T"; revs = 3; blocks = [ { blockNo = "1"; pos = 1; amount = 99 } ] } }
+    expect accepted;
+    request showShelf { batch = { id = "C" }; pick = { shelf = "T" } }
+    expect accepted;
+    expect reply.shelf.revs == 3;
+    expect reply.shelf.blocks[0].amount == 5;
+}
+// Pins current behaviour: the upsert insert branch does not save request members (unlike insert).
+test "a projected role upsert that inserts the owner accepts request members and stores none" scenario saveSlot {
+    request saveSlot { batch = { id = "D" }; slot = { code = "U"; revs = 3; blocks = [ { blockNo = "7"; pos = 7; amount = 99 } ] } }
+    expect accepted;
+    request showShelf { batch = { id = "D" }; pick = { shelf = "U" } }
+    expect accepted;
+    expect reply.shelf.revs == 3;
+    expect reply.shelf.blocks.size == 0;
+}

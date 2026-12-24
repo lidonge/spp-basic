@@ -54,3 +54,9 @@ Scenario openCrate(Batch, Crate) { transaction { insertCrate; } }
 Scenario addItem(Batch, Pick, Block, Crate) { findCrate by pick; transaction { putItem; updateCrate; } }
 Scenario bumpCrate(Batch, Pick, Crate) { findCrate by pick; transaction { bumpItem; saveCrate; } }
 readonly Scenario showCrate(Batch, Pick, Crate) { findCrate by pick; }
+// Request-carried members (not loaded from storage in this call) are never written back: an upsert that inserts the
+// owner, or hits it without a find, accepts them and stores none.
+Scenario saveNew(Batch, Shelf) { transaction { saveShelf; } }
+// An insert-branch case with `+=` then a change is not expressible: `+=` on an owner that is not stored yet
+// is refused (STORED_COLLECTION_OWNER_REQUIRED), and on an owner inserted earlier in the same transaction native and
+// spring-mybatis refuse it too (STORED_COLLECTION_OWNER_REQUIRED / MEMBER_TRANSACTION_REQUIRED).
