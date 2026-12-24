@@ -44,6 +44,22 @@ atomic calculate markChecked(Shelf) { shelf.revs = 11; }
 atomic calculate readPlain(Shelf) { shelf.revs = shelf.blocks[pos > 0].first.amount; shelf.small = shelf.blocks[pos > 0].last.qty; }
 // unchanged by this fixture: .max of an empty selection, a position out of range
 atomic calculate readMax(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].amount.max; }
+// .min and .max over long, decimal(15,2) and decimal(15,2)?: one element, two elements. (An empty selection is not here: the
+// Spring target answers 500 where native and TS read 0, see the side finding; it is not pinned.)
+atomic calculate readMinAll(Shelf) {
+    shelf.revs = shelf.blocks[pos > 0].amount.min;
+    shelf.money = shelf.blocks[pos > 0].price.min;
+    shelf.opt = shelf.blocks[pos > 0].bonus.min;
+}
+atomic calculate readMaxAll(Shelf) {
+    shelf.revs = shelf.blocks[pos > 0].amount.max;
+    shelf.money = shelf.blocks[pos > 0].price.max;
+    shelf.opt = shelf.blocks[pos > 0].bonus.max;
+}
+// .one is the local form only (it is no chain terminal): no match, exactly one, more than one
+atomic calculate readOneNone(Shelf) { Block b = shelf.blocks[blockNo == MISSING].one; shelf.revs = b.amount; }
+atomic calculate readOneExact(Shelf) { Block b = shelf.blocks[blockNo == "1"].one; shelf.revs = b.amount; }
+atomic calculate readOneMany(Shelf) { Block b = shelf.blocks[name == "bn"].one; shelf.revs = b.amount; }
 atomic calculate readAt(Shelf) { shelf.revs = shelf.blocks[5].amount; }
 // control: the same read guarded by a null test
 atomic calculate readGuarded(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; if (b != null) { shelf.revs = b.amount; } else { shelf.revs = 7; } }
@@ -58,6 +74,11 @@ Scenario compareRead(Batch, Line, Shelf) { findShelf by line; transaction { read
 Scenario checkRead(Batch, Line, Shelf) { findShelf by line; transaction { readCheck; markChecked; updateShelf; } }
 Scenario plainRead(Batch, Line, Shelf) { findShelf by line; transaction { readPlain; updateShelf; } }
 Scenario maxRead(Batch, Line, Shelf) { findShelf by line; transaction { readMax; updateShelf; } }
+Scenario minAllRead(Batch, Line, Shelf) { findShelf by line; transaction { readMinAll; updateShelf; } }
+Scenario maxAllRead(Batch, Line, Shelf) { findShelf by line; transaction { readMaxAll; updateShelf; } }
+Scenario oneNoneRead(Batch, Line, Shelf) { findShelf by line; transaction { readOneNone; updateShelf; } }
+Scenario oneExactRead(Batch, Line, Shelf) { findShelf by line; transaction { readOneExact; updateShelf; } }
+Scenario oneManyRead(Batch, Line, Shelf) { findShelf by line; transaction { readOneMany; updateShelf; } }
 Scenario atRead(Batch, Line, Shelf) { findShelf by line; transaction { readAt; updateShelf; } }
 Scenario guardedRead(Batch, Line, Shelf) { findShelf by line; transaction { readGuarded; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

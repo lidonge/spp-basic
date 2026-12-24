@@ -122,3 +122,81 @@ test "position out of range is SPP_ARRAY_RANGE (unchanged)" scenario atRead {
     expect accepted;
     expect reply.shelf.revs == 9;
 }
+test ".min of one element" scenario minAllRead {
+    request openShelf { batch = { id = "K14" }; shelf = { code = "K14"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K14" }; line = { shelf = "K14" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request minAllRead { batch = { id = "K14" }; line = { shelf = "K14" } }
+    expect accepted;
+    request showShelf { batch = { id = "K14" }; line = { shelf = "K14" } }
+    expect accepted;
+    expect reply.shelf.revs == 5;
+    expect reply.shelf.money == 3.00;
+    expect reply.shelf.opt == 1.00;
+}
+test ".min of two elements" scenario minAllRead {
+    request openShelf { batch = { id = "K15" }; shelf = { code = "K15"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K15" }; line = { shelf = "K15" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request addBlock { batch = { id = "K15" }; line = { shelf = "K15" }; block = { blockNo = "2"; pos = 2; amount = 8; qty = 6; rate = 1.500; price = 4.50; bonus = 2.00; name = "bn" } }
+    expect accepted;
+    request minAllRead { batch = { id = "K15" }; line = { shelf = "K15" } }
+    expect accepted;
+    request showShelf { batch = { id = "K15" }; line = { shelf = "K15" } }
+    expect accepted;
+    expect reply.shelf.revs == 5;
+    expect reply.shelf.money == 3.00;
+    expect reply.shelf.opt == 1.00;
+}
+test ".max of two elements" scenario maxAllRead {
+    request openShelf { batch = { id = "K16" }; shelf = { code = "K16"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K16" }; line = { shelf = "K16" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request addBlock { batch = { id = "K16" }; line = { shelf = "K16" }; block = { blockNo = "2"; pos = 2; amount = 8; qty = 6; rate = 1.500; price = 4.50; bonus = 2.00; name = "bn" } }
+    expect accepted;
+    request maxAllRead { batch = { id = "K16" }; line = { shelf = "K16" } }
+    expect accepted;
+    request showShelf { batch = { id = "K16" }; line = { shelf = "K16" } }
+    expect accepted;
+    expect reply.shelf.revs == 8;
+    expect reply.shelf.money == 4.50;
+    expect reply.shelf.opt == 2.00;
+}
+test "local .one of an empty selection is rejected (PICK_MATCH_MISSING), the owner unchanged" scenario oneNoneRead {
+    request openShelf { batch = { id = "K17" }; shelf = { code = "K17"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K17" }; line = { shelf = "K17" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request oneNoneRead { batch = { id = "K17" }; line = { shelf = "K17" } }
+    expect rejected;
+    request showShelf { batch = { id = "K17" }; line = { shelf = "K17" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}
+test "local .one of exactly one element" scenario oneExactRead {
+    request openShelf { batch = { id = "K18" }; shelf = { code = "K18"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K18" }; line = { shelf = "K18" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request oneExactRead { batch = { id = "K18" }; line = { shelf = "K18" } }
+    expect accepted;
+    request showShelf { batch = { id = "K18" }; line = { shelf = "K18" } }
+    expect accepted;
+    expect reply.shelf.revs == 5;
+}
+test "local .one of more than one element is rejected (PICK_MATCH_AMBIGUOUS)" scenario oneManyRead {
+    request openShelf { batch = { id = "K19" }; shelf = { code = "K19"; revs = 9; small = 8; dec = 7.500; money = 6.00; opt = 5.00; tag = "T"; name = "N" } }
+    expect accepted;
+    request addBlock { batch = { id = "K19" }; line = { shelf = "K19" }; block = { blockNo = "1"; pos = 1; amount = 5; qty = 4; rate = 2.500; price = 3.00; bonus = 1.00; name = "bn" } }
+    expect accepted;
+    request addBlock { batch = { id = "K19" }; line = { shelf = "K19" }; block = { blockNo = "2"; pos = 2; amount = 8; qty = 6; rate = 1.500; price = 4.50; bonus = 2.00; name = "bn" } }
+    expect accepted;
+    request oneManyRead { batch = { id = "K19" }; line = { shelf = "K19" } }
+    expect rejected;
+    request showShelf { batch = { id = "K19" }; line = { shelf = "K19" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}
