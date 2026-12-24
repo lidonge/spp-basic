@@ -282,7 +282,12 @@ final class TsMembers {
                 ts.append("    const $stored = model.read").append(type).append("({});\n")
                         .append("    repository.hydrate").append(type).append("($stored, row.rows[0]);\n")
                         .append("    remember").append(type).append("($stored);\n")
-                        .append("    rememberStorageRevision(value, storageRevision($stored));\n");
+                        // A new object carrying the key of a stored member (its insert was skipped and nothing read it): the
+                        // stored row is kept and the new object's values are dropped (app-collection-bindings.md); the
+                        // owner's update never writes it over the stored row. An owner-scoped array keeps its own row.
+                        .append(scoped ? "    rememberStorageRevision(value, storageRevision($stored));\n"
+                                : "    if (storageRevision(value) === null) value = $stored;\n"
+                                + "    else rememberStorageRevision(value, storageRevision($stored));\n");
             if (scoped)
                 // The same number twice in one array instance: a business refusal, not a storage error.
                 ts.append("    try {\n")
