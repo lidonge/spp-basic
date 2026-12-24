@@ -14,7 +14,7 @@ import {
 } from "./application";
 import type { Database } from "./repository";
 import { confirmingOutcomes, InfrastructureFilter } from "./infrastructure";
-import { ProblemFilter } from "./problem";
+import { malformedJson, ProblemFilter } from "./problem";
 import { preserveNumber } from "./wire";
 
 export function openDatabase(connectionString: string, schema?: string) {
@@ -56,6 +56,7 @@ export async function createApp(
   });
   if (envelope && webAssets) app.use(express.static(webAssets));
   app.use(express.json({ reviver: preserveNumber }));
+  app.use(malformedJson);
   // Nest asks the filter registered last first: a business rejection never reaches the catch-all filter.
   app.useGlobalFilters(
     new InfrastructureFilter(app.getHttpAdapter()),

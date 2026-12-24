@@ -1,5 +1,5 @@
 import { ArgumentsHost, Catch, ExceptionFilter } from "@nestjs/common";
-import type { Response } from "express";
+import type { ErrorRequestHandler, Request, Response } from "express";
 import { answerInternal, answerUnavailable, classifyFailure, OUTCOME_UNKNOWN } from "./infrastructure";
 
 type FailureDetails = Partial<{
@@ -76,6 +76,24 @@ function answerFailure(error: Rejection, host: ArgumentsHost): boolean {
   }
 }
 
+function sendProblem(response: Response, instance: string, status: number, code: string) {
+  response.status(status).type("application/problem+json").json({
+    type: "about:blank",
+    title: "Business rejection",
+    status,
+    detail: code,
+    instance,
+    code,
+  });
+}
+
+// Express parses JSON before Nest selects a controller or its exception filters.
+export const malformedJson: ErrorRequestHandler = (error, request, response, next) => {
+  if (error.type !== "entity.parse.failed" || request.path.startsWith("/api/"))
+    return next(error);
+  sendProblem(response, request.path, 400, "MALFORMED_REQUEST");
+};
+
 @Catch(Rejection)
 export class ProblemFilter implements ExceptionFilter {
   constructor(
@@ -89,18 +107,8 @@ export class ProblemFilter implements ExceptionFilter {
     // A decoding failure precedes business rejection mapping, including an APP fallback.
     const status =
       error instanceof MalformedRequest ? 400 : (this.statuses[code] ?? this.defaultStatus(code));
-    host
-      .switchToHttp()
-      .getResponse<Response>()
-      .status(status)
-      .type("application/problem+json")
-      .json({
-        type: "about:blank",
-        title: "Business rejection",
-        status,
-        detail: code,
-        code,
-      });
+    const http = host.switchToHttp();
+    sendProblem(http.getResponse<Response>(), http.getRequest<Request>().path, status, code);
   }
 
   private defaultStatus(code: string): number {
