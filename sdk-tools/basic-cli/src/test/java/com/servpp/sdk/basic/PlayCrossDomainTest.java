@@ -1,5 +1,6 @@
 package com.servpp.sdk.basic;
 
+import com.servpp.sdk.CompilationException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,6 +13,7 @@ import org.junit.runners.model.MultipleFailureException;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -61,6 +63,102 @@ public class PlayCrossDomainTest {
 
     private int nativeSuite(Path source, String suite) throws Throwable {
         return TakeValueCopyTest.runNativeSuite(temporary, source, source.resolve(suite));
+    }
+
+    private static Path ownTable() { return fixture("play-xdomain-own-table"); }
+
+    private Path ownTableVariant(String name) throws Exception {
+        var source = temporary.newFolder(name).toPath();
+        copyTree(ownTable(), source);
+        return source;
+    }
+
+    private static void replace(Path source, String file, String before, String after) throws Exception {
+        var path = source.resolve(file);
+        var text = Files.readString(path);
+        assertTrue(file, text.contains(before));
+        Files.writeString(path, text.replace(before, after));
+    }
+
+    private static String consumerService(Path output) throws Exception {
+        return Files.readString(output.resolve("src/domains/b/service.ts"));
+    }
+
+    @Test public void tsPlayedRoleReadsTheDeclaredProviderOverASameNamedLocalTable() throws Exception {
+        var output = ts(ownTable(), "own-table");
+        var service = consumerService(output).split("async showPayer", 2)[1];
+        assertTrue(service, service.contains("repository_a.findPocket("));
+        assertFalse(service, service.contains("repository.findPocket("));
+        TakeValueCopyTest.runTs(output);
+    }
+
+    @Test public void springPlayedRoleReadsTheDeclaredProviderOverASameNamedLocalTable() throws Exception {
+        var output = spring(ownTable(), "own-table");
+        var store = compact(output.resolve("src/main/java/com/servpp/generated/b/PayerStore.java"));
+        assertTrue(store, store.contains("com.servpp.generated.a.PocketMapper"));
+        verifySpring(output);
+    }
+
+    /** The native DDL catalog indexes business types by simple name, independently of play. */
+    @Test public void nativeCatalogRejectsTwoTablesForTheSameBusinessTypeName() throws Exception {
+        // The detailed diagnostic is printed by the compiler worker process, so run the CLI as a child process.
+        var log = temporary.getRoot().toPath().resolve("native.log");
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"), "com.servpp.sdk.basic.Main", "generate",
+                "--source", ownTable().toString(), "--output", temporary.getRoot().toPath().resolve("native").toString(),
+                "--environment", "testing").redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        assertTrue(process.waitFor(5, java.util.concurrent.TimeUnit.MINUTES));
+        var text = Files.readString(log);
+        assertNotEquals(text, 0, process.exitValue());
+        assertTrue(text, text.contains("maps business type Pocket to multiple tables"));
+    }
+
+    /** A transfer leg of a played role addresses the provider table, not a same-named table of the consumer domain. */
+    @Test public void tsPlayedTransferLegsAddressTheDeclaredProvider() throws Exception {
+        var output = ts(fixture("play-xdomain-own-table-quantum"), "own-table-quantum");
+        var service = consumerService(output);
+        assertTrue(service, service.contains("repository_a.findPocket("));
+        assertFalse(service, service.contains("repository.findPocket("));
+    }
+
+    /** Neither target reads a played participant collection from the provider; TS must not read the consumer table instead. */
+    @Test public void tsPlayedParticipantsAreNotReadFromASameNamedLocalTable() throws Exception {
+        var source = ownTableVariant("participants");
+        replace(source, "b/b.spp", "readonly Scenario showPayer",
+                "readonly Scenario showAll(Payer[]) { findPayer; }\nreadonly Scenario showPayer");
+        replace(source, "b/b.app", "showPayer;", "showAll; showPayer;");
+        var error = assertThrows(CompilationException.class, () -> ts(source, "participants"));
+        assertTrue(error.toString(), error.getMessage().contains("CRUD findPayerCollection"));
+    }
+
+    @Test public void tsPlayedCollectionComesFromTheProviderRow() throws Exception {
+        var source = ownTableVariant("blocks");
+        replace(source, "a/a.spp", "Entity Pocket", "Entity Block { String blockNo; long blocked; }\nEntity Pocket");
+        replace(source, "a/a.spp", "long size;", "long size; Block[] blocks;");
+        replace(source, "b/b.spp", "Role Payer { String account; long size;", """
+                Role Block { String blockNo; long blocked; }
+                Role Payer { String account; long size; Block[] blocks;""");
+        replace(source, "b/b.app", "size = size;", "size = size; blocks = blocks;");
+        replace(source, "own.spptest", "size = 7 }", "size = 7; blocks = [{ blockNo = \"B1\"; blocked = 3 }] }");
+        replace(source, "own.spptest", "expect reply.payer.size == 7;", """
+                expect reply.payer.size == 7;
+                    expect reply.payer.blocks[0].blocked == 3;""");
+        var output = ts(source, "blocks");
+        var service = consumerService(output);
+        assertTrue(service, service.contains("repository_a.findPocket("));
+        assertTrue(service, service.contains("model.$readPlayedFact($player.blocks, \"Payer.blocks\""));
+        TakeValueCopyTest.runTs(output);
+    }
+
+    @Test public void tsRejectsPlayedCodeTablesBeforeSelectingARepository() throws Exception {
+        var source = ownTableVariant("codes");
+        replace(source, "a/a.spp", "long size;", "long size; String status;");
+        replace(source, "b/b.spp", "Role Payer { String account; long size;", """
+                Enum State { OPEN: "O" }
+                Role Payer { String account; long size; State state;""");
+        replace(source, "b/b.app", "size = size;", "size = size; state = status { OPEN: \"O\"; };");
+        var error = assertThrows(CompilationException.class, () -> ts(source, "codes"));
+        assertTrue(error.toString(), error.getMessage().contains("APP role provider play Payer"));
     }
 
     @Test public void nativeReadsTheSameNamedTypesOfAnotherDomain() throws Throwable {
