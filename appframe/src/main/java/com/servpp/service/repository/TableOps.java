@@ -719,10 +719,12 @@ public abstract class TableOps {
     /**
      * Copies the ordinary (object-backed, non-key) facts of one model of this table onto another, encoded and decoded as
      * a write followed by a read would carry them (a played-role copy of a stored member).
+     * With {@code only} set, just those columns are copied (the others keep the target's value).
      */
-    final void copyFacts(Object source, Object target) {
+    final void copyFacts(Object source, Object target, Set<String> only) {
         for (int i = 0; i < columns().length; i++) {
             if (!objectBacked()[i] || java.util.Arrays.asList(keys()).contains(columns()[i])) continue;
+            if (only != null && !only.contains(columns()[i])) continue;
             Object fact = read(source, i);
             if (json()[i]) ParticipantSnapshotJson.hydrate(target, columns()[i], ParticipantSnapshotJson.encode(fact));
             else write(target, i, RowValues.jdbc(fact));

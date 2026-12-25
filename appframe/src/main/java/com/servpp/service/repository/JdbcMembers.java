@@ -330,8 +330,10 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         String id = current.toString();
         var baseline = identities.get(List.of(BASELINE, store, table.name(), rowId(id))) instanceof Baseline b && b.member() == member ? b : null;
         // An unchanged copy leaves the member as it is (a change made to the member itself is kept).
-        if (baseline != null && table.changedColumns(copy, baseline.row().columns()).isEmpty()) return;
-        table.copyFacts(copy, member);
+        // Only the columns where the copy differs from the stored baseline are copied: a field set on the member itself in the same call is kept.
+        var changed = baseline == null ? null : table.changedColumns(copy, baseline.row().columns());
+        if (changed != null && changed.isEmpty()) return;
+        table.copyFacts(copy, member, changed);
     }
 
     @SuppressWarnings("unchecked")
