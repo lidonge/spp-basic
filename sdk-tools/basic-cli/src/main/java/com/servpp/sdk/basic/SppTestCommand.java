@@ -29,6 +29,7 @@ final class SppTestCommand {
         String executable = Files.isExecutable(wrapper) ? "./mvnw" : "mvn";
         var command = new ArrayList<>(List.of(executable, "--batch-mode", "test",
                 "-Dtest=com.servpp.spptest.generated.SppTest_*"));
+        command.addAll(mavenRepositoryArgs(System.getProperties()));
         properties.forEach((name, value) -> command.add("-Dspp.test." + name + "=" + value));
         Path reports = Path.of("target", "surefire-reports");
         var previous = reportTimes(reports);
@@ -67,6 +68,15 @@ final class SppTestCommand {
             return 2;
         }
         return failed > 0 && status == 0 ? 1 : status;
+    }
+
+    /** The inner Maven is a separate process: hand it the local repository this JVM was given (absolute; empty = unset). */
+    static List<String> mavenRepositoryArgs(java.util.Properties jvm) {
+        String value = jvm.getProperty("maven.repo.local");
+        if (value == null || value.isBlank()) return List.of();
+        String argument = "-Dmaven.repo.local=" + Path.of(value.strip()).toAbsolutePath();
+        System.err.println("spp test: inner Maven uses " + argument);
+        return List.of(argument);
     }
 
     private static Map<Path, FileTime> reportTimes(Path reports) throws IOException {

@@ -75,6 +75,7 @@ final class Harness {
     Run test(Path project, Path log) throws IOException, InterruptedException {
         delete(project.resolve("target/surefire-reports"));
         var command = new ArrayList<String>(List.of("mvn", "--batch-mode", "-q"));
+        command.addAll(mavenRepositoryArgs(System.getProperties()));   // before mavenArgs: an explicit --maven-arg wins
         command.addAll(mavenArgs);
         command.addAll(List.of("test", "-Dtest=com.servpp.spptest.generated.SppTest_*", "-Dsurefire.failIfNoSpecifiedTests=false",
                 "-Dsurefire.reportFormat=plain", "-DtrimStackTrace=true", "-DforkCount=1"));
@@ -86,6 +87,22 @@ final class Harness {
             return new Run(-1, Map.of(), log);
         }
         return new Run(process.exitValue(), reports(project.resolve("target/surefire-reports")), log);
+    }
+
+    private static boolean announced;
+
+    /** The inner Maven is a separate process: hand it the local repository this JVM was given (absolute; empty = unset). */
+    static List<String> mavenRepositoryArgs(java.util.Properties jvm) {
+        String value = jvm.getProperty("maven.repo.local");
+        if (value == null || value.isBlank()) return List.of();
+        String argument = "-Dmaven.repo.local=" + Path.of(value.strip()).toAbsolutePath();
+        synchronized (Harness.class) {
+            if (!announced) {
+                announced = true;
+                System.err.println("testgen: inner Maven uses " + argument);
+            }
+        }
+        return List.of(argument);
     }
 
     static Map<String, Result> reports(Path directory) {

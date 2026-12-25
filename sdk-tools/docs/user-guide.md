@@ -41,7 +41,8 @@ The vendored template modules build in the reactor. A separate `antlrmustache`
 checkout is unnecessary. `install` also prepares dependencies for generated
 Maven projects built outside the reactor. If the default Maven cache is not
 writable, pass `-Dmaven.repo.local=/absolute/writable/repository` consistently to
-all Maven commands, including the generated project's build.
+all Maven commands, including the generated project's build. `spp test` passes
+this property of the CLI's own JVM on to the Maven it starts.
 
 In an authorized commercial source workspace, the member build is:
 
