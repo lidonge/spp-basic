@@ -45,7 +45,7 @@ atomic calculate readPlain(Shelf) { shelf.revs = shelf.blocks[pos > 0].first.amo
 // unchanged by this fixture: .max of an empty selection, a position out of range
 atomic calculate readMax(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].amount.max; }
 // .min and .max over long, decimal(15,2) and decimal(15,2)?: one element, two elements. (An empty selection is not here: the
-// Spring target answers 500 where native and TS read 0, see the side finding; it is not pinned.)
+// Spring target answers 500 where native and TS read 0; it is not pinned here.)
 atomic calculate readMinAll(Shelf) {
     shelf.revs = shelf.blocks[pos > 0].amount.min;
     shelf.money = shelf.blocks[pos > 0].price.min;

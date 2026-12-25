@@ -1,5 +1,5 @@
 domain racks;
-// openshelf-composite (pin, A-1224): a host with a composite primary key and no += in the domain stores the members its
+// openshelf-composite (pin): a host with a composite primary key and no += in the domain stores the members its
 // request supplies inside its own row (an inline collection), on every target. With a += the collection would need an
 // own member table, which a composite-key host cannot have: that is a compile error (openshelf-composite-add).
 Entity Shelf { String code; String zone; long revs; Block[] blocks ordered by pos unique; }

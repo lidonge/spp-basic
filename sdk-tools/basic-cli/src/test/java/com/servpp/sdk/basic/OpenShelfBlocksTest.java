@@ -61,7 +61,7 @@ public class OpenShelfBlocksTest {
 
     /**
      * Pin: a host with a composite primary key cannot have a member table, so a += on its stored collection is refused at
-     * compile time on every target. This is what makes the single-key condition of the Spring member insert redundant.
+     * compile time on every target.
      */
     @Test public void aPlusEqualsOnACompositeKeyHostIsACompileErrorOnEveryTarget() throws Exception {
         var fixture = fixture("openshelf-composite-add");

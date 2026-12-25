@@ -12,7 +12,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 /**
- * The contract of {@link ObjectRepository#insertIfAbsentWritten} (side finding, A-1224): an implementation that does not
+ * The contract of {@link ObjectRepository#insertIfAbsentWritten}: an implementation that does not
  * offer it must say so (never a silent true or false), and the two implementations that do report true for the call that
  * inserted the row and false, writing nothing, for every later call.
  */
