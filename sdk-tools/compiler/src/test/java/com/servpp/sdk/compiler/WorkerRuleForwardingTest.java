@@ -14,8 +14,13 @@ public class WorkerRuleForwardingTest {
 
     public static final class Echo {
         public static void main(String[] args) {
-            System.out.print(System.getProperty("spp.rule.QUANTUM_UPDATE_STATEMENT") + "," + System.getProperty("spp.rule.require-enum")
-                    + "," + System.getProperty("spp.rule.P0-a") + "," + System.getProperty("spp.other"));
+            String echoed = System.getProperty("spp.rule.QUANTUM_UPDATE_STATEMENT") + "," + System.getProperty("spp.rule.require-enum")
+                    + "," + System.getProperty("spp.rule.P0-a") + "," + System.getProperty("spp.other");
+            try {
+                java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("spp.worker.result")), echoed);
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
         }
     }
 
