@@ -477,4 +477,49 @@ public class MemberOwnerIdentityTest {
                 "--environment", "testing", "--out", output.toString()});
         runOnPostgres(output);
     }
+
+    /**
+     * A replacement closed again in the same transaction (close, place a new block of the number, close that one):
+     * no block is left, and the number is free after the commit.
+     */
+    @Test public void aReplacementClosedInTheSameTransactionLeavesNothingNative() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-owner-replace-back"), fixture("member-owner-replace-back").resolve("book.spptest")));
+    }
+
+    /** The same suite on Spring (with -Dspp.spring.verifyGeneratedProjects=true). */
+    @Test public void aReplacementClosedInTheSameTransactionLeavesNothingSpring() throws Exception {
+        var source = fixture("member-owner-replace-back");
+        var output = temporary.getRoot().toPath().resolve("replace-back-spring-tests");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
+                "--out", output.toString(), "--environment", "testing"});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
+    /** The same suite on TypeScript (PostgreSQL, when SPP_TS_TEST_DATABASE_URL is set). */
+    @Test public void aReplacementClosedInTheSameTransactionLeavesNothingTypeScript() throws Exception {
+        var source = fixture("member-owner-replace-back");
+        var output = temporary.getRoot().toPath().resolve("replace-back-nest");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        runOnPostgres(output);
+    }
+
+    /**
+     * Replacements inside one service body: the old block added back after its replacement is the row again, with its
+     * facts and a usable position; a block funded again after its removal keeps its number (QUANTUM_REMOVE_NONZERO).
+     * The TypeScript target lowers neither a new member built in a calculate nor a removal in a quantum update, so
+     * this suite runs on native and Spring.
+     */
+    @Test public void replacementsInsideOneServiceBodyNative() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-owner-replace-guards"), fixture("member-owner-replace-guards").resolve("book.spptest")));
+    }
+
+    /** The same suite on Spring (with -Dspp.spring.verifyGeneratedProjects=true). */
+    @Test public void replacementsInsideOneServiceBodySpring() throws Exception {
+        var source = fixture("member-owner-replace-guards");
+        var output = temporary.getRoot().toPath().resolve("replace-guards-spring-tests");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
+                "--out", output.toString(), "--environment", "testing"});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
 }

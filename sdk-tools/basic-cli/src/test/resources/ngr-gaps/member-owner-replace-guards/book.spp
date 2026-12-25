@@ -1,0 +1,67 @@
+domain book;
+// Replacements inside one service body: the old block added back after its replacement is the row again, with its
+// own facts and a usable position; a removed block whose value moved again after its removal (a quantum update
+// removes it, then funds it) is not replaced by a new block of its number, whose value it would lose.
+Entity Account { String code; quantum long free; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long note; quantum long blocked; }
+Contract Request { String code; String blockNo; long amount; long renew; }
+take Request as Account { String code = code; }
+quantum update place(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.amount;
+    account.blocks += b;
+    account.free -> b.blocked : request.amount;
+}
+quantum update placeRenewed(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.renew;
+    account.blocks += b;
+    account.free -> b.blocked : request.renew;
+}
+quantum update release(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { b.blocked -> account.free : request.amount; }
+}
+quantum update fund(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { account.free -> b.blocked : request.renew; }
+}
+quantum update dropAndFund(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) {
+        account.blocks -= b;
+        account.free -> b.blocked : request.renew;
+    }
+}
+atomic calculate swapBack(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) {
+        account.blocks -= b;
+        Block n = new Block();
+        n.blockNo = request.blockNo;
+        n.note = request.renew;
+        account.blocks += n;
+        account.blocks -= n;
+        account.blocks += b;
+    }
+}
+Scenario hold(Account, Request) {
+    findAccount by request;
+    transaction { place bounds { account.free: [0, null]; }; }
+}
+Scenario swapBackAndFund(Account, Request) {
+    findAccount by request;
+    transaction { release bounds { account.blocks.blocked: [0, null]; }; swapBack; fund bounds { account.free: [0, null]; }; }
+}
+Scenario dropFundAndRenew(Account, Request) {
+    findAccount by request;
+    transaction {
+        release bounds { account.blocks.blocked: [0, null]; };
+        dropAndFund bounds { account.free: [0, null]; };
+        placeRenewed bounds { account.free: [0, null]; };
+    }
+}
+readonly Scenario inspect(Account, Request) { findAccount by request; }
+Scenario seed(Account, Request) { transaction { insertAccount; } }

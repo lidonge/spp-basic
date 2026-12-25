@@ -328,4 +328,142 @@ public class JdbcMembersOwnerScopedTest {
         });
         assertEquals(2, memberRows("11"));
     }
+
+    /**
+     * Removed, replaced by a new object, the new one removed and the old one added back, in one transaction: the row
+     * holds the old member's facts again, and it is the old object.
+     */
+    @Test public void theRemovedMemberAddedBackAfterAReplacementIsTheRowAgain() {
+        inTransaction(none -> attach(owner("A"), block("12", 4)));
+        inTransaction(none -> {
+            Object old = owner("A").findByKey("12");
+            detach(owner("A"), old);
+            Object replacement = block("12", 5);
+            attach(owner("A"), replacement);
+            detach(owner("A"), replacement);
+            attach(owner("A"), old);
+            assertTrue(owner("A").findByKey("12") == old);
+        });
+        inTransaction(none -> {
+            assertEquals(1, owner("A").size());
+            assertEquals(4, amount(owner("A").findByKey("12")));
+        });
+        assertEquals(1, memberRows("12"));
+    }
+
+    /** Removed, replaced and the replacement removed in one transaction: no row is left, and the number is free after it. */
+    @Test public void aReplacementRemovedInTheSameTransactionLeavesNoRow() {
+        inTransaction(none -> attach(owner("A"), block("13", 4)));
+        inTransaction(none -> {
+            detach(owner("A"), owner("A").findByKey("13"));
+            Object replacement = block("13", 5);
+            attach(owner("A"), replacement);
+            detach(owner("A"), replacement);
+        });
+        assertEquals(0, memberRows("13"));
+        inTransaction(none -> assertEquals(0, owner("A").size()));
+        inTransaction(none -> attach(owner("A"), block("13", 6)));
+        inTransaction(none -> assertEquals(6, amount(owner("A").findByKey("13"))));
+        assertEquals(1, memberRows("13"));
+    }
+
+    /** A member row no array links (left by earlier software or by hand), written on the given connection. */
+    private static void orphan(java.sql.Connection connection, String scope, String number, long amount) {
+        try (var statement = connection.prepareStatement("INSERT INTO \"SPP_BLOCK\" (\"SPP_OWNER\", \"BLOCKNO\", \"AMOUNT\") VALUES (?, ?, ?)")) {
+            statement.setString(1, scope);
+            statement.setString(2, number);
+            statement.setLong(3, amount);
+            statement.executeUpdate();
+        } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+    }
+
+    private void orphan(String scope, String number, long amount) {
+        try (var connection = ds.getConnection()) { orphan(connection, scope, number, amount); }
+        catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+    }
+
+    private long storedAmount(String scope, String number) {
+        try (var connection = ds.getConnection();
+             var statement = connection.prepareStatement("SELECT \"AMOUNT\" FROM \"SPP_BLOCK\" WHERE \"SPP_OWNER\"=? AND \"BLOCKNO\"=?")) {
+            statement.setString(1, scope);
+            statement.setString(2, number);
+            try (var rows = statement.executeQuery()) { assertTrue(rows.next()); return rows.getLong(1); }
+        } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+    }
+
+    /**
+     * Only a row this transaction freed is replaced. A member row no array links, but that no removal of this
+     * transaction freed, keeps the number taken and stays as it is: after a removal committed by an earlier transaction
+     * of the same call, under the same owner or another one, or beside a removal under another owner in the same
+     * transaction.
+     */
+    @Test public void aRowThisTransactionDidNotFreeIsNeverReplaced() {
+        inTransaction(none -> {
+            attach(owner("A"), block("scope", 0));
+            attach(owner("B"), block("scope", 0));
+        });
+        String scopeA = ownerColumnOf("A");
+        String scopeB = ownerColumnOf("B");
+        ReadIdentityCache.execute(() -> {
+            try {
+                JdbcTransactionScope.execute(ds, connection -> {
+                    attach(owner("A"), block("14", 1));
+                    detach(owner("A"), owner("A").findByKey("14"));
+                    return null;
+                });
+                orphan(scopeA, "14", 77);
+                var same = assertThrows(RuntimeException.class, () -> JdbcTransactionScope.execute(ds, connection -> {
+                    attach(owner("A"), block("14", 2));
+                    return null;
+                }));
+                assertTrue(String.valueOf(same), code(same, "MEMBER_KEY_NOT_UNIQUE") != null);
+                orphan(scopeB, "14", 88);
+                var other = assertThrows(RuntimeException.class, () -> JdbcTransactionScope.execute(ds, connection -> {
+                    attach(owner("B"), block("14", 3));
+                    return null;
+                }));
+                assertTrue(String.valueOf(other), code(other, "MEMBER_KEY_NOT_UNIQUE") != null);
+            } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+        });
+        assertEquals(77, storedAmount(scopeA, "14"));
+        assertEquals(88, storedAmount(scopeB, "14"));
+        inTransaction(none -> attach(owner("A"), block("15", 1)));
+        var beside = assertThrows(RuntimeException.class, () -> inTransaction(none -> {
+            orphan(JdbcTransactionScope.currentConnection(ds).orElseThrow(), scopeB, "15", 99);
+            detach(owner("A"), owner("A").findByKey("15"));
+            attach(owner("B"), block("15", 4));
+        }));
+        assertTrue(String.valueOf(beside), code(beside, "MEMBER_KEY_NOT_UNIQUE") != null);
+        inTransaction(none -> assertEquals(1, amount(owner("A").findByKey("15"))));
+    }
+
+    private String ownerColumnOf(String account) {
+        try (var connection = ds.getConnection();
+             var statement = connection.prepareStatement("SELECT \"SPP_OWNER\" FROM \"SPP_BLOCK\" WHERE \"BLOCKNO\"='scope'")) {
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    String scope = rows.getString(1);
+                    if (com.servpp.service.repository.CompositeObjectId.decode(scope, 2).get(1).equals(account)) return scope;
+                }
+            }
+        } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+        throw new IllegalStateException("no row of " + account);
+    }
+
+    /**
+     * The quantum values of a removed member must still be zero when another object takes its number: one that became
+     * non-zero after the removal is refused with the removal's error, and the old row stays.
+     */
+    @Test public void aRemovedMemberThatIsNoLongerZeroIsNotReplaced() {
+        inTransaction(none -> attach(owner("A"), block("16", 0)));
+        var failure = assertThrows(RuntimeException.class, () -> inTransaction(none -> {
+            Object old = owner("A").findByKey("16");
+            JdbcMembers.change(owner("A"), old, false, "blockNo", null, m -> amount(m) == 0);
+            ModelFacts.set(old, "amount", 5L);
+            attach(owner("A"), block("16", 1));
+        }));
+        assertTrue(String.valueOf(failure), code(failure, "QUANTUM_REMOVE_NONZERO") != null);
+        inTransaction(none -> assertEquals(0, amount(owner("A").findByKey("16"))));
+        assertEquals(1, memberRows("16"));
+    }
 }

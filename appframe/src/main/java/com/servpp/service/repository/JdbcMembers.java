@@ -521,7 +521,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
         String rowId = rowId(id);
         try {
-            if (add && scope != null) addScoped(connection, id, rowId, value);
+            if (add && scope != null) addScoped(tx, connection, id, rowId, value);
             else if (add && table.rowsByKey(connection, List.of(id), false).isEmpty()) {
                 table.insert(connection, id, value, false);
                 remember(id, value, table.memberImage(value, null, "0"));
@@ -545,7 +545,8 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             }
             if (!add) {
                 ParticipantCollections.requireRemovable(value, removable);
-                tx.beforeCommitLast(() -> deleteUnreferenced(connection, id, value));
+                if (scope != null) vacated(tx).put(List.of(store, table.name(), rowId), new Vacated(value, removable));
+                tx.beforeCommitLast(() -> deleteUnreferenced(connection, id, value, true));
             }
             if (scope != null) {
                 if (add) joined(value);
@@ -573,16 +574,21 @@ public final class JdbcMembers<T> extends AbstractList<T> {
      * inserted, with its quantum positions opened at zero (a member moved here from another array opens new positions:
      * a removal requires its values to be zero, so nothing moves outside a quantum update). An existing row is this
      * member only when it is the instance this invocation holds for the row (re-added after a removal in the same
-     * transaction); another object with the key violates {@code unique}.
+     * transaction); another object with the key violates {@code unique}, unless this transaction removed the row's
+     * member from this array: the key is then free again here, and the old row goes before the new one is inserted.
      */
-    private void addScoped(Connection connection, String id, String rowId, T value) {
+    private void addScoped(LocalTx tx, Connection connection, String id, String rowId, T value) {
+        var freed = identities.get(List.of(VACATED, tx)) instanceof Map<?, ?> vacated
+                ? (Vacated) vacated.remove(List.of(store, table.name(), rowId)) : null;
+        boolean replaced = freed != null && freed.member() != value && replace(connection, id, rowId, freed);
         if (table.rowsByKey(connection, keyValues(id), false).isEmpty()) {
             table.insert(connection, rowId, value, false);
             remember(rowId, value, table.memberImage(value, null, "0"));
             com.servpp.service.ngr.QuantumCall.provision(value);
-            // A member that was in another array may come back to a position its earlier stay left at zero.
+            // A member that was in another array may come back to a position its earlier stay left at zero; a
+            // replaced row leaves its positions at zero to the new member.
             var scopes = memberships(identities).get(value);
-            boolean moved = scopes != null && !scopes.isEmpty() || ReadIdentityCache.wasMemberRead(value);
+            boolean moved = replaced || scopes != null && !scopes.isEmpty() || ReadIdentityCache.wasMemberRead(value);
             Map<String, BigDecimal> left = moved && !attributes.isEmpty() ? store.findCurrentValues(attributes, rowId) : Map.of();
             for (String attribute : attributes)
                 if (!QuantumGraph.opened(value, attribute, rowId) && left.get(attribute) == null)
@@ -591,6 +597,55 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         }
         if (identities.get(List.of(store, table.name(), rowId)) != value)
             throw notUnique(id);
+    }
+
+    private static final String VACATED = "member-vacated";
+
+    /** A member this transaction removed from an owner-scoped array, with the removal rule it passed. */
+    private record Vacated(Object member, Predicate<?> removable) { }
+
+    /**
+     * The rows of owner-scoped arrays whose member this transaction removed, by row identity. Kept with the member
+     * identities under the transaction itself, so no other transaction of the invocation sees them; a rollback clears
+     * the identities, and the commit drops them before the rows go.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<List<?>, Vacated> vacated(LocalTx tx) {
+        List<?> key = List.of(VACATED, tx);
+        var map = (Map<List<?>, Vacated>) identities.get(key);
+        if (map == null) {
+            map = Collections.synchronizedMap(new HashMap<>());
+            identities.put(key, map);
+            tx.beforeCommitLast(() -> identities.remove(key));
+        }
+        return map;
+    }
+
+    /**
+     * Another object takes the key of a member this transaction removed from this array: the old row goes now, as it
+     * would at commit, and the old object is forgotten as the row's member. The database decides: a row this array
+     * still links keeps the key taken. Its quantum values must be zero, as at the removal; its positions stay open
+     * (this transaction's own movements may still be booked on them) and pass to the new member at zero. Returns
+     * whether a row went.
+     */
+    @SuppressWarnings("unchecked")
+    private boolean replace(Connection connection, String id, String rowId, Vacated freed) {
+        if (linked(connection, id)) throw notUnique(id);
+        T old = (T) freed.member();
+        boolean zero = ((Predicate<T>) freed.removable()).test(old);
+        if (zero && store != null && !attributes.isEmpty())
+            for (var value : store.findCurrentValues(attributes, rowId).values()) zero &= value == null || value.signum() == 0;
+        if (!zero) throw new IllegalStateException("QUANTUM_REMOVE_NONZERO");
+        return deleteUnreferenced(connection, id, old, false);
+    }
+
+    /** Whether this array and owner still link the member key {@code id}. */
+    private boolean linked(Connection connection, String id) {
+        try (var statement = connection.prepareStatement("SELECT 1 FROM " + links + " WHERE owner_key=? AND member_key=?")) {
+            statement.setString(1, owner);
+            statement.setString(2, id);
+            try (var rows = statement.executeQuery()) { return rows.next(); }
+        } catch (SQLException failure) { throw new IllegalStateException("MEMBER_READ_FAILED", failure); }
     }
 
     private IllegalStateException notUnique(String id) {
@@ -645,21 +700,15 @@ public final class JdbcMembers<T> extends AbstractList<T> {
      * longer the stored member: the invocation forgets the object as read from it and as the row's instance, so the
      * object appended again is a new member (and refused as such where its key is taken).
      */
-    private void deleteUnreferenced(Connection connection, String id, T value) {
+    private boolean deleteUnreferenced(Connection connection, String id, T value, boolean retire) {
         String rowId = rowId(id);
         if (scope == null) for (String ref : references) {
             try (var statement = connection.prepareStatement("SELECT 1 FROM " + ref + " WHERE member_key=?")) {
                 statement.setString(1, id);
-                try (var rows = statement.executeQuery()) { if (rows.next()) return; }
+                try (var rows = statement.executeQuery()) { if (rows.next()) return false; }
             } catch (SQLException failure) { throw new IllegalStateException("MEMBER_READ_FAILED", failure); }
-        } else {
-            try (var statement = connection.prepareStatement("SELECT 1 FROM " + links + " WHERE owner_key=? AND member_key=?")) {
-                statement.setString(1, owner);
-                statement.setString(2, id);
-                try (var rows = statement.executeQuery()) { if (rows.next()) return; }
-            } catch (SQLException failure) { throw new IllegalStateException("MEMBER_READ_FAILED", failure); }
-        }
-        if (table.rowsByKey(connection, keyValues(id), false).isEmpty()) return;
+        } else if (linked(connection, id)) return false;
+        if (table.rowsByKey(connection, keyValues(id), false).isEmpty()) return false;
         table.delete(connection, rowId, value);
         // The mirror row carries the revision of the deleted row; a member added again under the key starts without one.
         if (snapshots != null) forgetMirror(connection, rowId);
@@ -669,6 +718,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             ReadIdentityCache.forgetMemberRead(value);
         // An owner-scoped number is reused within its array: the positions the row leaves (at zero, as every removal
         // requires) close with it, so a new member of the number opens them again.
-        if (scope != null && store != null) for (String attribute : attributes) store.retireZeroValue(attribute, rowId);
+        if (retire && scope != null && store != null) for (String attribute : attributes) store.retireZeroValue(attribute, rowId);
+        return true;
     }
 }
