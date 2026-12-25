@@ -1,0 +1,12 @@
+domain racks;
+// the built-in insert of Shelf used on its own in one scenario and followed by the owner update in another.
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario openOnly(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openThenUpdate(Batch, Shelf) { transaction { insertShelf; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

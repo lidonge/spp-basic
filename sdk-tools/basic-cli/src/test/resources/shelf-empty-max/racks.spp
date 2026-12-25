@@ -1,0 +1,18 @@
+domain racks;
+// .max of an empty collection and of an empty selection reads 0 (a long field and a decimal(15,2)? field), with and without a match.
+const String MISSING = "9";
+Entity Shelf { String code; long revs; decimal(15,2)? opt; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; decimal(15,2)? bonus; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate readMaxPlain(Shelf) { shelf.revs = shelf.blocks.amount.max; }
+atomic calculate readMaxFiltered(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].amount.max; }
+atomic calculate readMaxOpt(Shelf) { shelf.opt = shelf.blocks[blockNo == MISSING].bonus.max; }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario maxPlain(Batch, Line, Shelf) { findShelf by line; transaction { readMaxPlain; updateShelf; } }
+Scenario maxFiltered(Batch, Line, Shelf) { findShelf by line; transaction { readMaxFiltered; updateShelf; } }
+Scenario maxOpt(Batch, Line, Shelf) { findShelf by line; transaction { readMaxOpt; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

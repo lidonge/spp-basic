@@ -1,0 +1,56 @@
+domain racks;
+application racksApp;
+test "max of an empty collection reads 0" scenario maxPlain {
+    request openShelf { batch = { id = "M0" }; shelf = { code = "M0"; revs = 9 } }
+    expect accepted;
+    request maxPlain { batch = { id = "M0" }; line = { shelf = "M0" } }
+    expect accepted;
+    request showShelf { batch = { id = "M0" }; line = { shelf = "M0" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+}
+test "max of an empty selection reads 0" scenario maxFiltered {
+    request openShelf { batch = { id = "M1" }; shelf = { code = "M1"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "M1" }; line = { shelf = "M1" }; block = { blockNo = "71"; pos = 1; amount = 5 } }
+    expect accepted;
+    request maxFiltered { batch = { id = "M1" }; line = { shelf = "M1" } }
+    expect accepted;
+    request showShelf { batch = { id = "M1" }; line = { shelf = "M1" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+}
+test "control: max of a non-empty collection" scenario maxPlain {
+    request openShelf { batch = { id = "M2" }; shelf = { code = "M2"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "M2" }; line = { shelf = "M2" }; block = { blockNo = "72"; pos = 1; amount = 5 } }
+    expect accepted;
+    request addBlock { batch = { id = "M2" }; line = { shelf = "M2" }; block = { blockNo = "73"; pos = 2; amount = 8 } }
+    expect accepted;
+    request maxPlain { batch = { id = "M2" }; line = { shelf = "M2" } }
+    expect accepted;
+    request showShelf { batch = { id = "M2" }; line = { shelf = "M2" } }
+    expect accepted;
+    expect reply.shelf.revs == 8;
+}
+test "max of an empty selection of an empty collection reads 0" scenario maxFiltered {
+    request openShelf { batch = { id = "M3" }; shelf = { code = "M3"; revs = 9 } }
+    expect accepted;
+    request maxFiltered { batch = { id = "M3" }; line = { shelf = "M3" } }
+    expect accepted;
+    request showShelf { batch = { id = "M3" }; line = { shelf = "M3" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+}
+test "max of an empty selection into a decimal(15,2)? field reads 0, not no value" scenario maxOpt {
+    request openShelf { batch = { id = "M4" }; shelf = { code = "M4"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "M4" }; line = { shelf = "M4" }; block = { blockNo = "74"; pos = 1; amount = 5; bonus = 2.00 } }
+    expect accepted;
+    request maxOpt { batch = { id = "M4" }; line = { shelf = "M4" } }
+    expect accepted;
+    request showShelf { batch = { id = "M4" }; line = { shelf = "M4" } }
+    expect accepted;
+    expect reply.shelf.opt == 0;
+    expect reply.shelf.opt != null;
+}
