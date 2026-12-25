@@ -51,7 +51,13 @@ public final class HttpRouteServer implements AutoCloseable {
         // exchange closed here, so the request never hangs on a pool thread that lost the failure.
         server.createContext("/api/", exchange -> {
             try { execute(exchange); }
-            catch (Error error) { internalError(exchange, error, () -> json(exchange, 500, Map.of("error", "INTERNAL_ERROR"))); }
+            catch (Error error) {
+                internalError(exchange, error, () -> {
+                    // an Error the transaction layer marked UNKNOWN is answered like any other unknown outcome
+                    if (FailureClassification.classify(error) == FailureClassification.Kind.OUTCOME_UNKNOWN) outcomeUnknown(exchange, error);
+                    else json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
+                });
+            }
         });
         server.createContext("/spp/readiness", exchange -> {
             if (!"GET".equals(exchange.getRequestMethod())) { json(exchange, 405, Map.of("error", "GET_REQUIRED")); return; }
@@ -59,7 +65,13 @@ public final class HttpRouteServer implements AutoCloseable {
         });
         server.createContext("/", exchange -> {
             try { if (!executePayload(exchange)) staticResource(exchange); }
-            catch (Error error) { internalError(exchange, error, () -> problem(exchange, 500, "INTERNAL_ERROR")); }
+            catch (Error error) {
+                internalError(exchange, error, () -> {
+                    if (FailureClassification.classify(error) == FailureClassification.Kind.OUTCOME_UNKNOWN)
+                        unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, error);
+                    else problem(exchange, 500, "INTERNAL_ERROR");
+                });
+            }
         });
     }
     /** Runs a front-end scenario the way a request does (entry check, invocation scope); used for start-up services. */
@@ -117,10 +129,7 @@ public final class HttpRouteServer implements AutoCloseable {
             while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
             String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
             switch (FailureClassification.classify(failure)) {
-                case OUTCOME_UNKNOWN -> {
-                    exchange.getResponseHeaders().set("Retry-After", "1");
-                    json(exchange, 503, Map.of("error", FailureClassification.OUTCOME_UNKNOWN, "detail", detail, "retry", "same-request-key"));
-                }
+                case OUTCOME_UNKNOWN -> outcomeUnknown(exchange, failure);
                 case INFRA_UNAVAILABLE -> {
                     exchange.getResponseHeaders().set("Retry-After", "1");
                     json(exchange, 503, Map.of("error", FailureClassification.INFRA_UNAVAILABLE, "detail", detail, "retry", "same-request-key"));
@@ -133,6 +142,15 @@ public final class HttpRouteServer implements AutoCloseable {
                 default -> json(exchange, 400, Map.of("error", detail));
             }
         }
+    }
+
+    /** 503 SPP_OUTCOME_UNKNOWN on the envelope route: the same body and headers for an Exception and for an Error. */
+    private void outcomeUnknown(HttpExchange exchange, Throwable failure) throws IOException {
+        Throwable cause = failure;
+        while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
+        String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+        exchange.getResponseHeaders().set("Retry-After", "1");
+        json(exchange, 503, Map.of("error", FailureClassification.OUTCOME_UNKNOWN, "detail", detail, "retry", "same-request-key"));
     }
 
     interface Reply { void send() throws IOException; }
