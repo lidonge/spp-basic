@@ -9,7 +9,7 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertEquals;
 
 /**
- * mwb-upsert: an APP explicit {@code persist ... upsert} that hits an existing owner row writes
+ * An APP explicit {@code persist ... upsert} that hits an existing owner row writes
  * back the changed existing members exactly like the built-in update (same transaction, member row check);
  * {@code insertIfAbsent} that hits an existing owner row writes nothing, members included. Shared suite:
  * resources/member-upsert (native, spring-mybatis, ts-nest).

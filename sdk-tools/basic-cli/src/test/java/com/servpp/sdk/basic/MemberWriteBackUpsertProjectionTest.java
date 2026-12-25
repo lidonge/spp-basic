@@ -10,7 +10,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
- * mwb-upsert A5: the projection branch of an explicit APP {@code persist ... upsert} of a role
+ * The projection branch of an explicit APP {@code persist ... upsert} of a role
  * played by an entity (projectRole copy, writeBack copy=true) writes back the changed member on native; Spring and TS
  * refuse the projected role write at build time with their codes. Suite resources/member-upsert-projection.
  */

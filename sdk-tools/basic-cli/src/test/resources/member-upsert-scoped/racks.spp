@@ -1,0 +1,62 @@
+domain racks;
+// Default member table (owner-scoped key, no APP member table): an APP explicit persist upsert that hits an existing owner row writes back the
+// changed existing members exactly like the built-in update (same transaction, under the member row's check);
+// insertIfAbsent that hits an existing owner row writes nothing, members included. An
+// explicit persist update (not the built-in update) writes back the same way.
+Enum Rej { NOT_POSITIVE }
+const long BUMP = 100;
+const String OLD_BLOCK = "1";
+const String THIRD_BLOCK = "3";
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+// A host whose only stored facts beside its key are member collections (no ordinary column).
+Entity Crate { String code; Block[] items ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; long total; }
+Role Pick { String code; }
+take Pick as Crate { String code = code; }
+atomic check checkPositive(Line) { require(line.amount > 0, Rej.NOT_POSITIVE); }
+atomic calculate noteFailure(Batch) { batch.total = batch.total + 1; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+atomic calculate bumpThird(Shelf) {
+    Block third = shelf.blocks[blockNo == THIRD_BLOCK].first;
+    third.amount = third.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+atomic calculate touch(Shelf) { shelf.revs = shelf.revs + 1; }
+atomic calculate putItem(Crate, Block) { crate.items += block; }
+atomic calculate bumpItem(Crate) {
+    Block old = crate.items[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+}
+atomic update saveCrate(Crate);
+atomic update saveShelf(Shelf);
+atomic update ensureShelf(Shelf);
+atomic update storeShelf(Shelf);
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario bumpSaved(Batch, Line, Shelf) { findShelf by line; transaction { bump; saveShelf; } }
+Scenario bumpEnsured(Batch, Line, Shelf) { findShelf by line; transaction { bump; ensureShelf; } }
+Scenario bumpStored(Batch, Line, Shelf) { findShelf by line; transaction { bumpThird; storeShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
+// Insert branch: the owner row is not stored yet (no member, no baseline); the upsert inserts it and the write-back
+// has nothing to write (no failure, no PERSISTENCE_VERSION_CONFLICT).
+Scenario createSaved(Batch, Shelf) { transaction { touch; saveShelf; } }
+// The upsert write-back is in the owner transaction: a later failing check rolls owner and member back.
+Scenario bumpThenFail(Batch, Line, Shelf) { findShelf by line; transaction { bump; saveShelf; checkPositive; } fail(batch) { noteFailure; } }
+Scenario openCrate(Batch, Crate) { transaction { insertCrate; } }
+Scenario addItem(Batch, Pick, Block, Crate) { findCrate by pick; transaction { putItem; updateCrate; } }
+Scenario bumpCrate(Batch, Pick, Crate) { findCrate by pick; transaction { bumpItem; saveCrate; } }
+readonly Scenario showCrate(Batch, Pick, Crate) { findCrate by pick; }
+// Request-carried members (not loaded from storage in this call) are never written back: an upsert that inserts the
+// owner, or hits it without a find, accepts them and stores none.
+Scenario saveNew(Batch, Shelf) { transaction { saveShelf; } }
+// An insert-branch case with `+=` then a change is not expressible: `+=` on an owner that is not stored yet
+// is refused (STORED_COLLECTION_OWNER_REQUIRED), and on an owner inserted earlier in the same transaction native and
+// spring-mybatis refuse it too (STORED_COLLECTION_OWNER_REQUIRED / MEMBER_TRANSACTION_REQUIRED).

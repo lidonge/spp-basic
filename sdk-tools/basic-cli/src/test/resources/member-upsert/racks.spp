@@ -1,7 +1,7 @@
 domain racks;
-// mwb-upsert: an APP explicit persist upsert that hits an existing owner row writes back the
+// An APP explicit persist upsert that hits an existing owner row writes back the
 // changed existing members exactly like the built-in update (same transaction, under the member row's check);
-// insertIfAbsent that hits an existing owner row writes nothing, members included. mwb-ts-explicit-update-test: an
+// insertIfAbsent that hits an existing owner row writes nothing, members included. An
 // explicit persist update (not the built-in update) writes back the same way.
 Enum Rej { NOT_POSITIVE }
 const long BUMP = 100;

@@ -1,0 +1,93 @@
+domain racks;
+application racksApp;
+test "an upsert on an existing owner writes back the changed member" scenario bumpSaved {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpSaved { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+}
+test "an insertIfAbsent on an existing owner writes nothing, members included" scenario bumpEnsured {
+    request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
+    expect accepted;
+    request addBlock { batch = { id = "C" }; line = { shelf = "T" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpEnsured { batch = { id = "C" }; line = { shelf = "T" } }
+    expect accepted;
+    request showShelf { batch = { id = "C" }; line = { shelf = "T" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.blocks[0].amount == 5;
+}
+test "an explicit persist update writes back the changed member" scenario bumpStored {
+    request openShelf { batch = { id = "D" }; shelf = { code = "V" } }
+    expect accepted;
+    request addBlock { batch = { id = "D" }; line = { shelf = "V" }; block = { blockNo = "3"; pos = 3; amount = 5 } }
+    expect accepted;
+    request bumpStored { batch = { id = "D" }; line = { shelf = "V" } }
+    expect accepted;
+    request showShelf { batch = { id = "D" }; line = { shelf = "V" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+}
+test "an upsert that inserts the owner has no member to write back" scenario createSaved {
+    request createSaved { batch = { id = "E" }; shelf = { code = "W" } }
+    expect accepted;
+    request showShelf { batch = { id = "E" }; line = { shelf = "W" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 0;
+}
+test "an upsert write-back is rolled back with the owner when the transaction fails" scenario bumpThenFail {
+    request openShelf { batch = { id = "F" }; shelf = { code = "X" } }
+    expect accepted;
+    request addBlock { batch = { id = "F" }; line = { shelf = "X" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpThenFail { batch = { id = "F" }; line = { amount = 0; shelf = "X" } }
+    expect accepted;
+    expect reply.batch.total == 1;
+    request showShelf { batch = { id = "F" }; line = { shelf = "X" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.blocks[0].amount == 5;
+}
+test "an upsert on an owner with no ordinary column writes back the changed member" scenario bumpCrate {
+    request openCrate { batch = { id = "G" }; crate = { code = "K" } }
+    expect accepted;
+    request addItem { batch = { id = "G" }; pick = { code = "K" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpCrate { batch = { id = "G" }; pick = { code = "K" } }
+    expect accepted;
+    request showCrate { batch = { id = "G" }; pick = { code = "K" } }
+    expect accepted;
+    expect reply.crate.items[0].amount == 105;
+}
+// Pins current behaviour: the upsert insert branch does not save request members (unlike insert).
+test "an upsert that inserts the owner accepts request members and stores none" scenario saveNew {
+    request saveNew { batch = { id = "H" }; shelf = { code = "N"; revs = 2; blocks = [ { blockNo = "9"; pos = 9; amount = 7 } ] } }
+    expect accepted;
+    request showShelf { batch = { id = "H" }; line = { shelf = "N" } }
+    expect accepted;
+    expect reply.shelf.revs == 2;
+    expect reply.shelf.blocks.size == 0;
+}
+test "an upsert that hits the owner without a find accepts request members and leaves the stored member alone" scenario saveNew {
+    request openShelf { batch = { id = "J" }; shelf = { code = "M" } }
+    expect accepted;
+    request addBlock { batch = { id = "J" }; line = { shelf = "M" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request saveNew { batch = { id = "J" }; shelf = { code = "M"; revs = 4; blocks = [ { blockNo = "1"; pos = 1; amount = 99 } ] } }
+    expect accepted;
+    request showShelf { batch = { id = "J" }; line = { shelf = "M" } }
+    expect accepted;
+    expect reply.shelf.revs == 4;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 5;
+}

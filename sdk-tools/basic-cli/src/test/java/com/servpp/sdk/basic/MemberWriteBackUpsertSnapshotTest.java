@@ -9,7 +9,7 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertEquals;
 
 /**
- * mwb-upsert on a member table with APP {@code concurrency: snapshot} (no version column): the
+ * Upsert on a member table with APP {@code concurrency: snapshot} (no version column): the
  * upsert write-back and a repository update of the member alternate without a false conflict. Suite
  * resources/member-upsert-snapshot (native, spring-mybatis, ts-nest).
  */

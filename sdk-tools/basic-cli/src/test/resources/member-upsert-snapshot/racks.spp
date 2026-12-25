@@ -1,5 +1,5 @@
 domain racks;
-// mwb-upsert on a member table with APP concurrency: snapshot (no version column): an upsert that hits the owner writes
+// An upsert on a member table with APP concurrency: snapshot (no version column): an upsert that hits the owner writes
 // the changed member back under the row check and deletes the member's revision mirror row, so a later repository
 // update of the member checks its own read image: no false conflict in either order.
 const long BUMP = 100;
