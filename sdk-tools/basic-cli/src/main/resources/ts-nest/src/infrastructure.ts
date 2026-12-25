@@ -27,10 +27,11 @@ const unknownOutcomes = new WeakMap<object, string | undefined>();
 
 /**
  * Records that the work of the failed request may have been applied (a commit or a rollback that was not confirmed,
- * a remote write in doubt). Returns the failure, so a throw site can write `throw outcomeUnknown(error)`.
+ * a remote write in doubt, a transaction whose outcome is unknown). Returns the failure, so a throw site can write
+ * `throw outcomeUnknown(error)`. A failure recorded already keeps its first detail.
  */
 export function outcomeUnknown<T>(failure: T, detail?: string): T {
-  if (typeof failure === "object" && failure !== null)
+  if (typeof failure === "object" && failure !== null && !unknownOutcomes.has(failure))
     unknownOutcomes.set(failure, detail);
   return failure;
 }
@@ -48,10 +49,13 @@ const NETWORK = new Set([
 // SQLSTATE classes: 08 connection, 53 insufficient resources, 57 operator intervention, 40 transaction rollback
 const SQLSTATE = /^(08|53|57|40)[0-9A-Z]{3}$/;
 
-/** The meaning of a failure, or undefined when it is neither an unknown outcome nor unavailable. */
+/**
+ * The meaning of a failure, or undefined when it is neither an unknown outcome nor unavailable. A business rejection
+ * or an HttpException is never unavailable; it is an unknown outcome only when it was recorded as one (a rejection
+ * after a remote write, in a transaction whose outcome is therefore unknown).
+ */
 export function classifyFailure(failure: unknown): FailureVerdict | undefined {
-  if (failure instanceof Rejection || failure instanceof HttpException)
-    return undefined;
+  const answered = failure instanceof Rejection || failure instanceof HttpException;
   const seen = new Set<object>();
   const pending: unknown[] = [failure];
   let infrastructure: object | undefined;
@@ -61,7 +65,7 @@ export function classifyFailure(failure: unknown): FailureVerdict | undefined {
     seen.add(at);
     if (unknownOutcomes.has(at))
       return { code: OUTCOME_UNKNOWN, evidence: at, detail: unknownOutcomes.get(at) ?? nameOf(at) };
-    if (!infrastructure && !(at instanceof Rejection)) {
+    if (!answered && !infrastructure && !(at instanceof Rejection)) {
       const code = (at as { code?: unknown }).code;
       if (typeof code === "string" && (NETWORK.has(code) || SQLSTATE.test(code)))
         infrastructure = at;
@@ -117,24 +121,32 @@ export class InfrastructureFilter extends BaseExceptionFilter {
   catch(failure: unknown, host: ArgumentsHost) {
     const verdict = host.getType() === "http" ? classifyFailure(failure) : undefined;
     if (!verdict) return super.catch(failure, host);
-    const http = host.switchToHttp();
-    const request = http.getRequest<Request>();
-    const response = http.getResponse<Response>();
-    // One line, no message, for reconciliation: nothing else logs the failure once it is answered here.
-    console.warn(`Request answered 503 ${verdict.code} (${verdict.evidence.constructor?.name ?? "Error"})`);
-    response.status(503).setHeader("Retry-After", "1");
-    if (request.path.startsWith("/api/")) {
-      response.json({ error: verdict.code, detail: verdict.detail, retry: "same-request-key" });
-      return;
-    }
-    response.type("application/problem+json").json({
-      type: "about:blank",
-      title: "Service unavailable",
-      status: 503,
-      detail: verdict.detail,
-      instance: request.path,
-      code: verdict.code,
-      retry: "same-request-key",
-    });
+    answerUnavailable(verdict, host);
   }
+}
+
+/**
+ * The 503 answer of a recognised failure, on the envelope route ({error, detail, retry}) or the REST route
+ * (problem+json with code and retry). The rejection filters use it for a rejection whose outcome is unknown.
+ */
+export function answerUnavailable(verdict: FailureVerdict, host: ArgumentsHost) {
+  const http = host.switchToHttp();
+  const request = http.getRequest<Request>();
+  const response = http.getResponse<Response>();
+  // One line, no message, for reconciliation: nothing else logs the failure once it is answered here.
+  console.warn(`Request answered 503 ${verdict.code} (${verdict.evidence.constructor?.name ?? "Error"})`);
+  response.status(503).setHeader("Retry-After", "1");
+  if (request.path.startsWith("/api/")) {
+    response.json({ error: verdict.code, detail: verdict.detail, retry: "same-request-key" });
+    return;
+  }
+  response.type("application/problem+json").json({
+    type: "about:blank",
+    title: "Service unavailable",
+    status: 503,
+    detail: verdict.detail,
+    instance: request.path,
+    code: verdict.code,
+    retry: "same-request-key",
+  });
 }

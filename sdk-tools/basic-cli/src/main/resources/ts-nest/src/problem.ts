@@ -1,5 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter } from "@nestjs/common";
 import type { Response } from "express";
+import { answerUnavailable, classifyFailure, OUTCOME_UNKNOWN } from "./infrastructure";
 
 type FailureDetails = Partial<{
   phase: string;
@@ -45,6 +46,17 @@ export async function withEnvelopeParticipants<T>(
   }
 }
 
+/**
+ * A rejection raised after the work may have been applied (the transaction outcome is unknown) is not a business
+ * answer: 503 SPP_OUTCOME_UNKNOWN with Retry-After, like any other unknown outcome.
+ */
+function unknownOutcome(error: Rejection, host: ArgumentsHost): boolean {
+  const verdict = classifyFailure(error);
+  if (verdict?.code !== OUTCOME_UNKNOWN) return false;
+  answerUnavailable(verdict, host);
+  return true;
+}
+
 @Catch(Rejection)
 export class ProblemFilter implements ExceptionFilter {
   constructor(
@@ -53,6 +65,7 @@ export class ProblemFilter implements ExceptionFilter {
   ) {}
 
   catch(error: Rejection, host: ArgumentsHost) {
+    if (unknownOutcome(error, host)) return;
     const { code } = error;
     const status = this.statuses[code] ?? this.defaultStatus(code);
     host
@@ -94,6 +107,7 @@ export class ProblemFilter implements ExceptionFilter {
 @Catch(Rejection)
 export class EnvelopeFilter implements ExceptionFilter {
   catch(error: Rejection, host: ArgumentsHost) {
+    if (unknownOutcome(error, host)) return;
     const body = error instanceof EnvelopeRejection
       ? {
           error: error.code,

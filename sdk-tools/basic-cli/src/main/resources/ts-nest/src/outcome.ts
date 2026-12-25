@@ -1,5 +1,6 @@
 import type { Kysely, Transaction } from "kysely";
 import type { ResultInfo } from "./model";
+import { outcomeUnknown } from "./infrastructure";
 import { Rejection } from "./problem";
 import { checkpointParticipants } from "./wire";
 
@@ -44,6 +45,8 @@ export async function transactionOutcome<Database>(
       boundaryFailure && failed === boundaryFailure
         ? boundaryFailure.cause
         : failed;
+    // The work may have been applied: whatever the failure, the request answers as an unknown outcome.
+    if (outcome === "UNKNOWN") outcomeUnknown(error);
     const details = error instanceof Rejection ? error.details : {};
     if (outcome === "ROLLED_BACK") restore();
     result.status = "FAILED";

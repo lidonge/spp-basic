@@ -166,7 +166,25 @@ test("an outcome recorded unknown wins, also over an infrastructure code", async
   });
 });
 
+// A transaction whose outcome is unknown (the work may have been applied) answers 503 whatever failed it, also a
+// business rejection raised after the work: the rejection filters must not answer it 4xx. The transaction boundary
+// records it (outcome.ts, generated with a fail handler); here the recorded rejection goes through both filters.
+test("a rejection in a transaction whose outcome is unknown answers 503 on both routes", async () => {
+  await probeApp(async (address) => {
+    for (const path of ["/probe", "/api/probe"]) {
+      thrown = outcomeUnknown(new Rejection("LIMIT_EXCEEDED"));
+      assertUnavailable(await post(address, path), path, thrown, "SPP_OUTCOME_UNKNOWN", "LIMIT_EXCEEDED");
+      thrown = new Rejection("LIMIT_EXCEEDED");
+      expect((await post(address, path)).status).toBe(400);
+    }
+  });
+});
+
 test("business rejections and http exceptions keep their own answers", async () => {
+  // never unavailable, whatever their causes or codes
+  expect(classifyFailure(Object.assign(new Rejection("LIMIT_EXCEEDED"), { cause: coded("connection refused", "08001") }))).toBeUndefined();
+  expect(classifyFailure(new Error("x", { cause: new Rejection("08006") }))).toBeUndefined();
+  expect(classifyFailure(new NotFoundException())).toBeUndefined();
   await probeApp(async (address) => {
     for (const path of ["/probe", "/api/probe"]) {
       thrown = Object.assign(new Rejection("LIMIT_EXCEEDED"), { cause: coded("connection refused", "08001") });
