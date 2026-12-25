@@ -23,7 +23,9 @@ public class TsStorageGapsTest {
         assertTrue(service.contains("await repository.insertReceipt(trx, $member, \"upsert\");"));
         assertTrue(service.contains("await repository.insertReceipt(trx, $member, \"insertIfAbsent\");"));
         assertTrue(service.contains("await repository.deleteReceipt(trx, $member);"));
-        assertTrue(service.contains("receipt.code = \"RC-\" + randomUUID();"));
+        assertTrue(service.contains("receipt.code = \"RC-\" + uuid7();"));
+        assertTrue(service.contains("import { uuid7 } from './numbers';"));
+        assertTrue(Files.readString(output.resolve("src/numbers.ts")).endsWith(Files.readString(Path.of("src/main/resources/ts-nest/src/numbers.ts"))));
         Files.copy(FIXTURES.resolve("persistence/persistence.test.ts"), output.resolve("persistence.test.ts"));
         ConcurrentSettleTsTargetTest.runPostgres(output, "persistence.test.ts", false);
     }

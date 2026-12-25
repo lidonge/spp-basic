@@ -37,7 +37,7 @@ function counts(codes: string[]) {
 test("explicit insert numbers blank keys and preserves supplied keys", async () => {
   const blank = readReceipt({ code: " ", copies: 1 });
   await service.create(blank, action);
-  expect(blank.code).toMatch(/^RC-/);
+  expect(blank.code).toMatch(/^RC-[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   const supplied = readReceipt({ code: "manual", copies: 2 });
   await service.create(supplied, action);
   expect(supplied.code).toBe("manual");
