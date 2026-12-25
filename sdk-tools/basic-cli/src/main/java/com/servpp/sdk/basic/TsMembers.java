@@ -116,6 +116,15 @@ final class TsMembers {
                     .append(db).append(", ").append(owner).append(");\n");
     }
 
+    /** As {@link #emitLoads}, but only when the owner has a key: an owner without one keeps the members the request brought. */
+    static void emitKeyedLoads(StringBuilder ts, String indent, String module, List<MemberStorage> layouts,
+                               String db, String owner) {
+        for (var layout : layouts)
+            ts.append(indent).append("if (").append(owner).append("?.").append(layout.ownerKey()).append(" != null) await ")
+                    .append(module).append(".").append(load(layout)).append("(").append(db).append(", ").append(owner)
+                    .append(");\n");
+    }
+
     private static String writeBack(MemberStorage layout) {
         return "writeBack" + layout.array().getParent().getName() + "_" + layout.array().getName();
     }
@@ -196,6 +205,20 @@ final class TsMembers {
                 import { orderMembers, deferMemberCleanup, memberKey } from './member-transactions';
                 import { canonicalBlank } from './text';
 
+                // += and -= need an owner whose collection is a stored view (native: a JdbcMembers view): the list that a
+                // read built, or the list of an insert that supplied members. The mark is on the list itself, so a rolled
+                // back transaction, which puts the owner's previous list back (checkpointParticipants), puts the mark back too.
+                const storedViews = new WeakSet<object>();
+
+                export function markStoredMembers(list: unknown) {
+                  if (typeof list === 'object' && list !== null) storedViews.add(list);
+                }
+
+                export function requireStoredMembers(list: unknown) {
+                  if (typeof list !== 'object' || list === null || !storedViews.has(list))
+                    throw new Rejection('STORED_COLLECTION_OWNER_REQUIRED');
+                }
+
                 """);
         if (layouts.stream().anyMatch(layout -> scoped(repository.table(layout.element().getName()))))
             ts.insert(ts.indexOf("import { canonicalBlank }"), "import { enterMemberScope, leaveMemberScope, memberOwner, memberScope, rememberMemberOwner, takeVacatedMember, vacateMember } from './member-transactions';\n");
@@ -245,7 +268,7 @@ final class TsMembers {
                     .append("    repository.hydrate").append(type).append("(value, row);\n")
                     .append(writesBack(layout) ? "    remember" + type + "(value);\n" : "")
                     .append(scoped ? "    enterMemberScope(null, value, scope);\n" : "")
-                    .append("    return value;\n  });\n}\n\n");
+                    .append("    return value;\n  });\n  markStoredMembers(owner.").append(field).append(");\n}\n\n");
             if (writesBack(layout) && imaged.add(type)) {
                 ts.append("function image").append(type).append("(value: model.").append(type).append("): string {\n")
                         .append("  return JSON.stringify([");
@@ -361,6 +384,7 @@ final class TsMembers {
             ts
                     .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)
                     .append(", value, (item) => item.").append(layout.order()).append(", ").append(layout.numeric()).append(");\n")
+                    .append("    markStoredMembers(owner.").append(field).append(");\n")
                     .append("    return;\n  }\n")
                     .append("  const removed = await sql`DELETE FROM ").append(links)
                     .append(" WHERE owner_key = ${id} AND member_key = ${key}`.execute(trx);\n")
@@ -372,7 +396,8 @@ final class TsMembers {
             }
             ts.append("  owner.").append(field).append(" = (owner.").append(field)
                     .append(" ?? []).filter((item) => String(item.").append(layout.key()).append(") !== String(value.")
-                    .append(layout.key()).append("));\n");
+                    .append(layout.key()).append("));\n")
+                    .append("  markStoredMembers(owner.").append(field).append(");\n");
             if (scoped) {
                 // Only this instance's own links can still reference its row.
                 String ownerColumn = member.column(SpringDomainEmitter.OWNER_PROPERTY).name();
@@ -438,6 +463,9 @@ final class TsMembers {
         boolean add = addition(assignment);
         String prefix = service.memberNumbers.get(layout.element().getName() + "." + layout.key());
         ts.append(indent).append("{\n").append(indent).append("  const $value = ").append(value).append(";\n");
+        // the owner check comes first, before a business number is allocated for the member (native JdbcMembers.change)
+        ts.append(indent).append("  $members.requireStoredMembers(").append(TsScenarios.readPath(aliases.getOrDefault(owner, owner)))
+                .append(".").append(layout.array().getName()).append(");\n");
         if (prefix != null && add) {
             String path = "$value." + layout.key();
             ts.append(indent).append("  if ($value !== null && (").append(path).append(" == null || ")

@@ -220,9 +220,18 @@ final class TsQueries {
         if (queries.values().stream().flatMap(plans -> plans.values().stream()).anyMatch(Query::hydrate))
             ts.insert(0, "import * as roles from './roles';\n");
         if (queries.values().stream().flatMap(plans -> plans.values().stream())
-                .anyMatch(query -> !TsMembers.of(query.result()).isEmpty()))
+                .anyMatch(query -> !TsMembers.of(query.result()).isEmpty() || !otherOwners(query).isEmpty()))
             ts.insert(0, "import * as members from './member-views';\n");
         return ts.toString();
+    }
+
+    /** The single-valued participants of the read service, other than the one it reads, that own stored member collections. */
+    private static List<SppLocalVar> otherOwners(Query query) {
+        return parameters(query.service()).stream()
+                .filter(value -> value.getArrayDimension() == 0 && value.getType() instanceof SppClass type
+                        && !TsMembers.of(type).isEmpty()
+                        && !(value == query.formal() && query.member().isEmpty()))
+                .toList();
     }
 
     private void emitQuery(StringBuilder ts, Query query) throws CompilationException {
@@ -243,6 +252,10 @@ final class TsQueries {
         if (!query.collection())
             ts.append("  if (").append(target)
                     .append(" == null) throw new Rejection('QUERY_PARTICIPANT_INSTANCE_REQUIRED');\n");
+        // A read service stores the member views of every single-valued participant that has a key, not only of the one it
+        // reads (native memberReads walks all of them), so a later += or -= on such a participant is accepted.
+        for (var other : otherOwners(query))
+            TsMembers.emitKeyedLoads(ts, "  ", "members", TsMembers.of((SppClass) other.getType()), "$db", variable(other.getName()));
         if (query.identityBatch()) {
             emitBatch(ts, query, target);
             return;
@@ -319,7 +332,14 @@ final class TsQueries {
                     .append(", $row !== undefined);\n");
             if (storedModel && !table.hasQuantum())
                 ts.append("  if (!$row) rememberStorageRevision(").append(target).append(", null);\n");
-            ts.append("  if (!$row) return false;\n");
+            var layouts = TsMembers.of(query.result());
+            if (layouts.isEmpty() || !query.member().isEmpty()) ts.append("  if (!$row) return false;\n");
+            else {
+                // a read that finds no row still gives the participant its (empty) stored views, as native does
+                ts.append("  if (!$row) {\n");
+                TsMembers.emitKeyedLoads(ts, "    ", "members", layouts, "$db", target);
+                ts.append("    return false;\n  }\n");
+            }
         }
         String result = query.collection() ? "$result" : target;
         String hydrateIndent = query.collection() ? "    " : "  ";
