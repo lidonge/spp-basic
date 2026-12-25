@@ -1,0 +1,15 @@
+domain racks;
+// empty-first-projected: a local of a participant type bound through a projection (....tag.first) is not a local bound
+// from a .first of the participants themselves, so a path through it is not checked. Only the emitted code is pinned
+// (native); what the run does with an empty selection here is not specified.
+const String MISSING = "9";
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Tag { long weight; }
+Role Block { String blockNo; long pos; Tag tag; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate readProjected(Shelf) { Tag t = shelf.blocks[blockNo == MISSING].tag.first; shelf.revs = t.weight; }
+atomic calculate readFirst(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; shelf.revs = b.pos; }
+Scenario projectedRead(Batch, Line, Shelf) { findShelf by line; transaction { readProjected; updateShelf; } }
+Scenario firstRead(Batch, Line, Shelf) { findShelf by line; transaction { readFirst; updateShelf; } }

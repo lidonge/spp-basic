@@ -86,6 +86,19 @@ public class EmptyFirstLocalTest {
         if (url != null) FailRestoreTsTargetTest.run(output, url, "empty-first-local", CASES);
     }
 
+    /** A local bound through a projection (....tag.first) is not checked; a local bound from a plain .first of the same collection is. */
+    @Test public void nativeDoesNotCheckALocalBoundThroughAProjection() throws Exception {
+        Path source = Path.of("src", "test", "resources", "empty-first-projected").toAbsolutePath();
+        Path output = temporary.newFolder().toPath().resolve("native");
+        Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(), "--environment", "develop"});
+        Path services = output.resolve("src/main/java/com/servpp/generated/racks/service");
+        String first = Files.readString(services.resolve("SimpleReadFirst.java"));
+        assertTrue(first, first.contains("com.servpp.service.runtime.ParticipantPaths.required($sppLocal_b)"));
+        String projected = Files.readString(services.resolve("SimpleReadProjected.java"));
+        assertTrue(projected, projected.contains("$sppLocal_t.getWeight()"));
+        assertFalse(projected, projected.contains("ParticipantPaths"));
+    }
+
     private static String upper(String name) { return Character.toUpperCase(name.charAt(0)) + name.substring(1); }
 
     /** The text of one generated function: from its signature to its closing line. */
