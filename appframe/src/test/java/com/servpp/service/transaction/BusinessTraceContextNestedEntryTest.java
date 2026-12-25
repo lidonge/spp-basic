@@ -68,4 +68,50 @@ public class BusinessTraceContextNestedEntryTest {
         assertEquals("#2", seen.get(4));
         assertEquals("#0", seen.get(1));
     }
+
+    /** One inbound call as a peer runs it: a fresh scope of its own, then the request serial under the caller's entry marker. */
+    private static List<String> inbound(String entry) {
+        return BusinessTraceContext.execute("invocation:" + java.util.UUID.randomUUID(), () ->
+                BusinessTraceContext.execute("REQ", entry, () -> {
+                    var seen = new ArrayList<String>();
+                    seen.add(next());
+                    seen.add(next());
+                    BusinessTraceContext.execute("INNER", () -> seen.add(next()));
+                    BusinessTraceContext.bind(() -> seen.add(next())).run();
+                    return seen;
+                }));
+    }
+
+    /** Two inbound calls of one request (entries "#0" and "#1") never number alike; the second one carries its entry. */
+    @Test public void twoInboundCallsOfOneRequestNumberApart() {
+        List<String> first = inbound("#0"), second = inbound("#1");
+        assertEquals(List.of("#0", "#1", "#0", "0#0"), first);
+        assertEquals(List.of("#1@#0", "#1@#1", "#1@#0", "#1@0#0"), second);
+        for (String marker : second) assertEquals(false, first.contains(marker));
+    }
+
+    /** Guard: no entry marker, a blank one or "#0" numbers exactly as the plain entry does today. */
+    @Test public void noEntryMarkerOrTheFirstOneNumbersAsBefore() {
+        List<String> plain = inbound(null);
+        assertEquals(plain, inbound(""));
+        assertEquals(plain, inbound("#0"));
+        assertEquals(List.of("#0", "#1", "#0", "0#0"), plain);
+    }
+
+    /** Guard: an enclosing scope of the same serial is reused; the entry marker does not split it. */
+    @Test public void anEnclosingScopeOfTheSameSerialIgnoresTheEntryMarker() {
+        List<String> seen = BusinessTraceContext.execute("REQ", () -> {
+            var list = new ArrayList<String>();
+            list.add(next());
+            BusinessTraceContext.execute("REQ", "#3", () -> list.add(next()));
+            return list;
+        });
+        assertEquals(List.of("#0", "#1"), seen);
+    }
+
+    /** Nested entry markers keep the whole chain: a scope entered under "#1@#0" prefixes that. */
+    @Test public void entryMarkersChain() {
+        String marker = BusinessTraceContext.execute("REQ", "#1@#0", BusinessTraceContextNestedEntryTest::next);
+        assertEquals("#1@#0@#0", marker);
+    }
 }
