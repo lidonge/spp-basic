@@ -63,4 +63,15 @@ public class HttpRouteServerInternalErrorTest {
         assertEquals(1, exchange.closed);
         assertTrue(error.getSuppressed()[0] instanceof IOException);
     }
+
+    /** An Error whose message cannot be read: logging it fails, and the exchange is still closed. */
+    @Test public void anErrorThatCannotBeLoggedStillClosesTheExchange() {
+        var exchange = new Recording();
+        var error = new ExceptionInInitializerError(new IllegalStateException() {
+            @Override public String getMessage() { throw new AssertionError("message at db.internal"); }
+            @Override public String toString() { throw new AssertionError("string at db.internal"); }
+        });
+        try { HttpRouteServer.internalError(exchange, error, () -> { }); } catch (Throwable loggingFailed) { /* may propagate */ }
+        assertEquals("the exchange is closed once", 1, exchange.closed);
+    }
 }

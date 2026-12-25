@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
@@ -319,6 +320,8 @@ public class HttpRouteServerRequestDecodingTest {
         JsonNode json = new ObjectMapper().readTree(envelope.body());
         assertEquals("SPP_OUTCOME_UNKNOWN", json.get("error").asText());
         assertEquals("same-request-key", json.get("retry").asText());
+        assertEquals(envelope.body(), "AssertionError", json.get("detail").asText());
+        assertFalse(envelope.body(), envelope.body().contains("db.internal"));
         var rest = send("/probe");
         assertEquals(rest.body(), 503, rest.statusCode());
         assertEquals("1", rest.headers().firstValue("Retry-After").orElse(null));
@@ -328,6 +331,19 @@ public class HttpRouteServerRequestDecodingTest {
         assertEquals("same-request-key", problem.get("retry").asText());
         assertEquals("AssertionError", problem.get("detail").asText());
         assertFalse(rest.body(), rest.body().contains("db.internal"));
+    }
+
+    /**
+     * Classifying the Error reads the messages along its cause chain; when that itself fails (a message that throws)
+     * the answer is still the plain 500, promptly, and the exchange is closed: the request never hangs.
+     */
+    @Test public void anErrorThatCannotBeClassifiedIsStillAnswered500OnBothRoutes() throws Exception {
+        serviceError = new ExceptionInInitializerError(new Unreadable());
+        for (String path : new String[] { "/api/probe", "/probe" }) {
+            long start = System.nanoTime();
+            assertInternalError(path, send(path));
+            assertTrue(path + " answered promptly", System.nanoTime() - start < 5_000_000_000L);
+        }
     }
 
     /** A failure whose message itself fails: the Error comes from inside the failure answer, not from the service. */

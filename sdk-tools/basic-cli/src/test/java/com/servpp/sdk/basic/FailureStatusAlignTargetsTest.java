@@ -153,6 +153,10 @@ public class FailureStatusAlignTargetsTest {
                 .contains("export * from '../../infrastructure';"));
         // tsc needs no database: the type check runs on every machine with node
         Path log = out.resolve("tsc.log");
+        try { new ProcessBuilder("npm", "--version").redirectErrorStream(true).start().waitFor(); }
+        catch (java.io.IOException notInstalled) {
+            org.junit.Assume.assumeTrue("node/npm is not installed: the TypeScript type check is skipped", false);
+        }
         for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"), List.of("npx", "tsc", "--noEmit"))) {
             var process = new ProcessBuilder(command).directory(out.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile())).start();

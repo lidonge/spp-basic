@@ -54,7 +54,7 @@ public final class HttpRouteServer implements AutoCloseable {
             catch (Error error) {
                 internalError(exchange, error, () -> {
                     // an Error the transaction layer marked UNKNOWN is answered like any other unknown outcome
-                    if (FailureClassification.classify(error) == FailureClassification.Kind.OUTCOME_UNKNOWN) outcomeUnknown(exchange, error);
+                    if (unknownOutcome(error)) outcomeUnknown(exchange, error);
                     else json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
                 });
             }
@@ -67,7 +67,7 @@ public final class HttpRouteServer implements AutoCloseable {
             try { if (!executePayload(exchange)) staticResource(exchange); }
             catch (Error error) {
                 internalError(exchange, error, () -> {
-                    if (FailureClassification.classify(error) == FailureClassification.Kind.OUTCOME_UNKNOWN)
+                    if (unknownOutcome(error))
                         unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, error);
                     else problem(exchange, 500, "INTERNAL_ERROR");
                 });
@@ -144,13 +144,22 @@ public final class HttpRouteServer implements AutoCloseable {
         }
     }
 
-    /** 503 SPP_OUTCOME_UNKNOWN on the envelope route: the same body and headers for an Exception and for an Error. */
+    /**
+     * 503 SPP_OUTCOME_UNKNOWN on the envelope route: the same keys and headers for an Exception and for an Error. The
+     * detail of an Exception is its root message; an Error's message is never sent, only the class of its root cause.
+     */
     private void outcomeUnknown(HttpExchange exchange, Throwable failure) throws IOException {
         Throwable cause = failure;
         while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
-        String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+        String detail = failure instanceof Error || cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
         exchange.getResponseHeaders().set("Retry-After", "1");
         json(exchange, 503, Map.of("error", FailureClassification.OUTCOME_UNKNOWN, "detail", detail, "retry", "same-request-key"));
+    }
+
+    /** Whether the transaction layer recorded this Error's outcome as unknown; a classification that itself fails says no. */
+    private static boolean unknownOutcome(Error error) {
+        try { return FailureClassification.classify(error) == FailureClassification.Kind.OUTCOME_UNKNOWN; }
+        catch (Throwable unclassifiable) { return false; }
     }
 
     interface Reply { void send() throws IOException; }
@@ -166,9 +175,13 @@ public final class HttpRouteServer implements AutoCloseable {
         } catch (IOException | RuntimeException | Error unwritten) {
             if (unwritten != error) error.addSuppressed(unwritten);
         } finally {
-            // logged after the reply, so a reply that could not be written shows as suppressed
-            LOG.log(System.Logger.Level.ERROR, "Web request " + exchange.getRequestURI().getPath() + " failed with an error", error);
-            exchange.close();
+            try {
+                // logged after the reply, so a reply that could not be written shows as suppressed
+                LOG.log(System.Logger.Level.ERROR, "Web request " + exchange.getRequestURI().getPath() + " failed with an error", error);
+            } finally {
+                // closing never depends on the log: an Error whose message or cause cannot be printed still ends the request
+                exchange.close();
+            }
         }
     }
     private Object invoke(HttpExchange exchange, Route route, Object request, String requestedLocale) {
