@@ -9,6 +9,7 @@ import org.junit.rules.TemporaryFolder;
 import org.junit.runners.model.MultipleFailureException;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
  * A null element of a scalar array (String, long, int, decimal, boolean, Date, enum) is kept, at its position, through a
@@ -21,9 +22,13 @@ public class ScalarArrayNullTargetsTest {
 
     private static Path fixture() { return Path.of("src", "test", "resources", "scalar-array-null").toAbsolutePath(); }
 
-    private Path build(String target) throws Exception {
-        var output = temporary.getRoot().toPath().resolve("box-" + target);
-        Main.run(new String[]{"build", "--target", target, "--source", fixture().toString(), "--tests", fixture().toString(),
+    private static Path played() { return Path.of("src", "test", "resources", "scalar-array-null-played").toAbsolutePath(); }
+
+    private Path build(String target) throws Exception { return build(fixture(), target); }
+
+    private Path build(Path source, String target) throws Exception {
+        var output = temporary.newFolder().toPath().resolve("out-" + target);
+        Main.run(new String[]{"build", "--target", target, "--source", source.toString(), "--tests", source.toString(),
                 "--environment", "testing", "--out", output.toString()});
         return output;
     }
@@ -55,6 +60,26 @@ public class ScalarArrayNullTargetsTest {
     }
 
     @Test public void typeScriptKeepsNullElements() throws Exception {
-        TakeValueCopyTest.runTs(build("ts-nest"));
+        var output = build("ts-nest");
+        // Vitest does not type-check: the generated model must also admit the null element in its types
+        String model = Files.readString(output.resolve("src/model.ts"));
+        for (String shape : new String[]{"names: (string | null)[]", "counts: (Decimal | null)[]", "sizes: (Decimal | null)[]",
+                "amounts: (Decimal | null)[]", "flags: (boolean | null)[]", "days: (string | null)[]", "kinds: (Kind | null)[]"})
+            assertTrue("model.ts declares " + shape, model.contains(shape));
+        TakeValueCopyTest.runTs(output);
+    }
+
+    /** A role played by a fact of another domain reads the provider row: its null elements stay too. */
+    @Test public void nativeKeepsNullElementsOfAPlayedRole() throws Throwable {
+        assertEquals(1, TakeValueCopyTest.runNativeSuite(temporary, played(), played().resolve("played.spptest")));
+    }
+
+    @Test public void springKeepsNullElementsOfAPlayedRole() throws Exception {
+        var output = build(played(), "spring-mybatis");
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(output);
+    }
+
+    @Test public void typeScriptKeepsNullElementsOfAPlayedRole() throws Exception {
+        TakeValueCopyTest.runTs(build(played(), "ts-nest"));
     }
 }
