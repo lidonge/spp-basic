@@ -1,0 +1,23 @@
+domain racks;
+// A spptest stored expectation (JdbcObjectRepository.storedSnapshots)
+// of a concurrency: snapshot member table must see every stored member row: members inserted through the owner (no
+// mirror row) and members whose mirror row a write-back deleted. Same model as member-snapshot-writeback.
+Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Contract Batch { String id; }
+Role Pick { String shelf; }
+take Pick as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
+readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }
+const long ONE = 1;
+Role Tag { String shelf; String no; }
+take Tag as Shelf { String code = shelf; }
+take Tag as Block { String blockNo = no; }
+// Through the member's own repository update: writes the mirror row of the member.
+atomic calculate bump(Block) { block.amount = block.amount + ONE; }
+Scenario bumpBlock(Batch, Tag, Block) { findBlock by tag; transaction { bump; updateBlock; } }
+// Through the owner: the owner's built-in update writes the changed member back.
+atomic calculate bumpMember(Shelf, Tag) { Block b = shelf.blocks[blockNo == tag.no].first; b.amount = b.amount + ONE; }
+Scenario bumpInShelf(Batch, Tag, Shelf) { findShelf by tag; transaction { bumpMember; updateShelf; } }

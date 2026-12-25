@@ -1,0 +1,27 @@
+domain racks;
+// An explicit APP persist update of a role projected onto its player row
+// (SharedPlayerBinding projection, not a played-role update): the generated write builds the player by projectRole,
+// a copy whose stored collection holds member copies; the changed member must reach the player's member row.
+const long BUMP = 100;
+const String OLD_BLOCK = "1";
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Slot { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+Role Pick { String shelf; }
+take Pick as Shelf { String code = shelf; }
+take Line as Slot { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Slot) {
+    Block old = slot.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+    slot.revs = slot.revs + 1;
+}
+atomic calculate dropOld(Shelf) { Block old = shelf.blocks[blockNo == OLD_BLOCK].first; shelf.blocks -= old; }
+atomic update storeSlot(Slot);
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
+Scenario bumpStored(Batch, Line, Slot) { transaction { findSlot by line; bump; storeSlot; } }
+Scenario dropThenBump(Batch, Pick, Line, Shelf, Slot) { transaction { findShelf by pick; findSlot by line; dropOld; bump; storeSlot; } }
+readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }

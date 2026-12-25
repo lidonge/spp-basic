@@ -1,0 +1,22 @@
+domain racks;
+application racksApp;
+test "a snapshot member inserted through its owner is seen by a stored expectation" scenario addBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    expect Block "1".amount == 5;
+    expect block "1".amount == 5;
+}
+test "a snapshot member written back by its owner is seen by a stored expectation with its new value" scenario bumpInShelf {
+    request openShelf { batch = { id = "C" }; shelf = { code = "T" } }
+    expect accepted;
+    request addBlock { batch = { id = "C" }; pick = { shelf = "T" }; block = { blockNo = "2"; amount = 5 } }
+    expect accepted;
+    request bumpBlock { batch = { id = "C" }; tag = { shelf = "T"; no = "2" } }
+    expect accepted;
+    expect Block "2".amount == 6;
+    request bumpInShelf { batch = { id = "C" }; tag = { shelf = "T"; no = "2" } }
+    expect accepted;
+    expect Block "2".amount == 7;
+}
