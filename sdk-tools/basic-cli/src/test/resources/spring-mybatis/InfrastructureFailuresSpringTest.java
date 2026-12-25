@@ -80,7 +80,7 @@ class InfrastructureFailuresSpringTest {
 
     @RestController
     static class ProbeController {
-        @PostMapping({"/probe", "/api/probe"})
+        @PostMapping({"/probe", "/api/probe", "/rapid/probe"})
         public String fail() throws Throwable {
             throw thrown;
         }
@@ -229,7 +229,8 @@ class InfrastructureFailuresSpringTest {
             assertNull(InfrastructureFailures.classify(failure));
             return;
         }
-        for (String path : List.of("/probe", "/api/probe")) {
+        // "/rapid/probe" is a REST route whose path contains "api": only a leading /api/ selects the envelope
+        for (String path : List.of("/probe", "/api/probe", "/rapid/probe")) {
             switch (kind) {
                 case "UNKNOWN" -> assertUnavailable(path, failure, "SPP_OUTCOME_UNKNOWN");
                 case "INFRA" -> assertUnavailable(path, failure, "SPP_INFRA_UNAVAILABLE");
