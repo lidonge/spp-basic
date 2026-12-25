@@ -70,8 +70,30 @@ public final class HostedPushJava {
     }
 
     public static Source generate(SppDomain domain, String group, Map<String, Object> projection) {
-        return new HostedPushJava(domain).source(domain.getName(), group, projection);
+        var generator = new HostedPushJava(domain);
+        try {
+            return generator.source(domain.getName(), group, projection);
+        } catch (IllegalArgumentException failure) {
+            throw generator.located(group, failure);
+        }
     }
+
+    private static final String UNSUPPORTED = "PUSH_GROUP_CODEGEN_UNSUPPORTED: ";
+    /** The member whose code is being generated (a called calculation or step: the member that reached it). */
+    private String currentMember;
+    private final Map<String, String> owners = new LinkedHashMap<>();
+
+    /** Every refusal starts with the push group and, when known, the member: PUSH_GROUP_CODEGEN_UNSUPPORTED: push group G member S: ... */
+    private IllegalArgumentException located(String group, IllegalArgumentException failure) {
+        String message = failure.getMessage();
+        if (message == null || !message.startsWith(UNSUPPORTED) || message.startsWith(UNSUPPORTED + "push group ")) return failure;
+        String where = "push group " + group + (currentMember == null ? "" : " member " + currentMember);
+        var located = new IllegalArgumentException(UNSUPPORTED + where + ": " + message.substring(UNSUPPORTED.length()), failure);
+        located.setStackTrace(failure.getStackTrace());
+        return located;
+    }
+
+    private void reached(String function) { owners.putIfAbsent(function, currentMember); }
 
     private Source source(String domain, String group, Map<String, Object> projection) {
         String packageName = "spp.gen." + javaName(domain);
@@ -91,13 +113,19 @@ public final class HostedPushJava {
         var results = new StringBuilder();
         for (var entry : members.entrySet()) {
             String name = entry.getKey();
+            currentMember = name;
+            owners.put(name, name);
             var service = services.get(name);
             if (service == null) throw unsupported("service " + name);
             functions.put(name, service);
             var parameters = service.getServiceBody().getSppLocalVarList();
             var plan = new PushSchedulePlan(service);
             refuseLanguageGaps(group, service, plan);
-            for (var step : plan.steps()) functions.putIfAbsent(step.service().getFuncName(), step.service());
+            refuseArrayGaps(service, plan);
+            for (var step : plan.steps()) {
+                functions.putIfAbsent(step.service().getFuncName(), step.service());
+                reached(step.service().getFuncName());
+            }
             var scope = new LinkedHashMap<String, SppLocalVar>();
             var args = new StringJoiner(", ");
             args.add("call");
@@ -110,11 +138,12 @@ public final class HostedPushJava {
             results.append("if (").append(quote(name)).append(".equals(service)) {\n");
             for (int i = 0; i < parameters.size(); i++) {
                 var parameter = parameters.get(i);
-                if (!participant(parameter.getType()) || parameter.getArrayDimension() != 0)
+                if (!participant(parameter.getType()) || parameter.getArrayDimension() > 1
+                        || parameter.getArrayDimension() == 1 && valueArrayGap(parameter) != null)
                     throw unsupported("parameter " + parameter.getName());
                 String nameInJava = variable(parameter.getName(), false);
                 scope.put(nameInJava, parameter);
-                String type = javaType(parameter.getType());
+                String type = parameterType(parameter);
                 args.add("(" + type + ") arguments[" + i + "]");
                 results.append(type).append(" ").append(nameInJava).append(" = (").append(type)
                         .append(") arguments[").append(i).append("];\n");
@@ -160,6 +189,7 @@ public final class HostedPushJava {
         var generated = new java.util.HashSet<String>();
         while (generated.size() < functions.size()) {
             var next = functions.entrySet().stream().filter(entry -> !generated.contains(entry.getKey())).findFirst().orElseThrow();
+            currentMember = owners.getOrDefault(next.getKey(), currentMember);
             int start = methods.length();
             entryStep = entryNames.contains(next.getKey());
             method(methods, next.getValue());
@@ -168,6 +198,7 @@ public final class HostedPushJava {
             entryStep = false;
             generated.add(next.getKey());
         }
+        currentMember = null;
         var splitText = new StringBuilder();
         var entryDispatch = new StringBuilder();
         var bookDispatchText = new StringBuilder();
@@ -336,9 +367,18 @@ public final class HostedPushJava {
     private void bind(StringBuilder out, List<SppLocalVar> parameters, List<Map<String, Object>> inputs) {
         var owners = new LinkedHashMap<String, List<String>>();
         var rows = new LinkedHashMap<String, SppClass>();
-        for (var parameter : parameters) rows.put(parameter.getName(), (SppClass) parameter.getType());
+        var arrays = new LinkedHashMap<String, SppLocalVar>();
+        for (var parameter : parameters) {
+            if (parameter.getArrayDimension() == 1) arrays.put(parameter.getName(), parameter);
+            else rows.put(parameter.getName(), (SppClass) parameter.getType());
+        }
         for (var input : inputs) {
             String path = CalcTree.text(input, "path");
+            if (arrays.containsKey(path.split("\\.")[0])) {
+                if (!arrays.containsKey(path) || CalcTree.integer(input, "dimensions") != 1)
+                    throw unsupported("projected input " + path);
+                continue;
+            }
             String[] parts = path.split("\\.");
             String parent = parts[0];
             for (int i = 1; i <= parts.length; i++) {
@@ -373,9 +413,11 @@ public final class HostedPushJava {
                 out.append(write(bindingVariable(parent), destination, variable)).append("\n");
             }
         }
+        for (var array : arrays.values()) bindArray(out, array, inputs);
         for (var input : inputs) {
             if (input.containsKey("keyOf")) continue;
             String path = CalcTree.text(input, "path");
+            if (arrays.containsKey(path)) continue;
             int separator = path.lastIndexOf('.');
             if (separator < 0 || CalcTree.integer(input, "dimensions") != 0) throw unsupported("projected input " + path);
             String parent = path.substring(0, separator);
@@ -385,6 +427,38 @@ public final class HostedPushJava {
             out.append(bindWrite(bindingVariable(parent), rows.get(parent), field, "call.input(" + indexOf(inputs, path) + ")"))
                     .append("\n");
         }
+    }
+
+    /**
+     * An array of per-call values: a calculation-local array filled from the decoded rows (Object[][] in element-field
+     * order, wire order kept), each element a fresh row written by the scalar input rules. Null and absent (the member
+     * never reads the array, so it is not projected) both bind an empty array, as the local target reads them.
+     */
+    private void bindArray(StringBuilder out, SppLocalVar array, List<Map<String, Object>> inputs) {
+        var element = (SppClass) array.getType();
+        String type = javaType(element);
+        String variable = bindingVariable(array.getName());
+        out.append("LocalArray<").append(type).append("> ").append(variable).append(" = call.localArray();\n");
+        Map<String, Object> input = null;
+        for (var candidate : inputs) if (array.getName().equals(CalcTree.text(candidate, "path"))) input = candidate;
+        if (input == null) return;
+        int index = indexOf(inputs, array.getName());
+        out.append("{ Object[][] $rows = (Object[][]) call.input(").append(index).append(");\nif ($rows != null) for (Object[] $values : $rows) {\n")
+                .append(type).append(" $row = call.create(new ").append(type).append("());\n");
+        var elements = CalcTree.<Map<String, Object>>list(input, "elements");
+        for (int j = 0; j < elements.size(); j++) {
+            projectedInput = elements.get(j);
+            projectedIndex = -1;
+            out.append(bindWrite("$row", element, field(element, CalcTree.text(elements.get(j), "path")), "$values[" + j + "]"))
+                    .append("\n");
+        }
+        projectedInput = null;
+        out.append(variable).append(".append($row);\n}\n}\n");
+    }
+
+    /** The Java type of a member or calculation parameter: a row, or a calculation-local array of rows. */
+    private String parameterType(SppLocalVar parameter) {
+        return parameter.getArrayDimension() == 1 ? "LocalArray<" + javaType(parameter.getType()) + ">" : javaType(parameter.getType());
     }
 
     private static int indexOf(List<Map<String, Object>> inputs, String path) {
@@ -443,8 +517,9 @@ public final class HostedPushJava {
         out.append("private static void run_").append(javaName(service.getFuncName())).append("(HostedPushInvocation call");
         for (var parameter : service.getServiceBody().getSppLocalVarList()) {
             String name = variable(parameter.getName(), false);
-            if (parameter.getArrayDimension() != 0) throw unsupported("calculate collection parameter");
-            out.append(", ").append(javaType(parameter.getType())).append(" ").append(name);
+            if (parameter.getArrayDimension() != 0 && (parameter.getArrayDimension() > 1 || valueArrayGap(parameter) != null))
+                throw unsupported("calculate collection parameter " + parameter.getName() + " of " + service.getFuncName());
+            out.append(", ").append(parameterType(parameter)).append(" ").append(name);
             scope.put(name, parameter);
             if (parameter.getType() instanceof SppClass type && participant(type)) collect(type);
         }
@@ -455,12 +530,13 @@ public final class HostedPushJava {
         collectLocalAssignments(statements, assignedLocals);
         statements(out, statements, scope);
         if (service.isDeclaredQuantumService()) {
-            boolean retires = parameters.stream().anyMatch(parameter -> parameter.getValue().getType() instanceof SppClass type
+            boolean retires = parameters.stream().anyMatch(parameter -> parameter.getValue().getArrayDimension() == 0
+                    && parameter.getValue().getType() instanceof SppClass type
                     && participant(type) && mayRetire(type, new java.util.HashSet<>()));
             if (retires) out.append("if (call.fast()) call.retireWritten(); else {\ncall.beginRetirement();\n");
             for (var parameter : parameters) {
-                if (parameter.getValue().getType() instanceof SppClass type && participant(type)
-                        && mayRetire(type, new java.util.HashSet<>()))
+                if (parameter.getValue().getArrayDimension() == 0 && parameter.getValue().getType() instanceof SppClass type
+                        && participant(type) && mayRetire(type, new java.util.HashSet<>()))
                     out.append("retire_").append(javaName(type.getName())).append("(call, ").append(parameter.getKey()).append(");\n");
             }
             if (retires) out.append("}\n");
@@ -469,6 +545,7 @@ public final class HostedPushJava {
         if (checkName != null) {
             var check = services.get(checkName);
             functions.put(checkName, check);
+            reached(checkName);
             var arguments = com.servpp.lang.models.app.ServiceScheduleBindings.arguments(service, check, new ArrayList<>());
             out.append("try { run_").append(javaName(checkName)).append("(call");
             for (int index : arguments) out.append(", ").append(parameters.get(index).getKey());
@@ -589,8 +666,14 @@ public final class HostedPushJava {
                 case CalculationServiceCall call -> {
                     if (call.callee == null || !call.roleBindings.isEmpty()) throw unsupported("calculate role binding");
                     functions.putIfAbsent(call.callee.getFuncName(), call.callee);
+                    reached(call.callee.getFuncName());
                     out.append("run_").append(javaName(call.callee.getFuncName())).append("(call");
-                    for (var argument : call.resolvedArguments) out.append(", ").append(expression(argument, scope));
+                    var formals = call.callee.getServiceBody().getSppLocalVarList();
+                    for (int i = 0; i < call.resolvedArguments.size(); i++) {
+                        var argument = call.resolvedArguments.get(i);
+                        out.append(", ").append(i < formals.size() && formals.get(i).getArrayDimension() == 1
+                                ? localArrayArgument(argument, scope) : expression(argument, scope));
+                    }
                     out.append(");\n");
                 }
                 case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation assignment
@@ -1110,7 +1193,35 @@ public final class HostedPushJava {
         }
     }
 
+    /** The expressions being rendered, innermost first: names the parent of a missing operand. */
+    private final java.util.ArrayDeque<IExpression> rendering = new java.util.ArrayDeque<>();
+
     private String expression(IExpression expression, LinkedHashMap<String, SppLocalVar> scope) {
+        if (expression == null)
+            throw unsupported("missing operand" + (rendering.isEmpty() ? "" : " of " + rendering.peek().getExpr())
+                    + "; keep the member out of the push group or spell the operand out in a local");
+        rendering.push(expression);
+        try {
+            return renderExpression(expression, scope);
+        } finally {
+            rendering.pop();
+        }
+    }
+
+    /** A calculation-local array argument: the array itself when it is one, else a fresh array of the values. */
+    private String localArrayArgument(IExpression argument, LinkedHashMap<String, SppLocalVar> scope) {
+        if (argument instanceof Reference reference && !(reference instanceof CalculationReference resolved
+                && (resolved.collectionMember != null || resolved.field instanceof SppConstant))) {
+            var address = address(reference, scope);
+            if (address.field == null && scope.get(address.owner).getArrayDimension() == 1) return address.owner;
+        }
+        String declaration = "private static <E extends HostedPushRow> LocalArray<E> localArray(HostedPushInvocation call, List<E> values)";
+        if (helpers.indexOf(declaration) < 0) helpers.append(declaration)
+                .append(" { LocalArray<E> array = call.localArray(); for (E value : values) array.append(value); return array; }\n");
+        return "localArray(call, " + expression(argument, scope) + ")";
+    }
+
+    private String renderExpression(IExpression expression, LinkedHashMap<String, SppLocalVar> scope) {
         return switch (expression) {
             case EnumValue member -> quote(member.getValue());
             case Reference reference -> reference(reference, scope);
@@ -1169,9 +1280,12 @@ public final class HostedPushJava {
 
     private String selection(ArrayExpression array, LinkedHashMap<String, SppLocalVar> scope) {
         if (array.index) return at(expression(array.source, scope), exactInt(array.condition, scope));
-        if (array.indexedField && array.source instanceof ArrayExpression indexed
+        if (array.indexedField && array.source instanceof ArrayExpression indexed && indexed.index
                 && indexed.getReturnType() instanceof SppClass element && element.getField(array.member) != null)
             return readField(at(expression(indexed.source, scope), exactInt(indexed.condition, scope)), element.getField(array.member));
+        if (array.indexedField && array.source instanceof ArrayExpression selected && !selected.index
+                && selected.getReturnType() instanceof SppClass element && element.getField(array.member) != null)
+            return chainedField(selected, element.getField(array.member), scope);
         if (array.member != null) {
             if (("first".equals(array.member) || "last".equals(array.member))
                     && array.source instanceof ArrayExpression filter && filter.member == null) {
@@ -1194,6 +1308,24 @@ public final class HostedPushJava {
             };
         }
         return filter(array, scope, true);
+    }
+
+    /**
+     * xs[filter].first.f (or .last): the element by the selection's own lookup, then its field; no element reads as
+     * the local target does (A number 0, a boolean false, anything else null).
+     */
+    private String chainedField(ArrayExpression selected, SppField field, LinkedHashMap<String, SppLocalVar> scope) {
+        String element = selection(selected, scope);
+        String type = numeric(field.getType()) ? "BigDecimal" : "boolean".equals(field.getType().getName()) ? "boolean"
+                : javaType(field.getType());
+        String absent = numeric(field.getType()) ? "BigDecimal.ZERO" : "boolean".equals(field.getType().getName()) ? "false" : "null";
+        String method = "chain_" + temporary++;
+        helpers.append("private static ").append(type).append(" ").append(method).append("(HostedPushInvocation call");
+        helperParameters(scope);
+        helpers.append(") {\n").append(javaType(selected.getReturnType())).append(" element = ").append(element)
+                .append(";\nreturn element == null ? ").append(absent).append(" : ").append(readField("element", field))
+                .append(";\n}\n");
+        return method + "(call" + (scope.isEmpty() ? "" : ", " + helperArguments(scope)) + ")";
     }
 
     private record Range(Address array, String comparison, IExpression bound) { }
@@ -3626,6 +3758,191 @@ public final class HostedPushJava {
             }
         }
     }
+
+    private static final String KEEP_OUT = "; keep the member out of the push group or ";
+
+    /**
+     * Why an array parameter cannot cross the push wire as an array of per-call values, or null when it can: one
+     * dimension; the element is a role or contract without a primary key and without quantum fields; every field a
+     * plain wire value (boolean, short, int, long, decimal, String, enum).
+     */
+    private String valueArrayGap(SppLocalVar parameter) {
+        String name = parameter.getName();
+        if (parameter.getArrayDimension() > 1)
+            return "parameter " + name + " is a " + parameter.getArrayDimension() + "-dimensional array; only a one-dimensional"
+                    + " array of values crosses the push wire" + KEEP_OUT + "pass a one-dimensional array";
+        if (!(parameter.getType() instanceof SppClass element) || !participant(element))
+            return "parameter " + name + " is an array of " + (parameter.getType() == null ? "?" : parameter.getType().getName())
+                    + "; only an array of role or contract values crosses the push wire" + KEEP_OUT
+                    + "wrap the value in a role";
+        if (com.servpp.lang.models.app.ServiceScheduleBindings.primaryKeys(domain).containsKey(element.getName()))
+            return "parameter " + name + " is an array of " + element.getName() + ", which has a primary key; only per-call"
+                    + " values (no key, not stored) cross the push wire as an array" + KEEP_OUT + "pass the keys and look the rows up";
+        for (var field : element.getSppFieldList()) {
+            if (field.isSyntheticRolePerformer()) continue;
+            String where = "parameter " + name + ": element field " + element.getName() + "." + field.getName();
+            if (field.isQuantum())
+                return where + " is a quantum field; an element of a per-call array holds no positions" + KEEP_OUT
+                        + "keep the quantity on a keyed participant";
+            if (field.getArrayDimension() != 0)
+                return where + " is an array; an element of a pushed array holds plain values only" + KEEP_OUT
+                        + "flatten the nested array into its own parameter";
+            var type = field.getType();
+            if (type instanceof SppClass nested && participant(nested))
+                return where + " is a " + nested.getName() + "; an element of a pushed array holds plain values only" + KEEP_OUT
+                        + "copy the needed fields into the element";
+            if (!(type instanceof SppEnum) && (type == null || !Set.of("boolean", "short", "int", "long", "String").contains(type.getName())
+                    && !decimal(type)))
+                return where + " has the type " + (type == null ? "?" : type.getName()) + ", which has no push wire form" + KEEP_OUT
+                        + "use boolean, short, int, long, decimal, String or an enum";
+        }
+        return null;
+    }
+
+    /**
+     * A member with an array of per-call values: the array crosses the wire whole and nothing comes back, so the member
+     * (and every calculation it calls with the array or an element) must only read it, and the array must outlive no
+     * step of a schedule.
+     */
+    private void refuseArrayGaps(SppService service, PushSchedulePlan plan) {
+        var arrays = new java.util.LinkedHashSet<String>();
+        for (var parameter : service.getServiceBody().getSppLocalVarList()) {
+            if (parameter.getArrayDimension() == 0) continue;
+            String gap = valueArrayGap(parameter);
+            if (gap != null) throw unsupported(gap);
+            arrays.add(parameter.getName());
+        }
+        if (arrays.isEmpty()) return;
+        // A write is named first, also one in a scheduled step the array is handed to, then the schedule itself.
+        for (var step : plan.steps()) {
+            var named = new LinkedHashMap<String, String>();
+            var formals = step.service().getServiceBody().getSppLocalVarList();
+            for (int i = 0; i < formals.size() && i < step.arguments().size(); i++)
+                if (formals.get(i).getArrayDimension() != 0 && arrays.contains(step.arguments().get(i)))
+                    named.put(formals.get(i).getName(), step.arguments().get(i));
+            if (named.isEmpty()) continue;
+            String write = elementWrite(step.service().getDeclaredJavaStatements(), named, new LinkedHashMap<>(),
+                    new java.util.HashSet<>());
+            if (write != null) throw unsupported(step.service() == service ? write
+                    : "the scheduled step " + step.service().getFuncName() + " " + write);
+        }
+        if (plan.steps().size() > 1)
+            throw unsupported("parameter " + arrays.iterator().next() + " is an array of per-call values in a member with a"
+                    + " schedule; the array cannot be carried across scheduled steps" + KEEP_OUT
+                    + "move the scheduled steps to a member without the array");
+    }
+
+    /**
+     * The first write of a per-call array (append, remove, replace) or of an element (a field of a loop variable or of
+     * a local that names an element), here or in a calculation the array or an element is passed to; null when the
+     * code only reads. A local or loop variable of a participant type that is set from an expression that reads the
+     * array or an element is taken to name an element (conservative). Both maps go from a name to the per-call array
+     * it stands for.
+     */
+    private static String elementWrite(List<IJavaStatement> statements, Map<String, String> arrays, Map<String, String> elements,
+                                       Set<String> visited) {
+        if (statements == null) return null;
+        for (var statement : statements) {
+            String found = switch (statement) {
+                case CalculationRule rule -> {
+                    String inTrue = elementWrite(rule.getWhenTrue(), arrays, new LinkedHashMap<>(elements), visited);
+                    yield inTrue != null ? inTrue
+                            : elementWrite(rule.getWhenFalse(), arrays, new LinkedHashMap<>(elements), visited);
+                }
+                case CalculationControl control -> {
+                    var nestedArrays = new LinkedHashMap<>(arrays);
+                    var nestedElements = new LinkedHashMap<>(elements);
+                    String source = (control.kind == CalculationControl.Kind.LOCAL || control.kind == CalculationControl.Kind.EACH)
+                            && control.local != null ? origin(control.condition, arrays, elements) : null;
+                    if (source != null) {
+                        if (control.kind == CalculationControl.Kind.LOCAL && control.local.getArrayDimension() != 0)
+                            nestedArrays.put(control.local.getName(), source);
+                        else if (control.local.getType() instanceof SppClass type && participant(type))
+                            nestedElements.put(control.local.getName(), source);
+                    }
+                    String inner = elementWrite(control.children(), nestedArrays, nestedElements, visited);
+                    if (control.kind == CalculationControl.Kind.LOCAL) {
+                        arrays.putAll(nestedArrays);
+                        elements.putAll(nestedElements);
+                    }
+                    yield inner;
+                }
+                case CalculationServiceCall call -> {
+                    if (call.callee == null) yield null;
+                    var formals = call.callee.getServiceBody().getSppLocalVarList();
+                    String result = null;
+                    for (int i = 0; i < call.resolvedArguments.size() && i < formals.size() && result == null; i++) {
+                        String source = origin(call.resolvedArguments.get(i), arrays, elements);
+                        if (source == null || !visited.add(call.callee.getFuncName() + "#" + i + "#" + source)) continue;
+                        var formal = formals.get(i);
+                        var calleeArrays = new LinkedHashMap<String, String>();
+                        var calleeElements = new LinkedHashMap<String, String>();
+                        (formal.getArrayDimension() != 0 ? calleeArrays : calleeElements).put(formal.getName(), source);
+                        String inner = elementWrite(call.callee.getDeclaredJavaStatements(), calleeArrays, calleeElements, visited);
+                        if (inner != null) result = "passes " + call.resolvedArguments.get(i).getExpr() + " to the calculate "
+                                + call.callee.getFuncName() + ", which " + inner;
+                    }
+                    yield result;
+                }
+                case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation assignment -> {
+                    if (!(operation.getLeft() instanceof Reference target)) {
+                        String source = operation.getLeft() == null ? null : origin(operation.getLeft(), arrays, elements);
+                        yield source == null ? null : writeText(operation.getLeft().getExpr(), source);
+                    }
+                    String[] path = target.getValue().split("\\.");
+                    String receiver = target instanceof CalculationReference resolved && resolved.filterReceiver != null
+                            ? null : path[0];
+                    if (receiver != null && arrays.containsKey(receiver)) {
+                        String op = assignment.getAssocOperation();
+                        String spelled = op == null || op.isBlank() ? "=" : op + "=";
+                        yield "writes the per-call array parameter " + arrays.get(receiver) + " (" + target.getValue() + " "
+                                + spelled + " ...); a pushed array is read-only, nothing comes back to the caller" + KEEP_OUT
+                                + "build a local array instead";
+                    }
+                    if (receiver != null && elements.containsKey(receiver) && path.length > 1)
+                        yield writeText(target.getValue(), elements.get(receiver));
+                    String source = receiver != null && path.length == 1 ? origin(operation.getRight(), arrays, elements) : null;
+                    if (source != null && operation.getLeft() instanceof CalculationReference local && local.root != null
+                            && local.root.getType() instanceof SppClass type && participant(type))
+                        (local.root.getArrayDimension() != 0 ? arrays : elements).put(receiver, source);
+                    yield null;
+                }
+                default -> null;
+            };
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static String writeText(String target, String array) {
+        return "writes " + target + ", a field of an element of the per-call array parameter " + array
+                + "; a pushed array is read-only (the caller would not see the write)" + KEEP_OUT
+                + "copy the value into a local and change the local";
+    }
+
+    /** The per-call array the expression reads by name (directly, through a selection or a field path), or null. */
+    private static String origin(IExpression expression, Map<String, String> arrays, Map<String, String> elements) {
+        return switch (expression) {
+            case null -> null;
+            case CalculationReference reference when reference.filterReceiver != null -> null;
+            case Reference reference -> {
+                String root = reference.getValue().split("\\.")[0];
+                yield arrays.containsKey(root) ? arrays.get(root) : elements.get(root);
+            }
+            case ArrayExpression array -> first(origin(array.source, arrays, elements), origin(array.condition, arrays, elements));
+            case IOperationExpression operation -> first(origin(operation.getLeft(), arrays, elements),
+                    origin(operation.getRight(), arrays, elements));
+            case ConditionalExpression choice -> first(origin(choice.getCondition(), arrays, elements),
+                    first(origin(choice.getWhenTrue(), arrays, elements), origin(choice.getWhenFalse(), arrays, elements)));
+            case CalculationFunction function -> function.getArguments().stream().map(value -> origin(value, arrays, elements))
+                    .filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            case ParticipantConstruction construction -> construction.getElements().stream()
+                    .map(value -> origin(value, arrays, elements)).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            default -> null;
+        };
+    }
+
+    private static String first(String one, String other) { return one != null ? one : other; }
 
     private static IllegalArgumentException unsupported(String feature) {
         return new IllegalArgumentException("PUSH_GROUP_CODEGEN_UNSUPPORTED: " + feature);
