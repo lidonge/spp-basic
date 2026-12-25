@@ -70,7 +70,8 @@ with an APP index on the column); every target compares it as an instant, never 
 A Date in a request (body, path, query; in an array element or a nested participant too) is the text `YYYY-MM-DD` of a
 real calendar day, a four-digit year (native, Spring and TypeScript read it the same way). Anything else (a number, an
 array, a text with a time or an offset, `""`, `2026-2-3`, `2026-02-30`, a signed year) is refused before the scenario
-runs with `SPP_DATE_INVALID`, status 400 on every target and route (the envelope answers `{"error": "SPP_DATE_INVALID"}`);
+runs with `SPP_DATE_INVALID`, status 400 on every target and route unless the APP maps that code to another status (the envelope
+answers `{"error": "SPP_DATE_INVALID"}`);
 `null` and an absent Date stay empty. Only the request is strict: facts already stored, and every reply, are read and
 written as before. A computed Date beyond year 9999 prints with a sign (`+10000-01-01`), which a request cannot send
 back (known limitation).
