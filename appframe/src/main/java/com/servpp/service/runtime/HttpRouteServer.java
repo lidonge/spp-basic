@@ -181,7 +181,11 @@ public final class HttpRouteServer implements AutoCloseable {
                 }
                 reply = operation.reply() == null ? request : operation.reply().project(request, language);
             } catch (RuntimeException failure) {
-                problem(exchange, 500, "INTERNAL_ERROR");
+                switch (FailureClassification.classify(failure)) {
+                    case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
+                    case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
+                    default -> problem(exchange, 500, "INTERNAL_ERROR");
+                }
                 return true;
             }
             writeJson(exchange, 200, "application/json; charset=utf-8", payloadMapper.writeValueAsBytes(reply));
@@ -212,6 +216,27 @@ public final class HttpRouteServer implements AutoCloseable {
         body.put("instance", exchange.getRequestURI().getPath());
         body.put("code", code);
         writeJson(exchange, status, "application/problem+json", mapper.writeValueAsBytes(body));
+    }
+
+    /**
+     * 503 problem+json for an infrastructure failure or an unknown outcome on the REST route, with the code and the
+     * retry advice of the envelope route. The detail is the simple class name of the root cause: a driver or transport
+     * message names hosts, URLs and SQL text, and stays out of the reply.
+     */
+    private void unavailable(HttpExchange exchange, String code, Throwable failure) throws IOException {
+        Throwable root = failure;
+        var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+        while (seen.add(root) && root.getCause() != null && !seen.contains(root.getCause())) root = root.getCause();
+        var body = mapper.createObjectNode();
+        body.put("type", "about:blank");
+        body.put("title", "Service unavailable");
+        body.put("status", 503);
+        body.put("detail", root.getClass().getSimpleName());
+        body.put("instance", exchange.getRequestURI().getPath());
+        body.put("code", code);
+        body.put("retry", "same-request-key");
+        exchange.getResponseHeaders().set("Retry-After", "1");
+        writeJson(exchange, 503, "application/problem+json", mapper.writeValueAsBytes(body));
     }
 
     private String browserCaller(HttpExchange exchange) {

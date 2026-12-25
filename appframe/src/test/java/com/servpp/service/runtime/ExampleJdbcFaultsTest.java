@@ -49,6 +49,10 @@ public class ExampleJdbcFaultsTest {
             JdbcTransactionScope.execute(source, connection -> null);
             Exception failure = assertThrows(Exception.class, () -> JdbcTransactionScope.execute(source, connection -> { proxy.save(); return null; }));
             assertEquals(outcome, TransactionOutcomes.outcome(failure));
+            // What a web request answers: a commit the driver failed is an unknown outcome even though the driver
+            // reports a connection error (SQLState 08006), never "infrastructure unavailable".
+            assertEquals(point, outcome == TransactionOutcomes.Outcome.UNKNOWN ? FailureClassification.Kind.OUTCOME_UNKNOWN
+                    : FailureClassification.Kind.REQUEST_FAILED, FailureClassification.classify(failure));
             fault.verifyTriggered(); assertEquals(rollbacks, rollbackCalls.get());
             try (var c = raw.getConnection(); var s = c.createStatement(); var r = s.executeQuery("select count(*) from sample_record")) {
                 r.next(); assertEquals(rows, r.getInt(1));

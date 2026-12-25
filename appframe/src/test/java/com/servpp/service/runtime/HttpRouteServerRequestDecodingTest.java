@@ -244,6 +244,60 @@ public class HttpRouteServerRequestDecodingTest {
     }
 
     /**
+     * The REST (payload) route answers an infrastructure failure and an unknown outcome as the envelope route does:
+     * 503 with Retry-After, as problem+json with the code and the retry advice. The detail is the simple class name of
+     * the failure's root cause, never its message (a driver message names hosts, URLs and SQL text).
+     */
+    private JsonNode assertRestUnavailable(RuntimeException failure, String code) throws Exception {
+        serviceFailure = failure;
+        var response = rest("{\"kind\":\"a\"}");
+        assertEquals(response.body(), 503, response.statusCode());
+        assertEquals("1", response.headers().firstValue("Retry-After").orElse(null));
+        assertEquals("application/problem+json", response.headers().firstValue("Content-Type").orElse(""));
+        JsonNode body = new ObjectMapper().readTree(response.body());
+        assertEquals(response.body(), code, body.get("code").asText());
+        assertEquals(response.body(), 503, body.get("status").asInt());
+        assertEquals(response.body(), "Service unavailable", body.get("title").asText());
+        assertEquals(response.body(), "same-request-key", body.get("retry").asText());
+        assertEquals(response.body(), "/probe", body.get("instance").asText());
+        Throwable root = failure;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        assertEquals(response.body(), root.getClass().getSimpleName(), body.get("detail").asText());
+        assertEquals(1, serviceCalls);
+        return body;
+    }
+
+    @Test public void theRestRouteAnswersAnInfrastructureFailure503() throws Exception {
+        var body = assertRestUnavailable(new IllegalStateException("x",
+                new java.sql.SQLException("Connection to db.internal:5432 refused, url jdbc:postgresql://db.internal/shop", "08001")),
+                "SPP_INFRA_UNAVAILABLE");
+        assertFalse(body.toString(), body.toString().contains("db.internal"));
+    }
+
+    @Test public void theRestRouteAnswersARecordedUnknownOutcome503() throws Exception {
+        var unknown = new IllegalStateException("QService push I/O failed at http://gateway.internal:7070",
+                new java.net.SocketTimeoutException("read"));
+        com.servpp.service.transaction.TransactionOutcomes.record(unknown, com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
+        var body = assertRestUnavailable(unknown, "SPP_OUTCOME_UNKNOWN");
+        assertFalse(body.toString(), body.toString().contains("gateway.internal"));
+    }
+
+    /** Until the status of an unclassified failure is decided, the REST route keeps its 500 for everything else. */
+    @Test public void theRestRouteKeeps500ForAnyOtherFailure() throws Exception {
+        for (RuntimeException failure : new RuntimeException[] { new IllegalStateException("SOME_CODE"),
+                new IllegalStateException("x", new java.sql.SQLException("duplicate key", "23505")),
+                new IllegalStateException("Cannot read X", new JsonParseException(null, "bad stored json")) }) {
+            serviceFailure = failure;
+            var response = rest("{\"kind\":\"a\"}");
+            assertEquals(response.body(), 500, response.statusCode());
+            assertNull(response.headers().firstValue("Retry-After").orElse(null));
+            JsonNode body = new ObjectMapper().readTree(response.body());
+            assertEquals(response.body(), "INTERNAL_ERROR", body.get("code").asText());
+            assertFalse(response.body(), body.has("retry"));
+        }
+    }
+
+    /**
      * A DateTime text that is not a UTC instant is refused while decoding, before the service runs, in the shape the
      * entry gives every undecodable body: /api answers 400 {"error": code, "detail": reason} like MALFORMED_REQUEST,
      * the REST route answers problem+json with the status its catalog gives the code (400 here: no declared status, no
