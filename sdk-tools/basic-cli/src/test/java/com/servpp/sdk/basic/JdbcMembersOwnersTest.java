@@ -93,6 +93,53 @@ public class JdbcMembersOwnersTest {
         });
     }
 
+    private static final java.util.regex.Pattern NUMBERED = java.util.regex.Pattern
+            .compile("EV-[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+
+    private static void attachNumbered(JdbcMembers<Object> owner, Object member) {
+        JdbcMembers.change(owner, member, true, "blockNo", "EV", x -> true);
+    }
+
+    private Object unnumbered(String blank) {
+        Object value = blockTable.create();
+        ModelFacts.set(value, "blockNo", blank);
+        return value;
+    }
+
+    @Test public void aBlankMemberNumberIsFilledWithAPrefixAndAVersion7InsideATransaction() {
+        for (String blank : new String[]{null, "", "  "}) {
+            Object member = unnumbered(blank);
+            inTransaction(none -> attachNumbered(owner("A"), member));
+            String number = String.valueOf(com.servpp.service.repository.ObjectPropertyAccess.read(member, "blockNo"));
+            assertTrue(number, NUMBERED.matcher(number).matches());
+            inTransaction(none -> assertEquals(number, com.servpp.service.repository.ObjectPropertyAccess.read(owner("A").findByKey(number), "blockNo")));
+        }
+    }
+
+    @Test public void aMemberNumberOutsideATransactionIsRefused() {
+        Object member = unnumbered(null);
+        var refused = assertThrows(IllegalStateException.class, () -> attachNumbered(owner("A"), member));
+        assertEquals("MEMBER_TRANSACTION_REQUIRED", refused.getMessage());
+        assertEquals(null, com.servpp.service.repository.ObjectPropertyAccess.read(member, "blockNo"));
+    }
+
+    @Test public void aRolledBackTransactionRestoresTheBlankNumber() {
+        Object member = unnumbered(null);
+        assertThrows(IllegalStateException.class, () -> inTransaction(none -> {
+            attachNumbered(owner("A"), member);
+            assertTrue(NUMBERED.matcher(String.valueOf(com.servpp.service.repository.ObjectPropertyAccess.read(member, "blockNo"))).matches());
+            throw new IllegalStateException("rolled back");
+        }));
+        assertEquals(null, com.servpp.service.repository.ObjectPropertyAccess.read(member, "blockNo"));
+        inTransaction(none -> assertEquals(0, owner("A").size()));
+    }
+
+    @Test public void aNumberAlreadyThereIsKept() {
+        Object member = block("fixed-1");
+        inTransaction(none -> attachNumbered(owner("A"), member));
+        assertEquals("fixed-1", com.servpp.service.repository.ObjectPropertyAccess.read(member, "blockNo"));
+    }
+
     @Test public void theSameMemberAttachedToASecondOwnerOfTheSameKindPasses() {
         inTransaction(none -> {
             Object shared = block("1");
