@@ -1,0 +1,41 @@
+domain racks;
+// In a SAGA block, a committed stage whose owner update wrote back a changed member, or a committed calculation stage
+// that added a member, is compensated when a later stage fails (automatic technical compensation from row images):
+// the owner row and the member rows, link rows included, are put back.
+const long BUMP = 100;
+const String OLD_BLOCK = "1";
+const String NEW_BLOCK = "2";
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; long count; long amount; }
+Contract Ticket { String code; long qty; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Shelf) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    old.amount = old.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+// The fail block reads the collection again: the members as stored after the compensation.
+atomic calculate note(Batch, Shelf) {
+    batch.count = shelf.blocks.length;
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    batch.amount = old.amount;
+}
+atomic update addTicket(Ticket);
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario openTicket(Batch, Ticket) { transaction { addTicket; } }
+// Stage 1 (resource stock): the owner update writes back member 1; stage 2 (resource tickets) inserts an existing
+// ticket and fails, so stage 1 is compensated.
+Scenario bumpThenFail(Batch, Line, Shelf, Ticket) { findShelf by line; transaction { bump; updateShelf; addTicket; } }
+// Stage 1 (the calculation) adds member 7 and commits; stage 2 writes the owner; stage 3 fails.
+Scenario addThenFail(Batch, Line, Block, Shelf, Ticket) { findShelf by line; transaction { putBlock; updateShelf; addTicket; } }
+// After the compensated block, its fail block reads the collection and a second transaction changes the same member.
+Scenario bumpFailThenBump(Batch, Line, Shelf, Ticket) {
+    findShelf by line;
+    transaction { bump; updateShelf; addTicket; } fail(batch) { note; }
+    transaction { bump; updateShelf; }
+}
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

@@ -1,0 +1,34 @@
+domain racks;
+// SAGA stages over a stored member collection, driven from Java (MemberWriteBackSagaTest), which also reads the tables
+// and the transaction outcome. A calculation stage adds (+=) or removes (-=) a member: its rows are written at once on
+// a real LocalTx, as in a LOCAL block. When a later stage fails, the committed stages are compensated from row images,
+// member rows and link rows included: a clean rollback, or a conflict (outcome UNKNOWN) when a row changed after its
+// stage committed.
+const long BUMP = 100;
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { String shelf; String no; }
+Contract Batch { String id; }
+Contract Ticket { String code; long qty; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate dropBlock(Shelf, Line) {
+    Block gone = shelf.blocks[blockNo == line.no].first;
+    shelf.blocks -= gone;
+}
+atomic calculate bump(Shelf, Line) {
+    Block old = shelf.blocks[blockNo == line.no].first;
+    old.amount = old.amount + BUMP;
+    shelf.revs = shelf.revs + 1;
+}
+atomic update addTicket(Ticket);
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openTicket(Batch, Ticket) { transaction { addTicket; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+// The owner update writes back the member it changed; the ticket stage fails on an existing ticket.
+Scenario bumpThenFail(Batch, Line, Shelf, Ticket) { findShelf by line; transaction { bump; updateShelf; addTicket; } }
+// The calculation stage adds the member; the ticket stage fails.
+Scenario addThenFail(Batch, Line, Block, Shelf, Ticket) { findShelf by line; transaction { putBlock; updateShelf; addTicket; } }
+// The calculation stage removes the member (its row is deleted at commit); the ticket stage fails.
+Scenario dropThenFail(Batch, Line, Shelf, Ticket) { findShelf by line; transaction { dropBlock; updateShelf; addTicket; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
