@@ -1,11 +1,15 @@
 domain caps;
-Entity Account { String id; quantum long free; quantum long used; Cap[] caps ordered by key unique; }
+Entity Account { String id; quantum decimal(15,2) free; quantum decimal(15,2) used; quantum decimal(15,2) lead; quantum decimal(15,2) held; Cap[] caps ordered by key unique; }
 Role Cap { String key; long limit; quantum long left; }
 Role Plan short plan, plans { String key; long take; }
-Contract Ticket { String no; }
-quantum update spend(Account, Plan[]) {
+Contract Ticket { String no; String key; }
+quantum update spend(Account, Ticket, Plan[]) {
     for (Plan p : plans) {
         if (p.take > 0) { account.free -> account.used : p.take; }
     }
+    if (plans.length > 0) {
+        if (plans[0].take > 0) { account.free -> account.lead : plans[0].take; }
+    }
+    if (plans[key == ticket.key].first.take > 0) { account.free -> account.held : plans[key == ticket.key].first.take; }
 }
 Scenario use(Account, Ticket, Plan[]) { transaction { spend bounds { account.free: [0, null]; }; } }
