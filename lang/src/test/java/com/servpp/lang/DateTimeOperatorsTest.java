@@ -273,7 +273,7 @@ public class DateTimeOperatorsTest {
     @Test public void aNonUniqueIndexThroughACollectionIsRefused() {
         for (String clauses : List.of("Stamp.many.code", "Stamp.code, Stamp.many.code", "Stamp.many.code, Stamp.code")) {
             var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(" + clauses + ");", "keep; issue;");
-            assertEquals(clauses + " -> " + errors, 1, errors.stream().filter(e -> e.contains("to-many")).distinct().count());
+            assertEquals(clauses + " -> " + errors, 1, errors.stream().filter(e -> e.contains("to-many")).count());
             assertTrue(clauses + " -> " + errors, errors.stream().anyMatch(e -> e.startsWith("Index k on table STAMPS uses Stamp.many.code, which passes through the collection many: an index over a to-many path is not defined; if Holder has its own table, declare the index there.")));
         }
     }
@@ -306,15 +306,41 @@ public class DateTimeOperatorsTest {
     /** A composite index with one array path reports that path once; the scalar path is not reported. */
     @Test public void aCompositeNonUniqueIndexWithOneArrayPathReportsItOnce() {
         var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(Stamp.code, Stamp.many.code);", "keep; issue;");
-        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("to-many")).distinct().count());
+        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("to-many")).count());
         assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("uses Stamp.code")));
     }
 
     /** Every offending path of one index is reported: one error each. */
     @Test public void everyArrayPathOfANonUniqueIndexIsReported() {
         var errors = nestedAppKeyErrors("primarykey(Stamp.code); index k(Stamp.many.code, Stamp.many);", "keep; issue;");
-        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("uses Stamp.many.code")).distinct().count());
-        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("uses Stamp.many, the collection many")).distinct().count());
+        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("uses Stamp.many.code")).count());
+        assertEquals(errors.toString(), 1, errors.stream().filter(e -> e.contains("uses Stamp.many, the collection many")).count());
+    }
+
+    private static final String ARRAYS_BEHIND_A_REFERENCE = """
+            domain clock;
+            Contract Owner { String code; String[] tags; Owner[] subs; }
+            Contract Holder { String code; String[] tags; Owner[] subs; Owner owner; }
+            Contract Stamp short stamp { String code; Holder holder; }
+            atomic update issueStamp(Stamp);
+            Scenario keep(Stamp) { transaction { insertStamp; } }
+            Scenario issue(Stamp) { transaction { issueStamp; } }
+            """;
+
+    /** An array that follows a single-valued participant is refused, unique or not: the walk must not stop at the first segment. */
+    @Test public void anArrayAfterASingleValuedParticipantIsRefusedUniqueOrNot() {
+        for (String kind : List.of("unique index", "index")) {
+            String head = kind.startsWith("unique") ? "Unique index" : "Index";
+            for (String path : List.of("Stamp.holder.tags", "Stamp.holder.owner.tags", "Stamp.holder.subs.code", "Stamp.holder.owner.subs.code")) {
+                var errors = appErrors(ARRAYS_BEHIND_A_REFERENCE, """
+                        domain clock;
+                        tables contracts { table STAMPS(Stamp) { primarykey(Stamp.code); %s k(%s); } }
+                        scope { local { keep; issue; } }
+                        """.formatted(kind, path));
+                assertEquals(kind + " " + path + " -> " + errors, 1, errors.stream()
+                        .filter(e -> e.startsWith(head + " k on table STAMPS uses " + path + ",") && e.contains("to-many")).count());
+            }
+        }
     }
 
     @Test public void aNonUniqueIndexOnAnUnresolvedPathOrANonArrayReferenceIsNotRefused() {
@@ -387,8 +413,7 @@ public class DateTimeOperatorsTest {
             project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
             new AppCompiler(dir.resolve("clock.app").toFile(), project).compile();
             SppDomain domain = project.getSppDomainMap().get("clock");
-            found.addAll(domain.validateAppTableDeclarations());
-            found.addAll(domain.validateAppMapperDeclarations());
+            // validateAppDeclarations already runs the table and mapper checks: calling them too would count each message twice
             found.addAll(domain.validateAppDeclarations());
         } catch (Exception | Error failure) { found.add(String.valueOf(failure.getMessage())); }
         return found;
