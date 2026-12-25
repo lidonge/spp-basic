@@ -489,7 +489,7 @@ public final class TxEmit {
             var key = keys.get(index);
             for (var parent : key.parents()) {
                 if (initialized.add(parent.path())) {
-                    java.append("if (").append(NameUtil.getNameCall(parent.path())).append(" == null) ").append(NameUtil.getNameCall(parent.path(), true)).append("(new ").append(parent.type()).append("()); ");
+                    java.append("if (").append(NameUtil.getNameCall(parent.path())).append(" == null) ").append(NameUtil.getNameCall(parent.path(), true)).append("(new ").append(RepoWriteEmit.modelType(parent.model())).append("()); ");
                 }
             }
             if (restore) {

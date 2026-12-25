@@ -28,7 +28,7 @@ final class RepoWriteEmit {
     /** One write: the stored type, the operation, the key paths (performer keys as {@code @performer:T.p}), blank keys. */
     record Write(String type, String operation, List<String> keys, Map<String, String> blankKeys) { }
 
-    private static String modelType(SppClass cls) {
+    static String modelType(SppClass cls) {
         return cls.getBasePackage() + "." + cls.getDomainName() + ".model." + cls.getName();
     }
 

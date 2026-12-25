@@ -1,0 +1,10 @@
+domain racks;
+application racksApp;
+test "a find by a role that names a nested foreign key finds the shelf" scenario showShelf {
+    request openRack { batch = { id = "B" }; rack = { site = "S1"; zone = "Z1"; cap = 9 } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S1"; zone = "Z1" } } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S1"; zone = "Z1" } } }
+    expect accepted;
+}

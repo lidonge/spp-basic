@@ -17,7 +17,7 @@ public class SppServiceCall extends ServiceBaseBody implements IServiceBodyState
     public record ReadKey(String path, String constant, String literalType) {
         public boolean literal() { return literalType != null; }
     }
-    public record ReadKeyParent(String path, String type) { }
+    public record ReadKeyParent(String path, String type, SppClass model) { }
     public record BoundReadKey(String target, SppField field, SppLocalVar source, String value, String sourcePath,
                                List<ReadKeyParent> parents, boolean blank) {
         public String javaValue() {
