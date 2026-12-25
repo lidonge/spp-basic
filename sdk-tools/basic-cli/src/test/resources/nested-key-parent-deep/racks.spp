@@ -1,0 +1,11 @@
+domain racks;
+Entity Owner { String id; String region; }
+Entity Rack { Owner owner; String zone; long cap; }
+Entity Shelf { Rack rack; long revs; }
+Role Line { Rack rack; }
+Contract Batch { String id; }
+take Line as Shelf { mapsame; }
+Scenario openOwner(Batch, Owner) { transaction { insertOwner; } }
+Scenario openRack(Batch, Rack) { transaction { insertRack; } }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

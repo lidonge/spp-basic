@@ -1,0 +1,12 @@
+domain racks;
+application racksApp;
+test "a find by a role that names a two-level nested key finds the shelf" scenario showShelf {
+    request openOwner { batch = { id = "B" }; owner = { id = "O1"; region = "R1" } }
+    expect accepted;
+    request openRack { batch = { id = "B" }; rack = { owner = { id = "O1"; region = "R1" }; zone = "Z1"; cap = 9 } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { owner = { id = "O1"; region = "R1" }; zone = "Z1" } } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { rack = { owner = { id = "O1"; region = "R1" }; zone = "Z1" } } }
+    expect accepted;
+}

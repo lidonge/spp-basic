@@ -113,7 +113,7 @@ final class ReadKeyBindings {
             for (int member = 0; member < parts.length - 1; member++) {
                 current = (SppClass) current.getField(parts[member]).getType();
                 target += "." + parts[member];
-                parents.add(new SppServiceCall.ReadKeyParent(target, current.getName()));
+                parents.add(new SppServiceCall.ReadKeyParent(target, current.getName(), current));
             }
             String javaValue = source.java();
             if ("BLANK".equals(javaValue)) {

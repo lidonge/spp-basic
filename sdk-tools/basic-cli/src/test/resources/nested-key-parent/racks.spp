@@ -1,0 +1,9 @@
+domain racks;
+Entity Rack { String site; String zone; long cap; }
+Entity Shelf { Rack rack; long revs; }
+Role Line { Rack rack; }
+Contract Batch { String id; }
+take Line as Shelf { mapsame; }
+Scenario openRack(Batch, Rack) { transaction { insertRack; } }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
