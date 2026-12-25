@@ -141,6 +141,13 @@ public class NgrCompletenessGapsTest {
         ts("member-ts-global", "shared", 2);
     }
 
+    /** A system-wide key whose member row has only the key column: the generated store and the refusal still work on every target. */
+    @Test public void systemWideKeyKeyOnlyMembersOnEveryTarget() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-ts-keyonly"), fixture("member-ts-keyonly").resolve("nb.spptest")));
+        spring("member-ts-keyonly", "", "mtk-spring");
+        ts("member-ts-keyonly", "", 2);
+    }
+
     private void ts(String name, String tests, int passed) throws Exception {
         var source = temporary.newFolder(name + "-ts").toPath();
         for (String file : List.of("nb.spp", "nb.app", "nb.phy")) Files.copy(fixture(name).resolve(file), source.resolve(file));

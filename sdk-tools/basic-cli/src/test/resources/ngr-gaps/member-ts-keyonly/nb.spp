@@ -1,0 +1,16 @@
+domain nb;
+Entity Book { String account; business("Edit count") long version; Block[] blocks ordered by blockNo unique; }
+Entity Bin { String code; business("Edit count") long version; Block[] kept ordered by blockNo unique; }
+Role Block { String blockNo; }
+Contract Ask { String account; String code; }
+take Ask as Book { String account = account; }
+take Ask as Bin { String code = code; }
+atomic calculate makeBook(Book, Ask) { book.account = ask.account; }
+atomic calculate attach(Book, Block) { book.blocks += block; }
+atomic calculate attachBin(Bin, Block) { bin.kept += block; }
+atomic update saveBook(Book);
+atomic update saveBin(Bin);
+Scenario seed(Ask, Block, Book) { findBook by ask; transaction { attach; saveBook; } }
+Scenario seedBin(Ask, Block, Bin) { findBin by ask; transaction { attachBin; saveBin; } }
+readonly Scenario showBook(Ask, Book) { findBook by ask; }
+readonly Scenario showBin(Ask, Bin) { findBin by ask; }

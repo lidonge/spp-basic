@@ -269,13 +269,16 @@ final class TsMembers {
                         .append("    } catch (error) {\n")
                         .append("      if (error instanceof Rejection && error.code === 'PERSISTENCE_ALREADY_EXISTS') throw new Rejection('MEMBER_KEY_NOT_UNIQUE');\n")
                         .append("      throw error;\n    }\n  }\n");
-            else if (writesBack(layout))
-                // A system-wide key. Whether the object is already the stored member is known before the insert, and
-                // whether this call inserted its row is the insert's result: a skipped insert of an object that is not
-                // the stored member is a new object colliding with a stored key.
-                ts.append("  const $held = add && isStoredMember(value);\n")
-                        .append("  const $inserted = add ? await repository.insert").append(type).append("(trx, value, 'insertIfAbsent') : false;\n");
-            else ts.append("  if (add) await repository.insert").append(type).append("(trx, value, 'insertIfAbsent');\n");
+            else {
+                // A system-wide key. Whether the object is already the stored member is known before the insert (the
+                // cross-owner check of the link below uses it), and whether this call inserted its row is the insert's
+                // result: a skipped insert of an object that is not the stored member is a new object colliding with a
+                // stored key.
+                ts.append("  const $held = add && isStoredMember(value);\n");
+                if (writesBack(layout))
+                    ts.append("  const $inserted = add ? await repository.insert").append(type).append("(trx, value, 'insertIfAbsent') : false;\n");
+                else ts.append("  if (add) await repository.insert").append(type).append("(trx, value, 'insertIfAbsent');\n");
+            }
             ts.append("  const row = await sql<").append(rows).append(">`SELECT m.*")
                     .append(repository.sharedMemberRevision(member)).append(" FROM ").append(table)
                     .append(" m WHERE ").append(keyClause).append(" = ${key}").append(ownerClause).append(" FOR UPDATE`.execute(trx);\n")
