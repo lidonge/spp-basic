@@ -49,6 +49,12 @@ public class OpenShelfBlocksTest {
         });
     }
 
+    /** A fail block over a refused key of another owner reads the bare code in ResultInfo.failure.code (native). */
+    @Test public void aFailBlockReadsTheBareCodeOnNative() throws Throwable {
+        var fixture = fixture("openshelf-keys-fail");
+        assertEquals(1, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
+    }
+
     /**
      * The key rules of +=, through the owner insert, on native. The Spring and TypeScript runs of the same suite are in
      * ShelfDifferencesTest: a duplicate order key is the business rejection MEMBER_WRITE_FAILED and a key of another

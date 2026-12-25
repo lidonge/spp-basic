@@ -195,14 +195,15 @@ public class JdbcMembersOwnersTest {
 
     @Test public void aDifferentMemberWithAKeyAttachedUnderAnotherOwnerIsRefused() {
         inTransaction(none -> attach(owner("A"), block("3")));
-        var seen = new String[2];
+        var seen = new String[3];
         assertThrows(IllegalStateException.class, () -> inTransaction(none -> {
             try { attach(owner("B"), block("3")); }
             catch (com.servpp.service.repository.MemberRejection refused) {
-                seen[0] = refused.getMessage(); seen[1] = refused.getFailureReason(); throw refused;
+                seen[0] = refused.getMessage(); seen[1] = refused.getFailureReason(); seen[2] = refused.getFailureCode(); throw refused;
             }
         }));
         assertEquals("the code is bare", "MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS", seen[0]);
+        assertEquals("the failure code is bare", "MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS", seen[2]);
         assertTrue(seen[1], seen[1].contains(LINKS) && seen[1].contains("owner A"));
         inTransaction(none -> {
             assertEquals(1, owner("A").size());
