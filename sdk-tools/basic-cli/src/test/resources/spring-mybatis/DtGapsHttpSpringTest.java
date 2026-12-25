@@ -64,6 +64,7 @@ class DtGapsHttpSpringTest {
         assertProblem("/rows", "{\"row\":{\"code\":\"" + code() + "\"}}", "PARTICIPANT_MISSING");
         assertProblem("/gaps/place", "{\"code\":\"" + code() + "\"}", "PARTICIPANT_MISSING");
         // outside a transaction (a readonly scenario)
+        assertProblem("/gaps/peek", "{\"code\":\"" + code() + "\"}", "PARTICIPANT_MISSING");
     }
 
     @Test

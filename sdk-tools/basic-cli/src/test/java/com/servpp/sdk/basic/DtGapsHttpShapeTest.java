@@ -105,6 +105,9 @@ public class DtGapsHttpShapeTest {
                 var quiet = post(client, port, "/gaps/quiet", "{\"code\":\"" + code() + "\"}");
                 assertEquals(quiet.body(), 200, quiet.statusCode());
                 noJvmText(quiet.body());
+                // a failure that is not a business rejection stays a 500
+                var noKey = post(client, port, "/gaps/quiet", "{}");
+                assertEquals(noKey.body(), 500, noKey.statusCode());
                 // SPP_DATE_INVALID
                 for (String day : BAD_DAYS) {
                     envelope(client, port, "/api/gaps.stamp", "{\"row\":{\"code\":\"" + code() + "\",\"day\":" + day + "}}", "SPP_DATE_INVALID");

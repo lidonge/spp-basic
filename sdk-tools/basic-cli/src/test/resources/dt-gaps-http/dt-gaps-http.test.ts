@@ -37,6 +37,8 @@ test("a missing participant is rejected on every route", async () => {
     await envelope(t.address, "/api/gaps.open", JSON.stringify({ row: { code: code() } }), "PARTICIPANT_MISSING");
     await problem(t.address, "/rows", JSON.stringify({ row: { code: code() } }), "PARTICIPANT_MISSING");
     await problem(t.address, "/gaps/place", JSON.stringify({ code: code() }), "PARTICIPANT_MISSING");
+    // outside a transaction (a readonly scenario)
+    await problem(t.address, "/gaps/peek", JSON.stringify({ code: code() }), "PARTICIPANT_MISSING");
   }, false, "gaps");
 });
 
