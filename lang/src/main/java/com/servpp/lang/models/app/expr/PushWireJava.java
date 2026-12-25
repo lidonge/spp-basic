@@ -15,12 +15,18 @@ import java.util.Map;
  * <p>Two forms per service: the lane form (int / long inputs as words with the {@code PushWire.INT/LONG} marks, the
  * host's lane entry) and the vector form (boxed values, {@code PushEncoding.Binary.decodeVector} with a word buffer).
  * Both accept and reject exactly what the Binary decoder does; the encoder and the wire bytes are unchanged.
+ *
+ * <p>An array of per-call values (kind {@code ARRAY}) decodes in both forms to {@code Object[][]} in v[i]: its flag
+ * and count, then every element's fields read straight into a boxed row, element strings through the static
+ * {@code PushWire.elementText} (no host cache), no words.
  */
 public final class PushWireJava {
-    enum Kind { BOOLEAN, INTEGER, LONG, DECIMAL, STRING, ENUM }
+    enum Kind { BOOLEAN, INTEGER, LONG, DECIMAL, STRING, ENUM, ARRAY }
+
+    private static final java.util.regex.Pattern IDENTIFIER = java.util.regex.Pattern.compile("[a-zA-Z_$][a-zA-Z0-9_$]*");
 
     record Input(String path, Kind kind, boolean nullable, boolean key, int length, int precision, int scale,
-                 List<String> members) {
+                 List<String> members, List<Input> elements) {
         int width() {
             return switch (kind) {
                 case BOOLEAN -> 1;
@@ -28,8 +34,16 @@ public final class PushWireJava {
                 case LONG -> Long.BYTES;
                 case DECIMAL -> precision <= 18 ? Long.BYTES : precision <= 38 ? 2 * Long.BYTES
                         : Math.toIntExact((precision * 3322L / 1000 + 8) / 8);
-                case STRING -> 0;
+                case STRING, ARRAY -> 0;
             };
+        }
+
+        /** The fewest bytes one element of an array takes (PushEncoding.Field.elementMinimum). */
+        int elementMinimum() {
+            int size = 0;
+            for (var element : elements)
+                size += (element.nullable() ? 1 : 0) + (element.kind() == Kind.STRING ? Integer.BYTES : element.width());
+            return size;
         }
 
         /** The host compares this with the deployed manifest when it loads the group (same rule in HostedPushProjection). */
@@ -41,6 +55,7 @@ public final class PushWireJava {
                 case DECIMAL -> "D" + precision + "." + scale;
                 case STRING -> "S" + length + (key ? "K" : "");
                 case ENUM -> "E[" + String.join("|", members) + "]";
+                case ARRAY -> "A[" + String.join(",", elements.stream().map(Input::layout).toList()) + "]";
             };
             return nullable ? text + "?" : text;
         }
@@ -96,10 +111,13 @@ public final class PushWireJava {
     @SuppressWarnings("unchecked")
     private static Input input(Map<String, Object> field) {
         Object dimensions = field.get("dimensions");
-        if (dimensions instanceof Number number && number.intValue() != 0) return null;
+        boolean array = dimensions instanceof Number number && number.intValue() == 1;
+        if (dimensions instanceof Number number && number.intValue() != 0 && !array) return null;
+        if (array != field.containsKey("elements")) return null;
         String path = field.get("path") instanceof String text ? text : null;
         String type = field.get("type") instanceof String text ? text : null;
         if (path == null || type == null) return null;
+        if (array) return array(field, path, type);
         Kind kind = field.containsKey("members") ? Kind.ENUM : switch (type) {
             case "boolean" -> Kind.BOOLEAN;
             case "short", "int" -> Kind.INTEGER;
@@ -125,7 +143,30 @@ public final class PushWireJava {
         Object nullable = field.get("nullable");
         if (nullable != null && !(nullable instanceof Boolean)) return null;
         return new Input(path, kind, Boolean.TRUE.equals(nullable), field.containsKey("keyOf"), length, precision,
-                scale, members);
+                scale, members, List.of());
+    }
+
+    /** An array input: no key, a non-empty element schema of scalar entries with plain names in strictly rising order. */
+    @SuppressWarnings("unchecked")
+    private static Input array(Map<String, Object> field, String path, String type) {
+        if (field.containsKey("keyOf") || field.containsKey("keyOwner") || !IDENTIFIER.matcher(type).matches()) return null;
+        if (!(field.get("elements") instanceof List<?> entries) || entries.isEmpty()) return null;
+        var elements = new ArrayList<Input>();
+        String previous = null;
+        for (Object entry : entries) {
+            if (!(entry instanceof Map<?, ?> raw)) return null;
+            var element = (Map<String, Object>) raw;
+            if (element.containsKey("elements") || element.containsKey("keyOf") || element.containsKey("keyOwner"))
+                return null;
+            var parsed = input(element);
+            if (parsed == null || parsed.kind() == Kind.ARRAY || !IDENTIFIER.matcher(parsed.path()).matches()) return null;
+            if (previous != null && previous.compareTo(parsed.path()) >= 0) return null;
+            previous = parsed.path();
+            elements.add(parsed);
+        }
+        Object nullable = field.get("nullable");
+        if (nullable != null && !(nullable instanceof Boolean)) return null;
+        return new Input(path, Kind.ARRAY, Boolean.TRUE.equals(nullable), false, 0, 0, 0, List.of(), List.copyOf(elements));
     }
 
     private static void dispatch(StringBuilder out, List<Service> services, String modifiers) {
@@ -165,6 +206,20 @@ public final class PushWireJava {
                     out.append("private static final com.servpp.hosted.spi.PushDecimal PW_D").append(k).append('_').append(i)
                             .append(" = new com.servpp.hosted.spi.PushDecimal(").append(input.precision()).append(", ")
                             .append(input.scale()).append(");\n");
+                for (int j = 0; j < input.elements().size(); j++) {
+                    var element = input.elements().get(j);
+                    String suffix = k + "_" + i + "_" + j;
+                    if (element.kind() == Kind.ENUM) {
+                        out.append("private static final String[] PW_E").append(suffix).append(" = {");
+                        for (int m = 0; m < element.members().size(); m++)
+                            out.append(m == 0 ? "" : ", ").append(HostedPushJava.quote(element.members().get(m)));
+                        out.append("};\n");
+                    }
+                    if (element.kind() == Kind.DECIMAL)
+                        out.append("private static final com.servpp.hosted.spi.PushDecimal PW_D").append(suffix)
+                                .append(" = new com.servpp.hosted.spi.PushDecimal(").append(element.precision()).append(", ")
+                                .append(element.scale()).append(");\n");
+                }
             }
             method(out, k, services.get(k), true);
             method(out, k, services.get(k), false);
@@ -190,6 +245,10 @@ public final class PushWireJava {
         out.append("{ // ").append(i).append(' ').append(input.path()).append(' ').append(input.layout()).append('\n');
         // Explicit bounds before every read (the interpreted decoder's truncation catch, without a catch).
         if (input.nullable()) out.append("if (at >= n) ").append(BAD).append("\nfinal int f = p[at++];\nif ((f & ~1) != 0) ").append(BAD).append('\n');
+        if (input.kind() == Kind.ARRAY) {
+            array(out, k, i, input, lane);
+            return;
+        }
         if (input.kind() == Kind.STRING) {
             out.append("if (at + 4 > n) ").append(BAD).append("\nfinal int s = com.servpp.hosted.spi.PushWire.i32(p, at);\nat += 4;\n");
             out.append("if (s < 0 || s > n - at) ").append(BAD).append('\n');
@@ -215,6 +274,60 @@ public final class PushWireJava {
         } else {
             present(out, k, i, input, lane);
         }
+        out.append("at += ").append(width).append(";\n}\n");
+    }
+
+    /** Count, then each element's fields into a boxed row; the same checks as the Binary decoder, in the same order. */
+    private static void array(StringBuilder out, int k, int i, Input input, boolean lane) {
+        out.append("if (at + 4 > n) ").append(BAD).append("\nfinal int c = com.servpp.hosted.spi.PushWire.i32(p, at);\nat += 4;\n");
+        if (input.nullable()) out.append("if (f == 0) {\nif (c != 0) ").append(BAD).append("\nv[").append(i).append("] = null;\n} else {\n");
+        out.append("if (c < 0 || c > (n - at) / ").append(input.elementMinimum()).append(") ").append(BAD).append('\n');
+        out.append("final Object[][] a = new Object[c][];\nfor (int e = 0; e < c; e++) {\n")
+                .append("final Object[] r = new Object[").append(input.elements().size()).append("];\n");
+        for (int j = 0; j < input.elements().size(); j++) element(out, k + "_" + i + "_" + j, j, input.elements().get(j), lane);
+        out.append("a[e] = r;\n}\nv[").append(i).append("] = a;\n");
+        if (input.nullable()) out.append("}\n");
+        out.append("}\n");
+    }
+
+    /**
+     * One element field into r[j]: boxed values only (no words, no marks), strings without a host cache. A decimal is
+     * read exactly as the Binary decoder reads it in both forms (outside its declared range it throws the decoder's
+     * ArithmeticException; the lane host answers any exception on its ordinary path).
+     */
+    private static void element(StringBuilder out, String suffix, int j, Input input, boolean lane) {
+        out.append("{ // element ").append(j).append(' ').append(input.path()).append(' ').append(input.layout()).append('\n');
+        if (input.nullable()) out.append("if (at >= n) ").append(BAD).append("\nfinal int ef = p[at++];\nif ((ef & ~1) != 0) ").append(BAD).append('\n');
+        String value = "r[" + j + "]";
+        if (input.kind() == Kind.STRING) {
+            out.append("if (at + 4 > n) ").append(BAD).append("\nfinal int es = com.servpp.hosted.spi.PushWire.i32(p, at);\nat += 4;\n");
+            out.append("if (es < 0 || es > n - at) ").append(BAD).append('\n');
+            String call = "com.servpp.hosted.spi.PushWire.elementText(p, at, es, " + input.length() + ")";
+            if (input.nullable()) out.append("if (ef == 0) {\nif (es != 0) ").append(BAD).append("\n} else ")
+                    .append(value).append(" = ").append(call).append(";\n");
+            else out.append(value).append(" = ").append(call).append(";\n");
+            out.append("at += es;\n}\n");
+            return;
+        }
+        int width = input.width();
+        out.append("if (at + ").append(width).append(" > n) ").append(BAD).append('\n');
+        if (input.nullable()) {
+            out.append("if (ef == 0) {\n");
+            zero(out, width);
+            out.append("} else {\n");
+        }
+        switch (input.kind()) {
+            case BOOLEAN -> out.append("final int eb = p[at];\nif ((eb & ~1) != 0) ").append(BAD).append('\n')
+                    .append(value).append(" = Boolean.valueOf(eb != 0);\n");
+            case INTEGER -> out.append(value).append(" = Integer.valueOf(com.servpp.hosted.spi.PushWire.i32(p, at));\n");
+            case LONG -> out.append(value).append(" = Long.valueOf(com.servpp.hosted.spi.PushWire.i64(p, at));\n");
+            case ENUM -> out.append("final int eo = com.servpp.hosted.spi.PushWire.i32(p, at);\nif (eo < 0 || eo >= ")
+                    .append(input.members().size()).append(") ").append(BAD).append('\n')
+                    .append(value).append(" = PW_E").append(suffix).append("[eo];\n");
+            case DECIMAL -> out.append(value).append(" = PW_D").append(suffix).append(".read(p, at);\n");
+            case STRING, ARRAY -> throw new IllegalStateException();
+        }
+        if (input.nullable()) out.append("}\n");
         out.append("at += ").append(width).append(";\n}\n");
     }
 
@@ -265,7 +378,7 @@ public final class PushWireJava {
                 out.append("w[").append(2 * i).append("] = lo;\nw[").append(2 * i + 1).append("] = lo >> 63;\n")
                         .append(value).append(" = com.servpp.hosted.spi.PushWire.WORD;\n} else ").append(wide);
             }
-            case STRING -> throw new IllegalStateException();
+            case STRING, ARRAY -> throw new IllegalStateException();
         }
     }
 }

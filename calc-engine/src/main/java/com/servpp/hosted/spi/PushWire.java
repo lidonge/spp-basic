@@ -34,6 +34,30 @@ public interface PushWire {
 
     static IllegalArgumentException invalid() { return new IllegalArgumentException("PUSH_ENCODING_INVALID"); }
 
+    /**
+     * A present string field of an array element: size bytes at p[at], within the payload; maxLength is its declared
+     * length. No host callback and no cache (an element is a per-call value). Accepts and rejects exactly as the
+     * Binary decoder does for any string: ASCII longer than maxLength is invalid; anything else must be well-formed
+     * UTF-8 of at most maxLength code points.
+     */
+    static String elementText(byte[] p, int at, int size, int maxLength) {
+        boolean ascii = true;
+        for (int k = 0; k < size && ascii; k++) ascii = p[at + k] >= 0;
+        if (ascii) {
+            if (size > maxLength) throw invalid();
+            return new String(p, at, size, java.nio.charset.StandardCharsets.ISO_8859_1);
+        }
+        String text;
+        try {
+            text = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                    .decode(java.nio.ByteBuffer.wrap(p, at, size)).toString();
+        } catch (java.nio.charset.CharacterCodingException malformed) {
+            throw invalid();
+        }
+        if (text.codePointCount(0, text.length()) > maxLength) throw invalid();
+        return text;
+    }
+
     /** Big-endian int at p[at] (the caller checked the bounds); the hosted bytecode policy admits no VarHandle. */
     static int i32(byte[] p, int at) { return (int) I32.get(p, at); }
 

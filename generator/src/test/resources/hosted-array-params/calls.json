@@ -1,20 +1,23 @@
 {
   "account": "a1",
-  "seed": {"free": 40},
+  "seed": {"free": 50.76},
   "balanceType": {"precision": 15, "scale": 2},
   "calls": [
-    {"ticket": {"no": "t1", "key": "m"}, "plans": [{"key": "d", "take": 3}, {"key": "m", "take": 2}]},
-    {"ticket": {"no": "t2", "key": "m"}, "plans": [{"key": "m", "take": 2}, {"key": "d", "take": 3}]},
-    {"ticket": {"no": "t3", "key": "m"}, "plans": []},
-    {"ticket": {"no": "t4", "key": "m"}, "plans": [{"key": "d", "take": 0}]},
-    {"ticket": {"no": "t5", "key": "m"}, "plans": [{"key": "m", "take": 1}, {"key": "m", "take": 1}]},
-    {"ticket": {"no": "t6", "key": "m"}, "plans": [{"key": "m", "take": 1}, {"key": "m", "take": 4}]},
-    {"ticket": {"no": "t7", "key": "m"}, "plans": [{"key": "d", "take": 1}]},
-    {"ticket": {"no": "t8", "key": "m"}, "plans": [{"key": "d", "take": 4}, {"key": "m", "take": 1}]},
-    {"ticket": {"no": "t9", "key": "y"}, "plans": [{"key": "y", "take": 2}, {"key": "z", "take": 0}]},
-    {"ticket": {"no": "t10", "key": "v"}, "plans": [{"key": "w", "take": 0}, {"key": "v", "take": 1}]},
-    {"ticket": {"no": "t11", "key": "m"}, "plans": null},
-    {"ticket": {"no": "t12", "key": "z"}, "plans": [{"key": "z"}]},
-    {"ticket": {"no": "t13", "key": "m"}, "plans": [{"key": "d", "take": 1}]}
+    {"ticket": {"no": "t1", "key": "m"}, "plans": [{"key": "m", "take": 1, "cost": 1.25}, {"key": "d", "take": 2, "skip": true, "cost": 0.5}]},
+    {"ticket": {"no": "t2", "key": "x"}, "plans": [{"take": 1}, {"key": "x", "take": 2}]},
+    {"ticket": {"no": "t3", "key": "m"}, "plans": [{"key": "m", "cost": 0.01}]},
+    {"ticket": {"no": "t4", "key": "m"}, "plans": [{"key": "d", "take": 3}, {"key": "m", "take": 2}]},
+    {"ticket": {"no": "t5", "key": "m"}, "plans": [{"key": "m", "take": 2}, {"key": "d", "take": 3}]},
+    {"ticket": {"no": "t6", "key": "m"}, "plans": []},
+    {"ticket": {"no": "t7", "key": "m"}, "plans": [{"key": "d", "take": 0}]},
+    {"ticket": {"no": "t8", "key": "m"}, "plans": [{"key": "m", "take": 1}, {"key": "m", "take": 1}]},
+    {"ticket": {"no": "t9", "key": "m"}, "plans": [{"key": "m", "take": 1}, {"key": "m", "take": 4}]},
+    {"ticket": {"no": "t10", "key": "m"}, "plans": [{"key": "d", "take": 1}]},
+    {"ticket": {"no": "t11", "key": "m"}, "plans": [{"key": "d", "take": 4}, {"key": "m", "take": 1}]},
+    {"ticket": {"no": "t12", "key": "y"}, "plans": [{"key": "y", "take": 2}, {"key": "z", "take": 0}]},
+    {"ticket": {"no": "t13", "key": "v"}, "plans": [{"key": "w", "take": 0}, {"key": "v", "take": 1}]},
+    {"ticket": {"no": "t14", "key": "m"}, "plans": null},
+    {"ticket": {"no": "t15", "key": "z"}, "plans": [{"key": "z"}]},
+    {"ticket": {"no": "t16", "key": "m"}, "plans": [{"key": "d", "take": 1}]}
   ]
 }

@@ -64,8 +64,11 @@ public class PushWireJavaTest {
                 input("e.tif", "Tif", "nullable", true, "members", List.of("GTC", "IOC", "FOK")));
     }
 
+    @SuppressWarnings("unchecked")
     private static Field field(Map<String, Object> input) {
         boolean nullable = Boolean.TRUE.equals(input.get("nullable"));
+        if (input.containsKey("elements"))
+            return Field.array(nullable, ((List<Map<String, Object>>) input.get("elements")).stream().map(PushWireJavaTest::field).toList());
         if (input.containsKey("members")) {
             @SuppressWarnings("unchecked") var members = (List<String>) input.get("members");
             return new Field(Kind.ENUM, nullable, 0, null, members);
@@ -118,26 +121,70 @@ public class PushWireJavaTest {
         }
     }
 
+    /** An array of per-call values whose elements carry every scalar kind, between two scalar inputs. */
+    private static List<Map<String, Object>> withArray() {
+        return List.of(
+                input("a.id", "String", "nullable", false, "length", 8, "keyOf", "Account", "keyOwner", "a"),
+                input("lines", "Line", "dimensions", 1, "nullable", true, "elements", List.of(
+                        input("amount", "decimal", "nullable", true, "precision", 18, "scale", 3),
+                        input("big", "decimal", "nullable", false, "precision", 38, "scale", 2),
+                        input("code", "String", "nullable", true, "length", 3),
+                        input("count", "int", "nullable", false),
+                        input("flag", "boolean", "nullable", false),
+                        input("kind", "Kind", "nullable", true, "members", List.of("A", "B")),
+                        input("take", "long", "nullable", false))),
+                input("z.note", "String", "nullable", true, "length", 4));
+    }
+
+    @Test public void arrayLayout() {
+        String unit = PushWireJava.unitMembers(group("binary", withArray()));
+        assertTrue(unit, unit.contains("case 0: return \"S8K,A[D18.3?,D38.2,S3?,I,Z,E[A|B]?,J]?,S4?\";"));
+        assertTrue(unit, unit.contains("com.servpp.hosted.spi.PushWire.elementText(p, at, es, 3)"));
+        assertFalse("hosted bytecode policy: no VarHandle, no catch", unit.contains("VarHandle") || unit.contains("catch"));
+        for (var edit : List.<java.util.function.Consumer<Map<String, Object>>>of(
+                array -> array.remove("elements"),
+                array -> array.put("dimensions", 2),
+                array -> array.put("elements", List.of()),
+                array -> array.put("keyOf", "Line"),
+                array -> array.put("elements", List.of(input("b", "long"), input("a", "long"))),
+                array -> array.put("elements", List.of(input("a", "long", "dimensions", 1))),
+                array -> array.put("elements", List.of(input("a.b", "long"))))) {
+            var inputs = new ArrayList<>(withArray());
+            var array = new LinkedHashMap<>(inputs.get(1));
+            edit.accept(array);
+            inputs.set(1, array);
+            assertEquals("an array input the host rejects gets no decoder: " + array, "",
+                    PushWireJava.unitMembers(group("binary", inputs)));
+        }
+    }
+
+    @Test public void generatedArrayDecodersMatchBinary() throws Exception {
+        matchBinary(withArray(), "ArrayDecoders", 1225);
+    }
+
     @Test public void generatedDecodersMatchBinary() throws Exception {
-        var inputs = everyKind();
+        matchBinary(everyKind(), "Decoders", 416);
+    }
+
+    private void matchBinary(List<Map<String, Object>> inputs, String className, long seed) throws Exception {
         var fields = inputs.stream().map(PushWireJavaTest::field).toList();
-        String source = PushWireJava.standalone("wiretest", "Decoders", group("binary", inputs));
+        String source = PushWireJava.standalone("wiretest", className, group("binary", inputs));
         var dir = temporary.newFolder("src").toPath().resolve("wiretest");
         Files.createDirectories(dir);
-        var file = dir.resolve("Decoders.java");
+        var file = dir.resolve(className + ".java");
         Files.writeString(file, source);
         var classes = temporary.newFolder("classes");
         assertEquals(source, 0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
                 "-classpath", System.getProperty("java.class.path"), "-d", classes.getPath(), file.toString()));
         int payloads = 0, accepted = 0, laneAccepted = 0;
         try (var loader = new URLClassLoader(new java.net.URL[]{classes.toURI().toURL()}, getClass().getClassLoader())) {
-            var decoders = loader.loadClass("wiretest.Decoders");
+            var decoders = loader.loadClass("wiretest." + className);
             Method vector = decoders.getMethod("decodeVector", int.class, byte[].class, int.class, long[].class, PushWire.class);
             Method lane = decoders.getMethod("decodeLane", int.class, byte[].class, int.class, Object[].class, long[].class, PushWire.class);
             assertEquals(0, decoders.getMethod("wireIndex", String.class).invoke(null, "first"));
             var vectorWire = new PushWire.Vector(fields);
             var laneWire = new LaneLike();
-            var random = new Random(416);
+            var random = new Random(seed);
             int n = fields.size();
             for (int c = 0; c < 30_000; c++) {
                 Object[] values = values(fields, random);
@@ -176,7 +223,10 @@ public class PushWireJavaTest {
                         lane.invoke(null, 0, framed, offset, laneValues, laneWords, laneWire);
                         laneOk = true;
                     } catch (InvocationTargetException e) {
-                        assertEquals(IllegalArgumentException.class, e.getCause().getClass());
+                        // an element decimal outside its range throws the Binary decoder's own exception in both forms
+                        if (!(e.getCause() instanceof ArithmeticException && expectedError != null
+                                && expectedError.startsWith(ArithmeticException.class.getName())))
+                            assertEquals(IllegalArgumentException.class, e.getCause().getClass());
                         laneOk = false;
                     }
                     if (expectedError != null) {
@@ -204,7 +254,9 @@ public class PushWireJavaTest {
                                 assertEquals(expectedWords[2 * i], laneWords[2 * i]);
                                 assertEquals(expectedWords[2 * i + 1], laneWords[2 * i + 1]);
                             }
-                            assertEquals("lane value " + i + " " + context, expected[i], value);
+                            if (value instanceof Object[][] rows)
+                                assertTrue("lane value " + i + " " + context, Arrays.deepEquals((Object[][]) expected[i], rows));
+                            else assertEquals("lane value " + i + " " + context, expected[i], value);
                         }
                     }
                     var plainValues = new Object[n];
@@ -227,6 +279,12 @@ public class PushWireJavaTest {
             var field = fields.get(i);
             if (field.nullable() && random.nextInt(6) == 0) continue;
             values[i] = switch (field.kind()) {
+                case ARRAY -> {
+                    var rows = new Object[random.nextInt(4)][];
+                    for (int r = 0; r < rows.length; r++)
+                        rows[r] = r > 0 && random.nextInt(4) == 0 ? rows[r - 1].clone() : values(field.elements(), random);
+                    yield rows;
+                }
                 case BOOLEAN -> random.nextBoolean();
                 case INTEGER -> random.nextInt(4) == 0 ? (Object) Integer.MIN_VALUE : (Object) random.nextInt();
                 case LONG -> random.nextInt(4) == 0 ? (Object) Long.MAX_VALUE : (Object) random.nextLong();

@@ -16,7 +16,13 @@ import java.util.List;
 
 /** Encodes one compiler-ordered projection. Its schema is supplied by the deployment. */
 public interface PushEncoding {
-    enum Kind { BOOLEAN, INTEGER, LONG, DECIMAL, STRING, ENUM }
+    /**
+     * The wire kinds. {@code ARRAY} is a one-dimensional array of per-call values: each element is a row of
+     * {@link Field#elements()} values (never itself an array). In memory an array value is {@code Object[][]} (one
+     * {@code Object[]} per element, in element-field order, never null; values boxed as the scalar kinds decode them)
+     * or null.
+     */
+    enum Kind { BOOLEAN, INTEGER, LONG, DECIMAL, STRING, ENUM, ARRAY }
 
     /** Remembers recently decoded ASCII strings of one field so repeated values do not allocate. Never part of equality. */
     final class Interned {
@@ -48,19 +54,41 @@ public interface PushEncoding {
         }
     }
 
-    record Field(Kind kind, boolean nullable, int length, PushDecimal decimal, List<String> members, Interned interned) {
+    /**
+     * One input of a service schema. {@code elements} is the element schema of an {@code ARRAY} field (non-empty,
+     * no element is an array) and empty for every other kind.
+     */
+    record Field(Kind kind, boolean nullable, int length, PushDecimal decimal, List<String> members, List<Field> elements,
+                 Interned interned) {
         public Field(Kind kind, boolean nullable, int length, PushDecimal decimal, List<String> members) {
-            this(kind, nullable, length, decimal, members, new Interned());
+            this(kind, nullable, length, decimal, members, List.of(), new Interned());
+        }
+
+        public Field(Kind kind, boolean nullable, int length, PushDecimal decimal, List<String> members, Interned interned) {
+            this(kind, nullable, length, decimal, members, List.of(), interned);
+        }
+
+        public Field(Kind kind, boolean nullable, int length, PushDecimal decimal, List<String> members, List<Field> elements) {
+            this(kind, nullable, length, decimal, members, elements, new Interned());
+        }
+
+        /** An array of per-call values whose elements have the given fields, in element-field order. */
+        public static Field array(boolean nullable, List<Field> elements) {
+            return new Field(Kind.ARRAY, nullable, 0, null, List.of(), elements);
         }
 
         public Field {
             members = List.copyOf(members);
+            elements = List.copyOf(elements);
             if (kind == null || (kind == Kind.STRING && length <= 0)
                     || (kind == Kind.DECIMAL) != (decimal != null)
-                    || (kind == Kind.ENUM) != !members.isEmpty())
+                    || (kind == Kind.ENUM) != !members.isEmpty()
+                    || (kind == Kind.ARRAY) == elements.isEmpty()
+                    || elements.stream().anyMatch(element -> element.kind() == Kind.ARRAY))
                 throw new IllegalArgumentException("Invalid push field declaration");
         }
 
+        /** The fixed width of a scalar field (a string: its upper bound); an array has none. */
         int width() {
             return switch (kind) {
                 case BOOLEAN -> 1;
@@ -68,7 +96,16 @@ public interface PushEncoding {
                 case LONG -> Long.BYTES;
                 case DECIMAL -> decimal.width();
                 case STRING -> Math.multiplyExact(Integer.BYTES, Math.addExact(length, 1));
+                case ARRAY -> throw new IllegalStateException("An array push field has no fixed width");
             };
+        }
+
+        /** The fewest bytes one binary element of an array takes: fixed widths, a string's length word, the flags. */
+        int elementMinimum() {
+            int size = 0;
+            for (var element : elements)
+                size += (element.nullable() ? 1 : 0) + (element.kind() == Kind.STRING ? Integer.BYTES : element.width());
+            return size;
         }
 
         int ordinal(Object value) {
@@ -135,6 +172,13 @@ public interface PushEncoding {
                 var value = values[i];
                 if (value == null && !field.nullable()) throw invalid();
                 if (field.nullable()) size++;
+                if (field.kind() == Kind.ARRAY) {
+                    if (encoded == null) encoded = new Object[count];
+                    byte[] bytes = array(field, value);
+                    encoded[i] = bytes;
+                    size = Math.addExact(size, bytes.length);
+                    continue;
+                }
                 if (field.kind() != Kind.STRING) {
                     size += field.width();
                     continue;
@@ -188,7 +232,36 @@ public interface PushEncoding {
                         if (value != null) field.decimal().write(out, at, (BigDecimal) value);
                         at += width;
                     }
+                    case ARRAY -> {
+                        byte[] bytes = (byte[]) encoded[i];
+                        System.arraycopy(bytes, 0, out, at, bytes.length);
+                        at += bytes.length;
+                    }
                 }
+            }
+            return out;
+        }
+
+        /**
+         * An array after its flag: a big-endian 32-bit element count, then every element's fields by the scalar rules.
+         * A null array is a zero count (after flag 0), so each value has exactly one byte form.
+         */
+        private byte[] array(Field field, Object value) {
+            if (value == null) return new byte[Integer.BYTES];
+            if (!(value instanceof Object[][] rows)) throw invalid();
+            var parts = new byte[rows.length][];
+            int size = Integer.BYTES;
+            for (int r = 0; r < rows.length; r++) {
+                if (rows[r] == null) throw invalid();
+                parts[r] = encode(field.elements(), rows[r]);
+                size = Math.addExact(size, parts[r].length);
+            }
+            byte[] out = new byte[size];
+            INT.set(out, 0, rows.length);
+            int at = Integer.BYTES;
+            for (byte[] part : parts) {
+                System.arraycopy(part, 0, out, at, part.length);
+                at += part.length;
             }
             return out;
         }
@@ -200,6 +273,8 @@ public interface PushEncoding {
 
         /** The previous ByteBuffer writer, kept as the reference for byte-for-byte equivalence tests. */
         public byte[] encodeReference(List<Field> schema, List<?> values) {
+            if (schema.stream().anyMatch(field -> field.kind() == Kind.ARRAY))
+                throw new UnsupportedOperationException("The reference writer predates array fields");
             checkArity(schema, values);
             var out = ByteBuffer.allocate(size(schema));
             for (int i = 0; i < schema.size(); i++) {
@@ -231,65 +306,94 @@ public interface PushEncoding {
             1000000000000000L, 10000000000000000L, 100000000000000000L, 1000000000000000000L};
 
         @Override public Object[] decodeVector(List<Field> schema, byte[] payload, int offset, long[] words) {
-            int count = schema.size();
-            var values = new Object[count];
-            int at = offset;
+            var values = new Object[schema.size()];
+            int at;
             try {
-                for (int i = 0; i < count; i++) {
-                    var field = schema.get(i);
-                    boolean present = true;
-                    if (field.nullable()) present = flag(payload[at++]);
-                    if (field.kind() == Kind.STRING) {
-                        int size = (int) INT.get(payload, at);
-                        at += Integer.BYTES;
-                        if (size < 0 || size > payload.length - at || !present && size != 0) throw invalid();
-                        if (present) values[i] = text(field, payload, at, size);
-                        at += size;
-                        continue;
-                    }
-                    int end = at + field.width();
-                    if (end > payload.length) throw invalid();
-                    if (present) {
-                        int used;
-                        switch (field.kind()) {
-                            case BOOLEAN -> { values[i] = flag(payload[at]); used = 1; }
-                            case INTEGER -> { values[i] = (int) INT.get(payload, at); used = Integer.BYTES; }
-                            case LONG -> { values[i] = (long) LONG.get(payload, at); used = Long.BYTES; }
-                            case ENUM -> { values[i] = field.member((int) INT.get(payload, at)); used = Integer.BYTES; }
-                            default -> {
-                                var type = field.decimal();
-                                used = field.width();
-                                if (words != null && type.precision() <= 38) {
-                                    long low, high;
-                                    if (type.precision() <= 18) {
-                                        low = (long) LONG.get(payload, at);
-                                        high = low >> 63;
-                                    } else {
-                                        high = (long) LONG.get(payload, at);
-                                        low = (long) LONG.get(payload, at + Long.BYTES);
-                                    }
-                                    long bound = POW10[Math.min(type.precision(), 18)];
-                                    if (high == low >> 63 && low > -bound && low < bound) {
-                                        words[2 * i] = low;
-                                        words[2 * i + 1] = high;
-                                        values[i] = WORD;
-                                        break;
-                                    }
-                                }
-                                values[i] = type.read(payload, at);
-                            }
-                        }
-                        for (int k = at + used; k < end; k++) if (payload[k] != 0) throw invalid();
-                    } else {
-                        for (int k = at; k < end; k++) if (payload[k] != 0) throw invalid();
-                    }
-                    at = end;
-                }
+                at = decodeFields(schema, payload, offset, values, words, false);
             } catch (ArrayIndexOutOfBoundsException truncated) {
                 throw invalid();
             }
             if (at != payload.length) throw invalid();
             return values;
+        }
+
+        /**
+         * Decodes the fields of one schema (a service, or the element schema of an array) starting at {@code at} into
+         * values; returns the offset after the last field. An element's strings are not interned and its decimals are
+         * never words.
+         */
+        private static int decodeFields(List<Field> schema, byte[] payload, int at, Object[] values, long[] words,
+                                        boolean element) {
+            for (int i = 0, count = schema.size(); i < count; i++) {
+                var field = schema.get(i);
+                boolean present = true;
+                if (field.nullable()) present = flag(payload[at++]);
+                if (field.kind() == Kind.ARRAY) {
+                    int size = (int) INT.get(payload, at);
+                    at += Integer.BYTES;
+                    if (!present) {
+                        if (size != 0) throw invalid();
+                        continue;
+                    }
+                    var elements = field.elements();
+                    if (size < 0 || size > (payload.length - at) / field.elementMinimum()) throw invalid();
+                    var rows = new Object[size][];
+                    for (int r = 0; r < size; r++) {
+                        var row = new Object[elements.size()];
+                        at = decodeFields(elements, payload, at, row, null, true);
+                        rows[r] = row;
+                    }
+                    values[i] = rows;
+                    continue;
+                }
+                if (field.kind() == Kind.STRING) {
+                    int size = (int) INT.get(payload, at);
+                    at += Integer.BYTES;
+                    if (size < 0 || size > payload.length - at || !present && size != 0) throw invalid();
+                    if (present) values[i] = element ? PushWire.elementText(payload, at, size, field.length())
+                            : text(field, payload, at, size);
+                    at += size;
+                    continue;
+                }
+                int end = at + field.width();
+                if (end > payload.length) throw invalid();
+                if (present) {
+                    int used;
+                    switch (field.kind()) {
+                        case BOOLEAN -> { values[i] = flag(payload[at]); used = 1; }
+                        case INTEGER -> { values[i] = (int) INT.get(payload, at); used = Integer.BYTES; }
+                        case LONG -> { values[i] = (long) LONG.get(payload, at); used = Long.BYTES; }
+                        case ENUM -> { values[i] = field.member((int) INT.get(payload, at)); used = Integer.BYTES; }
+                        default -> {
+                            var type = field.decimal();
+                            used = field.width();
+                            if (words != null && type.precision() <= 38) {
+                                long low, high;
+                                if (type.precision() <= 18) {
+                                    low = (long) LONG.get(payload, at);
+                                    high = low >> 63;
+                                } else {
+                                    high = (long) LONG.get(payload, at);
+                                    low = (long) LONG.get(payload, at + Long.BYTES);
+                                }
+                                long bound = POW10[Math.min(type.precision(), 18)];
+                                if (high == low >> 63 && low > -bound && low < bound) {
+                                    words[2 * i] = low;
+                                    words[2 * i + 1] = high;
+                                    values[i] = WORD;
+                                    break;
+                                }
+                            }
+                            values[i] = type.read(payload, at);
+                        }
+                    }
+                    for (int k = at + used; k < end; k++) if (payload[k] != 0) throw invalid();
+                } else {
+                    for (int k = at; k < end; k++) if (payload[k] != 0) throw invalid();
+                }
+                at = end;
+            }
+            return at;
         }
 
         /**
@@ -356,6 +460,7 @@ public interface PushEncoding {
                         throw invalid();
                     }
                 }
+                case ARRAY -> throw invalid();
             };
         }
 
@@ -409,7 +514,7 @@ public interface PushEncoding {
         private static int wireType(Kind kind) {
             return switch (kind) {
                 case BOOLEAN, INTEGER, LONG, ENUM -> WireFormat.WIRETYPE_VARINT;
-                case DECIMAL, STRING -> WireFormat.WIRETYPE_LENGTH_DELIMITED;
+                case DECIMAL, STRING, ARRAY -> WireFormat.WIRETYPE_LENGTH_DELIMITED;
             };
         }
 
@@ -425,6 +530,19 @@ public interface PushEncoding {
                 }
                 case ENUM -> out.writeEnum(number, field.ordinal(value));
                 case STRING -> out.writeString(number, field.string(value));
+                case ARRAY -> {
+                    // One length-delimited field; inside, each element is field 1 (length-delimited) holding the
+                    // element's fields by the top-level rules. An empty array is the field with length 0.
+                    if (!(value instanceof Object[][] rows)) throw invalid();
+                    var content = new ByteArrayOutputStream();
+                    var inner = CodedOutputStream.newInstance(content);
+                    for (Object[] row : rows) {
+                        if (row == null) throw invalid();
+                        inner.writeByteArray(1, INSTANCE.encode(field.elements(), java.util.Arrays.asList(row)));
+                    }
+                    inner.flush();
+                    out.writeByteArray(number, content.toByteArray());
+                }
             }
         }
 
@@ -440,8 +558,20 @@ public interface PushEncoding {
                 }
                 case ENUM -> field.member(in.readEnum());
                 case STRING -> field.string(in.readStringRequireUtf8());
+                case ARRAY -> {
+                    var content = CodedInputStream.newInstance(in.readByteArray());
+                    var rows = new ArrayList<Object[]>();
+                    while (!content.isAtEnd()) {
+                        if (content.readTag() != ELEMENT_TAG) throw invalid();
+                        rows.add(INSTANCE.decode(field.elements(), content.readByteArray()).toArray());
+                    }
+                    yield rows.toArray(new Object[0][]);
+                }
             };
         }
+
+        /** Field number 1, wire type 2 (length-delimited): the only tag an array's content may hold. */
+        private static final int ELEMENT_TAG = 1 << 3 | WireFormat.WIRETYPE_LENGTH_DELIMITED;
     }
 
     private static ByteBuffer utf8(String text) {

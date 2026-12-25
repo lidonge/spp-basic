@@ -45,18 +45,26 @@ public class HostedArrayParamsTest {
     private static final String MEMBER = """
             quantum update spend(Account, Ticket, Plan[]) {
                 for (Plan p : plans) {
-                    if (p.take > 0) { account.free -> account.used : p.take; }
+                    if (!p.skip && p.take > 0) { account.free -> account.used : p.take; }
+                    if (p.cost > 0) { account.free -> account.used : p.cost; }
                 }
                 if (plans.length > 0) {
                     if (plans[0].take > 0) { account.free -> account.lead : plans[0].take; }
                 }
                 if (plans[key == ticket.key].first.take > 0) { account.free -> account.held : plans[key == ticket.key].first.take; }
+                if (account.caps[key == ticket.key].first.limit > 0) { account.free -> account.lead : account.caps[key == ticket.key].first.limit; }
             }
             Scenario use(Account, Ticket, Plan[]) {""";
-    private static final String LOOP = "if (p.take > 0) { account.free -> account.used : p.take; }";
+    private static final String LOOP = "if (p.cost > 0) { account.free -> account.used : p.cost; }";
+    private static final String PLAN = "Role Plan short plan, plans { String key; long take; decimal(15,2) cost; boolean skip; }";
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     private Path source(boolean push, String... edits) throws Exception {
+        return source(push, List.of(), edits);
+    }
+
+    /** The test program with text edits of caps.app and caps.spp (pairs: old, new); without push, no push group line. */
+    private Path source(boolean push, List<String> appEdits, String... edits) throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = Files.createDirectory(root.resolve("source"));
         for (String file : List.of("caps.spp", "caps.app", "caps.phy"))
@@ -70,8 +78,14 @@ public class HostedArrayParamsTest {
             text = text.replace(edits[i], edits[i + 1]);
         }
         Files.writeString(spp, text);
+        Path app = source.resolve("caps.app");
+        String appText = Files.readString(app);
+        for (int i = 0; i < appEdits.size(); i += 2) {
+            assertTrue(appEdits.get(i), appText.contains(appEdits.get(i)));
+            appText = appText.replace(appEdits.get(i), appEdits.get(i + 1));
+        }
+        Files.writeString(app, appText);
         if (!push) {
-            Path app = source.resolve("caps.app");
             Files.write(app, Files.readAllLines(app).stream().filter(line -> !line.startsWith("push group ")).toList());
         }
         return source;
@@ -96,7 +110,11 @@ public class HostedArrayParamsTest {
     }
 
     private String hosted(String... edits) throws Exception {
-        var domain = generate(source(true, edits));
+        return hosted(List.of(), edits);
+    }
+
+    private String hosted(List<String> appEdits, String... edits) throws Exception {
+        var domain = generate(source(true, appEdits, edits));
         return HostedPushJava.generate(domain, "Spend", group(domain)).java();
     }
 
@@ -117,9 +135,11 @@ public class HostedArrayParamsTest {
 
     /**
      * The array-of-plans member runs locally; the push group line does not change a single result. The calls cover
-     * two elements in both orders (the first element and the first match by key are read), an empty plan, a zero take,
+     * decimal amounts and a boolean flag in the elements, an element without its key (no match for a key filter), two
+     * elements in both orders (the first element and the first match by key are read), an empty plan, a zero take,
      * two identical elements, two elements with the same key, no match for the ticket key, a rejected plan (bounds),
-     * the last units, a missing plan array and an element with a missing field (read as 0).
+     * the last units, a missing plan array and an element with missing fields (read as 0). The account never has caps,
+     * so the chained read on the resident array finds nothing and reads 0.
      */
     @Test public void theArrayParameterRunsLocallyWithAndWithoutThePushGroupLine() throws Exception {
         List<String> plain = runLocal(false);
@@ -131,19 +151,22 @@ public class HostedArrayParamsTest {
 
     /** The local results of the calls in calls.json, one RUN and one STATE line per call. */
     static final List<String> EXPECTED = List.of(
-            "RUN caps.use ok", "STATE free=30 used=5 lead=3 held=2",
-            "RUN caps.use ok", "STATE free=21 used=10 lead=5 held=4",
-            "RUN caps.use ok", "STATE free=21 used=10 lead=5 held=4",
-            "RUN caps.use ok", "STATE free=21 used=10 lead=5 held=4",
-            "RUN caps.use ok", "STATE free=17 used=12 lead=6 held=5",
-            "RUN caps.use ok", "STATE free=10 used=17 lead=7 held=6",
-            "RUN caps.use ok", "STATE free=8 used=18 lead=8 held=6",
-            "RUN caps.use rejected QUANTUM_BOUND_REJECTED", "STATE free=8 used=18 lead=8 held=6",
-            "RUN caps.use ok", "STATE free=2 used=20 lead=10 held=8",
-            "RUN caps.use ok", "STATE free=0 used=21 lead=10 held=9",
-            "RUN caps.use ok", "STATE free=0 used=21 lead=10 held=9",
-            "RUN caps.use ok", "STATE free=0 used=21 lead=10 held=9",
-            "RUN caps.use rejected QUANTUM_BOUND_REJECTED", "STATE free=0 used=21 lead=10 held=9");
+            "RUN caps.use ok", "STATE free=46.01 used=2.75 lead=1 held=1",
+            "RUN caps.use ok", "STATE free=40.01 used=5.75 lead=2 held=3",
+            "RUN caps.use ok", "STATE free=40 used=5.76 lead=2 held=3",
+            "RUN caps.use ok", "STATE free=30 used=10.76 lead=5 held=5",
+            "RUN caps.use ok", "STATE free=21 used=15.76 lead=7 held=7",
+            "RUN caps.use ok", "STATE free=21 used=15.76 lead=7 held=7",
+            "RUN caps.use ok", "STATE free=21 used=15.76 lead=7 held=7",
+            "RUN caps.use ok", "STATE free=17 used=17.76 lead=8 held=8",
+            "RUN caps.use ok", "STATE free=10 used=22.76 lead=9 held=9",
+            "RUN caps.use ok", "STATE free=8 used=23.76 lead=10 held=9",
+            "RUN caps.use rejected QUANTUM_BOUND_REJECTED", "STATE free=8 used=23.76 lead=10 held=9",
+            "RUN caps.use ok", "STATE free=2 used=25.76 lead=12 held=11",
+            "RUN caps.use ok", "STATE free=0 used=26.76 lead=12 held=12",
+            "RUN caps.use ok", "STATE free=0 used=26.76 lead=12 held=12",
+            "RUN caps.use ok", "STATE free=0 used=26.76 lead=12 held=12",
+            "RUN caps.use rejected QUANTUM_BOUND_REJECTED", "STATE free=0 used=26.76 lead=12 held=12");
 
     /**
      * The projection carries the plan array as one input whose elements are every field of the plan, in name order,
@@ -154,11 +177,11 @@ public class HostedArrayParamsTest {
         var group = group(domain);
         var scalar = group(generate(source(true, MEMBER, """
                 quantum update spend(Account, Ticket, Plan) {
-                    if (plan.take > 0 && plan.key == ticket.key) { account.free -> account.used : plan.take; }
+                    if (!plan.skip && plan.take > 0 && plan.key == ticket.key) { account.free -> account.used : plan.take + plan.cost; }
                 }
                 Scenario use(Account, Ticket, Plan) {""")));
         var elements = new java.util.ArrayList<Map<String, Object>>();
-        for (String field : List.of("key", "take")) {
+        for (String field : List.of("cost", "key", "skip", "take")) {
             var element = new LinkedHashMap<>(input(scalar, "plan." + field));
             element.put("path", field);
             elements.add(element);
@@ -193,42 +216,117 @@ public class HostedArrayParamsTest {
     }
 
     /**
-     * The program is valid and generates locally without the push group line; with it, generating the hosted unit is
-     * refused with a message that names the push group, the member and the construct, never "expression null".
+     * The program is valid and generates locally without the push group line, and the community generation with the
+     * push group line succeeds as well (push is only an optimisation: the local program never depends on what the push
+     * wire can carry); only generating the hosted unit is refused, with a message that names the push group, the
+     * member and every given construct, never "expression null".
      */
-    private void assertRefused(String construct, String... edits) throws Exception {
-        generate(source(false, edits));
+    private void assertRefused(String[] constructs, List<String> appEdits, String... edits) throws Exception {
+        assertRefused("spend", constructs, appEdits, edits);
+    }
+
+    private void assertRefused(String member, String[] constructs, List<String> appEdits, String... edits) throws Exception {
+        generate(source(false, appEdits, edits));
+        var domain = generate(source(true, appEdits, edits));
+        var group = group(domain);
         try {
-            String unit = hosted(edits);
-            fail("expected a refusal naming " + construct + ", got a unit of " + unit.length() + " characters");
+            String unit = HostedPushJava.generate(domain, "Spend", group).java();
+            fail("expected a refusal naming " + String.join(", ", constructs) + ", got a unit of " + unit.length() + " characters");
         } catch (IllegalArgumentException failure) {
             String text = chain(failure);
             assertFalse(text, text.contains("expression null"));
-            assertTrue(text, text.contains("PUSH_GROUP_CODEGEN_UNSUPPORTED"));
-            assertTrue(text, text.contains("push group Spend"));
-            assertTrue(text, text.contains("member spend"));
-            assertTrue(text, text.contains(construct));
+            assertTrue(text, failure.getMessage().startsWith("PUSH_GROUP_CODEGEN_UNSUPPORTED: push group Spend member " + member));
+            for (String construct : constructs) assertTrue(construct + " in " + text, text.contains(construct));
         }
+    }
+
+    private void assertRefused(String construct, String reason, String... edits) throws Exception {
+        assertRefused(new String[] {construct, reason}, List.of(), edits);
     }
 
     /** A pushed member must not write an element of a per-call array: the caller would not see the write. */
     @Test public void anElementWriteIsRefusedReadably() throws Exception {
-        assertRefused("plans", LOOP, LOOP + "\n        p.take = 0;");
+        assertRefused("plans", "p.take", LOOP, LOOP + "\n        p.take = 0;");
     }
 
     /** The same write through a local that names the element. */
     @Test public void anElementWriteThroughALocalIsRefusedReadably() throws Exception {
-        assertRefused("plans", LOOP, LOOP + "\n        Plan q = p;\n        q.take = 0;");
+        assertRefused("plans", "q.take", LOOP, LOOP + "\n        Plan q = p;\n        q.take = 0;");
+    }
+
+    /** A local set from a selection of the array names an element too. */
+    @Test public void anElementWriteThroughASelectedLocalIsRefusedReadably() throws Exception {
+        assertRefused("read-only", "q.take", "if (plans.length > 0) {",
+                "if (plans.length > 0) {\n        Plan q = plans[0];\n        q.take = 0;");
     }
 
     /** Adding to the per-call array is a write of the array. */
     @Test public void anAppendToTheArrayParameterIsRefusedReadably() throws Exception {
-        assertRefused("plans", "if (plans.length > 0) {", "plans += {key: \"x\", take: 1};\n    if (plans.length > 0) {");
+        assertRefused("plans", "+=", "if (plans.length > 0) {", "plans += {key: \"x\", take: 1};\n    if (plans.length > 0) {");
+    }
+
+    /**
+     * A calculate the array is handed to (a scheduled step of the member, the only place a calculate runs in a push
+     * group) that passes an element to a calculate writing it writes the element through the call; the write is named
+     * before the schedule.
+     */
+    @Test public void passingAnElementToACalculateThatWritesItIsRefused() throws Exception {
+        assertRefused("spend", new String[] {"plans", "tally", "clear", "q.take"},
+                List.of("push group Spend services spend;",
+                        "push group Spend services spend, tally;\nschedule tally(Ticket, plans) after spend;"),
+                "Scenario use(", """
+                        atomic calculate clear(Plan) { Plan q = plan; q.take = 0; }
+                        atomic calculate tally(Ticket, Plan[]) { for (Plan p : plans) { clear(p); } }
+                        Scenario use(""");
+    }
+
+    /** An element with a quantum field holds positions: not a per-call value. */
+    @Test public void anElementWithAQuantumFieldIsRefused() throws Exception {
+        assertRefused(new String[] {"Plan.cost", "quantum field"}, List.of("attribute Cap.left;", "attribute Cap.left; attribute Plan.cost;"),
+                PLAN, PLAN.replace("decimal(15,2) cost", "quantum decimal(15,2) cost"),
+                "account.free -> account.used : p.cost;", "account.free -> account.used : 1;");
+    }
+
+    /** An element with a DateTime fact has no push wire form (the existing DateTime refusal). */
+    @Test public void anElementWithADateTimeIsRefused() throws Exception {
+        assertRefused("Plan.at", "DateTime", PLAN, PLAN.replace("boolean skip;", "boolean skip; DateTime at;"));
+    }
+
+    /** Two dimensions do not cross the push wire. */
+    @Test public void aTwoDimensionalArrayIsRefused() throws Exception {
+        assertRefused(new String[] {"plans", "2-dimensional"}, List.of(), MEMBER, """
+                quantum update spend(Account, Ticket, Plan[][]) {
+                    if (ticket.key == "m") { account.free -> account.used : 1; }
+                }
+                Scenario use(Account, Ticket, Plan[][]) {""");
+    }
+
+    /** A member with a schedule may not carry a per-call array across its steps. */
+    @Test public void aScheduledMemberWithAnArrayIsRefused() throws Exception {
+        assertRefused(new String[] {"plans", "schedule"},
+                List.of("push group Spend services spend;",
+                        "push group Spend services spend, settle;\nschedule settle(Account, Ticket) after spend;"),
+                "Scenario use(", "atomic calculate settle(Account, Ticket) { long n = 0; }\nScenario use(");
+    }
+
+    /** A member that declares the array but never reads it binds an empty array (nothing is projected). */
+    @Test public void anUnreadArrayBindsAnEmptyArray() throws Exception {
+        var domain = generate(source(true, MEMBER, """
+                quantum update spend(Account, Ticket, Plan[]) {
+                    if (ticket.key == "m") { account.free -> account.used : 1; }
+                }
+                Scenario use(Account, Ticket, Plan[]) {"""));
+        var group = group(domain);
+        for (Object input : CalcTree.list(CalcTree.map(CalcTree.map(group, "services"), "spend"), "inputs"))
+            assertFalse(input.toString(), CalcTree.text(CalcTree.map(input), "path").startsWith("plans"));
+        String unit = HostedPushJava.generate(domain, "Spend", group).java();
+        assertTrue(unit, unit.contains("LocalArray<Row_Plan> parameter_plans = call.localArray();"));
+        assertFalse(unit, unit.contains("(Object[][]) call.input("));
     }
 
     /** An aggregate over a resident array that has no hosted form names the push group and the member as well. */
     @Test public void anUnsupportedExpressionNamesTheGroupAndTheMember() throws Exception {
-        assertRefused("limit", MEMBER, """
+        assertRefused("limit", "push group Spend", MEMBER, """
                 quantum update spend(Account, Ticket) {
                     if (account.caps[limit > 0].limit.sum > 0) { account.free -> account.used : ticket.take; }
                 }
