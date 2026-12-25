@@ -134,6 +134,13 @@ public class NgrCompletenessGapsTest {
         ts("member-ts", "shared", 7);
     }
 
+    /** The same member forms with a system-wide key (APP role key): a stored key under another owner is refused, under another collection kept. */
+    @Test public void systemWideKeyStoredMembersOnEveryTarget() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-ts-global"), fixture("member-ts-global").resolve("native/nb.spptest")));
+        spring("member-ts-global", "shared", "mtg-spring");
+        ts("member-ts-global", "shared", 2);
+    }
+
     private void ts(String name, String tests, int passed) throws Exception {
         var source = temporary.newFolder(name + "-ts").toPath();
         for (String file : List.of("nb.spp", "nb.app", "nb.phy")) Files.copy(fixture(name).resolve(file), source.resolve(file));
