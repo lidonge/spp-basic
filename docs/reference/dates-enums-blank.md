@@ -74,8 +74,9 @@ status that route gives a business rejection. That status is the one declared in
 without one it is 400 on every target and every REST route, because `SPP_DATETIME_INVALID` matches none of the name
 rules of [`@rejectionStatus`](../app-interface-adapters.md). A Spring route derived from the scenario ignores both a declared status and `fallback` for an unreadable DateTime in the body and answers 400. Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
 
-A `DateTime[]` on the TypeScript target keeps `null` elements in a request and in storage, as the native and Spring
-targets do; other TypeScript scalar arrays drop `null` elements. A technical service sees a DateTime fact as canonical
+A scalar array (`String`, `long`, `int`, decimal, `boolean`, `Date`, `DateTime` or enum) on the TypeScript target keeps
+`null` elements at their position in a request, in storage and in a fact read from a domain that plays a role, as the
+native and Spring targets do. A technical service sees a DateTime fact as canonical
 text (`YYYY-MM-DDTHH:MM:SS.SSSZ`), the same form as in requests, replies and storage. A dotted path to a DateTime
 (`Stamp.holder.at`) cannot be a primary key or a unique index, and the diagnostic names the full path. Over a
 single-valued (participant) path, a non-unique index, or a unique index on a String the path reaches, is allowed. An
@@ -101,3 +102,13 @@ read `plan.period.months` compiles to a table lookup (a conditional chain), with
 
 `argument(i, ...)`, `platform(i, ...)`, `singleton(i, ...)` and `persist(operation, target)` no longer parse; see
 `docs/app-query-and-persist.md`. `spp-migrate` also converts old APP forms (`migrate-app-syntax` is folded into it).
+
+## Upgrade note: TypeScript scalar arrays keep their null elements
+
+- A null element of a scalar array used to be dropped when the TypeScript target read a request or a stored row, so the
+  array became shorter. It now stays at its position, as on the native and Spring targets: `[1, null, 3]` is read back
+  as three elements.
+- The generated `model.ts` types a scalar array as `(T | null)[]` instead of `T[]`. TypeScript written by hand against
+  the generated model (technical services, your own tests) may need to handle a `null` element under `strict`.
+- A rule that reads a `null` element sees an unassigned value, as on native: a number counts as 0 and a loop runs over
+  the element.

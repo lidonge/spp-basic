@@ -430,7 +430,7 @@ final class TsNestEmitter {
     static String readExact(SppField fact, String value, String qualifier) {
         String reader = qualifier + "$readExact" + fact.getType().getName();
         return fact.getArrayDimension() == 0 ? reader + "(" + value + ")"
-                : qualifier + "inputList(" + value + ", " + reader + ")";
+                : qualifier + "inputList(" + value + ", " + reader + (fact.getType() instanceof SppEnum ? ", true" : "") + ")";
     }
 
     private static void emitExactReaders(StringBuilder ts, SppDomain domain, Set<SppCompilationUnit> exactTypes)
@@ -513,7 +513,7 @@ final class TsNestEmitter {
     static String type(SppLocalVar field, String qualifier) throws CompilationException {
         String scalar = scalarType(field, qualifier);
         if (field.getArrayDimension() == 1)
-            return "DateTime".equals(field.getType().getName()) ? "(number | null)[]" : scalar + "[]";
+            return participantArray(field) ? scalar + "[]" : "(" + scalar + " | null)[]";
         if (field.getArrayDimension() != 0) throw unsupported("multidimensional field " + field.getName());
         return scalar + " | null";
     }
@@ -537,10 +537,16 @@ final class TsNestEmitter {
     static String decode(SppLocalVar field, String value, String qualifier) throws CompilationException {
         if (field.getArrayDimension() == 1) {
             if ("DateTime".equals(field.getType().getName())) return qualifier + "inputList(" + value + ", " + qualifier + "inputInstant, true)";
-            return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier) + ")";
+            // a scalar array keeps a null element at its position, as native and Spring do; a participant array decodes as before
+            return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier)
+                    + (participantArray(field) ? "" : ", true") + ")";
         }
         if (field instanceof SppField fact && fact.defaultsToZero()) value = "(" + value + " ?? 0)";
         return decodeScalar(field, value, qualifier);
+    }
+
+    private static boolean participantArray(SppLocalVar field) {
+        return field.getType() instanceof SppClass model && model.getType() != null;
     }
 
     private static String decodeScalar(SppLocalVar field, String value, String qualifier) throws CompilationException {
