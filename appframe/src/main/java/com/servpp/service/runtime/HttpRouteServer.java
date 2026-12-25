@@ -47,13 +47,19 @@ public final class HttpRouteServer implements AutoCloseable {
         this.mapper = mapper;
         server = HttpServer.create(address, 0);
         server.setExecutor(executor);
-        server.createContext("/api/", this::execute);
+        // An Error from anywhere in a request (binding, the service, a failure answer, the reply) is answered 500 and the
+        // exchange closed here, so the request never hangs on a pool thread that lost the failure.
+        server.createContext("/api/", exchange -> {
+            try { execute(exchange); }
+            catch (Error error) { internalError(exchange, error, () -> json(exchange, 500, Map.of("error", "INTERNAL_ERROR"))); }
+        });
         server.createContext("/spp/readiness", exchange -> {
             if (!"GET".equals(exchange.getRequestMethod())) { json(exchange, 405, Map.of("error", "GET_REQUIRED")); return; }
             json(exchange, ready ? 200 : 503, Map.of("ready", ready));
         });
         server.createContext("/", exchange -> {
-            if (!executePayload(exchange)) staticResource(exchange);
+            try { if (!executePayload(exchange)) staticResource(exchange); }
+            catch (Error error) { internalError(exchange, error, () -> problem(exchange, 500, "INTERNAL_ERROR")); }
         });
     }
     /** Runs a front-end scenario the way a request does (entry check, invocation scope); used for start-up services. */
@@ -126,25 +132,24 @@ public final class HttpRouteServer implements AutoCloseable {
                 }
                 default -> json(exchange, 400, Map.of("error", detail));
             }
-        } catch (Error error) {
-            internalError(exchange, error, () -> json(exchange, 500, Map.of("error", "INTERNAL_ERROR")));
         }
     }
 
     private interface Reply { void send() throws IOException; }
 
     /**
-     * An Error escaped the service (a class that failed to initialise, an assertion): 500 INTERNAL_ERROR without its
+     * An Error escaped the request (a class that failed to initialise, an assertion): 500 INTERNAL_ERROR without its
      * message, logged here, and the exchange is closed even when the reply cannot be written, so the request never
      * hangs on a pool thread that lost the failure.
      */
     private static void internalError(HttpExchange exchange, Error error, Reply reply) {
         try {
-            LOG.log(System.Logger.Level.ERROR, "Web request " + exchange.getRequestURI().getPath() + " failed with an error", error);
             reply.send();
         } catch (IOException | RuntimeException | Error unwritten) {
             if (unwritten != error) error.addSuppressed(unwritten);
         } finally {
+            // logged after the reply, so a reply that could not be written shows as suppressed
+            LOG.log(System.Logger.Level.ERROR, "Web request " + exchange.getRequestURI().getPath() + " failed with an error", error);
             exchange.close();
         }
     }
@@ -191,7 +196,7 @@ public final class HttpRouteServer implements AutoCloseable {
                 return true;
             }
             String language = exchange.getRequestHeaders().getFirst("Accept-Language");
-            Object reply;
+            byte[] reply;
             try {
                 invoke(exchange, operation.service(), request, language);
                 var outcome = BusinessChecks.scenarioResult();
@@ -199,7 +204,13 @@ public final class HttpRouteServer implements AutoCloseable {
                     problem(exchange, operation.catalog().statusOf(outcome.code()), outcome.code());
                     return true;
                 }
-                reply = operation.reply() == null ? request : operation.reply().project(request, language);
+                reply = payloadMapper.writeValueAsBytes(operation.reply() == null ? request : operation.reply().project(request, language));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException unwritable) {
+                // a data or programming error on the server: the reason stays in the log, the same request will not
+                // succeed by being sent again
+                LOG.log(System.Logger.Level.ERROR, "Web request " + requestPath + " reply could not be written", unwritable);
+                problem(exchange, 500, "INTERNAL_ERROR");
+                return true;
             } catch (RuntimeException failure) {
                 switch (FailureClassification.classify(failure)) {
                     case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
@@ -207,11 +218,8 @@ public final class HttpRouteServer implements AutoCloseable {
                     default -> problem(exchange, 500, "INTERNAL_ERROR");
                 }
                 return true;
-            } catch (Error error) {
-                internalError(exchange, error, () -> problem(exchange, 500, "INTERNAL_ERROR"));
-                return true;
             }
-            writeJson(exchange, 200, "application/json; charset=utf-8", payloadMapper.writeValueAsBytes(reply));
+            writeJson(exchange, 200, "application/json; charset=utf-8", reply);
             return true;
         }
         if (knownPath) problem(exchange, 405, "METHOD_NOT_ALLOWED");

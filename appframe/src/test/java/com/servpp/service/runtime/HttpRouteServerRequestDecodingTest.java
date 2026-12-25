@@ -305,6 +305,50 @@ public class HttpRouteServerRequestDecodingTest {
         }
     }
 
+    /** A failure whose message itself fails: the Error comes from inside the failure answer, not from the service. */
+    private static final class Unreadable extends IllegalStateException {
+        @Override public String getMessage() { throw new AssertionError("message at db.internal"); }
+    }
+
+    /** A reply that cannot be written: serializing it fails after the service ran (Jackson reports it as a JSON error). */
+    public static final class Unwritable {
+        @com.fasterxml.jackson.annotation.JsonValue public String value() { throw new AssertionError("reply at /opt/secret"); }
+    }
+
+    private HttpResponse<String> send(String path) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
+                .timeout(java.time.Duration.ofSeconds(10)).POST(HttpRequest.BodyPublishers.ofString("{\"kind\":\"a\"}")).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void assertInternalError(String path, HttpResponse<String> response) throws Exception {
+        assertEquals(path + " " + response.body(), 500, response.statusCode());
+        assertNull(response.headers().firstValue("Retry-After").orElse(null));
+        JsonNode body = new ObjectMapper().readTree(response.body());
+        assertEquals(response.body(), "INTERNAL_ERROR", body.get(path.startsWith("/api/") ? "error" : "code").asText());
+        assertFalse(response.body(), response.body().contains("secret") || response.body().contains("db.internal"));
+    }
+
+    /**
+     * A failure outside the service call is answered too: an Error while answering a failure (both routes) or while
+     * binding a REST request, and a REST reply that cannot be written. Each is 500 INTERNAL_ERROR without its message
+     * and the request never hangs.
+     */
+    @Test public void anErrorAnywhereInTheRequestIsAnswered() throws Exception {
+        serviceFailure = new Unreadable();
+        for (String path : new String[] { "/api/probe", "/probe" }) assertInternalError(path, send(path));
+        serviceFailure = null;
+        var catalog = new com.servpp.service.interfaces.InterfaceCatalog(java.util.List.of(), Map.of(), null);
+        var route = new HttpRouteServer.Route(Request.class, new Probe() {
+            @Override public Object execute(Object... role) { return "ok"; }
+        }, null);
+        server.registerPayload(new HttpPayloadRoute("POST", "/bound", route, catalog,
+                (json, path, query, body) -> { throw new java.util.ServiceConfigurationError("binder at /opt/secret"); }, null));
+        server.registerPayload(new HttpPayloadRoute("POST", "/written", route, catalog, null,
+                (request, language) -> new Unwritable()));
+        for (String path : new String[] { "/bound", "/written" }) assertInternalError(path, send(path));
+    }
+
     /** Until the status of an unclassified failure is decided, the REST route keeps its 500 for everything else. */
     @Test public void theRestRouteKeeps500ForAnyOtherFailure() throws Exception {
         for (RuntimeException failure : new RuntimeException[] { new IllegalStateException("SOME_CODE"),
