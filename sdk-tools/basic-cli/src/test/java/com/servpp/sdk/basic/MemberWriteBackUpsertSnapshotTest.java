@@ -16,7 +16,7 @@ import static org.junit.Assert.assertEquals;
  * ts-nest).
  */
 public class MemberWriteBackUpsertSnapshotTest {
-    static final int CASES = 4;
+    static final int CASES = 5;
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 

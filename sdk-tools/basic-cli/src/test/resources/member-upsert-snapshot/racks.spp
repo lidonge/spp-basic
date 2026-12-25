@@ -26,6 +26,8 @@ atomic calculate bump(Shelf) {
     old.amount = old.amount + BUMP;
     shelf.revs = shelf.revs + 1;
 }
+// Bin.slots is a stored member collection because the domain changes it with +=.
+atomic calculate putSlot(Bin, Block) { bin.slots += block; }
 atomic calculate bumpOne(Block) { block.amount = block.amount + ONE; }
 atomic update saveShelf(Shelf);
 atomic update saveBin(Bin);
@@ -37,4 +39,6 @@ readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
 Scenario saveNew(Batch, Shelf) { transaction { saveShelf; } }
 Scenario saveNewThenFail(Batch, Line, Shelf) { transaction { saveShelf; checkPositive; } fail(batch) { noteFailure; } }
 Scenario saveNewBin(Batch, Bin) { transaction { saveBin; } }
+Scenario openBin(Batch, Bin) { transaction { insertBin; } }
+Scenario addSlot(Batch, Spot, Block, Bin) { findBin by spot; transaction { putSlot; updateBin; } }
 readonly Scenario showBin(Batch, Spot, Bin) { findBin by spot; }

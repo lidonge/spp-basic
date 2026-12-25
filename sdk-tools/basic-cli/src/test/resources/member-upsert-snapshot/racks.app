@@ -14,5 +14,5 @@ tables roles { table SPP_BLOCK(Block) { concurrency: snapshot; primarykey(Block.
 scope { local {
     persist shelf upsert keys (code) saveShelf;
     persist bin upsert keys (code) saveBin;
-    openShelf; addBlock; bumpSaved; bumpBlock; showShelf; saveNew; saveNewThenFail; saveNewBin; showBin;
+    openShelf; addBlock; bumpSaved; bumpBlock; showShelf; saveNew; saveNewThenFail; saveNewBin; openBin; addSlot; showBin;
 } }

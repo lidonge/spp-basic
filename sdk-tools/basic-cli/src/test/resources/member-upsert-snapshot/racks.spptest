@@ -68,3 +68,13 @@ test "an upsert that inserts the owner and its members is rolled back with them 
     expect reply.shelf.revs == 1;
     expect reply.shelf.blocks.size == 1;
 }
+test "a built-in insert of an owner of a snapshot owner table stores the same request members the same way" scenario openBin {
+    request openBin { batch = { id = "F" }; bin = { code = "J"; revs = 1; slots = [ { blockNo = "17"; pos = 7; amount = 4 }, { blockNo = "16"; pos = 6; amount = 2 } ] } }
+    expect accepted;
+    request showBin { batch = { id = "F" }; spot = { bin = "J" } }
+    expect accepted;
+    expect reply.bin.revs == 1;
+    expect reply.bin.slots.size == 2;
+    expect reply.bin.slots[0].amount == 2;
+    expect reply.bin.slots[1].amount == 4;
+}

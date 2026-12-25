@@ -100,19 +100,25 @@ test "an upsert that inserts an owner without ordinary columns stores the member
     expect reply.crate.items.size == 1;
     expect reply.crate.items[0].amount == 6;
 }
-test "an upsert that inserts the owner refuses a request member without its key and stores nothing" scenario saveNew {
+// The default member table keys a member by its owner and the unique order field pos, so a member without blockNo still
+// carries its key: the upsert that inserts the owner stores it, as the built-in insert does (next test).
+test "an upsert that inserts the owner stores a member without blockNo, whose key here is pos, like an insert" scenario saveNew {
     request saveNew { batch = { id = "M" }; shelf = { code = "R"; revs = 1; blocks = [ { pos = 1; amount = 5 } ] } }
-    expect rejected MEMBER_KEY_REQUIRED;
-    request showShelf { batch = { id = "M" }; line = { shelf = "R" } }
-    expect accepted;
-    expect reply.shelf.revs == 0;
-    expect reply.shelf.blocks.size == 0;
-    request saveNew { batch = { id = "M" }; shelf = { code = "R"; revs = 1; blocks = [ { blockNo = "1"; pos = 1; amount = 5 } ] } }
     expect accepted;
     request showShelf { batch = { id = "M" }; line = { shelf = "R" } }
     expect accepted;
     expect reply.shelf.revs == 1;
     expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 5;
+}
+test "a built-in insert stores a member without blockNo the same way" scenario openShelf {
+    request openShelf { batch = { id = "MI" }; shelf = { code = "RI"; revs = 1; blocks = [ { pos = 1; amount = 5 } ] } }
+    expect accepted;
+    request showShelf { batch = { id = "MI" }; line = { shelf = "RI" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 5;
 }
 test "an upsert that hits the owner stores no new member the request carries" scenario saveNew {
     request openShelf { batch = { id = "P" }; shelf = { code = "Z" } }
