@@ -318,6 +318,42 @@ public class HttpRouteServerRequestDecodingTest {
     }
 
     /**
+     * A path through an unset participant is an ordinary rejection of the request: 400 PARTICIPANT_MISSING on the envelope
+     * route, problem+json with the status of its code on the REST route. The failure classification comes first, so a
+     * rejection recorded as an unknown outcome still asks for a retry with the same key (503), and an unusable remote
+     * result stays an internal failure (500).
+     */
+    @Test public void aMissingParticipantIsA400OnBothRoutes() throws Exception {
+        serviceFailure = new ParticipantRejection();
+        var envelope = post("{\"kind\":\"a\"}");
+        assertEquals(envelope.body(), 400, envelope.statusCode());
+        assertEquals("PARTICIPANT_MISSING", new ObjectMapper().readTree(envelope.body()).get("error").asText());
+        assertNull(envelope.headers().firstValue("Retry-After").orElse(null));
+        var rest = rest("{\"kind\":\"a\"}");
+        assertEquals(rest.body(), 400, rest.statusCode());
+        assertEquals("application/problem+json", rest.headers().firstValue("Content-Type").orElse(""));
+        assertEquals("PARTICIPANT_MISSING", new ObjectMapper().readTree(rest.body()).get("code").asText());
+        assertNull(rest.headers().firstValue("Retry-After").orElse(null));
+    }
+
+    @Test public void aMissingParticipantRecordedUnknownAnswers503OnBothRoutes() throws Exception {
+        var unknown = new ParticipantRejection();
+        com.servpp.service.transaction.TransactionOutcomes.record(unknown, com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
+        assertOutcomeUnknown(unknown);
+        serviceCalls = 0;
+        assertRestUnavailable(unknown, "SPP_OUTCOME_UNKNOWN");
+    }
+
+    @Test public void aMissingParticipantInAnUnusableRemoteResultStaysInternalOnBothRoutes() throws Exception {
+        var unusable = new IllegalStateException("REMOTE_DOMAIN_RESULT_UNUSABLE: x", new ParticipantRejection());
+        assertInternalNotRetryable(unusable);
+        serviceCalls = 0;
+        var rest = rest("{\"kind\":\"a\"}");
+        assertEquals(rest.body(), 500, rest.statusCode());
+        assertEquals("INTERNAL_ERROR", new ObjectMapper().readTree(rest.body()).get("code").asText());
+    }
+
+    /**
      * An Error from the service (a class that failed to initialise, an assertion) is answered 500 INTERNAL_ERROR on
      * both routes, without its message, and the exchange is closed: the request never hangs.
      */

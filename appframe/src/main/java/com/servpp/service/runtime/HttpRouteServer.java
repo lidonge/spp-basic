@@ -128,7 +128,6 @@ public final class HttpRouteServer implements AutoCloseable {
             if (!checked.passed()) response.put("error", checked.code());
             json(exchange, checked.passed() ? 200 : 400, response);
         } catch (Exception failure) {
-            if (participantMissing(failure) != null) { json(exchange, 400, Map.of("error", ParticipantRejection.MISSING)); return; }
             Throwable cause = failure;
             while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
             String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
@@ -253,11 +252,15 @@ public final class HttpRouteServer implements AutoCloseable {
                 problem(exchange, 500, "INTERNAL_ERROR");
                 return true;
             } catch (RuntimeException failure) {
-                var missing = participantMissing(failure);
-                if (missing != null) { problem(exchange, operation.catalog().statusOf(missing.code()), missing.code()); return true; }
                 switch (FailureClassification.classify(failure)) {
                     case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
                     case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
+                    case REQUEST_FAILED -> {
+                        // a path through an unset participant is a rejection of the request, and only that
+                        var missing = participantMissing(failure);
+                        if (missing != null) problem(exchange, operation.catalog().statusOf(missing.code()), missing.code());
+                        else problem(exchange, 500, "INTERNAL_ERROR");
+                    }
                     default -> problem(exchange, 500, "INTERNAL_ERROR");
                 }
                 return true;
