@@ -273,6 +273,7 @@ final class TsNestEmitter {
             write("src/order-keys.ts", "export * from '../../order-keys';\n");
         if (scenarios.all().stream().anyMatch(SppScenario::isUsesSystemResult)) copy("src/outcome.ts");
         if (service.contains("await optimisticStep(")) copy("src/retry.ts");
+        if (service.contains(" + uuid7()")) copy("src/numbers.ts");
         write("src/model.ts", models(domain, scenarios.playedFactTypes(), instants));
         repository.emit(this);
         if (repository.hasQuantum() || service.contains("new Settlement(")) copy("src/settlement.ts");

@@ -361,7 +361,7 @@ final class TsMembers {
             String path = "$value." + layout.key();
             ts.append(indent).append("  if ($value !== null && (").append(path).append(" == null || ")
                     .append(path).append(".trim() === '')) ").append(path).append(" = ")
-                    .append(quote(prefix + "-")).append(" + (await sql<{ id: string }>`SELECT gen_random_uuid() AS id`.execute(trx)).rows[0].id;\n");
+                    .append(quote(prefix + "-")).append(" + uuid7();\n");
         }
         ts.append(indent).append("  await $members.").append(change(layout)).append("(trx, ")
                 .append(TsScenarios.readPath(aliases.getOrDefault(owner, owner))).append(", $value, ").append(add).append(");\n")

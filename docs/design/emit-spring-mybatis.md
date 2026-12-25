@@ -145,8 +145,8 @@ Other parallel plans still receive a target diagnostic. This keeps SQL on the
 Spring transaction's JDBC connection and preserves the source transaction's
 commit boundary.
 
-APP business-number prefixes retain the native UUID format and preserve supplied
-values. For an explicit insert such as
+APP business-number prefixes issue a UUIDv7 in process (as on every target) and preserve
+supplied values. For an explicit insert such as
 `persist entry insert keys (no) number(entry.no, "EV") createEntry;`, number
 allocation runs before key validation on each row. An explicit
 `compareVersion(entry.version) advanceVersion` checks the locked ordinary row

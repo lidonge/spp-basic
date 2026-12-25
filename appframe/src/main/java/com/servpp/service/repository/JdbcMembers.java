@@ -453,7 +453,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 } else {
                     var tx = JdbcTransactionScope.currentOwner(members.store.getDataSource());
                     if (tx == null) throw new IllegalStateException("MEMBER_TRANSACTION_REQUIRED");
-                    ModelFacts.set(value, number, members.read(c -> allocate(c, prefix)));
+                    ModelFacts.set(value, number, com.servpp.service.runtime.BusinessNumbering.number(prefix));
                     tx.onRollback(() -> ModelFacts.set(value, number, current));
                 }
             }
@@ -474,18 +474,6 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         if (members == null) return supplied;
         for (T member : new ArrayList<>(supplied)) if (member != null) change(members, member, true, null, null, null);
         return members;
-    }
-
-    private static String allocate(java.sql.Connection connection, String prefix) throws java.sql.SQLException {
-        String function = switch (connection.getMetaData().getDatabaseProductName()) {
-            case "PostgreSQL" -> "gen_random_uuid()";
-            case "MySQL", "MariaDB" -> "uuid()";
-            default -> "random_uuid()";
-        };
-        try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT " + function)) {
-            if (!row.next()) throw new java.sql.SQLException("MEMBER_NUMBER_MISSING");
-            return prefix + "-" + row.getString(1);
-        }
     }
 
     private void change(T value, boolean add, Predicate<T> removable) {

@@ -98,6 +98,7 @@ final class TsScenarios {
         if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult))
             ts.insert(0, "import { transactionOutcome, newResultInfo } from './outcome';\n");
         for (var scenario : scenarios) emitScenario(ts, scenario);
+        if (ts.indexOf(" + uuid7()") >= 0) ts.insert(0, "import { uuid7 } from './numbers';\n");
         if (ts.indexOf("await optimisticStep(") >= 0)
             ts.insert(0, "import { optimisticStep } from './retry';\nimport { checkpointParticipants } from './wire';\n");
         if (!repository.hasQuantum() && ts.indexOf("new Settlement(") >= 0)
@@ -1051,7 +1052,7 @@ final class TsScenarios {
                 if (column == null) throw unsupported("unmapped business number on " + callee.getFuncName());
                 String path = parameter + "." + column.property();
                 ts.append(indent).append("if (").append(path).append(" == null || ").append(path).append(".trim() === '') ")
-                        .append(path).append(" = ").append(quote(number.prefix() + "-")).append(" + randomUUID();\n");
+                        .append(path).append(" = ").append(quote(number.prefix() + "-")).append(" + uuid7();\n");
             }
         }
     }

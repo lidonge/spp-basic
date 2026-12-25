@@ -294,6 +294,10 @@ transaction, so a rejected row rolls back preceding writes in that transaction.
 On an explicit `insert`, `number(...)` can fill a missing or blank direct
 business String field before the primary-key check.
 
+A number is the prefix, a hyphen and a UUIDv7 (RFC 9562), on every target, so a number carries its issue time.
+Numbers increase only inside one process run: across instances and across restarts no order is guaranteed.
+The order of numbers is not the order of business events and must not be used as a sort key.
+
 ## Retired forms
 
 `argument(index, path)`, `platform(...)`, `singleton(...)`, `persist(operation, target, ...)` and

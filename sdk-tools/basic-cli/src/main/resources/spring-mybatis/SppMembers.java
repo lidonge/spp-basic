@@ -291,23 +291,40 @@ public final class SppMembers<T> extends AbstractList<T> {
         return view;
     }
 
-    private static String allocate(java.sql.Connection connection, String prefix) throws java.sql.SQLException {
-        String function = switch (connection.getMetaData().getDatabaseProductName()) {
-            case "PostgreSQL" -> "gen_random_uuid()";
-            case "MySQL", "MariaDB" -> "uuid()";
-            default -> "random_uuid()";
-        };
-        try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT " + function)) {
-            if (!row.next()) throw new java.sql.SQLException("MEMBER_NUMBER_MISSING");
-            return prefix + "-" + row.getString(1);
+    private static final Uuid7 ISSUER = new Uuid7(System::currentTimeMillis, new java.security.SecureRandom()::nextLong);
+
+    // uuid7:begin (the same text in every target; Uuid7IssuersTest pins it)
+    /** RFC 9562 UUIDv7 text: 48-bit milliseconds, version 7, a 12-bit counter, variant 10, 62 random bits. */
+    static final class Uuid7 {
+        private final java.util.concurrent.atomic.AtomicLong last = new java.util.concurrent.atomic.AtomicLong();
+        private final java.util.function.LongSupplier clock;
+        private final java.util.function.LongSupplier random;
+
+        Uuid7(java.util.function.LongSupplier clock, java.util.function.LongSupplier random) {
+            this.clock = clock;
+            this.random = random;
+        }
+
+        /** Strictly increasing inside this process: a burst past 4096 in a millisecond carries into the time, a clock that steps back keeps counting. */
+        String next() {
+            long now = clock.getAsLong() << 12;
+            long stamp = last.updateAndGet(previous -> Math.max(now, previous + 1));
+            return format(stamp, random.getAsLong());
+        }
+
+        static String format(long stamp, long random) {
+            long high = ((stamp >>> 12) << 16) | 0x7000L | (stamp & 0xFFFL);
+            long low = (random & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;
+            return new java.util.UUID(high, low).toString();
         }
     }
+    // uuid7:end
 
     public static String number(List<?> list, String current, String prefix) {
         if (current != null && !current.isBlank()) return current;
-        if (!(list instanceof SppMembers<?> members) || !TransactionSynchronizationManager.isActualTransactionActive())
+        if (!(list instanceof SppMembers<?>) || !TransactionSynchronizationManager.isActualTransactionActive())
             throw new BusinessException("MEMBER_TRANSACTION_REQUIRED");
-        return members.jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<String>) c -> allocate(c, prefix));
+        return prefix + "-" + ISSUER.next();
     }
 
     private void change(T value, boolean add, Predicate<T> removable) {
