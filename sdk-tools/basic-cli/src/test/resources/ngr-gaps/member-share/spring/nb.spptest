@@ -33,13 +33,13 @@ test "a list fact of a stored member changed in a loop is stored by the owner up
     request showBook { ask = { account = "F" } }
     expect reply.book.blocks[0].marks.size == 1;
 }
-test "a new member with a key stored under another owner of the same collection is dropped (the stored row is kept)" scenario seed {
+test "a new member with a key stored under another owner of the same collection is refused" scenario seed {
     given Book "G" { account = "G" }
     given Book "H" { account = "H" }
     request { ask = { account = "G"; blockNo = "8"; amount = 5 } }
     expect accepted;
     request { ask = { account = "H"; blockNo = "8"; amount = 9 } }
-    expect accepted;
+    expect rejected;
     request showBook { ask = { account = "G" } }
     expect reply.book.blocks[0].amount == 5;
 }

@@ -8,14 +8,26 @@ test "a member appended and changed, then the owner update stores it" scenario a
     expect reply.book.blocks.size == 1;
     expect reply.book.blocks[0].amount == 105;
 }
-test "a new member with a key stored under another owner of the same collection is refused" scenario seed {
+test "a new member with a key stored under another owner of the same collection is stored under its own owner" scenario seed {
     given Book "G" { account = "G" }
     given Book "H" { account = "H" }
     request { ask = { account = "G" }; block = { blockNo = "8"; amount = 5 } }
     expect accepted;
     request { ask = { account = "H" }; block = { blockNo = "8"; amount = 9 } }
-    expect rejected;
+    expect accepted;
     request showBook { ask = { account = "G" } }
+    expect reply.book.blocks[0].amount == 5;
+    request showBook { ask = { account = "H" } }
+    expect reply.book.blocks[0].amount == 9;
+}
+test "a new member with a key already in the same owner's collection is refused" scenario seed {
+    given Book "J" { account = "J" }
+    request { ask = { account = "J" }; block = { blockNo = "8"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "J" }; block = { blockNo = "8"; amount = 9 } }
+    expect rejected;
+    request showBook { ask = { account = "J" } }
+    expect reply.book.blocks.size == 1;
     expect reply.book.blocks[0].amount == 5;
 }
 test "a new member of another collection with a stored key does not overwrite the stored row" scenario seedBin {

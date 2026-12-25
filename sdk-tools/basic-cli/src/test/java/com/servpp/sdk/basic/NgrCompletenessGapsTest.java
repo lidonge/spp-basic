@@ -129,9 +129,9 @@ public class NgrCompletenessGapsTest {
      * literals, on all three targets. TS runs on PostgreSQL when SPP_TS_TEST_DATABASE_URL is set.
      */
     @Test public void storedMembersInLiteralsOnEveryTarget() throws Throwable {
-        assertEquals(6, runNativeSuite(fixture("member-ts"), fixture("member-ts").resolve("native/nb.spptest")));
+        assertEquals(7, runNativeSuite(fixture("member-ts"), fixture("member-ts").resolve("native/nb.spptest")));
         spring("member-ts", "shared", "mt-spring");
-        ts("member-ts", "shared", 6);
+        ts("member-ts", "shared", 7);
     }
 
     private void ts(String name, String tests, int passed) throws Exception {
