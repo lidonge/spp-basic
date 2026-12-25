@@ -31,6 +31,8 @@ The owner's built-in update also stores changed ordinary fields of existing memb
 A member joins a collection (the owner's built-in insert, `+=`) only with its key: a member without it, or with a text key
 that is the empty string, is refused with `MEMBER_KEY_REQUIRED` and the owner row rolls back, on every target. Keys are not
 trimmed (a key of spaces is a key), and a `-=` of an empty key goes through.
+An APP explicit persistence `upsert` that finds the owner stored adds no member the request carries (it writes back only
+members loaded in the call), so it neither stores nor refuses such a member, whatever its key.
 When the owner's primary key is a foreign key to another participant (`primarykey(Shelf.rack); foreignkey(Shelf.rack)
 references Rack;`), the links are keyed by that participant's own primary key facts only, never by its other facts: the
 fact as text for a one-fact key, the composite object id of the facts in key order for a key of several (`spp-composite:`
