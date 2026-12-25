@@ -100,6 +100,9 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         command.requireForward();
         JdbcQuantumJournalStore jdbc = jdbc();
         String transactionId = transactionId(command.key());
+        // Refused before anything is written, also when only its reversal would not fit: a settlement must stay reversible.
+        if (!fits(transactionId + REVERSAL_SUFFIX))
+            return response(command, Operation.SETTLE, Outcome.BUSINESS_FAILED, null, tooLong(transactionId + REVERSAL_SUFFIX));
         String fingerprint = SettlementRequestFingerprint.of(command);
         SettlementResponse[] replay = new SettlementResponse[1];
         QuantumEntanglementBoundary boundary = new QuantumEntanglementBoundary(
@@ -199,6 +202,8 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         String namespace = reversal.key().namespace();
         String originalId = transactionId(new SettlementKey(namespace, reversal.originalRequestKey().orElseThrow()));
         String reversalId = transactionId(reversal.key());
+        if (!fits(reversalId))
+            return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null, tooLong(reversalId));
         List<QuantumJournalEntry> original = jdbc.findByTransactionId(originalId);
         if (original.isEmpty()) {
             return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null, reason("ORIGINAL_NOT_FOUND"));
@@ -234,7 +239,8 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
 
     @Override
     public SettlementResponse query(SettlementKey key) {
-        List<QuantumJournalEntry> entries = journalStore.findByTransactionId(transactionId(key));
+        List<QuantumJournalEntry> entries = fits(transactionId(key))
+                ? journalStore.findByTransactionId(transactionId(key)) : List.of(); // a refused key was never written
         return new SettlementResponse(key, Optional.empty(), Operation.QUERY,
                 entries.isEmpty() ? Outcome.NOT_RECEIVED : Outcome.SUCCESS,
                 entries.isEmpty() ? Optional.empty() : Optional.of(transactionId(key)), Optional.empty());
@@ -265,6 +271,19 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
 
     private static String transactionId(SettlementKey key) {
         return key.namespace() + "/" + key.requestKey();
+    }
+
+    /** The width of the journal's {@code transaction_id} column. */
+    static final int TRANSACTION_ID_LENGTH = 128;
+    private static final String REVERSAL_SUFFIX = ":reversal";
+
+    private static boolean fits(String transactionId) {
+        return transactionId.length() <= TRANSACTION_ID_LENGTH;
+    }
+
+    private static SettlementResponse.FailureReason tooLong(String transactionId) {
+        return SettlementResponse.FailureReason.of("SETTLEMENT_KEY_TOO_LONG", "journal transaction id of "
+                + transactionId.length() + " characters exceeds " + TRANSACTION_ID_LENGTH);
     }
 
     private TransactionContext context(String transactionId, SettlementCommand command) {
