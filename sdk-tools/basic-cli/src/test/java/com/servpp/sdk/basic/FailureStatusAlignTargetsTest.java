@@ -138,4 +138,31 @@ public class FailureStatusAlignTargetsTest {
         Files.copy(FIXTURE.resolve("infrastructure.test.ts"), out.resolve("infrastructure.test.ts"));
         ConcurrentSettleTsTargetTest.runPostgres(out, "infrastructure", false);
     }
+
+    /**
+     * A project of several domains: each domain's outcome.ts marks an unknown outcome through the root infrastructure
+     * module, so every domain folder forwards to it and the project type-checks (with SPP_TS_TEST_DATABASE_URL set,
+     * like the other TypeScript cells).
+     */
+    @Test public void aProjectOfSeveralDomainsWithAFailHandlerTypeChecks() throws Exception {
+        Path out = temporary.getRoot().toPath().resolve("ts-domains");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--environment", "develop", "--source",
+                Path.of("src/test/resources/ts-local-application/source").toAbsolutePath().toString(), "--out", out.toString()});
+        Path domain = out.resolve("src/domains/orders");
+        assertTrue("the fixture has a fail handler", Files.readString(domain.resolve("outcome.ts")).contains("from \"./infrastructure\""));
+        assertTrue("the domain forwards to the root module", Files.readString(domain.resolve("infrastructure.ts"))
+                .contains("export * from '../../infrastructure';"));
+        if (System.getenv("SPP_TS_TEST_DATABASE_URL") == null) return;
+        Path log = out.resolve("tsc.log");
+        for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"), List.of("npx", "tsc", "--noEmit"))) {
+            var process = new ProcessBuilder(command).directory(out.toFile()).redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile())).start();
+            if (!process.waitFor(5, java.util.concurrent.TimeUnit.MINUTES)) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+                throw new AssertionError("Timed out: " + command + "\n" + Files.readString(log));
+            }
+            assertEquals(Files.readString(log), 0, process.exitValue());
+        }
+    }
 }

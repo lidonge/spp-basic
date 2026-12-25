@@ -261,7 +261,7 @@ final class TsNestEmitter {
         var scenarios = part.scenarios();
         var controller = new TsController(domain, repository, scenarios, paths, namespaced());
         if (namespaced())
-            for (String name : List.of("decimal", "problem", "wire", "dates", "text", "collections"))
+            for (String name : List.of("decimal", "problem", "infrastructure", "wire", "dates", "text", "collections"))
                 write("src/" + name + ".ts", "export * from '../../" + name + "';\n");
         if (TsRequests.needed(domain) && domain.usesDateTime()) requestsWithInstants();
         else if (TsRequests.needed(domain)) copy("src/requests.ts");
