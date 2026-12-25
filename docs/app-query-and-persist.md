@@ -298,6 +298,15 @@ A number is the prefix, a hyphen and a UUIDv7 (RFC 9562), on every target, so a 
 Numbers increase only inside one process run: across instances and across restarts no order is guaranteed.
 The order of numbers is not the order of business events and must not be used as a sort key.
 
+## Upgrade note: business numbers are UUIDv7
+
+**Format of `number(...)`.** A number issued now is the prefix, a hyphen and a UUIDv7. Before, it was a UUIDv4 on every
+target, and a UUIDv1 on a stored member collection on MySQL. The length and the character set are the same, so no column
+changes. Numbers already stored stay valid as they are. Client code that checks the version digit of a number (the 15th
+character is `4`) must accept `7`, and should not check it at all. A number carries the time it was issued, to the
+millisecond, and anyone who holds the number can read it. Numbering a member of a stored collection no longer asks the
+database for an identifier: it is issued in the process, as on the other numbering paths.
+
 ## Retired forms
 
 `argument(index, path)`, `platform(...)`, `singleton(...)`, `persist(operation, target, ...)` and
