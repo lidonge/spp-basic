@@ -126,6 +126,26 @@ public final class HttpRouteServer implements AutoCloseable {
                 }
                 default -> json(exchange, 400, Map.of("error", detail));
             }
+        } catch (Error error) {
+            internalError(exchange, error, () -> json(exchange, 500, Map.of("error", "INTERNAL_ERROR")));
+        }
+    }
+
+    private interface Reply { void send() throws IOException; }
+
+    /**
+     * An Error escaped the service (a class that failed to initialise, an assertion): 500 INTERNAL_ERROR without its
+     * message, logged here, and the exchange is closed even when the reply cannot be written, so the request never
+     * hangs on a pool thread that lost the failure.
+     */
+    private static void internalError(HttpExchange exchange, Error error, Reply reply) {
+        try {
+            LOG.log(System.Logger.Level.ERROR, "Web request " + exchange.getRequestURI().getPath() + " failed with an error", error);
+            reply.send();
+        } catch (IOException | RuntimeException | Error unwritten) {
+            if (unwritten != error) error.addSuppressed(unwritten);
+        } finally {
+            exchange.close();
         }
     }
     private Object invoke(HttpExchange exchange, Route route, Object request, String requestedLocale) {
@@ -186,6 +206,9 @@ public final class HttpRouteServer implements AutoCloseable {
                     case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
                     default -> problem(exchange, 500, "INTERNAL_ERROR");
                 }
+                return true;
+            } catch (Error error) {
+                internalError(exchange, error, () -> problem(exchange, 500, "INTERNAL_ERROR"));
                 return true;
             }
             writeJson(exchange, 200, "application/json; charset=utf-8", payloadMapper.writeValueAsBytes(reply));

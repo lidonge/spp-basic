@@ -73,6 +73,7 @@ public class HttpRouteServerRequestDecodingTest {
     private final HttpClient client = HttpClient.newHttpClient();
     private int serviceCalls;
     private volatile RuntimeException serviceFailure;
+    private volatile Error serviceError;
     private volatile Object serviceResult = "ok";
 
     @Before public void start() throws IOException {
@@ -80,6 +81,7 @@ public class HttpRouteServerRequestDecodingTest {
             @Override public Object execute(Object... role) {
                 serviceCalls++;
                 if (serviceFailure != null) throw serviceFailure;
+                if (serviceError != null) throw serviceError;
                 return serviceResult;
             }
         };
@@ -280,6 +282,27 @@ public class HttpRouteServerRequestDecodingTest {
         com.servpp.service.transaction.TransactionOutcomes.record(unknown, com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
         var body = assertRestUnavailable(unknown, "SPP_OUTCOME_UNKNOWN");
         assertFalse(body.toString(), body.toString().contains("gateway.internal"));
+    }
+
+    /**
+     * An Error from the service (a class that failed to initialise, an assertion) is answered 500 INTERNAL_ERROR on
+     * both routes, without its message, and the exchange is closed: the request never hangs.
+     */
+    @Test public void anErrorFromTheServiceIsAnsweredOnBothRoutes() throws Exception {
+        for (Error error : new Error[] { new java.util.ServiceConfigurationError("provider at /opt/secret failed"),
+                new AssertionError("internal state at db.internal") }) {
+            serviceError = error;
+            for (String path : new String[] { "/api/probe", "/probe" }) {
+                var response = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path))
+                        .timeout(java.time.Duration.ofSeconds(10)).POST(HttpRequest.BodyPublishers.ofString("{\"kind\":\"a\"}")).build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(path + " " + response.body(), 500, response.statusCode());
+                assertNull(response.headers().firstValue("Retry-After").orElse(null));
+                JsonNode body = new ObjectMapper().readTree(response.body());
+                assertEquals(response.body(), "INTERNAL_ERROR", body.get(path.startsWith("/api/") ? "error" : "code").asText());
+                assertFalse(response.body(), response.body().contains("secret") || response.body().contains("db.internal"));
+            }
+        }
     }
 
     /** Until the status of an unclassified failure is decided, the REST route keeps its 500 for everything else. */
