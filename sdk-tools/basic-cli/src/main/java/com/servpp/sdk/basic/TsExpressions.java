@@ -103,7 +103,7 @@ final class TsExpressions {
                 }
                 if (reference instanceof CalculationReference typed && typed.filterReceiver != null && typed.field != null)
                     // the element path reads like the same path in a loop, starting at the element
-                    yield members(typed.filterReceiver, reference.getValue());
+                    yield plain() ? membersPlain(typed.filterReceiver, reference.getValue()) : members(typed.filterReceiver, reference.getValue());
                 if (reference instanceof CalculationReference typed && (typed.projectionField != null
                         || typed.collectionMember != null && !Set.of("length", "first", "last").contains(typed.collectionMember))) {
                     var chain = CollectionChain.of(typed);
@@ -214,13 +214,44 @@ final class TsExpressions {
         return result;
     }
 
+    /**
+     * A quantum update reads its participant paths as it always did, with no required-link check: it is the hot path of
+     * the quantum core, and a path through an unset participant fails there as before (the same rule as the native target).
+     */
+    private boolean plain() { return service != null && service.isDeclaredQuantumService(); }
+
+    /** base.a.b as read in a loop: the first member plain, the rest behind !. (the one read of a participant path). */
+    private static String membersPlain(String base, String path) {
+        return base + "." + path.replace(".", "!.");
+    }
+
     private String referencePath(Reference reference, String name) throws CompilationException {
         boolean local = reference instanceof CalculationReference typed && typed.local;
+        if (plain()) {
+            String scoped = pathPlain(name, local);
+            return local ? "$local_" + scoped.replaceFirst("\\.", "!.") : scoped;
+        }
         return path(name, local, local && ((CalculationReference) reference).checkedRoot());
     }
 
     private String path(String name) throws CompilationException {
-        return path(name, false, false);
+        return plain() ? pathPlain(name, false) : path(name, false, false);
+    }
+
+    private String pathPlain(String name, boolean local) throws CompilationException {
+        if (!name.matches("[A-Za-z_$][A-Za-z_$0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*"))
+            throw unsupported("reference " + name);
+        int dot = name.indexOf('.');
+        String root = dot < 0 ? name : name.substring(0, dot);
+        String rooted = aliases.getOrDefault(root, root);
+        int member = rooted.indexOf('.');
+        String head = member < 0 ? rooted : rooted.substring(0, member);
+        String tail = member < 0 ? "" : rooted.substring(member + 1);
+        String base = local ? SpringDomainEmitter.localName(head) : SpringDomainEmitter.variable(head);
+        if (!tail.isEmpty()) base += "." + tail.replace(".", "!.");
+        if (dot >= 0) base = tail.isEmpty() ? membersPlain(base, name.substring(dot + 1))
+                : base + "!." + name.substring(dot + 1).replace(".", "!.");
+        return base;
     }
 
     /** A local root reads {@code $local_x!.m}; an endpoint local (bound from a .first or .last) is checked instead. */

@@ -15,7 +15,7 @@ import static org.junit.Assert.assertTrue;
  * required-link helper (a path through an unset participant fails there at the quantum call or the lock). The helper is
  * for the calculates and checks of an ordinary transaction; a service that declares a quantum update is rendered as it
  * always was. Covers a transfer from a local bound from a .first (members, release), and transfers with endpoints that
- * have middle links (two books: settleBooks, cancelOrder).
+ * have middle links (two books: settleBooks, cancelOrder). The TypeScript target does the same, loop headers included.
  */
 public class QuantumUpdateUncheckedTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -48,6 +48,17 @@ public class QuantumUpdateUncheckedTest {
 
     @Test public void aTransferFromALocalBoundFromAFirstHasNoHelper() throws Exception {
         assertNoHelper(quantumUpdates(members(), "testing"), "Release");
+    }
+
+    /** The TypeScript target follows: no required-link check in a quantum update, its loop headers included. */
+    @Test public void aTypeScriptQuantumUpdateHasNoHelper() throws Exception {
+        Path source = Path.of("src", "test", "resources", "ts-quantum-loops").toAbsolutePath();
+        Path output = temporary.newFolder().toPath().resolve("ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
+                "--out", output.toString()});
+        String service = Files.readString(output.resolve("src/service.ts"));
+        assertTrue(service, service.contains("for (const $local_move of batch.plan!.moves ?? [])"));
+        assertFalse(service, service.contains("requireParticipant("));
     }
 
     @Test public void transfersWithMiddleLinksHaveNoHelper() throws Exception {

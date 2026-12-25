@@ -103,7 +103,7 @@ public class TsCommunityGapsEmitTest {
         int picks = service.split("let \\$local_source: model.Band \\| null = null;", -1).length - 1;
         assertTrue(service, picks == 2);
         // A nested participant may be a quantum update argument.
-        assertTrue(service, service.contains("for (const $local_move of requireParticipant(batch.plan).moves ?? [])"));
+        assertTrue(service, service.contains("for (const $local_move of batch.plan!.moves ?? [])"));
         // The balance callback does not shadow a participant named balance.
         assertTrue(service, service.contains("hydrate: ($balance) => { balance.energy = $balance; }"));
     }
