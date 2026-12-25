@@ -73,4 +73,26 @@ public class InsertIfAbsentWrittenContractTest {
     @Test public void jsonRepositoryReportsTheInsertAndWritesNothingOnAHit() {
         firstTrueThenFalseWritingNothing(new JsonObjectSnapshotRepository(store, mapper), "Stored");
     }
+
+    /** The same contract on a type with an APP table mapping: the mapped insert path (not the snapshot store) answers. */
+    @Test public void jdbcRepositoryOnAMappedTableReportsTheInsertAndWritesNothingOnAHit() throws Exception {
+        try (var connection = source.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE mapped_record(id VARCHAR(64), region VARCHAR(64), amount BIGINT, PRIMARY KEY(id))");
+        }
+        String properties = "tables=MAPPED_RECORD\ntable.MAPPED_RECORD.businessType=Mapped\n"
+                + "table.MAPPED_RECORD.category=roles\ntable.MAPPED_RECORD.concurrency=snapshot\ntable.MAPPED_RECORD.columns=id,region,amount\n"
+                + "table.MAPPED_RECORD.primaryKeys=id\n"
+                + "table.MAPPED_RECORD.column.id.type=VARCHAR\ntable.MAPPED_RECORD.column.id.objectBacked=true\n"
+                + "table.MAPPED_RECORD.column.region.type=VARCHAR\ntable.MAPPED_RECORD.column.region.objectBacked=true\n"
+                + "table.MAPPED_RECORD.column.amount.type=BIGINT\ntable.MAPPED_RECORD.column.amount.objectBacked=true\n";
+        var repository = new TestRepository(store, mapper).useAppDdlCatalog(com.servpp.service.runtime.AppDdlCatalog.fromProperties(
+                new java.io.ByteArrayInputStream(properties.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        assertTrue(repository.mapped("Mapped"));
+        firstTrueThenFalseWritingNothing(repository, "Mapped");
+        try (var connection = source.getConnection(); var statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT COUNT(*) FROM mapped_record")) {
+            rows.next();
+            assertEquals(1, rows.getInt(1));
+        }
+    }
 }

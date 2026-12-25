@@ -1,0 +1,12 @@
+domain racks;
+application racksApp;
+test "the read of a shelf completes its rack, members stored with the shelf" scenario showShelf {
+    request openRack { batch = { id = "B" }; rack = { site = "S1"; zone = "Z1"; cap = 9 } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S1"; zone = "Z1" }; blocks = [{ blockNo = "1"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S1"; zone = "Z1" } } }
+    expect accepted;
+    expect reply.shelf.rack.cap == 9;
+    expect reply.shelf.blocks.size == 1;
+}

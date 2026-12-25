@@ -1,0 +1,13 @@
+domain racks;
+// openshelf-fk-composite: the primary key of Shelf is a foreign key to Rack, whose own primary key has two parts.
+Entity Rack { String site; String zone; long cap; }
+Entity Shelf { Rack rack; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { Rack rack; }
+Contract Batch { String id; }
+take Line as Shelf { mapsame; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario openRack(Batch, Rack) { transaction { insertRack; } }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Rack, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Rack, Shelf) { findShelf by line; }

@@ -11,8 +11,10 @@ Role Line { long amount; String shelf; }
 Contract Batch { String id; }
 take Line as Shelf { String code = shelf; }
 atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate dropBlock(Shelf, Block) { shelf.blocks -= block; }
 atomic check mustBeZero(Shelf) { require(shelf.revs == 0, Rej.BAD); }
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
 Scenario openChecked(Batch, Shelf) { transaction { insertShelf; mustBeZero; } }
 Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario takeBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { dropBlock; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
