@@ -284,6 +284,162 @@ public class PlayCrossDomainTest {
         TakeValueCopyTest.runTs(ts(source, "play-xdomain-null"));
     }
 
+    private Path variant(String base, String name) throws Exception {
+        var source = temporary.newFolder(name).toPath();
+        copyTree(fixture(base), source);
+        try (var suites = Files.list(source)) {
+            for (var suite : suites.filter(file -> file.toString().endsWith(".spptest")).toList()) Files.delete(suite);
+        }
+        return source;
+    }
+
+    /** The read fails on TypeScript: both routes answer 500 and the service throws a plain Error (played-read.ts). */
+    private void tsReadFails(Path source, String name, String vitest) throws Exception {
+        var app = source.resolve("b/b.app");
+        Files.writeString(app, Files.readString(app) + "\nweb { expose showPayer; }\n");
+        var output = ts(source, name);
+        var tests = Files.createDirectories(output.resolve("test"));
+        var template = Path.of("src/main/resources/ts-nest");
+        for (String file : List.of("src/provider-fakes.ts", "test/database-case.ts", "vitest.config.ts"))
+            Files.copy(template.resolve(file), output.resolve(file));
+        Files.writeString(tests.resolve("controllers.ts"), "export const testControllers = [];\n");
+        Files.copy(fixture("ts-nest").resolve("played-read.ts"), tests.resolve("played-read.ts"));
+        Files.copy(fixture("ts-nest").resolve(vitest), tests.resolve(vitest));
+        TakeValueCopyTest.runTs(output);
+    }
+
+    /** A consumer entity of the player's name with its own table: a played fact that needs conversion reads the provider. */
+    @Test public void playedRoleWithConvertedFactsReadsTheProviderOverASameNamedLocalTable() throws Throwable {
+        var source = variant("play-xdomain", "own-converted");
+        // b now writes a table of its own, so it needs its own default repository.
+        Files.writeString(source.resolve("b/b.phy"), Files.readString(source.resolve("a/a.phy")).replace("domain a;", "domain b;"));
+        replace(source, "b/b.spp", "Role Block", """
+                Entity Pocket { String account; Tag tag; }
+                take Ask as Pocket { mapsame; }
+                Scenario openLocal(Ask, Pocket) { transaction { insertPocket; } }
+                Role Block""");
+        replace(source, "b/b.app", "scope { local { showPayer;", """
+                tables entities { table B_POCKET(Pocket) { primarykey(Pocket.account); } }
+                scope { local { at resource(twoDb) persist pocket insert keys (account) insertPocket; openLocal; showPayer;""");
+        Files.writeString(source.resolve("own.spptest"), """
+                domain a;
+                application twoApp;
+                test "a played role with converted facts reads the provider, not a same-named consumer table" scenario showPocket {
+                    given Pocket "P" { account = "P"; tag = { name = "n" }; tags = []; kind = "F"; blocks = [] }
+                    request b.openLocal { ask = { account = "P" }; pocket = { account = "P"; tag = { name = "local" } } }
+                    expect accepted;
+                    request b.showPayer { ask = { account = "P" } }
+                    expect accepted;
+                    expect reply.payer.tag.name == "n";
+                    expect reply.payer.kind == "F";
+                }
+                """);
+        var output = ts(source, "own-converted");
+        var service = consumerService(output).split("async showPayer", 2)[1];
+        assertTrue(service, service.contains("repository_a.findPocket("));
+        assertFalse(service, service.contains("repository.findPocket("));
+        TakeValueCopyTest.runTs(output);
+        verifySpring(spring(source, "own-converted"));
+    }
+
+    /** A provider fact that the consumer's nested type of the same name lacks fails the read, as at the top level (v1). */
+    @Test public void nestedProviderFactTheConsumerLacksFailsTheRead() throws Throwable {
+        var source = variant("play-xdomain-mismatch/v1", "nested-extra");
+        replace(source, "a/a.spp", "Entity Tag { String name; String color; }",
+                "Entity Inner { String a; String extra; }\nEntity Tag { String name; Inner inner; }");
+        replace(source, "b/b.spp", "Entity Tag { String name; }",
+                "Entity Inner { String a; }\nEntity Tag { String name; Inner inner; }");
+        Files.writeString(source.resolve("nested.spptest"), """
+                domain a;
+                application twoApp;
+                test "a nested provider fact the consumer type lacks rejects the read" scenario showPocket {
+                    given Pocket "P" { account = "P"; tag = { name = "n"; inner = { a = "x"; extra = "y" } }; tags = [] }
+                    request b.showPayer { ask = { account = "P" } }
+                    expect rejected;
+                }
+                """);
+        assertEquals(1, nativeSuite(source, "nested.spptest"));
+        Files.delete(source.resolve("nested.spptest"));
+        tsReadFails(source, "nested-extra", "nested-extra-fact.test.ts");
+    }
+
+    /** A stored code equal to the name (not the code) of a consumer constant is not that constant. */
+    @Test public void aStoredCodeThatIsOnlyAConstantNameFailsTheRead() throws Throwable {
+        var source = variant("play-xdomain-mismatch/v5", "constant-name");
+        replace(source, "b/b.spp", "Enum Kind { PLAIN: \"P\" }", "Enum Kind { F: \"Z\", PLAIN: \"P\" }");
+        Files.writeString(source.resolve("names.spptest"), """
+                domain a;
+                application twoApp;
+                test "a stored code that names a consumer constant is rejected" scenario showPocket {
+                    given Pocket "P" { account = "P"; kind = "F" }
+                    request b.showPayer { ask = { account = "P" } }
+                    expect rejected;
+                }
+                """);
+        assertEquals(1, nativeSuite(source, "names.spptest"));
+        Files.delete(source.resolve("names.spptest"));
+        var accepted = """
+                domain a;
+                application twoApp;
+                test "a stored code of a consumer constant is read" scenario showPocket {
+                    given Pocket "P" { account = "P"; kind = "P" }
+                    request b.showPayer { ask = { account = "P" } }
+                    expect accepted;
+                    expect reply.payer.kind == "P";
+                }
+                """;
+        Files.writeString(source.resolve("codes.spptest"), accepted);
+        assertEquals(1, nativeSuite(source, "codes.spptest"));
+        TakeValueCopyTest.runTs(ts(source, "constant-code"));
+        Files.delete(source.resolve("codes.spptest"));
+        tsReadFails(source, "constant-name", "constant-name.test.ts");
+    }
+
+    /** A consumer enum with an other fallback passes an unknown stored code through. */
+    @Test public void anOpenConsumerEnumPassesAnUnknownCodeThrough() throws Throwable {
+        var source = variant("play-xdomain-mismatch/v5", "open-enum");
+        replace(source, "b/b.spp", "Enum Kind { PLAIN: \"P\" }", "Enum Kind { PLAIN: \"P\", OTHER: other }");
+        Files.writeString(source.resolve("open.spptest"), """
+                domain a;
+                application twoApp;
+                test "an open consumer enum keeps an unknown stored code" scenario showPocket {
+                    given Pocket "P" { account = "P"; kind = "F" }
+                    request b.showPayer { ask = { account = "P" } }
+                    expect accepted;
+                    expect reply.payer.kind == "F";
+                }
+                """);
+        assertEquals(1, nativeSuite(source, "open.spptest"));
+        TakeValueCopyTest.runTs(ts(source, "open-enum"));
+        verifySpring(spring(source, "open-enum"));
+    }
+
+    /** A converted fact with a DateTime: the consumer model takes wireFact from the shared DateTime module. */
+    @Test public void aConvertedFactWithADateTimeReadsTheSameInstant() throws Throwable {
+        var plain = Files.readString(ts(fixture("play-xdomain"), "play-xdomain-plain").resolve("src/domains/b/model.ts"));
+        assertTrue(plain, plain.contains("import { preserveNumber, wireFact } from './wire';"));
+        var source = variant("play-xdomain", "converted-instant");
+        for (String file : List.of("a/a.spp", "b/b.spp"))
+            replace(source, file, "decimal(18,2) amount; }", "decimal(18,2) amount; DateTime at; }");
+        Files.writeString(source.resolve("instant.spptest"), """
+                domain a;
+                application twoApp;
+                test "a played fact with a DateTime reads the same instant" scenario showPocket {
+                    given Pocket "P" { account = "P"; tag = { name = "n"; at = "2026-12-10T09:00:00.125Z" }; tags = []; kind = "P"; blocks = [] }
+                    request b.showPayer { ask = { account = "P" } }
+                    expect accepted;
+                    expect reply.payer.tag.at == "2026-12-10T09:00:00.125Z";
+                }
+                """);
+        assertEquals(1, nativeSuite(source, "instant.spptest"));
+        var output = ts(source, "converted-instant");
+        var model = Files.readString(output.resolve("src/domains/b/model.ts"));
+        assertTrue(model, model.contains("import { wireFact } from '../../datetimes';"));
+        assertTrue(model, model.contains("import { preserveNumber } from './wire';"));
+        assertFalse(model, model.contains("import { preserveNumber, wireFact } from './wire';"));
+        TakeValueCopyTest.runTs(output);
+    }
+
     /** only a same-domain played role may be updated; the compiler keeps rejecting a cross-domain one. */
     @Test public void crossDomainPlayedRoleUpdateStaysRejected() throws Exception {
         var source = temporary.newFolder("play-xdomain-update").toPath();
