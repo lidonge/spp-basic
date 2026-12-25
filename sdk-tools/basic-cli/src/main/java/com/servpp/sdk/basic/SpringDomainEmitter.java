@@ -66,6 +66,9 @@ final class SpringDomainEmitter {
     private final Map<String, StringBuilder> scenarioStages = new LinkedHashMap<>();
     private final Map<String, StringBuilder> settlements = new LinkedHashMap<>();
     private final Map<String, Boolean> storedOperations = new HashMap<>();
+    /** The method name of each stored operation (see emitStorageCall), and the signatures already taken. */
+    private final Map<String, String> storedMethods = new HashMap<>();
+    private final Set<String> storedSignatures = new HashSet<>();
     private int queryOrdinal;
 
     SpringDomainEmitter(SpringProjectEmitter project, SppDomain domain, String basePackage) throws CompilationException {
@@ -4084,11 +4087,11 @@ final class SpringDomainEmitter {
         String type = javaType(parameter);
         var model = service.getImplicitCrudTarget();
         String owner = storageClass(model);
-        String method = identifier(service.getFuncName());
+        String name = identifier(service.getFuncName());
         var table = tables.get(model.getName());
         boolean recordInsertRevision = !"insert".equals(service.getPersistenceOperation())
                 || table != null && table.hasRevision() && trackRevisions;
-        String identity = owner + "." + method + "(" + type + ")" + (recordInsertRevision ? "" : "#insertOnly");
+        String identity = owner + "." + name + "(" + type + ")" + (recordInsertRevision ? "" : "#insertOnly");
         if (!storedOperations.containsKey(identity)) {
             var body = new StringBuilder();
             int ordinal = queryOrdinal;
@@ -4103,15 +4106,24 @@ final class SpringDomainEmitter {
             }
             var methods = storage.computeIfAbsent(owner, unused -> new StringBuilder());
             methods.append('\n');
-            line(methods, 1, "/** " + description(method) + ". */");
             boolean stateful = uses(body.toString(), "$work");
             storedOperations.put(identity, stateful);
+            // An insert that records no revision and one that does can have the same signature: the one that comes
+            // second takes a name of its own. A project that has no such pair keeps the plain names.
+            String method = name;
+            String signature = owner + "." + stateful + read + "." + type + ".";
+            if (!storedSignatures.add(signature + name)) {
+                method = name + (recordInsertRevision ? "WithRevision" : "Only");
+                storedSignatures.add(signature + method);
+            }
+            storedMethods.put(identity, method);
+            line(methods, 1, "/** " + description(method) + ". */");
             line(methods, 1, "void " + method + "(" + (stateful ? "UnitOfWork $work, " : "")
                     + (read ? "boolean $writable, " : "") + type + " $participant) {");
             methods.append(body);
             line(methods, 1, "}");
         }
-        line(java, 2, "$" + lower(owner) + "." + method + "("
+        line(java, 2, "$" + lower(owner) + "." + storedMethods.get(identity) + "("
                 + (storedOperations.get(identity) ? "$work, " : "")
                 + (read ? writable + ", " : "") + argument + ");");
     }
