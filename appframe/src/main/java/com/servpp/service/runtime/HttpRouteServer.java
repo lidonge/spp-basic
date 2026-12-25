@@ -121,7 +121,7 @@ public final class HttpRouteServer implements AutoCloseable {
                 }
                 case INTERNAL_FAILURE -> {
                     // The reason stays in the server log: the reply carries no detail and no retry advice.
-                    LOG.log(System.Logger.Level.ERROR, "Web service " + name + " failed with a JSON processing error", failure);
+                    LOG.log(System.Logger.Level.ERROR, "Web service " + name + " failed with an internal error", failure);
                     json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
                 }
                 default -> json(exchange, 400, Map.of("error", detail));
