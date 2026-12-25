@@ -1,0 +1,101 @@
+domain tspe;
+application tspeApp;
+
+test "control: a stored owner accepts +=" scenario addToStored {
+    given Account "S" { code = "S" }
+    given Vault "V" { code = "V"; free = 10 }
+    request addToStored { request = { code = "S"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect accepted;
+    request showVault { request = { code = "S"; vault = "V" } }
+    expect reply.vault.free == 9;
+}
+test "a: an owner that was never stored refuses +=" scenario addToUnstored {
+    given Vault "V" { code = "V"; free = 10 }
+    request addToUnstored { account = { code = "U" }; request = { code = "U"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    request showVault { request = { code = "U"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "b: an owner inserted without members refuses +=" scenario addAfterInsert {
+    given Vault "V" { code = "V"; free = 10 }
+    request addAfterInsert { account = { code = "I" }; request = { code = "I"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    request showVault { request = { code = "I"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "c: an owner inserted with members accepts +=" scenario addAfterInsert {
+    given Vault "V" { code = "V"; free = 10 }
+    request addAfterInsert { account = { code = "C"; holds = [{ eventNo = "E0" }] }; request = { code = "C"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect accepted;
+    request showVault { request = { code = "C"; vault = "V" } }
+    expect reply.vault.free == 9;
+}
+test "d: an owner that was never stored refuses -=" scenario removeFromUnstored {
+    given Vault "V" { code = "V"; free = 10 }
+    request removeFromUnstored { account = { code = "U" }; request = { code = "U"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    request showVault { request = { code = "U"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "e: an owner without a key refuses +=" scenario addToUnstored {
+    given Vault "V" { code = "V"; free = 10 }
+    request addToUnstored { account = { }; request = { vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    request showVault { request = { vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "f: an owner that a read service only names" scenario addAfterRead {
+    given Vault "V" { code = "V"; free = 10 }
+    request addAfterRead { account = { code = "R" }; request = { code = "R"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect accepted;
+    request showVault { request = { code = "R"; vault = "V" } }
+    expect reply.vault.free == 9;
+}
+test "g: a rolled-back insert with members leaves the owner unstored" scenario failThenAdd {
+    given Vault "V" { code = "V"; free = 10 }
+    request failThenAdd { account = { code = "G"; holds = [{ eventNo = "E0" }] }; request = { code = "G"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    request showVault { request = { code = "G"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "h: a numbered member added to an owner that was never stored is refused" scenario numberToUnstored {
+    given Vault "V" { code = "V"; free = 10 }
+    request numberToUnstored { account = { code = "N" }; request = { code = "N"; vault = "V"; amount = 1 } }
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    request showVault { request = { code = "N"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "i: a read service names an owner without a key, then +=" scenario addAfterRead {
+    given Vault "V" { code = "V"; free = 10 }
+    request addAfterRead { account = { }; request = { vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    request showVault { request = { vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "j: a read service that finds no row still gives the owner its stored view" scenario addAfterReadAccount {
+    given Vault "V" { code = "V"; free = 10 }
+    request addAfterReadAccount { account = { code = "R" }; request = { code = "R"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect accepted;
+    request showVault { request = { code = "R"; vault = "V" } }
+    expect reply.vault.free == 9;
+}
+test "k: a stored owner takes two members out in one update" scenario dropStored {
+    request seedAccount { account = { code = "S"; holds = [{ eventNo = "E1" }, { eventNo = "E2" }, { eventNo = "E3" }] } }
+    expect accepted;
+    request dropStored { request = { code = "S"; eventNo = "E1" } }
+    expect accepted;
+    request showAccount { request = { code = "S" } }
+    expect reply.account.holds.size == 1;
+    expect reply.account.holds[0].eventNo == "E3";
+}
+test "l: a read service that names an owner without a key leaves the members it brought" scenario showAfterRead {
+    given Vault "V" { code = "V"; free = 10 }
+    request showAfterRead { account = { holds = [{ eventNo = "E0" }] }; request = { vault = "V" } }
+    expect accepted;
+    expect reply.account.holds.size == 1;
+}
+test "m: a read that finds no row for an owner without a key leaves the members it brought" scenario showAfterReadAccount {
+    request showAfterReadAccount { account = { holds = [{ eventNo = "E0" }] }; request = { } }
+    expect accepted;
+    expect reply.account.holds.size == 1;
+}

@@ -1,0 +1,54 @@
+domain tspe;
+Enum Rej { NOPE }
+Entity Account { String code; long uses; Hold[] holds ordered by eventNo unique; Tag[] tags ordered by ref unique; }
+Entity Vault { String code; quantum long free; }
+Role Hold { String eventNo; quantum long reserved; }
+Role Tag { business("Tag number") String ref; quantum long reserved; }
+Contract Request { String code; String vault; String eventNo; long amount; }
+take Request as Account { String code = code; }
+take Request as Vault { String code = vault; }
+quantum update place(Account, Vault, Request) {
+    Hold h = new Hold();
+    h.eventNo = request.eventNo;
+    account.holds += h;
+    vault.free -> h.reserved : request.amount;
+}
+atomic calculate unplace(Account, Request) {
+    Hold old = account.holds[eventNo == request.eventNo].first;
+    account.holds -= old;
+}
+quantum update stamp(Account, Vault, Request) {
+    Tag t = new Tag();
+    account.tags += t;
+    vault.free -> t.reserved : request.amount;
+}
+const String SECOND = "E2";
+atomic calculate dropTwo(Account, Request) {
+    Hold old = account.holds[eventNo == request.eventNo].first;
+    Hold other = account.holds[eventNo == SECOND].first;
+    account.holds -= old;
+    account.holds -= other;
+}
+atomic check refuse(Request) { require(request.amount < 0, Rej.NOPE); }
+atomic calculate noted(Request) { request.amount = request.amount; }
+atomic query readVault(Vault, Account, Request);
+atomic query readAccount(Account, Request);
+Scenario addToUnstored(Account, Vault, Request) { findVault by request; transaction { place bounds { vault.free: [null, null]; }; } }
+Scenario addAfterInsert(Account, Vault, Request) { findVault by request; transaction { insertAccount; place bounds { vault.free: [null, null]; }; } }
+Scenario addToStored(Account, Vault, Request) { findAccount by request; findVault by request; transaction { place bounds { vault.free: [null, null]; }; } }
+Scenario removeFromUnstored(Account, Request) { transaction { unplace; updateAccount; } }
+Scenario numberToUnstored(Account, Vault, Request) { findVault by request; transaction { stamp bounds { vault.free: [null, null]; }; } }
+Scenario failThenAdd(Account, Vault, Request) {
+    findVault by request;
+    transaction { insertAccount; refuse; } fail(request) { noted; }
+    transaction { place bounds { vault.free: [null, null]; }; }
+}
+Scenario addAfterRead(Account, Vault, Request) { readVault; transaction { place bounds { vault.free: [null, null]; }; } }
+Scenario addAfterReadAccount(Account, Vault, Request) { readAccount; findVault by request; transaction { place bounds { vault.free: [null, null]; }; } }
+Scenario dropStored(Account, Request) { findAccount by request; transaction { dropTwo; updateAccount; } }
+readonly Scenario showAccount(Account, Request) { findAccount by request; }
+readonly Scenario showVault(Account, Vault, Request) { findVault by request; }
+readonly Scenario showAfterRead(Account, Vault, Request) { readVault; }
+readonly Scenario showAfterReadAccount(Account, Request) { readAccount; }
+Scenario seed(Account, Vault, Request) { transaction { insertAccount; insertVault; } }
+Scenario seedAccount(Account, Request) { transaction { insertAccount; } }

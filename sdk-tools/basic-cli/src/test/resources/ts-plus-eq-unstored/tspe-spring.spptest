@@ -1,0 +1,39 @@
+domain tspe;
+application tspeApp;
+
+test "control: a stored owner accepts +=" scenario addToStored {
+    given Account "S" { code = "S" }
+    given Vault "V" { code = "V"; free = 10 }
+    request addToStored { request = { code = "S"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect accepted;
+    request showVault { request = { code = "S"; vault = "V" } }
+    expect reply.vault.free == 9;
+}
+test "a: an owner that was never stored refuses +=" scenario addToUnstored {
+    given Vault "V" { code = "V"; free = 10 }
+    request addToUnstored { account = { code = "U" }; request = { code = "U"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected MEMBER_TRANSACTION_REQUIRED;
+    request showVault { request = { code = "U"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "b: an owner inserted without members refuses +=" scenario addAfterInsert {
+    given Vault "V" { code = "V"; free = 10 }
+    request addAfterInsert { account = { code = "I" }; request = { code = "I"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected MEMBER_TRANSACTION_REQUIRED;
+    request showVault { request = { code = "I"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "c: an owner inserted with members accepts +=" scenario addAfterInsert {
+    given Vault "V" { code = "V"; free = 10 }
+    request addAfterInsert { account = { code = "C"; holds = [{ eventNo = "E0" }] }; request = { code = "C"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect accepted;
+    request showVault { request = { code = "C"; vault = "V" } }
+    expect reply.vault.free == 9;
+}
+test "d: an owner that was never stored refuses -=" scenario removeFromUnstored {
+    given Vault "V" { code = "V"; free = 10 }
+    request removeFromUnstored { account = { code = "U" }; request = { code = "U"; vault = "V"; eventNo = "E1"; amount = 1 } }
+    expect rejected MEMBER_TRANSACTION_REQUIRED;
+    request showVault { request = { code = "U"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
