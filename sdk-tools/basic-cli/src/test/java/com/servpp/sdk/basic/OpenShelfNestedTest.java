@@ -8,7 +8,7 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertEquals;
 
 /**
- * A-1224 condition 4: a member that itself holds a stored collection (two levels). The built-in insert stores what +=
+ * The open-shelf rule condition 4: a member that itself holds a stored collection (two levels). The built-in insert stores what +=
  * stores. Native and Spring; ts-nest refuses a member row with a stored collection of its own at build time.
  */
 public class OpenShelfNestedTest {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Invoke through the workspace heavy.sh.
+# Invoke through the workspace build wrapper.
 set -euo pipefail
 
 if [[ $# -ne 4 ]]; then

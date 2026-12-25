@@ -10,8 +10,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A-563 on spring-mybatis: a serial step that reads, computes and ends at a top-level transaction with a quantum
- * transfer is replayed after its transfer's bound rejected the move, within the A-556 budget. Only the transfer's own
+ * The bound-rejection replay on spring-mybatis: a serial step that reads, computes and ends at a top-level transaction with a quantum
+ * transfer is replayed after its transfer's bound rejected the move, within the optimistic-step budget. Only the transfer's own
  * rejection ({@code BusinessException.boundRejected()}) is replayed; a check that names the same code is not. The
  * emitted project test (src/test/resources/spring-mybatis/BoundedDrawSpringTest.java) injects a committed move between
  * the read and the transfer; it runs with -Dspp.spring.verifyGeneratedProjects=true.

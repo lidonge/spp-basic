@@ -14,7 +14,7 @@ import org.junit.After;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-/** APP key {@code readCache: caffeine|valkey} (A-213): shared rows, write-set invalidation after commit, rollback, bypasses. */
+/** APP key {@code readCache: caffeine|valkey}: shared rows, write-set invalidation after commit, rollback, bypasses. */
 public class SharedReadCacheTest {
     public static class Item extends com.servpp.service.ngr.TestModel {
         private String code, name;

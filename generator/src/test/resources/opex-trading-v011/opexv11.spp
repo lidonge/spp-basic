@@ -1,6 +1,6 @@
 domain opexv11;
 
-// Revision r2 (maintainer-approved 12-06, D-2026-12-06-02): follows design v0.11.
+// Revision r2 (maintainer-approved 12-06): follows design v0.11.
 // - items ordered by acceptNo (QService assigns acceptNo in acceptance order); no composite priority key
 // - FOK decided in the round (matchBooks) before any fill: a short FOK is reversed, never partially filled
 // - market orders carry a limit: buy = maximum price, sell = minimum price (> 0); no price 0
@@ -193,7 +193,7 @@ quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
     }
 }
 
-// Matching (A-536): S++ computes first, then the round's transaction only moves positions. matchBooks decides on the open
+// Matching: S++ computes first, then the round's transaction only moves positions. matchBooks decides on the open
 // quantities (left), records the fills and the remainders; settleBooks moves the positions; closeOrders ends the round.
 atomic calculate matchBooks(Market, MarketAccount, MatchReport) {
     report.fills = new Fill[] {};

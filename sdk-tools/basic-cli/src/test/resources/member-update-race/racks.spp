@@ -1,6 +1,6 @@
 domain racks;
-// Defect member-writeback (L-1223-member-writeback), T7 on spring-mybatis and ts-nest: one member row read through two
-// owners is two instances there (no identity across views, Fable condition 4); a write through the second one against
+// Defect member-writeback, T7 on spring-mybatis and ts-nest: one member row read through two
+// owners is two instances there (no identity across views, Review condition 4); a write through the second one against
 // its stale baseline is a version conflict, never a lost or blind write. Native shares the instance (JdbcMembersWriteBackTest).
 const long BUMP = 100;
 const String NEW_BLOCK = "2";

@@ -10,7 +10,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
 /**
- * Defect member-writeback (L-1223-member-writeback), T8: a member with a quantum fact. The owner's update writes back the
+ * Defect member-writeback, T8: a member with a quantum fact. The owner's update writes back the
  * changed ordinary fact; the quantum position stays what the transfer made it (quantum columns are never in the write).
  * Suite resources/member-update-quantum on native, spring-mybatis (verified project) and ts-nest (PostgreSQL when
  * SPP_TS_TEST_DATABASE_URL is set). A direct assignment to a member's quantum fact in a calculate stays a compile error.

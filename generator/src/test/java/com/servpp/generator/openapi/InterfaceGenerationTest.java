@@ -65,7 +65,7 @@ public class InterfaceGenerationTest {
         assertTrue(catalog, catalog.endsWith("}\n") && catalog.contains(", 400);"));
     }
 
-    /** A-571 G1: two interface blocks on one scenario reach the native YAML and catalog as two operations. */
+    /** Two interface blocks on one scenario reach the native YAML and catalog as two operations. */
     @Test public void secondInterfaceBlockOnOneScenarioIsItsOwnOperation() throws Exception {
         Path sourceDir = Files.createTempDirectory("spp-interface-alias-src");
         Path yamlDir = Files.createTempDirectory("spp-interface-alias-yaml");

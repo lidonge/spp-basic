@@ -19,11 +19,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A-534 on every backend: the same .spptest (src/test/resources/quantum-snapshot) runs on the native LOCAL backend here;
+ * The quantum snapshot rule on every backend: the same .spptest (src/test/resources/quantum-snapshot) runs on the native LOCAL backend here;
  * the Spring and TypeScript emit targets run it through scripts/quantum-snapshot-parity.sh and are checked by emit tests below.
  */
 public class QuantumSnapshotBackendsTest {
-    /** A-546: these fixtures read balances inside updates on purpose (snapshot semantics), so the rule is a warning here. */
+    /** these fixtures read balances inside updates on purpose (snapshot semantics), so the rule is a warning here. */
     @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
     @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();

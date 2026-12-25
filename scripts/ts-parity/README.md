@@ -18,7 +18,7 @@ returns a nonzero status if emission, dependency installation, compilation,
 or the suite fails. Bank Deposit's Java suites require a separate Vitest
 translation.
 
-## Basic tutorial (A-288)
+## Basic tutorial
 
 Build the Basic CLI, set `DATABASE_URL` as above, then run:
 

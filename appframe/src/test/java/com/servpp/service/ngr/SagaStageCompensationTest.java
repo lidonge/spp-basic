@@ -27,7 +27,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 /**
- * Automatic technical compensation of committed local SAGA stages in Community (A-453, {@link SagaStageImages}): a
+ * Automatic technical compensation of committed local SAGA stages in Community ({@link SagaStageImages}): a
  * later stage's failure puts back the rows the committed stages' generated writes found (inserts deleted, updates and
  * deletes restored), newest stage first, on a LocalTx of their own; the failure is then a clean rollback. A row written
  * by someone else after the stage committed makes the compensation fail (UNKNOWN, with the reason); writes of

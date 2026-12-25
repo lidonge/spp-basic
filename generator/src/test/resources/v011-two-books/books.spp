@@ -143,7 +143,7 @@ atomic calculate finishRecordSell(OrderRequest, MarketAccount) {
     level.items += item;
 }
 
-// Matching (A-536): computed first, on the positions as they stand; the round's transaction only moves them. The plan
+// Matching: computed first, on the positions as they stand; the round's transaction only moves them. The plan
 // writes no order, so a round that fails at commit (bounds, a check) rolls back and simply matches again.
 atomic calculate matchBooks(Market, MarketAccount, MatchReport) {
     report.settled = report.fills.length;
@@ -209,7 +209,7 @@ quantum update settleBooks(MarketAccount, FeeBaseAccount, FeeQuoteAccount, Match
     }
 }
 
-// Cancel (A-536): what is open is read first; a round settling the order in between trips the bounds, and the cancel
+// Cancel: what is open is read first; a round settling the order in between trips the bounds, and the cancel
 // runs again.
 atomic calculate planCancel(CancelRequest, MarketAccount, CancelTicket) {
     BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price == cancellation.price].first;

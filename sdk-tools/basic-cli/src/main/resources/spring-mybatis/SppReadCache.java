@@ -14,15 +14,15 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * The shared read cache of the tables with the APP key {@code readCache: caffeine} (A-213, A-450, A-591): rows read by
+ * The shared read cache of the tables with the APP key {@code readCache: caffeine}: rows read by
  * primary key without a lock, and the results of its queries by other keys, are served from a per-process Caffeine
  * cache; a miss reads the database and stores the row.
  *
- * <p>A hit is the cached object itself (A-591): a read-only participant is filled from it without a copy per read; a
+ * <p>A hit is the cached object itself: a read-only participant is filled from it without a copy per read; a
  * participant the scenario changes is a private copy. Tables with quantum attributes are never served by reference
  * (see SppQuantumReadCache).
  *
- * <p>Invalidation by written key (A-591): each write to a table (insert, update, delete) records its primary key as
+ * <p>Invalidation by written key: each write to a table (insert, update, delete) records its primary key as
  * written by the transaction; when the transaction commits, exactly those keys leave the cache (the next read loads
  * the full row) and the table's cached queries by other keys are dropped (any write can change a query's result). A
  * write whose key is not known (bulk SQL) drops the whole table at commit, and so does any mix of the two in one
@@ -41,7 +41,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * <p>Sizes and time-to-live: the system property {@code caffeine.spec} (Caffeine's {@code CaffeineSpec} syntax),
  * default {@code maximumSize=10000,expireAfterWrite=10m}. The cache is per process: a write by another process or by
  * SQL by hand is seen after the time-to-live; in a deployment of several instances an invalidation reaches only the
- * instance that wrote (consistency across instances is not part of this cache, A-591).
+ * instance that wrote (consistency across instances is not part of this cache).
  *
  * <p>Key precondition: entries are found by Java {@code equals} on the key list built by {@code SppTxRows.key}; only a
  * {@code BigDecimal} part is normalised (trailing zeros stripped). A reader and a writer must therefore pass the key
@@ -127,7 +127,7 @@ public final class SppReadCache {
 
     /**
      * The row by primary key from the cache, or {@code load}ed from the database and stored; {@code null} (no row) is
-     * stored too. A hit is the cached object itself, shared by every reader (A-591: no copy for a read): callers only
+     * stored too. A hit is the cached object itself, shared by every reader (no copy for a read): callers only
      * read it (a participant is filled from it, or a private copy made for a row the scenario changes). What is stored
      * is {@code copy} of the loaded row, never the loaded object (MyBatis may hand it out again in the same session; a
      * table with quantum attributes stores its ordinary image only).

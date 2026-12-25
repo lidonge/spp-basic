@@ -10,12 +10,12 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertEquals;
 
 /**
- * Defect member-writeback (L-1223-member-writeback), T9: the member suites rerun with the APP read-cache key on the member
+ * Defect member-writeback, T9: the member suites rerun with the APP read-cache key on the member
  * table give the same results (S3: APP optimisations never change SPP results). A member write-back is a write exit of the
- * member table's cache (A-591, A-594): the read after commit sees the written value, and the written image is not cached.
+ * member table's cache: the read after commit sees the written value, and the written image is not cached.
  */
 public class MemberWriteBackReadCacheTest {
-    /** The provider: the shared caffeine cache on the generated targets; native here has the invocation cache (A-450, no appframe-cache on this classpath). */
+    /** The provider: the shared caffeine cache on the generated targets; native here has the invocation cache (no appframe-cache on this classpath). */
     private static String cachedMembers(String provider) {
         return "\ntables roles { table SPP_BLOCK(Block) { readCache: " + provider + "; primarykey(Block.blockNo); } }\n";
     }

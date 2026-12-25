@@ -13,7 +13,7 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** S-1123-3: a query or find inside a loop body is a warning that points to an array query and APP/PHY. */
+/** Query-in-loop lint: a query or find inside a loop body is a warning that points to an array query and APP/PHY. */
 public class LoopQueryLintTest {
     private static final String DOMAIN = "domain ledger;\n";
     private static final String MODEL = DOMAIN + """

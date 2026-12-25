@@ -3,7 +3,7 @@ package com.servpp.hosted.spi;
 import java.util.List;
 
 /**
- * Host callbacks of a compiler-generated wire decoder (A-416). The compiler emits one straight-line decoder per pushed
+ * Host callbacks of a compiler-generated wire decoder. The compiler emits one straight-line decoder per pushed
  * service of a binary push group: every field in its fixed order, typed reads at running offsets, no per-field
  * dispatch and no runtime decode plan. Only the values that need host state (string caches, provisioned keys) and
  * decimals that are not held as words come here, each from a fixed place in the generated code.

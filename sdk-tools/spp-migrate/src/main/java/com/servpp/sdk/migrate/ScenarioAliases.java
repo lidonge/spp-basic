@@ -19,7 +19,7 @@ import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 
 /**
- * A-371: a scenario whose body only calls one calculate of its domain, with exactly the calculate's parameters, becomes
+ * a scenario whose body only calls one calculate of its domain, with exactly the calculate's parameters, becomes
  * {@code Scenario name = calculate;}. Works on the parse tree (the calculate may be declared in another file of the
  * domain), keeps everything outside the replaced scenario byte for byte.
  */

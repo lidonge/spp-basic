@@ -83,9 +83,9 @@ final class TsMembers {
     }
 
     /**
-     * Whether the owner's update writes changed members of {@code layout} back (L-1223-member-writeback): a member row
+     * Whether the owner's update writes changed members of {@code layout} back: a member row
      * with ordinary columns. A member row with quantum columns carries no row revision on ts-nest, and its update<Member>
-     * has no version compare-and-set (A-370 applies to rows without quantum columns): its image is carried by a
+     * has no version compare-and-set (the version column applies to rows without quantum columns): its image is carried by a
      * revision-less storage revision of its own, replaced on every write, and its write has no concurrency check (gap).
      */
     private boolean writesBack(MemberStorage layout) {
@@ -110,7 +110,7 @@ final class TsMembers {
      * After the owner's built-in insert (or persist insert, or an insertIfAbsent that inserted): the members the request
      * supplied inside the owner's stored collections are stored in the same transaction, each through {@code change<Owner>_<field>},
      * the path of {@code +=} (same order key, key across owners and baseline). The owner's collection is rebuilt in order as
-     * the members are added (A-1224, A-580).
+     * the members are added.
      */
     /** Whether {@code owner} has a stored member collection whose supplied members its insert stores. */
     boolean stores(SppClass owner) {
@@ -152,7 +152,7 @@ final class TsMembers {
                 import { writeDateColumn } from './dates';
                 import { encodeStoredText } from './text';
 
-                // L-1223-member-writeback: the baseline image of each member row as read, inserted or last written, keyed by
+                // the baseline image of each member row as read, inserted or last written, keyed by
                 // its storage revision object, so a restored revision (checkpointParticipants) restores its image with it.
                 const memberImages = new WeakMap<object, { key: string; image: string }>();
 

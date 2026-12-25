@@ -14,7 +14,7 @@ import java.util.stream.Stream;
 import org.junit.Test;
 
 /**
- * Owner rule (A-402): no hidden switches. Compiler code reads {@code spp.*} system properties only if the property is
+ * Owner rule: no hidden switches. Compiler code reads {@code spp.*} system properties only if the property is
  * registered in docs/reference/compiler-properties.md, and every {@code hosted.*} APP key the generator names is
  * documented in docs/reference/app-performance-keys.md. Counterpart of QService's QServiceKeysGuardTest.
  */

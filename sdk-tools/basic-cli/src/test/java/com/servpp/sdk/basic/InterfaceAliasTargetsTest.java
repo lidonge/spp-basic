@@ -21,7 +21,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A-571 on the three targets (fixture src/test/resources/interface-aliases). G1: a scenario listed in two APP interface
+ * The interface-alias rule on the three targets (fixture src/test/resources/interface-aliases). G1: a scenario listed in two APP interface
  * blocks gets two routes, each with its own request and response projection and tag; a block that repeats a route is a
  * compile error. G8: an explicit projection on a scenario whose participants include a collection; the route starts the
  * collection empty and the scenario fills it, as on the native target. The emitted Spring project test

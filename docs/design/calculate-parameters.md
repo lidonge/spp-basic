@@ -1,6 +1,6 @@
 # N1: calculate with value parameters and a return value (design note, for review)
 
-Status: design only, nothing implemented. Owner item N1 of the A-369 syntax consolidation. Needed by recursion (N2) and by
+Status: design only, nothing implemented. Owner item N1 of the syntax consolidation. Needed by recursion (N2) and by
 the Kill Bill / Formance / Fineract demos (about 4 to 15 lines each of duplicated arithmetic).
 
 ## What is missing today

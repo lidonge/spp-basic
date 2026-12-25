@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Supplier;
 
 /**
- * Coordinates APP shared read caches and agreed table snapshots (A-213).
+ * Coordinates APP shared read caches and agreed table snapshots.
  *
  * <p>Write set: every write the repository makes through {@link TableOps} (and the SAGA row restores) records its table
  * as written on the transaction's connection. When the owning transaction commits, exactly those tables are

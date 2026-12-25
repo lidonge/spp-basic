@@ -15,7 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
-/** A role played by a readCache row must not share the cached row nested objects: a role writing owner.name in place leaves the cache unchanged (A-591, G1 audit). */
+/** A role played by a readCache row must not share the cached row nested objects: a role writing owner.name in place leaves the cache unchanged (G1 audit). */
 class PlayerFactsSpringTest {
     @Autowired DocMapper docs;
     @Autowired PlatformTransactionManager transactions;

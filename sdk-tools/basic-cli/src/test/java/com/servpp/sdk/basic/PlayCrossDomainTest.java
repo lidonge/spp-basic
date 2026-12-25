@@ -17,9 +17,9 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Native, Spring and ts-nest bind same-named model, list and enum facts to the consumer domain's types after
- * finding the player (A-618). The v1–v5 fixtures cover compatible facts and failed reads. Spring also checks
- * the provider read cache (A-591). The corresponding ts-nest test checks the business result with the APP
- * readCache key present. The compiler rejects cross-domain write-back (A-377b).
+ * finding the player. The v1–v5 fixtures cover compatible facts and failed reads. Spring also checks
+ * the provider read cache. The corresponding ts-nest test checks the business result with the APP
+ * readCache key present. The compiler rejects cross-domain write-back.
  */
 public class PlayCrossDomainTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -186,7 +186,7 @@ public class PlayCrossDomainTest {
         TakeValueCopyTest.runTs(ts(source, "play-xdomain-null"));
     }
 
-    /** A-377b: only a same-domain played role may be updated; the compiler keeps rejecting a cross-domain one. */
+    /** only a same-domain played role may be updated; the compiler keeps rejecting a cross-domain one. */
     @Test public void crossDomainPlayedRoleUpdateStaysRejected() throws Exception {
         var source = temporary.newFolder("play-xdomain-update").toPath();
         copyTree(fixture("play-xdomain"), source);

@@ -174,7 +174,7 @@ public final class ServiceScheduleBindings {
         }
         if (participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass model
                 && model.getType() != null) {
-            // O-1221: a keyed type with a quantum field is a group-resident instance; its source must be an explicit
+            // Group key rule: a keyed type with a quantum field is a group-resident instance; its source must be an explicit
             // `group value`, in push and non-push APPs alike. No by-type lookup and no fall-through to Fresh.
             boolean keyedQuantum = keys.containsKey(type) && model.getSppFieldList().stream().anyMatch(SppField::isQuantum);
             if (group == null) {
@@ -239,7 +239,7 @@ public final class ServiceScheduleBindings {
         return field.getType() instanceof SppEnum || "String".equals(field.getType().getName());
     }
 
-    /** The hint names Group and Type; Owner.key only when the trigger has exactly one candidate owner (A-579). */
+    /** The hint names Group and Type; Owner.key only when the trigger has exactly one candidate owner. */
     private static String missingSource(String type, List<SppLocalVar> source, PushGroup group, Map<String, List<String>> keys,
                                         RuleBlock.GroupValue existing) {
         var counts = new LinkedHashMap<String, Integer>();

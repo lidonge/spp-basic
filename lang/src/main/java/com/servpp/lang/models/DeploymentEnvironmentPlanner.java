@@ -118,7 +118,7 @@ public final class DeploymentEnvironmentPlanner {
                 boolean local = !hasExternalBindings(project, environment) && commonLocalStore(project,environment)
                         && !selectsSagaEngine(project, environment);
                 String mode = environment.getTransactionMode() == null ? local && !distributedEnvironment && !sagaStore ? "LOCAL" : "SAGA" : environment.getTransactionMode();
-                // A-452: all ordinary XA writes can use one local connection. A separately settled quantum
+                // all ordinary XA writes can use one local connection. A separately settled quantum
                 // ledger is reversed by transfer and is never an XA branch.
                 boolean localXa = "XA".equals(mode) && !distributedEnvironment && !selectsSagaEngine(project, environment)
                         && environment.getDomains().containsAll(project.getSppDomainMap().keySet())

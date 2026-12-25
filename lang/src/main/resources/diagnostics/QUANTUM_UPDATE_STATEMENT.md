@@ -2,7 +2,7 @@
 
 ## Rule
 
-A `quantum update` moves quantities and nothing else (decision A-534). Its body may hold only:
+A `quantum update` moves quantities and nothing else. Its body may hold only:
 
 - transfers `a -> b : amount`;
 - the control flow that selects them: for-each, `if`/`else`, `switch`, `break`, `continue`, and `.one`/`.first`/`.last` picks;

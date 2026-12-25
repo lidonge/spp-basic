@@ -9,7 +9,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
-/** A-534: a quantum update holds only transfers, the control flow that selects them, block-local variables and new endpoint rows. */
+/** a quantum update holds only transfers, the control flow that selects them, block-local variables and new endpoint rows. */
 public class QuantumUpdateStatementTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
@@ -87,7 +87,7 @@ public class QuantumUpdateStatementTest {
                 .filter(x -> x.contains("[QUANTUM_AMOUNT_READS_POSITION]")).toList();
     }
 
-    /** A-546: an amount that reads a position the same update transfers is a compile error. */
+    /** an amount that reads a position the same update transfers is a compile error. */
     @Test public void rejectsAnAmountThatReadsATransferredPosition() throws Exception {
         var errors = amountErrors("a.hold -> a.cash : a.hold; h.reserved -> b.cash : h.amount;");
         assertEquals(errors.toString(), 1, errors.size());

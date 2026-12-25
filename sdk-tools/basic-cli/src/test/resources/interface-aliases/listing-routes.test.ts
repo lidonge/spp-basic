@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { databaseCase } from "./test/database-case";
 
-// A-571: both interface blocks of one scenario answer with their own projection; a collection scenario takes a route.
+// both interface blocks of one scenario answer with their own projection; a collection scenario takes a route.
 test("each interface block of a scenario is its own route", async () => {
   await databaseCase(
     async (t) => {

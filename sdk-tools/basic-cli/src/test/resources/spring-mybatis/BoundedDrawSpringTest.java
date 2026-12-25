@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A-563 on Spring: a step whose transfer is refused by its bound (QUANTUM_BOUND_REJECTED) is replayed like an A-556
+ * The bound-rejection replay on Spring: a step whose transfer is refused by its bound (QUANTUM_BOUND_REJECTED) is replayed like an optimistic-step
  * version conflict. A sweep computes its amount from the wallet it read; an injected committed move between that read
  * and the transfer makes the amount stale, the bound rejects it, and the replay reads again.
  */

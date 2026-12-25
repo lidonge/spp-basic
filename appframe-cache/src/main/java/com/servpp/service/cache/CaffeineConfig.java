@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 /**
- * The native configuration of the Caffeine adapter, found when the component loads (A-400): the system property
+ * The native configuration of the Caffeine adapter, found when the component loads: the system property
  * {@code caffeine.spec}, else the file named by {@code caffeine.config}, else {@code caffeine.properties} on the
  * classpath. All carry the one key {@code spec}, Caffeine's own {@code CaffeineSpec} syntax. Without any of them the
  * adapter keeps 10,000 rows for ten minutes.

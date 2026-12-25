@@ -17,7 +17,7 @@ public record MemberStorage(SppField array, SppClass element, String key, String
 
     /**
      * Whether a member row has an ordinary fact (not its key, not quantum, not a stored collection) that the owner's
-     * built-in update can write back (L-1223-member-writeback). A member of key and quantum facts only has none.
+     * built-in update can write back. A member of key and quantum facts only has none.
      */
     public boolean writable() {
         return element.getSppFieldList().stream().anyMatch(field -> !field.isQuantum() && !field.getName().equals(key)
@@ -208,7 +208,7 @@ public record MemberStorage(SppField array, SppClass element, String key, String
     /**
      * True when this Role collection takes its members from a stored collection of the player (takeall, mapsame or an
      * explicit mapping, through any chain of takes) without storage of its own: a collection inherited by takeall is
-     * always the player's (A-620); one the Role declares itself is borrowed only when the Role cannot resolve a layout for
+     * always the player's; one the Role declares itself is borrowed only when the Role cannot resolve a layout for
      * it (no APP table, no default projection table, no APP play).
      */
     public static boolean borrowsStoredCollection(SppDomain domain, SppField field) {

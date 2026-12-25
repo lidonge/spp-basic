@@ -1,6 +1,6 @@
 # Dates, per-member bounds, negative numbers, object-literal append, version 1
 
-Maintainer decisions dated 2026-12-07 (A-261, A-262, A-263). Applies CORE-1 in revision 1 of the public
+Maintainer decisions dated 2026-12-07. Applies CORE-1 in revision 1 of the public
 extension requirements. Like [string operators](string-operators-v1.md), dates have operators and no functions.
 
 ## Dates

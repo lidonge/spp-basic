@@ -19,7 +19,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** A-556 on Spring: threads settle the same versioned rows; each attempt commits or ends with the exhaustion code. */
+/** The optimistic-step rule on Spring: threads settle the same versioned rows; each attempt commits or ends with the exhaustion code. */
 @SpringBootTest
 @org.springframework.context.annotation.Import(ConcurrentSettleSpringTest.Interference.class)
 class ConcurrentSettleSpringTest {

@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A-591 on readCache: caffeine. A hit is the cached object itself (no copy per read); a committed write evicts the written
+ * Shared cache hits on readCache: caffeine. A hit is the cached object itself (no copy per read); a committed write evicts the written
  * primary key only (other keys stay cached, the next read of the key reloads the full row); queries by other keys are
  * invalidated for the whole table; a reader that loaded before a write never stores its stale row after it.
  */
@@ -174,7 +174,7 @@ class ReadCacheKeyEvictionSpringTest {
         assertEquals(0L, read("own").getHits());
     }
 
-    /** The generated unlocked read of a row: the transaction registry around the read-cache interception (A-594). */
+    /** The generated unlocked read of a row: the transaction registry around the read-cache interception. */
     private Counter read(String id) {
         return counters.sppRead(id, () -> CounterReadCacheInterception.findById(counters, id));
     }

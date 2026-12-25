@@ -87,7 +87,7 @@ public class TwoBooksRuntimeTest {
         }
 
         private void reconcile() {
-            // A-536: the round computes first (matchBooks), then its transaction only moves positions (settleBooks).
+            // the round computes first (matchBooks), then its transaction only moves positions (settleBooks).
             calculate("matchBooks", config, market, report);
             execute("settleBooks", market, feeBase, feeQuote, report);
             conserve();
@@ -184,7 +184,7 @@ public class TwoBooksRuntimeTest {
             conserve();
         }
 
-        // A-536: the FOK round is planned on a snapshot; a rival takes part of the ask before it commits. The stale round
+        // the FOK round is planned on a snapshot; a rival takes part of the ask before it commits. The stale round
         // must fail whole (nothing moves); matched again, the FOK is killed and fully released.
         private void stalePlanCannotFillAFokPartly() {
             record(order(false, "S1", 1, 10, "346", "2", "GTC"));

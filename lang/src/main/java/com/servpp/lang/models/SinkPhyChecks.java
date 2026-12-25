@@ -14,14 +14,14 @@ import java.util.Set;
 
 /**
  * Platform sink libraries (APP {@code push group G}, {@code hosted.*} keys) are technical
- * bindings of the QService hosted lane. They do not promise to work under every PHY (owner, S-1205-4): a central
+ * bindings of the QService hosted lane. They do not promise to work under every PHY (owner): a central
  * quantum store ({@code UNIFIED_STORE}) or TCC settlement commits quanta outside the hosted lane, so a sink bound
  * there would silently take a different path. This check makes that configuration a compile-time error that names
  * the APP key and the PHY. It changes no syntax; it only reads what APP and PHY already declare.
  */
 public final class SinkPhyChecks {
     public static final String UNSUPPORTED = "SPP_SINK_PHY_UNSUPPORTED";
-    /** Quantum systems under which no sink is supported (S-1205-4). */
+    /** Quantum systems under which no sink is supported. */
     private static final Set<String> UNSUPPORTED_SYSTEMS = Set.of("UNIFIED_STORE", "TCC");
 
     private SinkPhyChecks() { }

@@ -17,7 +17,7 @@ import java.util.Objects;
 /**
  * The stored rows of one key predicate of one table ({@code key1 = ? and ...}), read under the row lock: the part of a
  * {@link WriteImage} a SAGA stage records before it writes an object, so a committed stage can be compensated by
- * putting the rows back (NGR, A-453). Every column is kept as read, with its JDBC type; nothing is decoded.
+ * putting the rows back (NGR). Every column is kept as read, with its JDBC type; nothing is decoded.
  */
 public record RowImage(String table, List<String> keyColumns, List<Object> keyValues, List<Map<String, Object>> rows,
                        Map<String, Integer> types) {

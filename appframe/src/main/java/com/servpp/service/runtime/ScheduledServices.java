@@ -139,7 +139,7 @@ public interface ScheduledServices {
         private Invocation() { }
 
         /**
-         * The Scope of a front-end entry (A-1224): a new one when this thread has none, closed with the entry; null when
+         * The Scope of a front-end entry: a new one when this thread has none, closed with the entry; null when
          * the caller (a test harness) already opened one, which stays the Scope that publishes reach.
          */
         static Scope entry() { return SCOPE.get() == null ? new Scope(true) : null; }

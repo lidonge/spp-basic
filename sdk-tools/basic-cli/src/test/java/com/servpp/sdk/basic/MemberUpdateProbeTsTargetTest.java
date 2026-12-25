@@ -7,7 +7,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * Defect member-writeback (L-1223-member-writeback) on ts-nest: a field of an existing stored member changed in a
+ * Defect member-writeback on ts-nest: a field of an existing stored member changed in a
  * calculate is stored by the owner's built-in update. Runs on PostgreSQL when SPP_TS_TEST_DATABASE_URL is set; the
  * project is always generated. Shared suite: resources/member-update-probe.
  */

@@ -1,6 +1,6 @@
 # Emit a standalone NestJS project
 
-A-288, phase 0. Baseline `792c63c`. The CLI adds `spp build --target ts-nest`
+Phase 0. Baseline `792c63c`. The CLI adds `spp build --target ts-nest`
 for Node 22 and PostgreSQL 16. The generated project uses NestJS, Kysely,
 node-postgres, decimal.js and Vitest. It runs in one process with LOCAL
 database transactions and needs no S++ runtime. The compatibility contract is
@@ -110,7 +110,7 @@ a tunable: each follows from what the APP and PHY already declare, so there is n
 | Stored scalar array (`long[]`, `String[]`, ...) | One `TEXT` column holding the JSON array, read back through the same scalar decoder as a request. |
 | Quantum update argument that is a member of a participant | `move(batch.plan, balances)`: the alias is a path. Such a member can feed the update but cannot itself be a transfer endpoint. |
 | Pick inside an `each` loop of a quantum update | Lowered in the lock loop and again in the stage loop, so each member is locked once and staged against the same holder. |
-| Snapshot reads, `check` and update boundaries (A-534) | The rows of an update are locked and hydrated once; `stage` only records movements, so every amount and condition reads the balance the position held when the update started. Each `quantum update` call is its own command: its own lock, stage and apply, and its own bounds on its own net result (two consecutive updates are no longer merged into one settlement). A top-level `check(expr)` runs inside `apply`, on facts hydrated with the balances after the update, before the bounds of the net result, and rejects with `QUANTUM_CONSTRAINT_REJECTED`. The cross-backend test is `scripts/quantum-snapshot-parity.sh` with `QuantumSnapshotBackendsTest`. |
+| Snapshot reads, `check` and update boundaries | The rows of an update are locked and hydrated once; `stage` only records movements, so every amount and condition reads the balance the position held when the update started. Each `quantum update` call is its own command: its own lock, stage and apply, and its own bounds on its own net result (two consecutive updates are no longer merged into one settlement). A top-level `check(expr)` runs inside `apply`, on facts hydrated with the balances after the update, before the bounds of the net result, and rejects with `QUANTUM_CONSTRAINT_REJECTED`. The cross-backend test is `scripts/quantum-snapshot-parity.sh` with `QuantumSnapshotBackendsTest`. |
 
 The Nest emitter accepts `transfer`, `if`, `each`, `pick` and blocks in a quantum
 update, plus the keyed shared-member forms above. Shared-member storage requires

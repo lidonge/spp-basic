@@ -1,4 +1,5 @@
-p="/home/lidong/sppj/perf-bian/bian/application/bridge/src/test/java/bian/DepositLoopBench.java"
+import sys
+p=sys.argv[1]  # path of DepositLoopBench.java
 s=open(p).read()
 if "cpu_ms" not in s:
     s=s.replace("long t0 = System.nanoTime();","long c0 = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();\n        long t0 = System.nanoTime();",1)
@@ -6,7 +7,7 @@ if "cpu_ms" not in s:
     s=s.replace('System.out.printf("BENCH mode=%s deposits=%d per_sec=%.1f p50_ms=%.2f p99_ms=%.2f%n",','System.out.printf("BENCH mode=%s deposits=%d per_sec=%.1f p50_ms=%.2f p99_ms=%.2f cpu_ms_per_deposit=%.2f%n",',1)
     s=s.replace("lat[(int) (n * 0.99)] / 1e6);","lat[(int) (n * 0.99)] / 1e6, cpuMs);",1)
     open(p,"w").write(s)
-p="/home/lidong/sppj/basic-perf-opex/appframe/src/test/java/com/servpp/service/quantum/order/golden/OpexGoldenDriver.java"
+p=sys.argv[2]  # path of OpexGoldenDriver.java
 s=open(p).read()
 if "cpu_ms" not in s:
     s=s.replace("long t0 = System.nanoTime();\n        for (int i = 0; i < n; i++) { long s","long c0 = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();\n        long t0 = System.nanoTime();\n        for (int i = 0; i < n; i++) { long s",1)

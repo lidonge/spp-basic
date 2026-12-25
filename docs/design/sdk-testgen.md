@@ -1,7 +1,7 @@
-# SDK test generation and mutation analysis (C18), design note and MVP
+# SDK test generation and mutation analysis, design note and MVP
 
 Status: MVP (phase 1) plus phase 2 (section 7) on branch `feat/sdk-testgen2`, based on `ngr/main` (not merged; spp-basic main is frozen until 2026-12-14 07:00 Chicago).
-Decision: pending-decisions C18 (direction decided 2026-12-02), test syntax E1–E6 (A-097), tracker row C18 `sdk-testgen`.
+Decision: direction decided 2026-12-02; test syntax E1–E6.
 
 ## 1. What C18 asks for
 
@@ -149,7 +149,7 @@ Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
   - By operator (killed/survived): ROR 34/28, RCR 29/13, RQD 29/13, CRP 18/22, LCR 4/4, CNG 2/17, AOR 1/21,
     QTD 1/3, QTA 1/3.
 - Cost: one scratch build plus test run is about 50 s; 243 mutants took about 3 h at 4–8 parallel builds on a busy
-  machine (`--jobs 4 -T 2`, one surefire fork each, under `heavy.sh`). `--resume LOG` continues an interrupted run.
+  machine (`--jobs 4 -T 2`, one surefire fork each, under the maintainer build wrapper). `--resume LOG` continues an interrupted run.
 
 ## 6. Gaps and next steps
 

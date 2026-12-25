@@ -9,7 +9,7 @@ import java.nio.file.Files;
 import java.util.Map;
 import org.junit.Test;
 
-/** A-369 part 4b: pick is rewritten to a filter terminator, scenario aliases, type-name participants are rejected. */
+/** Syntax consolidation part 4b: pick is rewritten to a filter terminator, scenario aliases, type-name participants are rejected. */
 public class SyntaxConsolidation4bTest {
     private static String migrated(String text) { return LegacySpelling.migrate(text, Map.of()).text(); }
 

@@ -10,7 +10,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-/** A-369: a[i] (integer position) next to a[cond] (filter) on the Spring Boot + MyBatis and TypeScript targets. */
+/** a[i] (integer position) next to a[cond] (filter) on the Spring Boot + MyBatis and TypeScript targets. */
 public class PositionalIndexEmitTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 

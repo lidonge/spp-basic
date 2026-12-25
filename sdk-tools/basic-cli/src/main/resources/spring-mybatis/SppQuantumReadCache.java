@@ -4,7 +4,7 @@ import java.util.function.UnaryOperator;
 
 /**
  * Shared ordinary row images with quantum facts reloaded on a hit. A table with quantum attributes is never served
- * by reference (P-7, A-213: quantum values never enter the cache): a hit is a private copy of the ordinary image that
+ * by reference (P-7: quantum values never enter the cache): a hit is a private copy of the ordinary image that
  * the refresh fills with the current quantum values.
  */
 public final class SppQuantumReadCache {

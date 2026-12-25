@@ -174,8 +174,8 @@ public final class TxEmit {
     }
 
     /**
-     * True when {@code step} (the statements since the previous step, ending at {@code tx}) is an A-556 optimistic step:
-     * a top-level REQUIRED transaction with an ordinary versioned write or a quantum transfer (A-563), a repository read
+     * True when {@code step} (the statements since the previous step, ending at {@code tx}) is an optimistic step:
+     * a top-level REQUIRED transaction with an ordinary versioned write or a quantum transfer, a repository read
      * in the step and no separate nested commit. Every emit target groups and replays steps with this one rule: after a
      * confirmed rollback with one of {@link #RETRIED_CODES}. The quantum code counts only when the transfer's bound check
      * raised it, never when an explicit reject or guard names it.
@@ -196,10 +196,10 @@ public final class TxEmit {
                 && tx.getTransactionCallList().stream().noneMatch(TxEmit::independentCommit);
     }
 
-    /** The codes after which a target replays an optimistic step: A-556 version conflict and A-563 quantum bound rejection. */
+    /** The codes after which a target replays an optimistic step: version conflict and quantum bound rejection. */
     public static final List<String> RETRIED_CODES = List.of("PERSISTENCE_VERSION_CONFLICT", "QUANTUM_BOUND_REJECTED");
 
-    /** A quantum transfer anywhere in the transaction (A-563): its bound may reject a value computed from a stale read. */
+    /** A quantum transfer anywhere in the transaction: its bound may reject a value computed from a stale read. */
     private static boolean transfers(SppService self, List<IServiceBodyStatement> statements) {
         if (statements == null) return false;
         for (var statement : statements) {
@@ -267,7 +267,7 @@ public final class TxEmit {
                 .append("InsertRaceRetry.replay($previousConflict)) {\n");
         appendScenarioStatements(self, java, step, depth + 8);
         indent(self, java, depth + 12).append("break;\n");
-        // A-563: QuantumBoundRejection is raised only by a transfer's bound check; an explicit reject is a plain
+        // QuantumBoundRejection is raised only by a transfer's bound check; an explicit reject is a plain
         // BusinessTransactionRejection and is never replayed. Bound exhaustion returns the last rejection unchanged.
         indent(self, java, depth + 8).append("} catch (RuntimeException $conflict) {\n");
         indent(self, java, depth + 12).append("final boolean $bound = $conflict instanceof ").append(transaction)
@@ -827,7 +827,7 @@ public final class TxEmit {
 
     public static void renderScenarioStatement(SppService self, StringBuilder java, IServiceBodyStatement statement, int indent) {
         if (statement instanceof TransactionFailureBlock failureBlock) {
-            // All scenario participants but the ResultInfo, as Spring checkpoints and TypeScript restores (L-1216-qsem).
+            // All scenario participants but the ResultInfo, as Spring checkpoints and TypeScript restores.
             String participants = self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName)
                     .filter(name -> !"ResultInfo".equals(name)).collect(Collectors.joining(", "));
             TxEmit.indent(self, java, indent).append("com.servpp.service.transaction.TransactionFailureHandling.execute(ResultInfo, ").append(NameUtil.getNameCall(failureBlock.getContractTarget()))
@@ -1063,7 +1063,7 @@ public final class TxEmit {
             }
             mode = modes.isEmpty() ? "AT" : modes.iterator().next();
             if (block.isParallelOrdinaryUpdates() && !"LOCAL".equals(mode)) entries = quantumFirst(self, entries);
-            // AT / XA / QUANTUM blocks of the Community build are local JDBC transactions as well (A-433: a LocalTx
+            // AT / XA / QUANTUM blocks of the Community build are local JDBC transactions as well (a LocalTx
             // body bound to another PHY adapter fails at install); prepared-update batching is LocalBlocks.parallel.
             boolean localTx = "LOCAL".equals(mode) || LOCAL_TX_MODES.contains(mode);
             if (localTx && !checks && plainLocal(self, block, entries, mode)) {
@@ -1738,7 +1738,7 @@ public final class TxEmit {
     /**
      * See {@link #localStages}: each stage is a LocalTx block; the runtime commits them in order (LOCAL / XA stages on
      * one shared LocalTx, last) and reverses on failure. A stage's updates on more than one data source are rejected
-     * for XA / AT by {@link #appendLocalPlan} (A-452); the runtime also rejects LOCAL / XA stages on two data sources.
+     * for XA / AT by {@link #appendLocalPlan}; the runtime also rejects LOCAL / XA stages on two data sources.
      */
     static void appendLocalStages(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
                                   List<List<TxEntry>> stages, List<String> stageModes, List<String> objects, int indent) {
@@ -1797,7 +1797,7 @@ public final class TxEmit {
      * A declared SAGA block of an app without a transactions policy, emitted as generated stages
      * ({@link com.servpp.service.ngr.LocalBlocks#staged}): its updates, one stage per transaction resource in call order,
      * each committing on its own LocalTx; a later failure reverses committed stages (quantum by reverse transfers; a
-     * committed local stage by automatic technical compensation from row images, A-453).
+     * committed local stage by automatic technical compensation from row images).
      * Consecutive updates on one resource share a stage (calls keep their order). Only blocks of SAGA updates; returns
      * whether it was emitted.
      */

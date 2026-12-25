@@ -74,7 +74,7 @@ Scenario storeQuoteByRole(QuoteInput, QuoteSlot) {
     transaction { insertQuote(slot); }
 }
 
-// role with several takes (A-032)
+// role with several takes
 Role QuoteChoice short choice;
 take Quote as QuoteChoice;
 take CurrencyKey as QuoteChoice { mapsame; }

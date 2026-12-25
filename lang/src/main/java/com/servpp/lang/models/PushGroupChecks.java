@@ -41,7 +41,7 @@ final class PushGroupChecks {
             }
         }
 
-        // A-536: a calculate runs in the group only as a scheduled step of a member (the matcher round computes inside
+        // a calculate runs in the group only as a scheduled step of a member (the matcher round computes inside
         // QService, then a quantum update moves the positions). A step runs in the command of the member that schedules
         // it, so the application never calls it as an entry point.
         var called = new LinkedHashSet<String>();
@@ -96,7 +96,7 @@ final class PushGroupChecks {
             var first = placements.stream().filter(group -> group != null).findFirst().orElseThrow();
             var assignments = users.stream().map(user -> user + " (" + (owners.get(user) == null
                     ? "application" : owners.get(user).name()) + ")").toList();
-            // Completeness (S-1205-4): every operation that touches the sink's state must be pushed down with it,
+            // Completeness: every operation that touches the sink's state must be pushed down with it,
             // otherwise part of the state is served outside the sink. Always an error, whatever check pushdown strict says.
             report(errors, domain.sourceOf(first), true, "PUSH_GROUP_STRUCTURE_HOME",
                     "Incomplete pushdown for APP `push group " + first.name() + "` under PHY " + SinkPhyChecks.describePhy(domain)
@@ -247,7 +247,7 @@ final class PushGroupChecks {
         }
     }
 
-    /** A calculate named in a push group: a scheduled step that computes inside QService (A-536 matcher round). */
+    /** A calculate named in a push group: a scheduled step that computes inside QService (a matcher round). */
     static boolean groupCalculate(com.servpp.lang.models.app.RuleBlock rules, SppService service) {
         return service.getServiceType() == com.servpp.lang.general.IConstance.ServiceType.calculate
                 && rules.getPushGroups().stream().anyMatch(group -> group.services().contains(service.getFuncName()));

@@ -7,7 +7,7 @@ A query or find service is called inside a `for` or `while` body. This is a warn
 ## Review rationale
 
 Each iteration costs one database read. Calling a query in a loop is an inefficient way to read data, and how a
-read is served belongs to the technical layer (S-1123-3). Read the set once with an array query (`find...by` over a
+read is served belongs to the technical layer. Read the set once with an array query (`find...by` over a
 set, or an `atomic query` with an array participant) and loop over the result in a calculate. APP and PHY then
 choose how to serve that one read (index, batch, cache) without changing the business source.
 

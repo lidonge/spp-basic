@@ -105,7 +105,7 @@ public class InterfaceDeclarationsTest {
         rejects("@rejectionStatus(NOT_FOUND=\"999\") { }", "HTTP status 100..599");
     }
 
-    /** A-571 G1: each APP interface block on one scenario is its own operation (route, tag and projection). */
+    /** each APP interface block on one scenario is its own operation (route, tag and projection). */
     @Test public void severalBlocksOnOneScenarioAreSeparateOperations() throws Exception {
         var domain = compile("""
                 @parameter(path="Account/{no}/Retrieve", method="GET", tag="Accounts")
@@ -130,7 +130,7 @@ public class InterfaceDeclarationsTest {
         assertTrue(InterfaceDeclarations.operations((SppService) domain.getSppClass("Close")).isEmpty());
     }
 
-    /** A-571 G1: a second block that resolves to the same method and path is an error, no longer silently ignored. */
+    /** a second block that resolves to the same method and path is an error, no longer silently ignored. */
     @Test public void aRepeatedRouteOnOneScenarioIsAnError() throws Exception {
         rejects("""
                 @parameter(path="{no}/Retrieve", method="GET") @payload(request="account.number=path.no") { retrieve; }

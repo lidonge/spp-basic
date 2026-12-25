@@ -296,7 +296,7 @@ public final class RepoEmit {
                 if (layout == null) continue;
                 var member = layout.element();
                 // A member table with APP concurrency: snapshot reads its revisions from the snapshot store of the repository
-                // that serves the read (A-370, explicit per-table key); the default version-column table passes nothing.
+                // that serves the read (explicit per-table key); the default version-column table passes nothing.
                 boolean snapshot = snapshotMember(self, member);
                 if (snapshot && !self.hasRepositoryHydrationRules())
                     throw new IllegalStateException("SPP_SNAPSHOT_MEMBER_NEEDS_REPOSITORY_READS: " + self.getDomainName() + "." + self.getName()
@@ -310,7 +310,7 @@ public final class RepoEmit {
         return code.toString();
     }
 
-    /** True when the member table of {@code member} has APP {@code concurrency: snapshot} (no version column, A-370). */
+    /** True when the member table of {@code member} has APP {@code concurrency: snapshot} (no version column). */
     static boolean snapshotMember(SppService self, SppClass member) {
         return self.declaringDomain.getRuleBlock().getAllTables().values().stream()
                 .anyMatch(t -> t.getEntity() != null && t.getEntity().getName().equals(member.getName()) && !t.isVersioned());

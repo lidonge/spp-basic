@@ -20,7 +20,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A-563 on the native target: the A-556 step replay also covers a quantum bound rejection. Threads draw from one
+ * The bound-rejection replay on the native target: the optimistic-step replay also covers a quantum bound rejection. Threads draw from one
  * bounded wallet through the generated services (src/test/resources/bounded-draw). A sweep computes its amount from the
  * wallet it read before the transaction; when another thread moved the wallet in between, the transfer's bound rejects
  * the stale amount, and the replayed step reads again and succeeds. A rejection that persists through the budget, and

@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * A shared row cache of APP tables (APP key {@code readCache: caffeine} or {@code readCache: valkey}, A-213): a thin
+ * A shared row cache of APP tables (APP key {@code readCache: caffeine} or {@code readCache: valkey}): a thin
  * adapter over a widely used cache library, found by {@link java.util.ServiceLoader} under its {@link #name()}.
  * Sizes, time-to-live, hosts and credentials are the library's own native configuration, loaded by the adapter; the
  * APP only says which implementation serves which table.

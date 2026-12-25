@@ -330,7 +330,7 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                         List<String> objectBackedIndexPaths, List<String> platformIndexPaths,
                         List<String> platformColumns, List<String> excludedFacts, String queryService, List<String> snapshotFacts,
                         List<String> uniqueIndexNames, boolean versioned, String readCache, String storage) {
-        /** Name of the platform column that carries the row version of a {@code versioned} table (APP default, A-370). */
+        /** Name of the platform column that carries the row version of a {@code versioned} table (APP default). */
         public static final String VERSION_COLUMN = "spp_version";
         public static final String INVOCATION_CACHE = "invocation";
         public static final String AGREED_CACHE = "agreed";

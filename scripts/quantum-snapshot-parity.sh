@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A-534 cross-backend check: the same .spptest (sdk-tools/basic-cli/src/test/resources/quantum-snapshot) runs on the
+# Cross-backend check for the quantum snapshot rule: the same .spptest (sdk-tools/basic-cli/src/test/resources/quantum-snapshot) runs on the
 # Spring/MyBatis target (H2, mvn test) and the TypeScript target (PostgreSQL 16, vitest). The native backend runs it in
 # QuantumSnapshotBackendsTest. The two loop fixtures (balance-dependent collection amounts) are refused by the Spring
 # target with its documented build error (asserted there), so they run on TS only; quantum-snapshot-loop-scalar covers a scalar origin shared by every iteration. Usage: DATABASE_URL=postgres://... scripts/quantum-snapshot-parity.sh CLI_JAR WORKDIR [MVN_ARGS...]

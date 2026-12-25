@@ -1,6 +1,6 @@
-# A-130 transfer migration
+# Transfer migration
 
-A-130 confines every `->` statement to a `quantum update`. The compiler
+The quantum-update rule confines every `->` statement to a `quantum update`. The compiler
 reports `QUANTUM_TRANSFER_IN_CALCULATE` at each transfer in an `atomic calculate`,
 including transfers inside control flow. Move the transfers to the update, keep
 the service call in the scenario transaction, and put debit bounds at the call.
@@ -15,9 +15,8 @@ call uses the same minimum of 2 when no contract minimum is supplied.
 
 ## Follow-up outside Basic
 
-The scan inspected `~/sppj/leadkit/xbod2spp`, `~/sppj/carddemo2spp`,
-`~/sppj/genapp2spp`, and `~/sppj/opex2spp` read-only. Paths below are relative
-to `~/sppj`. The line identifies the transfer and the final column identifies
+The scan inspected three translation projects read-only. Paths below are relative
+to each project root. The line identifies the transfer and the final column identifies
 the enclosing calculate. The scan found 24 transfers, all in the OPEX2SPP design and sketch below.
 
 | File and line | Calculate |

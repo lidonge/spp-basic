@@ -753,7 +753,7 @@ bootstrap code and runtime libraries are excluded. Maven verified Java release
 | Deployment | The Bank Deposit suite uses the one-database `develop` deployment. Separate owner and ledger recovery in the `testing` deployment falls outside the Spring LOCAL target. |
 | Comparison scope | Parity covers the assertions of the 158 eligible cases. The Petstore replay assertion also checks the entire Spring reply envelope. |
 
-The canonical leadkit triage command found no difftest descriptor for either
+The canonical triage command found no difftest descriptor for either
 demo. It produced zero K2 proposals, edits or replacements.
 
 ## Phase 1h readability review
@@ -893,7 +893,7 @@ Swagger UI, problem responses and the default status of the envelope routes.
 Native generation with the phase 1i CLI and a freshly built `140e913` CLI
 matched byte for byte across 2,601 files from these five inputs.
 
-## Snapshot reads and check (A-534)
+## Snapshot reads and check
 
 A scalar settlement locks and hydrates its rows once and only stages movements, so every amount and condition of the update reads the balance held when the update started; each update call of a transaction is its own settlement and its own bounds check. A top-level `check(expr)` runs inside `SppScalarSettlement.apply(Runnable)`, on rows hydrated with the balances after the transfers and before the bounds of the net result, and rejects with `QUANTUM_CONSTRAINT_REJECTED`. A collection settlement whose amount reads a balance stays a build error. `scripts/quantum-snapshot-parity.sh` runs the same `.spptest` on both targets; the native result is checked in `QuantumSnapshotBackendsTest`.
 
@@ -901,6 +901,5 @@ A scalar settlement locks and hydrates its rows once and only stages movements, 
 
 Rows returned by a repository select or a unique lookup with `lockRows` are registered in `SppTxRows` (`sppHeld`), so a later
 read by key reuses the image instead of locking the row again. Tables with `readCache: caffeine` get the helper
-`SppReadCache`: primary-key reads and key-less repository queries are served per process. A hit is the cached object
-(A-591); a commit evicts the primary keys it wrote and drops the table's queries (a write of unknown key drops the
+`SppReadCache`: primary-key reads and key-less repository queries are served per process. A hit is the cached object; a commit evicts the primary keys it wrote and drops the table's queries (a write of unknown key drops the
 table). Output without the key is unchanged.

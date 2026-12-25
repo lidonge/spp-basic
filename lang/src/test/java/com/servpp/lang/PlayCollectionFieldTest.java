@@ -21,7 +21,7 @@ public class PlayCollectionFieldTest {
 
     private static final String OWNER = "domain a; Entity Pocket { String account; quantum long balance; Block[] blocks ordered by blockNo unique; } "
             + "Role Block { String blockNo; quantum long blocked; } ";
-    /** The consumer's own element type of the same name (the shape of Fable's E2/E5 review cases). */
+    /** The consumer's own element type of the same name (the shape of the E2/E5 review cases). */
     private static final String CONSUMER_BLOCK = "Role Block { String blockNo; long blocked; } ";
     private static final String PEEK = "Contract Ask { String account; } Role Reply { long amount; } "
             + "atomic calculate peek(Payer, Ask, Reply) { reply.amount = payer.blocks[blockNo == \"B1\"].first.blocked; } ";
@@ -73,7 +73,7 @@ public class PlayCollectionFieldTest {
         assertEquals(List.of("account", "balance", "blocks"), fieldNames(project, "a"));
     }
 
-    /** Fable E2: the consumer declares a Block of its own, so the collection is inherited exactly as before. */
+    /** Review case E2: the consumer declares a Block of its own, so the collection is inherited exactly as before. */
     @Test public void otherDomainDeclaringTheElementTypeInheritsTheCollection() throws Exception {
         var project = project("b", CONSUMER_BLOCK, "account = account; balance = balance;");
         assertEquals(List.of("account", "balance", "blocks"), fieldNames(project, "b"));
@@ -83,7 +83,7 @@ public class PlayCollectionFieldTest {
                 fieldNames(project("b", CONSUMER_BLOCK, "account = account; blocks = blocks;"), "b"));
     }
 
-    /** Fable E3, through AppCompiler and BaseHandler.enterRolePlay: a located error on the play statement. */
+    /** Review case E3, through AppCompiler and BaseHandler.enterRolePlay: a located error on the play statement. */
     @Test public void explicitMappingWithoutTheElementTypeIsALocatedError() throws Exception {
         var errors = new ArrayList<RepairDiagnostic>();
         var project = project("b", "", "account = account; blocks = blocks;", errors);
@@ -98,7 +98,7 @@ public class PlayCollectionFieldTest {
         assertFalse(fieldNames(project, "b").contains("blocks"));
     }
 
-    /** Fable E4: a consumer calculate reading the skipped collection names where it lives. */
+    /** Review case E4: a consumer calculate reading the skipped collection names where it lives. */
     @Test public void calculateReadingTheSkippedCollectionGetsTheHint() throws Exception {
         var project = project("b", PEEK, "account = account; balance = balance;");
         var errors = project.getDomain("b").validateBusinessCalculations();
@@ -106,7 +106,7 @@ public class PlayCollectionFieldTest {
                 && error.contains("PLAY_COLLECTION_FIELD_UNSUPPORTED: blocks is a collection of a.Pocket")));
     }
 
-    /** Fable E5: with the consumer's own Block the same calculate validates as before. */
+    /** Review case E5: with the consumer's own Block the same calculate validates as before. */
     @Test public void calculateWithTheDeclaredElementTypeValidates() throws Exception {
         var project = project("b", CONSUMER_BLOCK + PEEK, "account = account; balance = balance;");
         var errors = project.getDomain("b").validateBusinessCalculations();

@@ -137,7 +137,7 @@ public final class NumericJavaRenderer {
     /** While rendering the movement of a transfer (and its trace or a check constraint): reads see the running value. */
     private boolean runningReads;
 
-    /** A-534: inside a quantum update a read of a moved quantum field sees the snapshot taken when the update started. */
+    /** inside a quantum update a read of a moved quantum field sees the snapshot taken when the update started. */
     private String snapshot(Reference reference, String current) {
         if (runningReads || startValues != null || !service.isDeclaredQuantumService() || !service.hasBusinessImplementation()
                 || service.isLegacyQuantumBody()

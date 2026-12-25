@@ -45,7 +45,7 @@ on `perf/generated-service-field-analysis`. Baseline:
 containing this record. The earlier workspace measurement manifest matches all
 12 implementation/probe source hashes and all ten retained build/measurement
 log hashes. This check establishes consistency with that record; it is not
-independent attestation of the original author or model. Tool: Codex; exact tool
+independent attestation of the original author or model. Tool: an automated coding agent; exact tool
 build and model identifier are unavailable. No external patch was imported by
 this submission session.
 

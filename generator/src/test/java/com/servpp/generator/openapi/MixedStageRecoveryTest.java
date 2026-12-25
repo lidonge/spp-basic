@@ -16,7 +16,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
-/** A-453. Compile the actual staged scenario and observe its rows and transfers from outside the request. */
+/** Automatic SAGA compensation: compile the actual staged scenario and observe its rows and transfers from outside the request. */
 public class MixedStageRecoveryTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private static final String URL = "jdbc:h2:mem:staged;DB_CLOSE_DELAY=-1";

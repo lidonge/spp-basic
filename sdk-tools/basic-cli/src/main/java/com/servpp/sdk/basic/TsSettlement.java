@@ -40,7 +40,7 @@ final class TsSettlement {
 
     void emit(StringBuilder ts, String indent, SppScenario scenario, List<SppServiceCall> calls)
             throws CompilationException {
-        // A-534: one update is one command: its own snapshot, its own lock/stage/apply and its own bounds on its net result.
+        // one update is one command: its own snapshot, its own lock/stage/apply and its own bounds on its net result.
         int legs = 0;
         for (var call : calls) {
             var transfers = new TransferPlan();
@@ -60,7 +60,7 @@ final class TsSettlement {
                 throw unsupported("quantum provider outside the local project");
             var declared = atomic.getDeclaredJavaStatements();
             if (declared == null || declared.isEmpty()) throw unsupported("empty quantum update " + atomic.getFuncName());
-            // A-534 Q4: check(...) reads the values after the transfers; it runs once, before the bounds of the net result.
+            // check(...) reads the values after the transfers; it runs once, before the bounds of the net result.
             var constraints = declared.stream().filter(statement -> statement instanceof RequireStatement require
                     && require.isQuantumConstraint()).map(RequireStatement.class::cast).toList();
             var statements = declared.stream().filter(statement -> !constraints.contains(statement)).toList();
@@ -180,7 +180,7 @@ final class TsSettlement {
         return statements.subList(index, statements.size());
     }
 
-    /** A-580 lets a newly allocated business number leave the update through its typed facts. */
+    /** The built-in update rule lets a newly allocated business number leave the update through its typed facts. */
     private static boolean publishesMemberNumber(CallPlan call, Map<String, Member> members, AssignExpression assignment) {
         if (!(assignment.getRight() instanceof Reference source)) return false;
         String[] path = source.getValue().split("\\.", 2);

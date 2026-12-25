@@ -103,7 +103,7 @@ public class ArraySemanticsTest {
         String incomplete = "push group Book services record; schedule round after record;";
         var diagnostics = new java.util.ArrayList<com.servpp.lang.lint.RepairDiagnostic>();
         try (var observer = com.servpp.lang.lint.CompilerDiagnostics.observe(diagnostics::add)) {
-            // Completeness (S-1205-4) is an error without strict; placement advice stays a warning.
+            // Completeness is an error without strict; placement advice stays a warning.
             var nonStrict = compile(source, incomplete).validateBusinessCalculations();
             for (String code : List.of("PUSH_GROUP_STRUCTURE_HOME", "PUSH_GROUP_SCHEDULE_HOME"))
                 assertTrue(nonStrict.toString(), nonStrict.stream().anyMatch(e -> e.contains(code)
@@ -161,7 +161,7 @@ public class ArraySemanticsTest {
         assertFalse(record.getScheduleMethods().contains(".class, null)"));
     }
 
-    /** O-1221: the implicit resident form is gone; push and non-push report the same error and the same APP line. */
+    /** Group key rule: the implicit resident form is gone; push and non-push report the same error and the same APP line. */
     @Test public void residentParticipantWithoutGroupValueIsAnErrorInBothModes() throws Exception {
         String model = RESIDENT_MODEL + "quantum update record(Group group) { group.ordinary = 1; }";
         var pushed = compile(model, RESIDENT_SCHEDULE + "push group Book services record, round;").validateBusinessCalculations();
@@ -372,7 +372,7 @@ public class ArraySemanticsTest {
         }
     }
 
-    /** A-579: the hint fills Owner.key only for exactly one candidate owner; it lists several and says when there is none. */
+    /** the hint fills Owner.key only for exactly one candidate owner; it lists several and says when there is none. */
     @Test public void missingResidentSourceHintNeverChoosesAmongOwners() throws Exception {
         String model = RESIDENT_MODEL + """
                 Role Holder { String code; }

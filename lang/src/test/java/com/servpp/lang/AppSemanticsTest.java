@@ -36,7 +36,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
 
 public class AppSemanticsTest {
-    /** A-546: these fixtures exercise balance-dependent amounts on purpose, so the rule is a warning here. */
+    /** these fixtures exercise balance-dependent amounts on purpose, so the rule is a warning here. */
     @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
     @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     @Test public void appDeclaresTheDefaultDecimalRepresentation() throws Exception {
@@ -14254,7 +14254,7 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
 
     @Test
     public void everyReadInsideAQuantumUpdateSeesTheSnapshot() throws Exception {
-        // A-534: conditions and block-local initialisers read the balance held when the update started, not the
+        // conditions and block-local initialisers read the balance held when the update started, not the
         // running value an earlier transfer of the same update produced.
         var domain = compileDomain("""
                 domain cashflow;

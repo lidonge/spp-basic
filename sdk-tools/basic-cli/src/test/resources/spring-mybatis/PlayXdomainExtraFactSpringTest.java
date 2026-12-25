@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * play-xdomain-mismatch v1: the provider's Tag has a fact (color) the consumer's Tag lacks. Native rejects the read
  * with Jackson's "Unrecognized field"; Spring fails the read with the same conversion error and returns no role
- * (an unhandled failure, not a business rejection code: A-618 records the outcome, not the status).
+ * (an unhandled failure, not a business rejection code: the conversion-provider rule records the outcome, not the status).
  */
 class PlayXdomainExtraFactSpringTest {
     @Autowired PocketMapper pockets;

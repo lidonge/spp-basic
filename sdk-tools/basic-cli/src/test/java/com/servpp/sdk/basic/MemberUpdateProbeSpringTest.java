@@ -9,8 +9,8 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Defect member-writeback (L-1223-member-writeback) on spring-mybatis: a field of an existing stored member changed in
- * a calculate is stored by the owner's built-in update (book ch.15, A-580). Shared suite: resources/member-update-probe.
+ * Defect member-writeback on spring-mybatis: a field of an existing stored member changed in
+ * a calculate is stored by the owner's built-in update (book ch.15). Shared suite: resources/member-update-probe.
  */
 public class MemberUpdateProbeSpringTest {
     /** The cases of resources/member-update-probe/racks.spptest. */

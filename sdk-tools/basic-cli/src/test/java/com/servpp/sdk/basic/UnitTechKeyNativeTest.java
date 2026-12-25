@@ -20,7 +20,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The unit-test keys of quantum participants on native (the reference, A-618), for the shop of resources/unit-techkey
+ * The unit-test keys of quantum participants on native (the reference), for the shop of resources/unit-techkey
  * whose merchants and partners are played by registered people: the same suites run on Spring
  * ({@link UnitTechKeySpringTest}) and TypeScript ({@link UnitTechKeyTsTest}).
  */

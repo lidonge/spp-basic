@@ -85,7 +85,7 @@ class ReadCacheAbsentRowSpringTest {
         assertNotNull(read("absent"));
     }
 
-    /** The generated unlocked read of a row: the transaction registry around the read-cache interception (A-594). */
+    /** The generated unlocked read of a row: the transaction registry around the read-cache interception. */
     private Counter read(String id) {
         return counters.sppRead(id, () -> CounterReadCacheInterception.findById(counters, id));
     }

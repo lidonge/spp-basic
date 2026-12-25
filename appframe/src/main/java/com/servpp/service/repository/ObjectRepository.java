@@ -28,7 +28,7 @@ public interface ObjectRepository {
     default java.util.Optional<java.sql.Connection> transactionConnection() { return java.util.Optional.empty(); }
 
     /**
-     * The stored state of one object before a SAGA stage writes it, read on the transaction in progress (NGR, A-453),
+     * The stored state of one object before a SAGA stage writes it, read on the transaction in progress (NGR),
      * or null when this repository cannot put it back (the committed stage then needs compensation it cannot get).
      */
     default WriteImage writeImage(String objectType, String objectId, Object value) { return null; }

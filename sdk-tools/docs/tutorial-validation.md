@@ -3,7 +3,7 @@
 Documentation revision: 2026-10-23. Target: the `1.0-SNAPSHOT` SDK source layout
 and 0.1.2 extension settings. The scope is English tutorials and SDK reference
 material, including the configuration and boundaries of separately distributed
-paid services. The implementation work was performed with Codex; an exact model
+paid services. The implementation work was performed with an automated coding agent; an exact model
 build identifier is not available in the execution record.
 
 The documented input is checked in under `sdk-tools/samples/tutorial`. No

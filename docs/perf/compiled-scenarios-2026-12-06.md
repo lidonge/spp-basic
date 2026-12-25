@@ -89,7 +89,7 @@ CLIJAR=<cli jar> scripts/perf/compiled-scenarios/run.sh <generated dir> billpay 
 scripts/perf/compiled-scenarios/fin.sh
 ```
 
-Paths in the scripts follow the measurement host layout (`~/sppj/perfcs/...`); adjust them to your checkout.
+Paths in the scripts follow the measurement host layout; adjust them to your checkout.
 
 Profiles:
 
@@ -99,4 +99,4 @@ Profiles:
 ## Not measured
 
 - **OPEX wallet/profile (opex2spp b42615f, Basic-executed path).** The wallet REST target harness (`target-adapter/WalletRestTargetTest`) registers an in-process QService `SequencerCluster` (`OqeClusters.register`) before `GeneratedApplicationDeployment.install(runtime, "opexApp")`. It also needs the pinned upstream oracle and the full qservice `spp-oqe` build (`run-wallet-rest.sh`). A Basic-only load harness for it did not fit the time box. Left for a follow-up.
-- **XBOD deposit/lending.** Only the cobol2java difftest harness exists (per-program oracle comparison); there is no runnable load harness with a PHY/APP deployment. Not measured.
+- **Legacy deposit/lending.** Only the cobol2java difftest harness exists (per-program oracle comparison); there is no runnable load harness with a PHY/APP deployment. Not measured.

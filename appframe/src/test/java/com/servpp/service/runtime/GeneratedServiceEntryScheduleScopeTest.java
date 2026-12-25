@@ -16,7 +16,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * A-1224 (A half): the front-end entry opens the ScheduledServices Scope when its thread has none, so a scheduled
+ * Entry scope (A half): the front-end entry opens the ScheduledServices Scope when its thread has none, so a scheduled
  * run's published result reaches the request; a Scope the caller already opened stays the current one, and the entry
  * never leaves a Scope on its (pooled) thread. The entry opens one only in a container holding a scheduling service.
  */

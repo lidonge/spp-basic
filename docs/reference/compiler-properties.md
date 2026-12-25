@@ -1,6 +1,6 @@
 # Compiler system properties
 
-Owner rule (A-402): the compiler has no hidden switches. Compiler code (lang,
+Owner rule: the compiler has no hidden switches. Compiler code (lang,
 generator, sdk-tools) reads a `spp.*` JVM system property only if it is listed
 here; `CompilerKeysGuardTest` fails otherwise. Optimisations are never selected
 by a property: they are APP keys (`app-performance-keys.md`) or APP
@@ -15,10 +15,10 @@ in `app-performance-keys.md`.
 | `spp.allowQuantumIntercept` | Default `false`. Set `true` (CLI `--allow-quantum-intercept`, Maven generator `allowQuantumIntercept`) to allow explicit APP bindings to observe quantum updates and their delegates. Hooks must be noncritical and declare `QUANTUM_OBSERVER`. |
 | `spp.spring.skipUnsupportedTests` | Spring target only. Set to `true` or set `SPP_SPRING_SKIP_UNSUPPORTED_TESTS=true` to omit unsupported test cases and list their names and reasons in `skippedTests` in the emit report. By default, unsupported tests fail the build. |
 | `spp.rule.` | Prefix: `spp.rule.<rule>=warning` turns a named migration rule error into a warning, `error` makes a migration warning an error. The CLI forwards every `spp.rule.*` property to the compiler worker process (rule names with a hyphen such as `require-enum` and `P0-a` included). |
-| `spp.rule.QUANTUM_UPDATE_STATEMENT` | Default (until every corpus member is migrated): non-transfer statements inside a quantum update (A-534) are a migration warning and such a body keeps the legacy running reads. `error` makes them a compile error. |
+| `spp.rule.QUANTUM_UPDATE_STATEMENT` | Default (until every corpus member is migrated): non-transfer statements inside a quantum update are a migration warning and such a body keeps the legacy running reads. `error` makes them a compile error. |
 | `spp.lint.` | Prefix: `spp.lint.<key>` sets a numeric lint threshold of the review lint. |
 | `spp.lint.strict` | `true` makes lint findings errors. |
-| `spp.rule.QUANTUM_AMOUNT_READS_POSITION` | Default `error` (A-546): a quantum update that reads a balance it also transfers (amount or if/loop condition, directly or via a block-local variable) is a compile error; push group members included. `warning` makes it a migration warning. |
+| `spp.rule.QUANTUM_AMOUNT_READS_POSITION` | Default `error`: a quantum update that reads a balance it also transfers (amount or if/loop condition, directly or via a block-local variable) is a compile error; push group members included. `warning` makes it a migration warning. |
 | `spp.rule.CALC_BEFORE_QUANTUM` | `error` makes a calculate before a later quantum update in the same transaction a compile error. The default is a migration warning. |
 | `spp.migrate.allLiterals` | `spp-migrate` tool: rewrite every literal, not only the ambiguous ones. |
 

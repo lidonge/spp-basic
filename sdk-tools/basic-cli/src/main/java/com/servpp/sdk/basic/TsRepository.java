@@ -188,7 +188,7 @@ final class TsRepository {
                 columns.add("  CHECK (" + length + " <= " + textLength(column) + ")");
             }
             if (table.performer() != null) columns.add("  " + table.performer().column() + " TEXT");
-            // Row version (A-370): the default concurrency control; every update is `spp_version = spp_version + 1 where ... and spp_version = ?`.
+            // Row version: the default concurrency control; every update is `spp_version = spp_version + 1 where ... and spp_version = ?`.
             if (versioned(table)) columns.add("  spp_version BIGINT NOT NULL DEFAULT 0");
             columns.add("  PRIMARY KEY (" + table.keys().stream().map(Column::name).collect(Collectors.joining(", ")) + ")");
             ddl.append("CREATE TABLE ").append(table.name()).append(" (\n")
@@ -333,7 +333,7 @@ final class TsRepository {
         ts.append("}\n\n");
 
         // An owner of stored member collections learns whether its insertIfAbsent inserted the row: the members the request
-        // supplied are stored only after a row this call inserted (A-1224). Other tables keep the void function.
+        // supplied are stored only after a row this call inserted. Other tables keep the void function.
         boolean reports = !sharedMembers.isEmpty() && !linked;
         ts.append("export async function insert").append(model).append(argument)
                 .append(", mode: 'insert' | 'insertIfAbsent' | 'upsert' = 'insert')").append(reports ? ": Promise<boolean>" : "").append(" {\n")

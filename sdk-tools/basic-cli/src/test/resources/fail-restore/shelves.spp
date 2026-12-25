@@ -1,7 +1,7 @@
 domain shelves;
 // A plain transaction that writes a contract participant (tally), then fails a check and rolls back into its fail block.
 // The fail block sees the contract participants as they were in the request (LOCAL rollback = database rollback +
-// request-object snapshot restore, L-1216-qsem).
+// request-object snapshot restore).
 const long FAILURE_MARK = 2000;
 const long BUMP = 100;
 const long NEW_KEY = 7;

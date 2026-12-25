@@ -166,13 +166,13 @@ final class RepoWriteEmit {
         if (expectedId != null) j.append(indent).append(RW).append(".sameIdentity(").append(expectedId).append(", ").append(id).append(");\n");
         String type = str(write.type());
         // Inside an update body ($sppTx open; not the spptest seed writes): a SAGA stage records the object's stored rows
-        // first, for automatic technical compensation if a later stage fails (A-453). Outside a SAGA stage it does nothing.
+        // first, for automatic technical compensation if a later stage fails. Outside a SAGA stage it does nothing.
         if ("$sppRepo".equals(repo))
             j.append(indent).append("com.servpp.service.ngr.SagaStageImages.beforeWrite($sppTx, this, ").append(repo).append(", ")
                     .append(type).append(", ").append(id).append(", ").append(value).append(");\n");
         switch (operation(write.operation())) {
             case "INSERT_IF_ABSENT" -> {
-                // A hit stores nothing (A-1223-mwb-upsert), so the supplied members follow only a row this call inserted.
+                // A hit stores nothing, so the supplied members follow only a row this call inserted.
                 boolean members = suppliesMembers(cls, repo, ownerCopy);
                 if (members) j.append(indent).append("if (");
                 else j.append(indent);
@@ -238,8 +238,8 @@ final class RepoWriteEmit {
     }
 
     /**
-     * L-1223-member-writeback: the built-in update of an owner also stores the changed existing members of its stored
-     * collections, right after the owner row (book ch.15: the update saves the complete facts; A-580). None for a member
+     * the built-in update of an owner also stores the changed existing members of its stored
+     * collections, right after the owner row (book ch.15: the update saves the complete facts). None for a member
      * row without an ordinary fact. UPSERT/INSERT/DELETE do not write members back (an INSERT stores the supplied members instead, see insertMembers).
      */
     private static void writeBackMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo,
@@ -248,8 +248,8 @@ final class RepoWriteEmit {
         for (var field : cls.getSppFieldList()) {
             var layout = field.memberStorage();
             if (layout == null || !layout.writable()) continue;
-            // A copy of the owner (a played-role update, A-377b) holds copies of the members: they are written through a
-            // view of the owner's stored collection (Fable diff review B2). A concurrency: snapshot member table takes its
+            // A copy of the owner (a played-role update) holds copies of the members: they are written through a
+            // view of the owner's stored collection. A concurrency: snapshot member table takes its
             // revisions from the snapshot store of the repository that writes the owner.
             String owner = "$sppMembersOwner";
             String key = com.servpp.lang.general.NameUtil.getNameCall(owner + "." + layout.ownerKey());
@@ -272,7 +272,7 @@ final class RepoWriteEmit {
      * ({@link com.servpp.service.repository.JdbcMembers#change}), so the order key, the key across owners and the baseline
      * are those of {@code +=}. No numbering here: a {@code number(...)} rule is only accepted on a service with a {@code +=}
      * body (APP_MEMBER_NUMBER), never on the built-in insert. The owner's collection becomes the stored view, as after a read. Not for the
-     * copy of a played role, nor a spptest seed (they do not run in a service's transaction). A-580, L-1223-member-writeback.
+     * copy of a played role, nor a spptest seed (they do not run in a service's transaction).
      */
     private static void insertMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo, boolean copy) {
         if (!suppliesMembers(cls, repo, copy)) return;

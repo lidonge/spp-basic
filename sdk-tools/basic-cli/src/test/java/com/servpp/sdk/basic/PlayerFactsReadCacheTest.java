@@ -11,7 +11,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Played facts (emitPlayerFacts) of a same-domain role: a fact of one Java class that is a model, an array or a list is
- * deep copied, never shared. Read side: the source may be the shared readCache row (A-591), on a hit and on a miss;
+ * deep copied, never shared. Read side: the source may be the shared readCache row, on a hit and on a miss;
  * write-back side: the target is a patch of the locked image, so the copy is always new ({@code hydrateCopy(null, …)}).
  * A same-domain enum fact is set as is; converted and cross-domain facts keep the bean projection.
  */

@@ -119,7 +119,7 @@ export class Settlement {
 
   /**
    * Applies the net movement of the update. `constraints` is the update's check(...) list: it runs once, after the
-   * transfers and before the bounds of the net result, on facts that hold the balances after the update (A-534 Q4).
+   * transfers and before the bounds of the net result, on facts that hold the balances after the update.
    */
   async apply(constraints?: () => void) {
     const used = this.ordered().filter(

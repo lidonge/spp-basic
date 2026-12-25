@@ -1,7 +1,7 @@
 package spp.lib;
 
 /**
- * Capability markers that tell the compiler a bound collection class can be stored as the hosted static book (A-402).
+ * Capability markers that tell the compiler a bound collection class can be stored as the hosted static book.
  * The compiler never compares class names: any class on its classpath that implements the marker, including a
  * third-party one, gets the same generated hot-book path. The class stays responsible for its own parameters
  * (opaque to the compiler apart from the ones named below) and for behaving like {@link SppCollection}.

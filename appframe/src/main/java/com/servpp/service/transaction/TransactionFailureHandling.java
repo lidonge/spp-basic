@@ -54,7 +54,7 @@ public final class TransactionFailureHandling {
 
     /**
      * Runs {@code transaction}; when it fails and its technical recovery is confirmed (rolled back, or reversed), puts the
-     * scenario {@code participants} back to their values at entry, in place, then runs {@code disposition} (L-1216-qsem:
+     * scenario {@code participants} back to their values at entry, in place, then runs {@code disposition} (the quantum-semantics rule:
      * LOCAL rollback = database rollback + request-object snapshot restore, no reverse transfer). The participants are
      * all scenario participants except the ResultInfo, the same list Spring checkpoints and TypeScript restores.
      */

@@ -14,8 +14,8 @@ import java.util.Map;
 import javax.sql.DataSource;
 
 /**
- * Automatic technical compensation of a committed local SAGA or AT stage in Community (NGR, A-453; Saga = automatic
- * technical compensation, A-205 keeps the in-process Saga in Basic; an AT stage of a mixed-mode staged block uses the
+ * Automatic technical compensation of a committed local SAGA or AT stage in Community (NGR; Saga = automatic
+ * technical compensation keeps the in-process Saga in Basic; an AT stage of a mixed-mode staged block uses the
  * same row images, as Seata AT does with its before/after images and dirty-write check). While such a stage of
  * {@link LocalBlocks#staged} runs, every generated repository write first calls {@link #beforeWrite} (emitted at the
  * write site): the object's stored rows are read under the row lock (the first time the stage touches the object) and

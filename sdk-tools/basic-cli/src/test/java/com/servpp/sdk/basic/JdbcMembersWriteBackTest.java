@@ -37,7 +37,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Defect member-writeback (L-1223-member-writeback) on the native runtime: the owner's built-in update calls
+ * Defect member-writeback on the native runtime: the owner's built-in update calls
  * {@code JdbcMembers.writeBack} for each stored collection. Driven through JdbcMembers on H2 with the generated table
  * classes of the member-owner-keys-single fixture (as JdbcMembersOwnersTest), where statement counts, row versions,
  * replaced views, a second owner of the same member and a concurrent writer are observable.
@@ -156,7 +156,7 @@ public class JdbcMembersWriteBackTest {
         inTransaction(none -> { for (String number : numbers) attach(owner("A"), block(number, 5)); });
     }
 
-    /** T2 + Fable condition 8: unchanged members cost no statement and keep their version; only the changed one is written. */
+    /** T2 + Review condition 8: unchanged members cost no statement and keep their version; only the changed one is written. */
     @Test public void onlyTheChangedMemberIsWrittenAndAnUnchangedOwnerCostsNoStatement() {
         seed("1", "2");
         inTransaction(none -> {
@@ -174,7 +174,7 @@ public class JdbcMembersWriteBackTest {
         assertEquals("the untouched member is not written", 0, row("2")[1]);
     }
 
-    /** Fable condition 2: a service re-reads the owner and installs a new view; the member changed through the old view is still written. */
+    /** Review condition 2: a service re-reads the owner and installs a new view; the member changed through the old view is still written. */
     @Test public void aMemberChangedThroughAReplacedViewIsWritten() {
         seed("1");
         inTransaction(none -> {
@@ -184,7 +184,7 @@ public class JdbcMembersWriteBackTest {
         assertEquals(105, row("1")[0]);
     }
 
-    /** Fable condition 4 (native): one member row under two owners is one instance and one baseline: written once, no conflict. */
+    /** Review condition 4 (native): one member row under two owners is one instance and one baseline: written once, no conflict. */
     @Test public void oneMemberUnderTwoOwnersIsWrittenOnce() {
         inTransaction(none -> {
             Object shared = block("1", 5);
@@ -222,7 +222,7 @@ public class JdbcMembersWriteBackTest {
         assertEquals("the concurrent write stands", 6, row("1")[0]);
     }
 
-    /** Fable condition 1 (bumpThenBump): a write-back rolled back with its transaction; the same change in the next transaction is written. */
+    /** Review condition 1 (bumpThenBump): a write-back rolled back with its transaction; the same change in the next transaction is written. */
     @Test public void aRolledBackWriteBackDoesNotHideTheNextChange() {
         seed("1");
         ReadIdentityCache.execute(() -> {
@@ -243,7 +243,7 @@ public class JdbcMembersWriteBackTest {
         assertEquals(1, row("1")[1]);
     }
 
-    /** T10 (A-1223-mwb Q1): a member whose key changed has no row to be written by: refused, nothing written. */
+    /** T10: a member whose key changed has no row to be written by: refused, nothing written. */
     @Test public void aChangedMemberKeyIsRefused() {
         seed("1");
         var refused = assertThrows(IllegalStateException.class, () -> inTransaction(none -> {
@@ -286,7 +286,7 @@ public class JdbcMembersWriteBackTest {
         assertEquals(null, row("1"));
     }
 
-    // ----- Fable diff review B1: reading many members in one invocation (the baseline is remembered outside the
+    // ----- Diff review B1: reading many members in one invocation (the baseline is remembered outside the
     // identity map's computeIfAbsent; a nested write broke the map once it resized, at about 12 entries)
 
     private static String[] numbers(int count) {
@@ -325,11 +325,11 @@ public class JdbcMembersWriteBackTest {
         assertEquals(0, row("04")[1]);
     }
 
-    // ----- Fable diff review condition 3: a member table without a version column (APP concurrency: snapshot):
+    // ----- Diff review condition 3: a member table without a version column (APP concurrency: snapshot):
     // the row lock and the image check of the baseline (as prepareMappedUpdate)
 
     /**
-     * The real snapshot member table (Fable snapmembers review M2): the member table has no version column and its
+     * The real snapshot member table: the member table has no version column and its
      * revisions are the mirror rows in the snapshot store of the repository that serves the read, which the
      * generated read passes to JdbcMembers.
      */
@@ -397,7 +397,7 @@ public class JdbcMembersWriteBackTest {
     }
 
     /**
-     * Fable snapmembers review M1: a repository update of a snapshot member checks the row against the image in its
+     * Snapshot-members review M1: a repository update of a snapshot member checks the row against the image in its
      * mirror row. A write-back changes the row, so it deletes the mirror row on the same connection (first-writer
      * state, revision 0) instead of leaving a stale image behind; a member without a mirror row keeps none.
      */

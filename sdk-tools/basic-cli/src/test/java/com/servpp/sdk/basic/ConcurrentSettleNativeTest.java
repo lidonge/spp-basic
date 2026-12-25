@@ -22,7 +22,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * Native target under real contention: several threads settle the same versioned row through keyed optional reads and
  * boolean-filtered repository queries (src/test/resources/concurrent-settle). Every attempt either commits or ends with
- * the A-556 exhaustion code; nothing else may surface, and a rolled-back attempt leaves no write behind. A composite
+ * the optimistic-step exhaustion code; nothing else may surface, and a rolled-back attempt leaves no write behind. A composite
  * key with a boolean part is read by its identity text: before its parts were bound with their column types, H2 failed
  * those reads once contention made it recompile the cached statement ("BOOLEAN and CHARACTER VARYING(4) are not
  * comparable").
@@ -84,7 +84,7 @@ public class ConcurrentSettleNativeTest {
         }
     }
 
-    /** Commits plus A-556 exhaustions account for every attempt; the stored counter equals the commits (version starts at 1). */
+    /** Commits plus optimistic-step exhaustions account for every attempt; the stored counter equals the commits (version starts at 1). */
     private static void verify(Map<String, Object> outcome) {
         long accepted = ((Number) outcome.getOrDefault("accepted", 0)).longValue();
         long exhausted = ((Number) outcome.getOrDefault(EXHAUSTED, 0)).longValue();
@@ -94,7 +94,7 @@ public class ConcurrentSettleNativeTest {
         assertEquals(outcome.toString(), accepted + 1, outcome.get("$version"));
     }
 
-    /** The outcome name the driver gives an attempt that ended with the A-556 exhaustion code. */
+    /** The outcome name the driver gives an attempt that ended with the optimistic-step exhaustion code. */
     private static final String EXHAUSTED = "rejected PERSISTENCE_VERSION_CONFLICT";
 
     @Test(timeout = 300_000) public void keyedOptionalReadThenVersionedUpdate() throws Exception { verify(settle("settleKeyed")); }

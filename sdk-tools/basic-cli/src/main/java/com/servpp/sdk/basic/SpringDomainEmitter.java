@@ -511,7 +511,7 @@ final class SpringDomainEmitter {
     }
 
     private void validateDomain() throws CompilationException {
-        // Validates the A-556 budget (@optimisticRetry); the scenarios replay their optimistic steps with it.
+        // Validates the optimistic-step budget (@optimisticRetry); the scenarios replay their optimistic steps with it.
         InterfaceDeclarations.optimisticRetries(domain);
         var rules = domain.getRuleBlock();
         reportIf(!rules.getForms().isEmpty(), "APP record forms");
@@ -719,7 +719,7 @@ final class SpringDomainEmitter {
             line(java, 1, "public void setSppRevision(String sppRevision) { this.sppRevision = sppRevision; }");
         }
         if (table != null) for (var ordinal : ordinals(table)) {
-            // A technical column (A-580): the space ordinal kept with the row; never part of the business model.
+            // A technical column: the space ordinal kept with the row; never part of the business model.
             String type = ordinal.type().equals("BIGINT") ? "Long" : "Integer";
             String property = ordinal.property();
             line(java, 1, "private " + type + " " + property + ";");
@@ -1053,7 +1053,7 @@ final class SpringDomainEmitter {
     record Relationships(String table, List<PerformerLink> links) { }
 
     /**
-     * How the rows of a table are read through the read-cache technical service (A-594): not cached, served from the
+     * How the rows of a table are read through the read-cache technical service: not cached, served from the
      * shared Caffeine cache (readCache: caffeine), or from the per-invocation cache. Decided once when the table is
      * built, so the production emitter and the test-service variant read the same answer from the same Table.
      */
@@ -1075,13 +1075,12 @@ final class SpringDomainEmitter {
     }
 
     /**
-     * A technical ordinal column of a row (owner rule 12-19 14:10, A-580). With an external quantum store the space
-     * allocates an ordinal for each position when its owner row is created; the row keeps only the ordinal (A-592)
+     * A technical ordinal column of a row (owner rule 12-19 14:10). With an external quantum store the space
+     * allocates an ordinal for each position when its owner row is created; the row keeps only the ordinal
      * and later commands and reads address the space by it only. Community storage has none. Collection members
      * (S++ {@code Hold[] holds}) carry their own position ordinals; the collection itself (member rows and links
-     * tables) stays in the database (A-585: a book is a business structure, the store holds only positions), unless
-     * the APP binds the array to a collection class and the edition keeps bound collections resident (A-614,
-     * TargetEmitExtension#residentBoundCollections): then the member images, ordinals included, live in the bound
+     * tables) stays in the database (a book is a business structure, the store holds only positions), unless
+     * the APP binds the array to a collection class and the edition keeps bound collections resident (* TargetEmitExtension#residentBoundCollections): then the member images, ordinals included, live in the bound
      * class in this process and the intent log, and no member row is written.
      */
     record Ordinal(String property, String column, String type) { }
@@ -1834,7 +1833,7 @@ final class SpringDomainEmitter {
         }
         boolean cached = rowCached(table);
         if (cached) {
-            // A-594: the cache intercepts the query atomic service find-by-key (entry: lookup, a hit returns without the
+            // the cache intercepts the query atomic service find-by-key (entry: lookup, a hit returns without the
             // select; exit: the result is stored, absent included); the mapper keeps the transaction row registry only.
             String read = cacheHelper(table) + ".read(" + name + ", " + key + ", () -> mapper.findById(" + args + "), ";
             if (table.hasQuantum()) read += "mapper::sppCopyOrdinary, row -> mapper.sppRefreshQuantum(java.util.List.of(row))"
@@ -1844,7 +1843,7 @@ final class SpringDomainEmitter {
             line(interception, 1, "public static " + model + " findById(" + table.mapper() + " mapper, " + params + ") {");
             line(interception, 2, "return " + read + ";");
             line(interception, 1, "}");
-            line(interception, 1, "/** Exit of a write service of the table: the written key leaves the cache at commit (A-591). */");
+            line(interception, 1, "/** Exit of a write service of the table: the written key leaves the cache at commit. */");
             line(interception, 1, "public static void written(" + params + ") {");
             line(interception, 2, cacheHelper(table) + ".written(" + name + (table.invocationCached() ? "" : ", " + key) + ");");
             line(interception, 1, "}");
@@ -1919,7 +1918,7 @@ final class SpringDomainEmitter {
         return table.rowCached();
     }
 
-    /** Body of the read-cache interception class of the table whose mapper is being emitted (A-594), else null. */
+    /** Body of the read-cache interception class of the table whose mapper is being emitted, else null. */
     private StringBuilder interception;
 
     private static String readCacheInterception(String pkg, Table table) {
@@ -1927,9 +1926,9 @@ final class SpringDomainEmitter {
     }
 
     /**
-     * A-594 (A-400, A-473): {@code readCache} on a table expands to the technical service intercepting the table's query
+     * {@code readCache} on a table expands to the technical service intercepting the table's query
      * atomic services (entry: key lookup, a hit returns without running the query, an absent row included; exit: the
-     * result is stored) and its write services at exit (the written primary key is evicted at commit, A-591), with the
+     * result is stored) and its write services at exit (the written primary key is evicted at commit), with the
      * default Caffeine implementer (SppReadCache / SppQuantumReadCache) or the per-invocation one. Static expansion, no
      * proxy and no MyBatis plugin; quantum values are never cached.
      */
@@ -1938,9 +1937,9 @@ final class SpringDomainEmitter {
         String kind = table.invocationCached() ? "per invocation" : table.hasQuantum()
                 ? "shared, ordinary columns only (quantum values are read from their store on each hit)" : "shared";
         project.javaFile(pkg, name, "/**\n * readCache technical service of " + table.name().replace("\"", "")
-                + " (A-594, " + kind + "): intercepts the query atomic\n * services of the table at entry (key lookup; a hit returns"
+                + " (" + kind + "): intercepts the query atomic\n * services of the table at entry (key lookup; a hit returns"
                 + " without running the query) and exit (stores the\n * result, an absent row included), and its write services at"
-                + " exit (the written key leaves the cache at\n * commit; a cached copy is never written back, A-591).\n */\n"
+                + " exit (the written key leaves the cache at\n * commit; a cached copy is never written back).\n */\n"
                 + "public final class " + name + " {\n  private " + name + "() {}\n\n" + interception + "}\n");
         interception = null;
     }
@@ -1954,7 +1953,7 @@ final class SpringDomainEmitter {
         return mapper + (mergeQuantum(table) || capturesInsert(table) ? ".sppRead(" : ".findById(") + key + ")";
     }
 
-    /** Exit of a write service: the read-cache interception evicts the written key (A-591). */
+    /** Exit of a write service: the read-cache interception evicts the written key. */
     private static void writtenExit(StringBuilder java, int depth, SpringDomainEmitter owner, Table table, String key) {
         if (owner.rowCached(table)) line(java, depth, readCacheInterception(owner.pkg, table) + ".written(" + key + ");");
     }
@@ -1971,7 +1970,7 @@ final class SpringDomainEmitter {
     /**
      * An external quantum store that reads the values itself (TargetEmitExtension#quantumReadEntry): the rows of a
      * quantum-owning table are selected without their quantum columns, which the table may keep but which are not the
-     * values (D-1219-qcols-in-pg), and every generated read takes the values from the store through {@code
+     * values, and every generated read takes the values from the store through {@code
      * sppQuantum}. Community output is unchanged.
      */
     private boolean ledgerReads(Table table) throws CompilationException {
@@ -1991,7 +1990,7 @@ final class SpringDomainEmitter {
 
     /**
      * {@code sppQuantum}: the values of the quantum fields of rows read without them, in one read of the external
-     * store by the space ordinals kept in each row (A-580, A-582, A-592). A row without a key is left as read.
+     * store by the space ordinals kept in each row. A row without a key is left as read.
      */
     private void emitLedgerRead(StringBuilder mapper, Table table, String model) throws CompilationException {
         var quantum = table.columns().stream().filter(column -> column.field().isQuantum()).toList();
@@ -2191,7 +2190,7 @@ final class SpringDomainEmitter {
                 statement -> statement instanceof ExecuteBlock group && isSerialBlock(group)
                         && containsStatement(group.getExecuteCallList(), SpringDomainEmitter::isCheck)))
             transaction = false;
-        // A-556: an optimistic step replays outside its transaction, so the scenario does not hold one of its own.
+        // an optimistic step replays outside its transaction, so the scenario does not hold one of its own.
         if (transaction && optimisticRetries(scenario) > 0
                 && com.servpp.lang.emit.native_.TxEmit.retryable(scenario, statements, (TransactionBlock) statements.getFirst()))
             transaction = false;
@@ -2323,7 +2322,7 @@ final class SpringDomainEmitter {
     }
 
     /**
-     * A-556 on Spring: a serial read, calculation and versioned write (or quantum transfer, A-563) that ends at a
+     * The optimistic-step rule on Spring: a serial read, calculation and versioned write (or quantum transfer) that ends at a
      * top-level transaction is replayed after that transaction rolled back with PERSISTENCE_VERSION_CONFLICT or with a
      * quantum bound rejection raised by the transfer ({@code BusinessException.isBoundRejection()}; an explicit reject
      * naming QUANTUM_BOUND_REJECTED is not replayed). The step's participants (facts, read
@@ -4327,7 +4326,7 @@ final class SpringDomainEmitter {
             line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
         if ("insertIfAbsent".equals(write.operation())) {
-            // A hit stores nothing (A-1223-mwb-upsert): the members the request supplied follow only a row this call inserted,
+            // A hit stores nothing: the members the request supplied follow only a row this call inserted,
             // and outside the try, so a duplicate member key is not taken for the owner's duplicate.
             boolean members = table.keys().size() == 1 && insertsMembers(table.model());
             String inserted = "$inserted" + queryOrdinal++;
@@ -4419,7 +4418,7 @@ final class SpringDomainEmitter {
             throw unsupported("write without a source transaction in " + callee.getFuncName());
         if ("update".equals(operation) && table.ordinary().isEmpty()) {
             // An owner whose only stored facts beside its key are member collections: its update writes back the
-            // changed members and issues no owner UPDATE (native accepts the same S++, L-1223-member-writeback S13).
+            // changed members and issues no owner UPDATE (native accepts the same S++, S13).
             if (table.relationships() != null || table.performer() != null || !writesBackMembers(table.model()))
                 throw unsupported("update with no ordinary fields in " + callee.getFuncName());
             emitMemberWriteBack(java, table.model(), argument);
@@ -4699,7 +4698,7 @@ final class SpringDomainEmitter {
                 String target = play.providerDomain() + ".find" + play.providerType();
                 line(java, 2, "var $override = $providerOverrides.getIfAvailable();");
                 line(java, 2, "if ($override != null) {");
-                // The fake gets its own copy: $row may be the shared cached object (A-591).
+                // The fake gets its own copy: $row may be the shared cached object.
                 line(java, 3, "var $view = $row == null ? new " + player.type() + "() : $row.sppShallowCopy();");
                 for (int i = 0; i < keys.size(); i++)
                     line(java, 3, "if ($row == null) $view.set" + upper(table.keys().get(i).property()) + "(" + keys.get(i) + ");");
@@ -4743,11 +4742,11 @@ final class SpringDomainEmitter {
      * Copies played facts between a player row and a role participant. {@code sameDomain}: the role and the player are
      * in one domain, so a model or enum fact names one generated Java class on both sides. A fact of the same Java class
      * that is not an immutable value (a model, an array, a list) is deep copied, never shared: on the read side the
-     * source may be the shared cached row (A-591), on the write-back side the target is a patch of the locked image.
+     * source may be the shared cached row, on the write-back side the target is a patch of the locked image.
      * Read side: {@code hydrateCopy(role value, row value)}, as in emitFind; write-back: {@code hydrateCopy(null, value)}.
      * On the read side a cross-domain model, list or enum fact (two classes of one name) is converted by the provider
-     * JSON binding into the role's class ({@link #sameNamedModel}), so the role accepts and rejects what native does (A-618).
-     * Converted facts (enum from String, numeric adapters) keep the bean projection; write-back never crosses domains (A-377b).
+     * JSON binding into the role's class ({@link #sameNamedModel}), so the role accepts and rejects what native does.
+     * Converted facts (enum from String, numeric adapters) keep the bean projection; write-back never crosses domains.
      */
     private void emitPlayerFacts(StringBuilder java, int depth, String source, SppClass from, String target, SppClass to,
                                  Map<String, String> mapping, boolean sameDomain, boolean writeBack) throws CompilationException {
@@ -4764,7 +4763,7 @@ final class SpringDomainEmitter {
                     value = "SppParticipants.hydrateCopy(" + (writeBack ? "null" : getter(target, fact.getName())) + ", " + value + ")";
                 line(java, depth, target + ".set" + upper(fact.getName()) + "(" + value + ");");
             } else if (!writeBack && origin != null && fact != null && sameNamedModel(origin, fact, sameDomain)) {
-                // A-618: as native LocalDomainServices.copyFacts and emitProviderCopy, through the provider JSON binding.
+                // as native LocalDomainServices.copyFacts and emitProviderCopy, through the provider JSON binding.
                 if (fact.getArrayDimension() == 0 && fact.getType() instanceof SppEnum)
                     line(java, depth, target + ".set" + upper(fact.getName()) + "($providerJson.convertValue("
                             + getter(source, origin.getName()) + ", " + pkg + "." + identifier(fact.getType().getName()) + ".class));");
@@ -4855,7 +4854,7 @@ final class SpringDomainEmitter {
             var member = tables.get(layout.element().getName());
             var binding = domain.boundCollection(field);
             if (binding != null && project.residentBoundCollections(domain)) {
-                // Resident (A-614): the bound class holds the owner's members in this process; no member or links SQL.
+                // Resident: the bound class holds the owner's members in this process; no member or links SQL.
                 String book = project.residentBook(lower(typeWords(layout.links().toLowerCase(Locale.ROOT))), layout.links(),
                         pkg + "." + member.model().getName(), residentBook(member, layout, field, binding.descriptor()),
                         residentBeans(member));
@@ -4887,12 +4886,12 @@ final class SpringDomainEmitter {
                     + ").<" + member.model().getName() + ">create(); for (var $item : $items) $bound.insertOrdered($item, "
                     + "$v -> " + getter("$v", layout.order()) + ", " + field.isArrayUnique() + "); return $bound; }";
         }
-        // The member-row writes are write exits of the member table's read-cache interception (A-594 a, A-591).
+        // The member-row writes are write exits of the member table's read-cache interception (read-cache interception, part a).
         String evict = rowCached(member) ? " " + readCacheInterception(pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
         String insertEvict = !capturesInsert(member) || member.sharedCached() ? evict : "";
         // With an external quantum store the member row's positions are allocated by the store's insert hook, as
-        // for every quantum-owning row (A-580); the collection itself stays in these tables (A-585) unless it is
-        // resident (above, A-614).
+        // for every quantum-owning row; the collection itself stays in these tables unless it is
+        // resident (above).
         String insert = mapper + ".insert($m)";
         if (!insertEvict.isEmpty()) insert = "{ " + insert + ";" + insertEvict + " }";
         String delete = mapper + ".delete(" + getter("$m", member.key()) + ")";
@@ -4928,7 +4927,7 @@ final class SpringDomainEmitter {
      * The built-in insert of an owner also stores the members its request supplied inside the owner's stored collections,
      * in the same transaction, through the path of {@code +=} ({@code SppMembers.change}: same order key, same
      * baseline; none is numbered, as {@code number(...)} is only accepted on a {@code +=} service); the owner's collection becomes the stored view, as after a read. A resident bound collection
-     * (A-614) holds its members in this process and has no member SQL: unchanged. A-1224, A-580.
+     * holds its members in this process and has no member SQL: unchanged.
      */
     private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key) {
         if (!insertsMembers(owner)) return;
@@ -4949,7 +4948,7 @@ final class SpringDomainEmitter {
     }
 
     /**
-     * The baseline image of a member row (L-1223-member-writeback): the generated deep copy, independent of the member
+     * The baseline image of a member row: the generated deep copy, independent of the member
      * instance, with the stored revision (an insert stores a missing revision as '0').
      */
     private static String memberImage(Table member) {
@@ -4974,12 +4973,12 @@ final class SpringDomainEmitter {
     }
 
     /**
-     * L-1223-member-writeback: after the built-in update of {@code owner}'s row, each changed existing member of its
-     * stored collections is written (book ch.15: the update saves the complete facts; A-580). Per member: the baseline
+     * after the built-in update of {@code owner}'s row, each changed existing member of its
+     * stored collections is written (book ch.15: the update saves the complete facts). Per member: the baseline
      * comparison over the ordinary columns (none changed: no statement), the optimistic check of an ordinary update
      * against that baseline, the update of the ordinary columns and revision (quantum columns are never in it), the
-     * read-cache write exit by key (A-591, A-594) and the written baseline. A member table without ordinary columns, and a
-     * resident bound collection (A-614), have no write-back.
+     * read-cache write exit by key and the written baseline. A member table without ordinary columns, and a
+     * resident bound collection, have no write-back.
      */
     private void emitMemberWriteBack(StringBuilder java, SppClass owner, String argument) throws CompilationException {
         for (var field : owner.getSppFieldList()) {
@@ -5010,8 +5009,8 @@ final class SpringDomainEmitter {
 
     /**
      * The construction of a resident book (generated SppBooks): member key and order, unique, deep copy, the reset of
-     * its quantum fields (the book keeps no value), the allocation of its positions when it is placed (A-580) and the
-     * read of its quantum values by ordinal when a scenario reads it (as a database read does, D-1219-qcols-in-pg).
+     * its quantum fields (the book keeps no value), the allocation of its positions when it is placed and the
+     * read of its quantum values by ordinal when a scenario reads it (as a database read does).
      */
     private String residentBook(Table member, MemberStorage layout, SppField field, String descriptor) {
         String type = pkg + "." + member.model().getName();
@@ -5036,7 +5035,7 @@ final class SpringDomainEmitter {
     }
 
     /**
-     * Whether the rows of {@code table} are members of a resident book (A-614): an array of this domain holding them is
+     * Whether the rows of {@code table} are members of a resident book: an array of this domain holding them is
      * bound to a collection class. Their positions are then located from the member itself, which carries its
      * ordinals, never from a row of the table.
      */
@@ -5351,7 +5350,7 @@ final class SpringDomainEmitter {
         String parameters = signature(participants);
         String arguments = arguments(participants);
         if (transfer.indexOf("$work.") >= 0) {
-            // Lock functions with an external quantum store reuse the rows the scenario read (A-582, A-576).
+            // Lock functions with an external quantum store reuse the rows the scenario read.
             parameters += (parameters.isEmpty() ? "" : ", ") + project.basePackage() + ".UnitOfWork $work";
             arguments += (arguments.isEmpty() ? "" : ", ") + "$work";
         }
@@ -5480,7 +5479,7 @@ final class SpringDomainEmitter {
     private void emitScalarSettlement(StringBuilder java, SppScenario scenario, SppServiceCall call,
                                       List<IJavaStatement> statements) throws CompilationException {
         var atomic = call.getCallee();
-        // A-534 Q4: check(...) reads the values after the transfers; it runs once, before the bounds of the net result.
+        // check(...) reads the values after the transfers; it runs once, before the bounds of the net result.
         var constraints = statements.stream().filter(statement -> statement instanceof RequireStatement require
                 && require.isQuantumConstraint()).map(RequireStatement.class::cast).toList();
         if (!constraints.isEmpty()) statements = statements.stream().filter(statement -> !constraints.contains(statement)).toList();
@@ -5685,12 +5684,12 @@ final class SpringDomainEmitter {
         if (project.externalQuantumStore(domain)) {
             // An external quantum store holds the balance and orders the movements: the row only has to exist, so it
             // is read without a lock and not registered in SppTxRows.
-            // The row carries the space ordinal of the position (A-580); a collection member is a row like any other.
+            // The row carries the space ordinal of the position; a collection member is a row like any other.
             String property = ordinalProperty(endpoint.column());
             String source = "$row";
             if (endpoint.owner().residentMember(endpoint.table())) {
-                // A member of a resident book (A-614): the member the scenario holds came from the book or was placed
-                // in it by this transaction, and carries the ordinals of its positions (A-580); there is no row.
+                // A member of a resident book: the member the scenario holds came from the book or was placed
+                // in it by this transaction, and carries the ordinals of its positions; there is no row.
                 source = endpoint.receiver();
             } else if (endpoint.owner().ledgerReads(endpoint.table())) {
                 // The row the scenario read before the transaction (its baseline) carries the ordinals; it is used

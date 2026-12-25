@@ -162,7 +162,7 @@ public class OpexV011RuntimeTest {
                 && error.getMessage().contains("MarketAccount") && error.getMessage().contains("cancelOrder"));
     }
 
-    /** A-536: a calculate in a push group runs only as a scheduled step, and a scenario cannot call a step. */
+    /** A calculate in a push group runs only as a scheduled step, and a scenario cannot call a step. */
     @Test public void aGroupCalculateRunsOnlyAsAScheduledStep() throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);
@@ -217,7 +217,7 @@ public class OpexV011RuntimeTest {
         assertTrue(java, java.contains(absolute));
     }
 
-    /** S-1205-4: the order-book push group is a QService sink; a central quantum store must be a compile error. */
+    /** Sink rule: the order-book push group is a QService sink; a central quantum store must be a compile error. */
     @Test public void pushGroupSinkIsRejectedUnderACentralQuantumStore() throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);

@@ -1,5 +1,5 @@
 domain hold;
-// Defect member-writeback (L-1223-member-writeback), T8: a member with a quantum fact. The quantum position moves only by
+// Defect member-writeback, T8: a member with a quantum fact. The quantum position moves only by
 // a transfer in a quantum service; the owner's update writes back the changed ordinary fact and never the quantum one.
 Entity Account { String code; long uses; quantum long free; Hold[] holds ordered by eventNo unique; }
 Role Hold { String eventNo; long note; quantum long reserved; }

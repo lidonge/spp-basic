@@ -7,7 +7,7 @@ import java.util.List;
 import javax.sql.DataSource;
 
 /**
- * The stored state of one object as a SAGA stage found it before writing it (NGR, A-453): the rows of its table, its
+ * The stored state of one object as a SAGA stage found it before writing it (NGR): the rows of its table, its
  * stored snapshot and its role links ({@link RowImage}s), plus the same rows as the stage left them, read just before
  * the stage committed. Compensating the committed stage puts the "before" rows back on a transaction of their own, but
  * only while the rows are still exactly as the stage left them; otherwise someone has written them since and the

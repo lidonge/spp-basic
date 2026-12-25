@@ -1,6 +1,6 @@
 domain racks;
 // openshelf-persist: the explicit APP persist rules insert and insertIfAbsent store the members a request supplies
-// inside the owner, as the built-in insert does (a hit of insertIfAbsent writes nothing). A-1224.
+// inside the owner, as the built-in insert does (a hit of insertIfAbsent writes nothing).
 Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
 Role Block { String blockNo; long pos; long amount; }
 Role Line { long amount; String shelf; }

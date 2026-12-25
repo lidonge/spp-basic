@@ -41,7 +41,7 @@ public class HttpRouteServerRequestDecodingTest {
         }
     }
 
-    /** Shaped like the generated enum with an explicit {@code other} fallback (A-464): never throws. */
+    /** Shaped like the generated enum with an explicit {@code other} fallback: never throws. */
     public static final class Open {
         public final String code;
         private Open(String code) { this.code = code; }

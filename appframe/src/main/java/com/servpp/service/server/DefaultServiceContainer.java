@@ -35,7 +35,7 @@ public class DefaultServiceContainer implements IServiceContainer {
     volatile boolean scheduling;
 
     /**
-     * Whether the process container holds a service whose runs publish into a ScheduledServices Scope (A-1224); the
+     * Whether the process container holds a service whose runs publish into a ScheduledServices Scope; the
      * front-end entry opens a Scope only then, so an application without schedules or push groups pays nothing.
      */
     public static boolean hasSchedulingServices() {

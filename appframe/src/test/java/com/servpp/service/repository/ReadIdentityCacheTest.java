@@ -9,7 +9,7 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-/** APP key {@code readCache: invocation} (A-450): hits inside one transaction, invalidation by own writes, no leaks. */
+/** APP key {@code readCache: invocation}: hits inside one transaction, invalidation by own writes, no leaks. */
 public class ReadIdentityCacheTest {
     public static class Item extends com.servpp.service.ngr.TestModel {
         private String code, name;

@@ -645,7 +645,7 @@ public abstract class TableOps {
     /**
      * The ordinary columns (object-backed, not a key) whose fact on {@code expected} (a model or a stored-facts map) is
      * not the value of the stored row {@code current}. {@link #verifyImage} and the member write-back
-     * (JdbcMembers, L-1223-member-writeback) share this one comparison.
+     * (JdbcMembers) share this one comparison.
      */
     public final Set<String> changedColumns(Object expected, Map<String, Object> current) {
         Set<String> changed = new LinkedHashSet<>();
@@ -690,7 +690,7 @@ public abstract class TableOps {
 
     /**
      * Copies the ordinary (object-backed, non-key) facts of one model of this table onto another, encoded and decoded as
-     * a write followed by a read would carry them (L-1223-member-writeback: a played-role copy of a stored member).
+     * a write followed by a read would carry them (a played-role copy of a stored member).
      */
     final void copyFacts(Object source, Object target) {
         for (int i = 0; i < columns().length; i++) {
@@ -782,7 +782,7 @@ public abstract class TableOps {
 
     /**
      * The row of {@code objectId} (keys from {@code value} first, as the writes take them) read under the row lock, for
-     * SAGA stage compensation (A-453); null for a table without a primary key or an object without its key values.
+     * SAGA stage compensation; null for a table without a primary key or an object without its key values.
      */
     public final RowImage rowImage(Connection connection, String objectId, Object value) {
         List<Object> keyValues = primaryKeyValues(objectId, value);

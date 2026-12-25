@@ -33,7 +33,7 @@ The targeted command above produced the failing reproduction; the subsequent
 reactor run executed the corrected test and all appframe tests. This is local H2
 acceptance, not evidence for other drivers, production recovery or lock fairness.
 
-Implementation and validation were performed by Codex in the controlled workspace
+Implementation and validation were performed by an automated coding agent in the controlled workspace
 session on 2026-10-25; exact tool build/model identifier are unavailable. The
 applicable `AGENTS.md` SHA-256 is
 `154294754343203af3189daba5ea21ce91e4082476d85cdf559f241f7fd73f36`.

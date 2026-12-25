@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
-/** A-571: both interface blocks of one scenario answer with their own projection; a collection scenario takes a route. */
+/** both interface blocks of one scenario answer with their own projection; a collection scenario takes a route. */
 @SpringBootTest
 @AutoConfigureMockMvc
 class ListingRoutesSpringTest {

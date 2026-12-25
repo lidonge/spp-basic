@@ -5,7 +5,7 @@ import java.util.Properties;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-/** A-433. Check the binding before a generated LocalTx body can be installed. */
+/** Check the binding before a generated LocalTx body can be installed. */
 public class LocalTxBodyBackendCheckTest {
     private String members(String text, boolean hasExtension, com.servpp.lang.models.SppService... services) throws Exception {
         var properties = new Properties();

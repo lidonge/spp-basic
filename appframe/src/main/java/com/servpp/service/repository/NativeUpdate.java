@@ -4,7 +4,7 @@ import java.util.*;
 
 /** APP-mapped native columns, after ownership filtering and snapshot revision CAS. */
 public record NativeUpdate(String table, List<Value> assignments, List<Value> keys, Set<String> selectedPaths, Long expectedVersion) {
-    /** The column that carries the row version of a version-column table (A-370). */
+    /** The column that carries the row version of a version-column table. */
     public static final String VERSION_COLUMN = "spp_version";
     public NativeUpdate(String table, List<Value> assignments, List<Value> keys, Set<String> selectedPaths) {
         this(table, assignments, keys, selectedPaths, null);

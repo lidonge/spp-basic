@@ -11,7 +11,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-/** A-371: Scenario s = calc; generates exactly the code of the explicit wrapper scenario, on both targets. */
+/** Scenario s = calc; generates exactly the code of the explicit wrapper scenario, on both targets. */
 public class ScenarioAliasEmitTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 

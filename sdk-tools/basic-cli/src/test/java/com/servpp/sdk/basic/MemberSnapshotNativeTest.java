@@ -20,7 +20,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * Defect member-snapshot: a stored member collection whose member table has APP {@code concurrency: snapshot}
- * (A-370, explicit key) is unusable on native: JdbcMembers attached the member table as its own snapshot table, so the
+ * (explicit key) is unusable on native: JdbcMembers attached the member table as its own snapshot table, so the
  * first read or += failed with "Cannot query APP DDL table" (no revision_token column). Suite resources/member-snapshot.
  */
 public class MemberSnapshotNativeTest {
@@ -33,7 +33,7 @@ public class MemberSnapshotNativeTest {
     }
 
     /**
-     * Fable snapmembers review M1 (L-1223-member-writeback): a snapshot member changed alternately through the owner's
+     * Snapshot-members review M1: a snapshot member changed alternately through the owner's
      * built-in update (write-back) and through its own repository update; the write-back leaves no stale mirror row, so
      * the next repository update is not taken for a conflict. Suite resources/member-snapshot-writeback.
      */

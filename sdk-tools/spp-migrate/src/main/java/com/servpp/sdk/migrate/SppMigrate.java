@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Rewrites S++ sources to the consolidated syntax (A-369) without touching whitespace or comments.
+ * Rewrites S++ sources to the consolidated syntax without touching whitespace or comments.
  * Usage: spp-migrate [--dry-run] [--no-java] DIR_OR_FILE...
  * Handles .spp, .spptest, .spp.fragment, and SPP embedded in string literals / text blocks of .java files.
  */
@@ -67,7 +67,7 @@ public final class SppMigrate {
 
     /**
      * Whole-domain rewrites on the .spp files (they need every file of the domain at once): participants by short names
-     * (ParticipantMigration), then single-calculate scenarios as aliases (A-371).
+     * (ParticipantMigration), then single-calculate scenarios as aliases.
      */
     private void structure(List<Path> files) throws IOException {
         var spp = files.stream().filter(f -> f.toString().endsWith(".spp") || f.toString().endsWith(".spp.fragment")).toList();
@@ -86,7 +86,7 @@ public final class SppMigrate {
             changedFiles++;
             if (!dryRun) Files.writeString(change.getKey(), change.getValue(), StandardCharsets.UTF_8);
         }
-        System.out.println("scenario aliases (A-371): " + aliases.rewrites().size() + " single-calculate scenarios rewritten in "
+        System.out.println("scenario aliases: " + aliases.rewrites().size() + " single-calculate scenarios rewritten in "
                 + aliases.changed().size() + " files");
         aliases.rewrites().forEach(r -> System.out.println("  " + r.file() + ":" + r.line() + " " + r.scenario() + " = " + r.calculate()));
         aliases.skipped().forEach(System.out::println);

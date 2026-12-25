@@ -1,5 +1,5 @@
 domain racks;
-// Defect member-writeback (L-1223-member-writeback), T11/S13: an owner whose only facts beside its key are a stored member
+// Defect member-writeback, T11/S13: an owner whose only facts beside its key are a stored member
 // collection. Native accepts its update; it writes back the changed members and issues no owner UPDATE, on every target.
 const long BUMP = 100;
 const String OLD_BLOCK = "1";

@@ -828,7 +828,7 @@ final class TsScenarios {
                 emitVersionedWrite(ts, line, call, table, version, argument);
             } else {
                 boolean alternate = operation.equals("upsert") || operation.equals("insertIfAbsent");
-                // The members a request supplied inside the owner follow its insert (A-1224); an insertIfAbsent stores them
+                // The members a request supplied inside the owner follow its insert; an insertIfAbsent stores them
                 // only when it inserted the row (the repository function reports it for an owner of stored collections).
                 boolean members = repository.members().stores(table.model()) && table.relationships() == null;
                 boolean reported = members && operation.equals("insertIfAbsent");
@@ -952,7 +952,7 @@ final class TsScenarios {
             repository.members().emitInserts(ts, indent, "$members", table.model(), parameter);
     }
 
-    /** L-1223-member-writeback S13: an owner row whose only facts beside its key are stored member collections. */
+    /** Member write-back S13: an owner row whose only facts beside its key are stored member collections. */
     private boolean bareOwnerUpdate(SpringDomainEmitter.Table table) {
         return table.performer() == null && table.relationships() == null && !table.hasQuantum()
                 && repository.members().writesBack(table.model());
@@ -973,7 +973,7 @@ final class TsScenarios {
         String owner = play.providerDomain();
         boolean sameDomain = owner.equals(domain.getName());
         // The whole-row lookup can find a consumer table by the foreign player's simple name.
-        // Reads that need A-618 conversion must use the declared provider in that case as well.
+        // Reads that need conversion must use the declared provider in that case as well.
         if (hasLocalPlayerTable && inverse.entrySet().stream().noneMatch(entry ->
                 convertsPlayedFact(table.model().getField(entry.getKey()), role.getField(entry.getValue()), sameDomain)))
             return false;

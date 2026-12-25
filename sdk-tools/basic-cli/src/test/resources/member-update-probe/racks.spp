@@ -1,6 +1,6 @@
 domain racks;
-// Defect member-writeback (L-1223-member-writeback): a field of an existing stored member changed in a calculate is
-// stored by the owner's built-in update (book ch.15: the update saves the complete facts; A-580). Shared by native,
+// Defect member-writeback: a field of an existing stored member changed in a calculate is
+// stored by the owner's built-in update (book ch.15: the update saves the complete facts). Shared by native,
 // spring-mybatis and ts-nest.
 const long BUMP = 100;
 const String OLD_BLOCK = "1";
@@ -31,7 +31,7 @@ atomic calculate dropOld(Shelf) {
     Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
     shelf.blocks -= old;
 }
-// T10 (A-1223-mwb Q1): the key of a stored member changed; there is no row to write it by.
+// T10: the key of a stored member changed; there is no row to write it by.
 atomic calculate rekey(Shelf) {
     Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
     old.blockNo = MOVED_BLOCK;
@@ -63,7 +63,7 @@ Scenario bumpUnsaved(Batch, Line, Shelf, Rack) {
     findRack by line;
     transaction { bump; rackTouch; updateRack; }
 }
-// Fable condition 1: a pure field change rolled back into the fail block; the second transaction must still write it.
+// Review condition 1: a pure field change rolled back into the fail block; the second transaction must still write it.
 Scenario bumpThenBump(Batch, Line, Shelf) {
     findShelf by line;
     transaction { bump; updateShelf; checkPositive; } fail(batch) { noteFailure; }

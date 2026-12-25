@@ -7,7 +7,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * Defect member-writeback (L-1223-member-writeback), T7 on spring-mybatis (verified generated project) and ts-nest
+ * Defect member-writeback, T7 on spring-mybatis (verified generated project) and ts-nest
  * (PostgreSQL via SPP_TS_TEST_DATABASE_URL): a member written through a stale baseline is PERSISTENCE_VERSION_CONFLICT.
  * Suite resources/member-update-race; the native counterpart is JdbcMembersWriteBackTest.
  */

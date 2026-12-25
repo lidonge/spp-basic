@@ -1,8 +1,7 @@
 # NGR extension points (C0 contract)
 
-Status: C0, 2026-12-12. Owner: NGR core owner/integrator. Plan: `~/sppj/decisions/no-generic-runtime-plan.md`
-(epyc `~/sppj/latest/plans/no-generic-runtime-plan-zh.md`). If this file and the plan differ, the plan wins; tell the
-integrator so this file is fixed.
+Status: C0, 2026-12-12. Owner: NGR core owner/integrator.
+If this file and the NGR plan differ, the plan wins; tell the integrator so this file is fixed.
 
 Rule (owner, 12-12): every behaviour is emitted by the generator from S++ + APP/PHY. No fallback path, no switch,
 no Proxy / Method.invoke / Field.get|set, no runtime reading of `META-INF/spp/*.properties` to decide behaviour,
@@ -174,12 +173,12 @@ snapshot payload" check (needs APP queryService reference-only mode).
       META-INF/spp reads, GeneratedExampleRunner setters, S3-writes role remnants).
 - [x] ngr/s11-no-reflect (ngr-h): QueryBindingServiceProxy deleted (query bindings emitted: BoundQuery fields + fill
       after requireAtomicCaller); GeneratedServiceRuntime.decorate chain replaced by generated `sppWire(ServiceWiring)`
-      + `install()` (install-time A-433 check only); per-call reflection replaced by generated `GeneratedCall`
+      + `install()` (install-time backend check only); per-call reflection replaced by generated `GeneratedCall`
       (`$call`/`$parameterTypes`) and `SppModel` reads/writes; record interceptors constructed by generated
       constructor references. Left: META-INF/spp catalog reads (install/tooling), SppTestRun request building
       (spptest tooling), config-bound class loading at startup (see the s11 commit table).
 - [x] S3-1 coverage gap (12 tests), restored by S3 stage 2.
-- [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed b1ae6d5
+- [x] Downstream pin: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed b1ae6d5
       (ngr-compat + web-entry + S1 qservice-client test port); gate workarounds dropped.
 - After the release freeze (Mon 12-14): spp-basic main merge, then point spp-distributed main at ngr-compat.
 
@@ -218,7 +217,7 @@ snapshot payload" check (needs APP queryService reference-only mode).
 * Typed wiring (NGR i): `<App>Application(DataSources, ServiceWiring wiring)` constructs every service with its
   callees and calls the generated `sppWire(wiring)` of each service whose APP rules take runtime resources (null:
   unwired). The application implements `GeneratedApplication` (`services()` by deployment name, `requestType()`); a
-  host installs those services as they are (`GeneratedApp.install(application)`: A-433 check +
+  host installs those services as they are (`GeneratedApp.install(application)`: the install-time backend check +
   registration) and cannot substitute or decorate them. The former `UnaryOperator<Service> deploy` constructor and
   `LocalGeneratedServiceRuntime.deploy` are deleted; the interface itself and `GeneratedApplicationDeployment` are deleted
   too (the generated `main` runs `local(host.resources())` and `host.install(application)` directly).

@@ -136,7 +136,7 @@ public final class SppScalarSettlement {
 
     /**
      * Applies the net movement. {@code constraints} (the update's check(...) list) runs once, after the transfers and
-     * before the bounds of the net result, on rows that hold the balances after the update (A-534 Q4).
+     * before the bounds of the net result, on rows that hold the balances after the update.
      */
     public void apply(Runnable constraints) {
         var ordered = ordered().stream().filter(position -> position.used).toList();

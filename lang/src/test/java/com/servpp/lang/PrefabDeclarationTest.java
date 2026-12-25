@@ -19,7 +19,7 @@ import static org.junit.Assert.assertTrue;
 
 /** The SPP {@code prefab} declaration: grammar, compiler checks with stable ids and locations, the hashed artifact. */
 public class PrefabDeclarationTest {
-    /** A-546: these fixtures exercise balance-dependent amounts on purpose, so the rule is a warning here. */
+    /** these fixtures exercise balance-dependent amounts on purpose, so the rule is a warning here. */
     @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
     @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
     private static final String FEE = "prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) "

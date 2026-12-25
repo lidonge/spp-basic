@@ -34,7 +34,7 @@ import org.junit.Test;
  * they share one LocalTx per data source that commits after every other stage (an AT stage on that data source joins
  * it); a committed AT stage on its own data source is compensated by row images like a SAGA stage (Seata AT before /
  * after images with a dirty-write check: a row changed after the stage committed gives AT_COMPENSATION_CONFLICT and an
- * UNKNOWN outcome). LOCAL / XA on two data sources fail before anything runs (A-452).
+ * UNKNOWN outcome). LOCAL / XA on two data sources fail before anything runs.
  */
 public class StagedMixedModeTest {
     /** A generated update (LocalTx body) whose repository is on {@code source} (null: not resolved up front). */

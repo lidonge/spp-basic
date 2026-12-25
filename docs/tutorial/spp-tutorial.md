@@ -783,7 +783,7 @@ creating a transfer journal entry. A boolean fact that nothing set is `false` in
 #### Compute a transfer plan before the transaction
 
 Read the destination balance and calculate the sweep amount before opening the
-transaction (A-536). The update takes the amount from the plan.
+transaction. The update takes the amount from the plan.
 
 ```spp
 Role TransferPlan short plan { long sweepAmount; }
@@ -810,7 +810,7 @@ Scenario transferCash(Origin, Dest, Transfer, TransferPlan) {
 If the plan reads 30 and the request adds 10, the second leg moves the planned
 30. Both legs net as one command, and bounds apply to that net result. An
 amount or guard that reads a position the same update transfers triggers
-`QUANTUM_AMOUNT_READS_POSITION` (A-546), including reads through block-local
+`QUANTUM_AMOUNT_READS_POSITION`, including reads through block-local
 variables. To use the settled balance, read it after the update. For the
 surrounding model and bindings, see the [complete ledger example](../spp-cheatsheet.md#1-files-and-sections).
 

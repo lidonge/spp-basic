@@ -16,7 +16,7 @@ public final class SppMembers<T> extends AbstractList<T> {
     private final Function<String,T> read;
     private final Consumer<T> insert, delete;
     private final UnaryOperator<T> image;
-    /** The invocation's unit of work: the baseline of each member row read or written lives there (L-1223-member-writeback). */
+    /** The invocation's unit of work: the baseline of each member row read or written lives there. */
     private final UnitOfWork work;
     private final Map<String,T> loaded = new LinkedHashMap<>();
     private final UnaryOperator<List<T>> materialize;
@@ -74,11 +74,11 @@ public final class SppMembers<T> extends AbstractList<T> {
     }
 
     /**
-     * L-1223-member-writeback: called by the owner's generated built-in update right after the owner row is written.
+     * called by the owner's generated built-in update right after the owner row is written.
      * {@code write} is the generated write of one member: it compares the member with its baseline over the ordinary
      * columns, returns false for an unchanged one (no statement), else checks and writes it as an ordinary update of the
      * member table and advances the baseline. Only the members this view loaded are candidates; a removed one is not.
-     * A member whose key no longer names its row is refused (A-1223-mwb Q1). The database rollback undoes a write; the
+     * A member whose key no longer names its row is refused. The database rollback undoes a write; the
      * view then reads its members again, and the unit of work's checkpoint restores the baselines (S9).
      */
     public static <T> void writeBack(List<T> list, Predicate<T> write) {

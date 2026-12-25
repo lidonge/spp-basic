@@ -66,7 +66,7 @@ public class RuleBlock {
     }
 
     /**
-     * A-313: per-field 64-bit storage chosen by the APP ({@code decimal Type.field, ... as long(P,S);}). The business
+     * per-field 64-bit storage chosen by the APP ({@code decimal Type.field, ... as long(P,S);}). The business
      * declaration is unchanged; the hosted code stores the field as one long at scale S and rejects any value that
      * does not fit P digits at that scale, or that would need rounding there, with DECIMAL_OVERFLOW. P = 19 means
      * the whole long range (|unscaled| < 2^63 - 1).

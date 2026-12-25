@@ -1277,7 +1277,7 @@ public class SppDomain {
                         while (implementation.getLocalServiceProvider() != null) implementation = implementation.getLocalServiceProvider();
                         if (implementation.hasBusinessImplementation())
                             errors.add("Scenario " + scenario.getFuncName() + " mixed transaction requires prepared ordinary writes; move calculation from update " + implementation.getFuncName() + " before the boundary.");
-                        // A-453: generated local AT/SAGA writes capture row images. LOCAL/XA join the held
+                        // generated local AT/SAGA writes capture row images. LOCAL/XA join the held
                         // JDBC transaction. Neither needs an APP compensation service for a later stage.
                         boolean localStage = callee.isLocalService() && implementation.isLocalService()
                                 && implementation.hasLocalTxBody()

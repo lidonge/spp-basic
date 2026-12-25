@@ -18,7 +18,7 @@ public class DefaultServiceContainerTest {
         assertSame(service, container.getService("test"));
     }
 
-    /** A-1224: whether the entry needs a ScheduledServices Scope is decided when services are registered. */
+    /** whether the entry needs a ScheduledServices Scope is decided when services are registered. */
     @Test
     public void schedulingIsDecidedAtRegistration() {
         DefaultServiceContainer container = new DefaultServiceContainer();

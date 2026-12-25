@@ -22,7 +22,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * Defect native-fail-restore: a plain transaction tallies a contract participant, then a check fails and the transaction
  * rolls back into its fail block. The fail block must see the contract participants as they were in the request
- * (LOCAL rollback = database rollback + request-object snapshot restore, L-1216-qsem). Shared suite: resources/fail-restore.
+ * (LOCAL rollback = database rollback + request-object snapshot restore). Shared suite: resources/fail-restore.
  */
 public class FailRestoreNativeTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -39,7 +39,7 @@ public class FailRestoreNativeTest {
         assertEquals(3, runNativeSuite(native_, native_.resolve("racks.spptest")));
     }
 
-    /** The stored-member suite (L-1223-member-writeback): member writes rolled back into the fail block, then written again. */
+    /** The stored-member suite: member writes rolled back into the fail block, then written again. */
     @Test public void failBlockOverStoredMemberWritesOnTheNativeTarget() throws Throwable {
         Path stored = Path.of("src", "test", "resources", "fail-restore-stored").toAbsolutePath();
         assertEquals(4, runNativeSuite(stored, stored.resolve("racks.spptest")));

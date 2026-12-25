@@ -14,7 +14,7 @@ import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.*;
 
-/** APP key {@code readCache: invocation} (A-450): off = the generated output is byte-identical; on = one line per table. */
+/** APP key {@code readCache: invocation}: off = the generated output is byte-identical; on = one line per table. */
 public class GeneratedReadCacheKeyTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
@@ -200,7 +200,7 @@ public class GeneratedReadCacheKeyTest {
     }
 
     /**
-     * Audit gate P20 (A-370, A-576): the version column never constrains a quantum column. Every generated UPDATE that moves
+     * Audit gate P20: the version column never constrains a quantum column. Every generated UPDATE that moves
      * or merges a quantum column is guarded by the row key (and the quantum bounds) only; the retry cap is the APP key
      * {@code @optimisticRetry} (default 3, see ConcurrentSettleSpringTargetTest).
      */
@@ -276,7 +276,7 @@ public class GeneratedReadCacheKeyTest {
     }
 
     /**
-     * A-594: readCache is a technical service intercepting the query atomic services of the table (entry: key lookup,
+     * readCache is a technical service intercepting the query atomic services of the table (entry: key lookup,
      * a hit returns without running the query; exit: store the result) and the write services at exit (evict the
      * written keys); mappers keep SQL and the transaction row registry only, no cache code.
      */
@@ -297,7 +297,7 @@ public class GeneratedReadCacheKeyTest {
         assertTrue(off.keySet().stream().noneMatch(name -> name.endsWith("ReadCacheInterception.java")));
     }
 
-    /** A-594 (a): SppMembers' member-row insert and delete are write exits of the member table's read-cache interception. */
+    /** The read-cache interception rule (a): SppMembers' member-row insert and delete are write exits of the member table's read-cache interception. */
     @Test public void springMemberWritesEvictTheCachedKey() throws Exception {
         var from = Path.of("src/test/resources/ngr-gaps/members");
         var source = temporary.newFolder().toPath();
@@ -338,7 +338,7 @@ public class GeneratedReadCacheKeyTest {
         assertFalse(event.contains("SppReadCache"));
     }
 
-    /** Gate G1 (A-607): a fixture with a caffeine table and a .spptest that reads it, built with --tests so generated test classes exist. */
+    /** Gate G1: a fixture with a caffeine table and a .spptest that reads it, built with --tests so generated test classes exist. */
     @Test public void generatedTestClassesRunTheCacheAuditAndTheAuditCatchesAStaleEntry() throws Exception {
         var source = Path.of("src/test/resources/cache-audit").toAbsolutePath();
         var output = temporary.newFolder().toPath().resolve("out");

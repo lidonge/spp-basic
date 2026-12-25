@@ -10,7 +10,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
-/** S-1205-4: platform sinks (pushdown, push group, hosted.*) do not support a central quantum store or TCC. */
+/** Sink rule: platform sinks (pushdown, push group, hosted.*) do not support a central quantum store or TCC. */
 public class SinkPhyChecksTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 

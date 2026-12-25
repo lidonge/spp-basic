@@ -1,5 +1,5 @@
 domain racks;
-// Played-role write-back on a member table with APP concurrency: snapshot (Fable diff review, L-1223-member-writeback).
+// Played-role write-back on a member table with APP concurrency: snapshot .
 // A member is changed alternately through a played role (write-back by the role update) and through the member own
 // repository update; the repository update checks the row against its mirror image, so no stale mirror row may remain.
 const long BUMP = 100;

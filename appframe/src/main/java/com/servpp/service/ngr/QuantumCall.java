@@ -362,7 +362,7 @@ public final class QuantumCall {
     }
 
     /**
-     * A-534: the value a read inside the body sees: the balance the position held when the update started, or
+     * the value a read inside the body sees: the balance the position held when the update started, or
      * {@code current} when the row holds no position of this call (nothing of the call can have moved it).
      */
     public BigDecimal snapshot(Object owner, String property, BigDecimal current) {

@@ -11,7 +11,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 /**
- * A-452: the Community build runs AT / XA blocks as one local transaction (no two-phase commit), so a block whose
+ * the Community build runs AT / XA blocks as one local transaction (no two-phase commit), so a block whose
  * updates PHY places on more than one data source is rejected at generation (SPP_XA_MULTI_DATASOURCE); a block on one
  * data source keeps generating the LocalTx form.
  */

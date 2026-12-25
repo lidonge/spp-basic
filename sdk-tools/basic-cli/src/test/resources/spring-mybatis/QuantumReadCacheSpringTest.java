@@ -140,7 +140,7 @@ class QuantumReadCacheSpringTest {
         }
     }
 
-    /** Audit gate P18 (A-213, P-7): a cached read never serves or stores a quantum column; the other columns are cached. */
+    /** Audit gate P18 (P-7): a cached read never serves or stores a quantum column; the other columns are cached. */
     @Test void aCachedReadNeverServesAQuantumColumnButStillServesTheOthers() {
         open("never");
         assertEquals("original", readSink("never").getLabel());          // fills the cache
@@ -156,7 +156,7 @@ class QuantumReadCacheSpringTest {
         assertEquals(5L, SinkReadCacheInterception.selectReadSink(sinks, "never").getFirst().getCash());   // query results too
     }
 
-    /** The generated unlocked reads: the transaction registry around the read-cache interception (A-594). */
+    /** The generated unlocked reads: the transaction registry around the read-cache interception. */
     private Sink readSink(String id) {
         return sinks.sppRead(id, () -> SinkReadCacheInterception.findById(sinks, id));
     }

@@ -1,4 +1,4 @@
-# Dates, enum values, blank text (A-369 part 4a)
+# Dates, enum values, blank text (syntax consolidation, part 4a)
 
 ## Date literal
 

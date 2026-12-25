@@ -9,7 +9,7 @@ import java.util.List;
 import static com.servpp.lang.antlr.SppParser.*;
 
 /**
- * S-1123-3 (owner: "循环调用数据库查询本身就是一个非常低效的做法，应该把查询的优化交给技术层"): a query or find
+ * Query-in-loop rule (owner: "循环调用数据库查询本身就是一个非常低效的做法，应该把查询的优化交给技术层"): a query or find
  * called inside a loop body costs one database round trip per iteration. The business reads the set once with an
  * array query and loops over the result; how that read is served is an APP/PHY decision. A warning only: the
  * typed validator separately rejects queries from atomic bodies, and scenarios cannot loop.

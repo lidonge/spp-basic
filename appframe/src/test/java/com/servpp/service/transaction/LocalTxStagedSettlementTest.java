@@ -191,7 +191,7 @@ public class LocalTxStagedSettlementTest {
 
     @Test
     public void aLaterSagaStageFailureReversesTheQuantumStageAndRestoresTheCommittedLocalStage() throws Exception {
-        // A SAGA block of a quantum update and local writes (A-453): the quantum stage settles, the local SAGA stage
+        // A SAGA block of a quantum update and local writes: the quantum stage settles, the local SAGA stage
         // commits its insert, a later SAGA stage fails: reverse transfers for the quantum stage, the inserted row is
         // deleted again by automatic technical compensation, and the outcome is a clean rollback.
         var h2 = new org.h2.jdbcx.JdbcDataSource();

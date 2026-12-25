@@ -1,7 +1,7 @@
 # Server-side evaluation of a balance-dependent transfer amount
 
 Requirement QT-2, builds on [QT-1](quantum-transfer.md). This design records the
-amount-expression protocol. Current S++ applies A-546 to amounts and guards
+amount-expression protocol. Current S++ applies the amount-reads-position rule to amounts and guards
 that read positions the same update transfers. For current source syntax,
 compute those amounts before the transaction and pass a plan field as shown in
 the [tutorial sweep](tutorial/spp-tutorial.md#compute-a-transfer-plan-before-the-transaction).
@@ -61,8 +61,7 @@ A transfer whose amount reads no quantum field keeps today's lowering (a constan
 
 **Snapshot rule.** Every read of one command (amount expressions, conditions and block-local initialisers alike)
 sees the balances the positions held when the command started, whatever the statement order. An earlier transfer of
-the same call does not change what a later statement reads; only block-local variables read their own running value
-(decision A-534). (Chained dependent amounts are separate calls, hence separate commands.)
+the same call does not change what a later statement reads; only block-local variables read their own running value. (Chained dependent amounts are separate calls, hence separate commands.)
 
 ## Wire form
 

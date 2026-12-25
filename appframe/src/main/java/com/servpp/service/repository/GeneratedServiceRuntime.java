@@ -78,7 +78,7 @@ public class GeneratedServiceRuntime {
                 + objectRepository.getClass().getName());
     }
 
-    /** A check every installed service must pass (the local runtime's PHY backend check, A-433); it never wraps. */
+    /** A check every installed service must pass (the local runtime's PHY backend check); it never wraps. */
     public GeneratedServiceRuntime checkInstalledServices(java.util.function.Consumer<Service> installCheck) {
         this.installCheck = installCheck == null ? service -> { } : installCheck;
         return this;

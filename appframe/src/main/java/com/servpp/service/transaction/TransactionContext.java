@@ -59,7 +59,7 @@ public class TransactionContext {
         this.requestTimeMicros = epochMicros();
     }
 
-    /** Now in epoch microseconds: the unit of the request time a client mints (A-383, F4). */
+    /** Now in epoch microseconds: the unit of the request time a client mints (F4). */
     static long epochMicros() {
         java.time.Instant now = java.time.Instant.now();
         return now.getEpochSecond() * 1_000_000L + now.getNano() / 1000;

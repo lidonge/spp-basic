@@ -1,5 +1,5 @@
 domain racks;
-// Defect member-writeback (L-1223-member-writeback), A-377b same-domain played-role update: the role's built-in update
+// Defect member-writeback same-domain played-role update: the role's built-in update
 // writes a copy of its player, so the player's member views must receive the copy's changed members.
 const long BUMP = 100;
 const String OLD_BLOCK = "1";

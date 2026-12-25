@@ -27,7 +27,7 @@ import java.util.Random;
 import static org.junit.Assert.*;
 
 /**
- * A-416: the generated straight-line decoders of every field kind against PushEncoding.Binary (the interpreted
+ * the generated straight-line decoders of every field kind against PushEncoding.Binary (the interpreted
  * decoder and the unchanged encoder). Random values and corruptions at random offsets; the vector form must give the
  * Binary decoder's outcome and values exactly, the lane form the same values in lane form wherever the lane accepts
  * (and must accept every plain payload), and accepted payloads re-encode to the same bytes.

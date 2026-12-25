@@ -393,7 +393,7 @@ public final class LocalBlocks {
      * its own, unless they changed after it committed; irreversible calls are left to the business fail path), and the
      * failure is then a clean rollback. A compensation that fails makes the outcome UNKNOWN with the reason suppressed
      * on the failure. LOCAL / XA stages on more than one data source fail before anything runs (Community has no
-     * two-phase commit, A-452). Frames as the old staged engine.
+     * two-phase commit). Frames as the old staged engine.
      */
     public static void staged(TransactionPropagation propagation, Object[] objects, Stage... stages) {
         TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {

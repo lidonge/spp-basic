@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Per-invocation read identity cache (APP key {@code readCache: invocation}, A-450, default off).
+ * Per-invocation read identity cache (APP key {@code readCache: invocation}, default off).
  *
  * <p>Scope: one scenario invocation, the thread that runs it ({@code ParticipantIdentity.execute} opens the scope).
  * A row read by primary key without a lock is kept for the rest of the invocation, so a repeated read of the same row

@@ -287,7 +287,7 @@ public final class HostedPushJava {
         else if (!reports.equals("rows")) throw unsupported("hosted.reports = " + reports + " (rows or tuples)");
         if (lanesFused) java = fuseLaneRounds(java);
         if (reverseRollback && reports.equals("tuples")) java = freshReportWrites(java);
-        // A-416: the compiled wire decoders go in after the textual passes above, which never see them.
+        // the compiled wire decoders go in after the textual passes above, which never see them.
         String wire = PushWireJava.unitMembers(projection);
         if (!wire.isEmpty()) {
             int end = java.lastIndexOf('}');
@@ -1766,7 +1766,7 @@ public final class HostedPushJava {
         var credit = to.field;
         boolean sameSlot = debit.getParent() == credit.getParent() && slot(debit) == slot(credit);
         if (stored(debit) != null || stored(credit) != null) {
-            // A-313 64-bit storage: one word per value, so both sides must be stored the same way
+            // 64-bit storage: one word per value, so both sides must be stored the same way
             if (stored(debit) == null || stored(credit) == null || scale(debit) != scale(credit)
                     || decimalDefault == null)
                 throw unsupported("quantum transfer " + debit.getParent().getName() + "." + debit.getName() + " -> "
@@ -1828,7 +1828,7 @@ public final class HostedPushJava {
     }
 
     /**
-     * A transfer between two fields the APP stores as 64-bit words (A-313): the amount is computed exactly as for
+     * A transfer between two fields the APP stores as 64-bit words: the amount is computed exactly as for
      * any fixed transfer, then narrowed to one word (DECIMAL_OVERFLOW when it does not fit), and moved by a word
      * helper: single-word arithmetic, or one atomic word update per side when the host runs concurrent entry.
      */
@@ -1843,7 +1843,7 @@ public final class HostedPushJava {
                 && columnFields.contains(to.field) && typedTransfers && typedSide(from.field) != null
                 && ((SppClass) to.field.getParent()).getRetireCondition() == null;
         out.append("{ var ").append(source).append(" = ").append(from.owner).append(";");
-        // A-241 k1: a move to a book item's cold columnar reference reads no stable row unless it falls back
+        // hosted-performance k1: a move to a book item's cold columnar reference reads no stable row unless it falls back
         if (!atRef) out.append(" var ").append(target).append(" = ").append(to.owner).append(";");
         out.append("\n");
         String word = unwrap(expression) instanceof Reference ? rawWord(expression, scope, scale)
@@ -2807,7 +2807,7 @@ public final class HostedPushJava {
     private boolean wordScaleKnown;
 
     /**
-     * The one scale of the APP's 64-bit fields (A-313), or null. With it, a calculation whose every operand is a 64-bit
+     * The one scale of the APP's 64-bit fields, or null. With it, a calculation whose every operand is a 64-bit
      * field, a compact field, a word local or a literal runs in checked longs: undeclared locals hold this scale, and
      * any intermediate that leaves the long range or needs more places is DECIMAL_OVERFLOW, never a silent wrap.
      */
@@ -3119,7 +3119,7 @@ public final class HostedPushJava {
     }
 
     /**
-     * The APP's 64-bit storage for this field ({@code decimal Type.field as long(P,S);}, A-313), or null. Checked
+     * The APP's 64-bit storage for this field ({@code decimal Type.field as long(P,S);}), or null. Checked
      * once per field: a decimal of at least P digits and S places, so every stored value is the exact declared value.
      */
     private DecimalRepresentation stored(SppLocalVar field) {
@@ -3420,7 +3420,7 @@ public final class HostedPushJava {
         out.append("}\n");
     }
 
-    /** CAS access to the APP's 64-bit quantum fields (A-313) through constant VarHandles; none otherwise. */
+    /** CAS access to the APP's 64-bit quantum fields through constant VarHandles; none otherwise. */
     private void atomicWords(StringBuilder out, SppClass type, List<SppField> fields) {
         var words = fields.stream().filter(field -> field.isQuantum() && stored(field) != null).toList();
         if (words.isEmpty()) return;
@@ -3632,7 +3632,7 @@ public final class HostedPushJava {
     }
 
 
-    // ---- A-241 x1: typed one-pass transfers (APP hosted.atomic.typedTransfers / hosted.atomic.coalesceCredits) ----
+    // ---- hosted-performance x1: typed one-pass transfers (APP hosted.atomic.typedTransfers / hosted.atomic.coalesceCredits) ----
     //
     // Off (the default), every 64-bit move on the matching thread goes through call.atomicTransfer: the host resolves
     // shared vs private per row at run time and applies each side through HostedPushAtomic (field handle looked up per
@@ -3653,9 +3653,9 @@ public final class HostedPushJava {
             "hosted.atomic.coalesceCredits");
     private boolean typedTransfers;
     private boolean coalesceCredits;
-    /** A-241 hot2: APP hosted.rollback = reverse (private slot moves journaled as transfers, see typedMove). */
+    /** hosted-performance hot2: APP hosted.rollback = reverse (private slot moves journaled as transfers, see typedMove). */
     private boolean reverseRollback;
-    /** A-241 hot2: APP hosted.lanes.fused = true (typed lane round parts and the host's fused record path). */
+    /** hosted-performance hot2: APP hosted.lanes.fused = true (typed lane round parts and the host's fused record path). */
     private boolean lanesFused;
 
     private void atomicSettings() {
@@ -3678,7 +3678,7 @@ public final class HostedPushJava {
             throw unsupported("hosted.rollback = reverse needs hosted.atomic.typedTransfers = true");
         lanesFused = flag(settings, "hosted.lanes.fused");
         entryCells = entryCells(settings.getOrDefault("hosted.entry.cells", ""));
-        // default on (A-389): an ineligible service simply gets no typed lane; false opts out (byte-identical old output)
+        // default on: an ineligible service simply gets no typed lane; false opts out (byte-identical old output)
         typedCalls = flag(settings, "hosted.calls.typed", true);
     }
 
@@ -3829,7 +3829,7 @@ public final class HostedPushJava {
         });
     }
 
-    // A-241 c1 + item handles: a static book item carries the column positions of its cold references to columnar
+    // hosted-performance c1 + item handles: a static book item carries the column positions of its cold references to columnar
     // rows (OPEX QueueItem.pay/receive -> Position), set when the reference is written (the entry thread) and copied
     // into the market's handle table when the item becomes resident. A typed move to such a reference then reaches the
     // column through call.itemRef(item, k) (the handle in the slot word, no stable-row or Position dereference); -1
@@ -3837,7 +3837,7 @@ public final class HostedPushJava {
 
     private static final java.util.regex.Pattern ITEM_REF = java.util.regex.Pattern.compile("\u0002?(\\w+)\\.\u0001C(\\d+)\u0001");
 
-    // A-241 k1: APP hosted.book.coldArrays = true (default false: byte-identical output). The static book item's cold
+    // hosted-performance k1: APP hosted.book.coldArrays = true (default false: byte-identical output). The static book item's cold
     // references to columnar rows keep their column positions in the ring-parallel cols word (set by restoreField, on
     // the entry thread for a new order), so a typed fill credits slot -> position -> column with no stable-row or
     // referenced-row dereference; the first other cold reference (OPEX orderId) is the lean key: on the lane round
@@ -3878,7 +3878,7 @@ public final class HostedPushJava {
         }
         if (!mode.equals("entry")) throw unsupported("hosted.book.orderIndex = " + mode + " (matcher or entry)");
         if (leanKeyField == null || !"String".equals(javaType(leanKeyField.getType()))) {
-            // default (A-389): entry where the book qualifies, the matcher index elsewhere; an explicit entry must qualify
+            // default: entry where the book qualifies, the matcher index elsewhere; an explicit entry must qualify
             if (!explicit) return;
             throw unsupported("hosted.book.orderIndex = entry needs a static book with coldArrays and a String key");
         }
@@ -3998,7 +3998,7 @@ public final class HostedPushJava {
         return resolved;
     }
 
-    // ---- A-241 item 4: static book (APP hosted.book.layout = static) ----
+    // ---- hosted-performance item 4: static book (APP hosted.book.layout = static) ----
     //
     // The book item type (the element of hosted.book.items) keeps its hot fields in an 8-word slot of its level's
     // long[] ring (HostedPushSlots). The generator lays the fields out (quantum words first, the ring's order key at
@@ -4244,7 +4244,7 @@ public final class HostedPushJava {
                     var literal = java.util.regex.Pattern.compile("^, \"([^\"\\\\]*)\"\\)").matcher(text.substring(end));
                     String equals = "Objects.equals(";
                     if (slot.kind == 'E' && before.endsWith(equals) && literal.find()) {
-                        // an enum test is one int compare of the code (A-241 ladder: no string compare per fill)
+                        // an enum test is one int compare of the code (hosted-performance ladder: no string compare per fill)
                         before = before.substring(0, before.length() - equals.length());
                         int code = slot.names.indexOf(literal.group(1));
                         value = code < 0 ? "false" : "(" + SLOTS + ".code(" + word + ", " + slot.shift + ", " + slot.bits + ") == " + code + ")";
@@ -4314,7 +4314,7 @@ public final class HostedPushJava {
         out.append("private static final String[] FIELDS = {")
                 .append(fields.stream().map(field -> quote(field.getName())).collect(Collectors.joining(", ")))
                 .append("};\npublic String[] fieldNames() { return FIELDS; }\n");
-        // A-241 round loop: which fields stay on the stable row, and the word of each field (-1: cold)
+        // hosted-performance round loop: which fields stay on the stable row, and the word of each field (-1: cold)
         out.append("private static final int[] COLD = {")
                 .append(fields.stream().filter(field -> slotFields.get(field).kind == 'C')
                         .map(field -> Integer.toString(fields.indexOf(field))).collect(Collectors.joining(", ")))
@@ -4382,7 +4382,7 @@ public final class HostedPushJava {
                 default -> { }
             }
         }
-        // atomic word access for the 64-bit quantum fields (A-313), on the slot words
+        // atomic word access for the 64-bit quantum fields, on the slot words
         var atomic = fields.stream().filter(field -> field.isQuantum() && stored(field) != null
                 && slotFields.get(field).kind == 'W').toList();
         if (!atomic.isEmpty()) {
@@ -4499,7 +4499,7 @@ public final class HostedPushJava {
     // ---- hi/lo lowering of fixed-point expression trees ----
 
 
-    // ---- A-241 typed calls (APP key hosted.calls.typed, default on since A-389) ----
+    // ---- hosted-performance typed calls (APP key hosted.calls.typed, default on since the typed-calls default) ----
     private boolean typedCalls;
     private final Map<String, String> bindTexts = new LinkedHashMap<>();
     private final Map<String, String> resultTexts = new LinkedHashMap<>();
@@ -4568,7 +4568,7 @@ public final class HostedPushJava {
             String item = carry.group(1);
             var itemCreate = java.util.regex.Pattern.compile("(?m)^(\\w+) " + item + " = call\\.create\\(new (\\w+)\\(\\)\\);$").matcher(body);
             if (!itemCreate.find() || !itemCreate.group(1).equals(itemCreate.group(2))) continue;
-            // A-241 life2: a nullable integer input copied whole into an integer slot word of the item ('I') goes
+            // hosted-performance life2: a nullable integer input copied whole into an integer slot word of the item ('I') goes
             // through two lane longs instead of a boxed Long on the bound request row (same null check, same word)
             if (slotType != null && itemCreate.group(1).equals("Row_" + slotType.getName())) {
                 var copy = java.util.regex.Pattern.compile("(?m)^call\\.writeField\\(" + item
@@ -4645,7 +4645,7 @@ public final class HostedPushJava {
     }
 
     /**
-     * A-241 hot2, APP hosted.rollback = reverse with hosted.reports = tuples: a report row local (a create site that
+     * hosted-performance hot2, APP hosted.rollback = reverse with hosted.reports = tuples: a report row local (a create site that
      * reportTuples turned into a reused scratch row, so its type passed the tuple preconditions: only created,
      * written, read and appended to the result frame) is written directly. The row is created by the same command,
      * so a rollback drops it and keeps nothing of it, and its type tracks no retirement: the host write calls had
@@ -4698,7 +4698,7 @@ public final class HostedPushJava {
     }
 
     /**
-     * A-241 hot2, APP hosted.lanes.fused = true: the typed call path of the lane round parts. A bound lane participant
+     * hosted-performance hot2, APP hosted.lanes.fused = true: the typed call path of the lane round parts. A bound lane participant
      * that the round part reads only in its unpublished-book branch (the ordinary path; on the lane round the item is
      * already active) is no longer cast at the top: the cast would load the participant's header (for OPEX the
      * trader's Position, a cache miss per order) for nothing. The cast moves into that branch, so both paths see the
@@ -4739,7 +4739,7 @@ public final class HostedPushJava {
     }
 
     /**
-     * A-241 round loop: the round part of a typed lane service (its book dispatch after activation, then its results)
+     * hosted-performance round loop: the round part of a typed lane service (its book dispatch after activation, then its results)
      * over the lane slot's bound participants (refs[at + i]) instead of an argument array; the one scheduled row the
      * book part creates (the result frame) is returned and handed to the results. Null when the service does not fit
      * (more than one scheduled row, or a read of the carry).
@@ -4794,7 +4794,7 @@ public final class HostedPushJava {
             var reset = new StringBuilder(header.group(1) + " laneReset() {\nresetHost();\n");
             for (int k = i + 1; k < lines.length && !lines[k].startsWith("private static final class "); k++) {
                 if (slots && lines[k].startsWith("public " + header.group(1) + "() { super(false);")) {
-                    // a static-book item: its own slot words back to the constructor's (A-241 round)
+                    // a static-book item: its own slot words back to the constructor's (hosted-performance round)
                     String body = lines[k].substring(lines[k].indexOf("super(false);") + "super(false);".length(), lines[k].lastIndexOf('}'));
                     reset.append(body.trim()).append("\n");
                     continue;
@@ -4821,7 +4821,7 @@ public final class HostedPushJava {
     }
 
     /**
-     * A-241/A-313 concurrency option, the APP key {@code hosted.entry.cells} (default: none, credit-only cells as
+     * hosted-performance concurrency option, the APP key {@code hosted.entry.cells} (default: none, credit-only cells as
      * before): a comma list of Type.field clearing fields, e.g. MarketAccount.cash. A selected field that no entry
      * code reads is accumulated in per-caller signed cells for debits and credits alike, so it is no single write point
      * for all callers. Select only fields that no request frame ever bounds: a bound is checked against the row, which
@@ -5174,7 +5174,7 @@ public final class HostedPushJava {
         }
     }
 
-    // ---- A-241 report tuples (APP hosted.reports = tuples) ----
+    // ---- hosted-performance report tuples (APP hosted.reports = tuples) ----
 
     /**
      * {@code hosted.reports = tuples}: in the lane round of a typed static-book service, the report rows of its result

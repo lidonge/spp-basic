@@ -1,6 +1,6 @@
 domain racks;
 // openshelf-nested: a member that itself holds a stored collection (two levels). The built-in insert stores the first
-// level as += does; what += does with the second level is what the insert does (A-1224 condition 4).
+// level as += does; what += does with the second level is what the insert does (open-shelf condition 4).
 Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
 Role Block { String blockNo; long pos; Tag[] tags ordered by seq unique; }
 Role Tag { String tagNo; long seq; }

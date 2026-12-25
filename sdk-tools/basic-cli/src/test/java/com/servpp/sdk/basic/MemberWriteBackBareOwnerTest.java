@@ -9,7 +9,7 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertEquals;
 
 /**
- * Defect member-writeback (L-1223-member-writeback), T11/S13: the update of an owner without ordinary facts (key and a
+ * Defect member-writeback, T11/S13: the update of an owner without ordinary facts (key and a
  * stored member collection only). Native accepts it, so spring-mybatis and ts-nest accept the same S++ (owner 12-19);
  * the update writes back the changed members only. Suite resources/member-update-bare.
  */

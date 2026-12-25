@@ -166,7 +166,7 @@ public class SdkGapsNativeTest {
         assertTrue(rules, rules.contains("add(decimal(bag.total),") && rules.contains("add(decimal($local_c!.load),"));
     }
 
-    /** A-533: s.lower and s.upper change ASCII letters only, on all three targets. */
+    /** s.lower and s.upper change ASCII letters only, on all three targets. */
     private Path textCase() { return Path.of("src", "test", "resources", "text-case").toAbsolutePath(); }
 
     @Test public void nativeLowerAndUpperChangeAsciiLettersOnly() throws Throwable {

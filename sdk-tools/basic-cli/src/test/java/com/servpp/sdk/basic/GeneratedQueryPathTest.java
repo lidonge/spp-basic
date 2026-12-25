@@ -23,7 +23,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
-/** A-552: read an indexed performer through a stored role and an owner reference. */
+/** read an indexed performer through a stored role and an owner reference. */
 public class GeneratedQueryPathTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private static final Path SOURCE = Path.of("src/test/resources/query-paths");
@@ -78,7 +78,7 @@ public class GeneratedQueryPathTest {
             app.execute("directory.visit", request("Visit", "a@test"));
             assertTicket(sql, "A", 5, 1);
 
-            // A-556 must replay the read and calculation against 40, exactly once.
+            // The optimistic-step rule must replay the read and calculation against 40, exactly once.
             race(app, sql, "Visit", "countVisit", "visits=40");
             assertTicket(sql, "A", 41, 3);
             // A retry of a stale delete must no longer match the previous owner's email.

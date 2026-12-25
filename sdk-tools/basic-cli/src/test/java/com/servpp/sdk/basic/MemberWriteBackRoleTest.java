@@ -9,9 +9,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
 /**
- * Defect member-writeback (L-1223-member-writeback) on the A-377b same-domain played-role update: the role's built-in
- * update writes a copy of its player, and the copy's changed members reach the player's member views (Fable diff review
- * B2). Spring and TS refuse this program at build time (an error, not a lost write). Suite: resources/member-update-role.
+ * Defect member-writeback on the same-domain played-role update: the role's built-in
+ * update writes a copy of its player, and the copy's changed members reach the player's member views. Spring and TS refuse this program at build time (an error, not a lost write). Suite: resources/member-update-role.
  */
 public class MemberWriteBackRoleTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();

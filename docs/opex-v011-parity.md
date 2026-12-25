@@ -98,13 +98,13 @@ describes the original v0.11 fixture.
 
 ## Execution record
 
-Codex used the GPT-6 coding agent with a native `gpt-6-luna` draft from the
-four Leadkit SPEC cards. The primary agent's deployment identifier was
+An automated translation run produced the draft from the four specification
+cards. The primary agent's deployment identifier was
 unavailable. The workspace's AGENTS.md SHA-256 was
 `154294754343203af3189daba5ea21ce91e4082476d85cdf559f241f7fd73f36`.
-The Leadkit APP draft passed the Basic CLI check with zero review holes.
-Leadkit's test and triage workflows require a native difftest descriptor.
-This Basic fixture has no OPEX descriptor in the Leadkit checkout, so the
+The toolkit APP draft passed the Basic CLI check with zero review holes.
+The toolkit test and triage workflows require a native difftest descriptor.
+This Basic fixture has no OPEX descriptor in the toolkit checkout, so the
 tests use the R4 capture comparator and generated-service H2 assertions.
 The execution covers serial matching and local database effects. It leaves
 production concurrency, a continuous scheduler, and distributed recovery

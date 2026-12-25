@@ -28,7 +28,7 @@ Scenario tariffByRole(Single, TariffAnswer) {
     publishSingle(single, answer);
 }
 
-// role with several takes (A-032)
+// role with several takes
 Role Chosen short chosen;
 take Tariff as Chosen;
 take RegionOnly as Chosen { mapsame; }

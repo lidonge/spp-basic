@@ -17,7 +17,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-/** A-402: {@code hosted.entry.cells} is an APP key (it was the JVM property spp.hostedPush.entryCells). */
+/** {@code hosted.entry.cells} is an APP key (it was the JVM property spp.hostedPush.entryCells). */
 public class EntryCellsKeyTest {
     private static final String LONGS = "decimal MarketAccount.cash, QueueItem.budget, QueueItem.left, QueueItem.gain, QueueItem.release, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n";
 

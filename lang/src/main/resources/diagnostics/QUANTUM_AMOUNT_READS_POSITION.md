@@ -1,6 +1,6 @@
 # QUANTUM_AMOUNT_READS_POSITION (error)
 
-A quantum update reads a balance it also transfers (A-536, error since A-546).
+A quantum update reads a balance it also transfers (an error by default).
 
 Inside a quantum update, amounts are parameters or precomputed results only. A quantum group is one transaction and
 its transfers are unordered; every read sees the snapshot taken when the update starts. Reading a balance that the same
@@ -45,7 +45,7 @@ Reading a position the update does not transfer, or reading parameters, is fine.
 
 There is no exception: APP push group members are checked too. The only fix is to compute the value before
 `transaction {`. In a push group the round computes inside QService: declare the calculate a member and schedule it
-before the quantum update that moves the positions (the OPEX v0.11 matcher, A-536):
+before the quantum update that moves the positions (the OPEX v0.11 matcher):
 
 ```app
 push group OrderBook services recordBuy, recordSell, matchBooks, settleBooks, closeOrders, cancelOrder;

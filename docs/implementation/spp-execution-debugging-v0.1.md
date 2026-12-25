@@ -22,10 +22,10 @@ exported trace in S++ Tools must resolve relative S++ source links.
 | `examples/demos/petstore/AGENTS.md` | `ee638ceee0d48c3b60b6bb901dec04fb1e196b36e74ef65530f3399845083c04` |
 | Design V0.1 | `bb3bcfcf7e1cbfe51129e849bf6116849965b5289ff4d744f7d4c91a4203d507` |
 
-Codex API session. The installed Codex version was `0.171.0-alpha.13`. The
+A coding-agent API session. The installed agent version was `0.171.0-alpha.13`. The
 exact model and serving runner identifiers were unavailable. Maven used
 Temurin JDK `25.0.5.1+2`, Maven `3.9.16`, the dedicated NVMe Maven cache and
-the maintainer's `heavy.sh` wrapper. The initial SDK install with
+the maintainer's build wrapper. The initial SDK install with
 `-Pbasic -DskipTests` succeeded. Runtime SMAP reading uses the JDK class-file
 API. JSON traces use the SDK's Jackson dependency.
 

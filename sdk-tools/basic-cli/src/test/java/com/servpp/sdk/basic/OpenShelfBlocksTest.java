@@ -10,7 +10,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 
 /**
- * openshelf-blocks (side finding, A-1224): the members a request supplies inside the owner are stored by the built-in insert
+ * openshelf-blocks (side finding): the members a request supplies inside the owner are stored by the built-in insert
  * (and by an explicit persist insert / insertIfAbsent), in the owner's transaction, through the path of +=. Shared suites
  * (native, spring-mybatis, ts-nest): resources/openshelf-blocks, openshelf-after (the owner's own later steps), openshelf-snapshot (member table with APP
  * concurrency: snapshot), openshelf-persist (explicit persist rules).

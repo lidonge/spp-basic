@@ -1213,7 +1213,7 @@ public final class BusinessCalculationValidator {
     }
 
     /**
-     * A stored member collection is wired only on a service parameter that is its owner (multiowner-members step 1, A-580).
+     * A stored member collection is wired only on a service parameter that is its owner (multiowner-members step 1).
      * A change through an array element, a local, a loop variable or a longer path, or to a Role collection that takes the
      * player's stored collection, is not supported yet and is refused here for every target. Some of these writes were stored
      * by a later update or upsert; they are refused too until steps 2-3 wire them.
@@ -1417,7 +1417,7 @@ public final class BusinessCalculationValidator {
         return Kind.NUMBER;
     }
     /**
-     * A-534: a quantum update holds only transfers, the control flow that selects them (for-each, if, switch,
+     * a quantum update holds only transfers, the control flow that selects them (for-each, if, switch,
      * break, continue, picks), block-local variables, and new rows that are themselves transfer endpoints (with the
      * facts that initialise such a row and the append that attaches it). Every other statement is
      * {@code QUANTUM_UPDATE_STATEMENT}.
@@ -1430,7 +1430,7 @@ public final class BusinessCalculationValidator {
     }
 
     /**
-     * A-536/A-546: quantum transfers may run in any order and every read in the update sees the snapshot, so deciding
+     * quantum transfers may run in any order and every read in the update sees the snapshot, so deciding
      * an amount (or which transfers run) from a balance the same update transfers is the wrong shape. The check follows
      * block-local variables: a local assigned from a read of a transferred position is tainted, and using it in an
      * amount or in a control-flow condition is the same error.
@@ -1587,7 +1587,7 @@ public final class BusinessCalculationValidator {
         }
     }
 
-    /** A member of an APP push group (a QService-hosted matcher round): A-534 is pending the owner for these, so a warning. */
+    /** A member of an APP push group (a QService-hosted matcher round): the quantum snapshot rule is pending the owner for these, so a warning. */
     private boolean hostedPushGroupMember() {
         var domain = service.getDeclaringDomain();
         return domain != null && domain.getRuleBlock() != null && domain.getRuleBlock().getPushGroups().stream()
@@ -1597,7 +1597,7 @@ public final class BusinessCalculationValidator {
     private int detected = -1;
 
     /**
-     * A-534: whether the quantum update holds statements other than transfers and is accepted only through the
+     * whether the quantum update holds statements other than transfers and is accepted only through the
      * migration warning (an APP push group member, or spp.rule.QUANTUM_UPDATE_STATEMENT=warning). Such a body keeps
      * its legacy semantics (running reads) until it is migrated.
      */
@@ -1626,7 +1626,7 @@ public final class BusinessCalculationValidator {
     }
 
     /**
-     * A-534/A-536: until every corpus member is migrated, QUANTUM_UPDATE_STATEMENT is a migration warning by default
+     * until every corpus member is migrated, QUANTUM_UPDATE_STATEMENT is a migration warning by default
      * (the body keeps its legacy running reads); -Dspp.rule.QUANTUM_UPDATE_STATEMENT=error makes it a compile error.
      */
     static boolean strictQuantumUpdates() {

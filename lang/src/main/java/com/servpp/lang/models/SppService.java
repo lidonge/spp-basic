@@ -583,7 +583,7 @@ public class SppService extends SppClass{
     }
 
     /**
-     * A-534: the quantum update holds statements other than transfers and was accepted only by the migration warning
+     * the quantum update holds statements other than transfers and was accepted only by the migration warning
      * (an APP push group member, or spp.rule.QUANTUM_UPDATE_STATEMENT=warning); it keeps the legacy running reads.
      */
     private Boolean legacyQuantumBody;

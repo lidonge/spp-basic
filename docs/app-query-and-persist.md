@@ -22,7 +22,7 @@ unidentified. `for update` uses the caller's enlisted transaction. A bounded
 locked read selects candidate keys and rechecks the predicates when it locks
 those rows.
 
-## Query a performer fact or a reference path (A-552)
+## Query a performer fact or a reference path
 
 Use the existing APP `where` form. In the [directory sample](../sdk-tools/basic-cli/src/test/resources/query-paths),
 `take Person as Member { mapsame; }` maps the member's code and email.
@@ -297,16 +297,16 @@ business String field before the primary-key check.
 ## Retired forms
 
 `argument(index, path)`, `platform(...)`, `singleton(...)`, `persist(operation, target, ...)` and
-`repository(target, ..., result)` no longer parse (A-369). Use `repository <result> where (...)`,
+`repository(target, ..., result)` no longer parse. Use `repository <result> where (...)`,
 `persist <participant> <operation> keys (...)` and the participant-named `snapshot(entry.field)`,
 `number(entry.field, "P")` and `compareVersion(entry.version)`. The compiler reports a retired form
 as `SPP_LEGACY_SYNTAX` with the new spelling.
 
-### Optimistic conflicts in serial steps (A-556, A-563)
+### Optimistic conflicts in serial steps
 
 The native, `spring-mybatis` and `ts-nest` generators retry a serial read, calculation and ordinary versioned write together after a confirmed rollback with `PERSISTENCE_VERSION_CONFLICT`. Each retry restores the step's inputs and reloads the row.
 
-A step that ends at a quantum transfer is retried the same way after the transfer's bound rejected the move, `QUANTUM_BOUND_REJECTED` (A-563). An amount computed before the transaction from a position that another request moved in between is stale; the retry reads the position again and computes a new amount. For example, with `atomic calculate all(Wallet, Ask) { ask.amount = wallet.cash; }`,
+A step that ends at a quantum transfer is retried the same way after the transfer's bound rejected the move, `QUANTUM_BOUND_REJECTED`. An amount computed before the transaction from a position that another request moved in between is stale; the retry reads the position again and computes a new amount. For example, with `atomic calculate all(Wallet, Ask) { ask.amount = wallet.cash; }`,
 
 ```spp
 Scenario sweep(Wallet, Sink, Ask) { readWallet; readSink; all; transaction { draw bounds { wallet.cash: [0, null]; }; } }
@@ -334,7 +334,7 @@ The default is three retries after the initial attempt. Set the domain APP budge
 
 Spring MyBatis applies the same rule and budget. It restores the step's participants, their read baselines and their identification, then reads again. A step that runs inside a caller's Spring transaction is not replayed, because its rollback is not yet confirmed. A scenario whose whole body is one replayable transaction opens that transaction for each attempt instead of holding one for the whole call. A failed attempt rolls back all of its writes on both targets, including writes to other rows in the same transaction.
 
-TypeScript Nest applies the same rule and budget (A-563 included): after a confirmed rollback it replays the step on `PERSISTENCE_VERSION_CONFLICT` or on the settlement bound check's own `QUANTUM_BOUND_REJECTED`; a step that borrows the caller's transaction runs once, and exhaustion rethrows the last rejection. Read-only scenarios and distributed modes make one attempt.
+TypeScript Nest applies the same rule and budget (bound-rejection replay included): after a confirmed rollback it replays the step on `PERSISTENCE_VERSION_CONFLICT` or on the settlement bound check's own `QUANTUM_BOUND_REJECTED`; a step that borrows the caller's transaction runs once, and exhaustion rethrows the last rejection. Read-only scenarios and distributed modes make one attempt.
 
 ### Played rows and explicit writes
 

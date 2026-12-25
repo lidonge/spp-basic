@@ -16,7 +16,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * A-369 syntax consolidation: finds the retired spellings and, where the replacement is mechanical, rewrites them
+ * syntax consolidation: finds the retired spellings and, where the replacement is mechanical, rewrites them
  * while keeping every other character (whitespace, comments) as it was. It works on tokens, not on the parse tree,
  * so it also handles fragments and SPP embedded in strings. The compiler uses {@link #check} to reject old spellings
  * with a message naming the new one; the spp-migrate tool uses {@link #migrate} to apply the rewrite.
@@ -72,7 +72,7 @@ public final class LegacySpelling {
             "dateYear", "dateMonth", "dateDay", "dateEpochDay", "addUtcMonths");
 
     /**
-     * A-369 item 14: the retired indexed APP forms argument(i, T.f), platform(i, T.f), singleton(i, T) and the bracketed
+     * Syntax consolidation, item 14: the retired indexed APP forms argument(i, T.f), platform(i, T.f), singleton(i, T) and the bracketed
      * persist(op, target) write. Token based, so a name that happens to be argument or platform stays legal.
      */
     public static List<Finding> checkApp(String text) {
@@ -91,11 +91,11 @@ public final class LegacySpelling {
                 found.add(new Finding(t.getLine(), t.getCharPositionInLine() + 1,
                         word + "(i, ...): indexed APP targets are retired. Name the signature parameter: repository <result> where (column == param.field), "
                                 + "persist <param> <operation> keys (columns), snapshot(param.field), number(param.field, \"P\"), compareVersion(param.field).",
-                        "Run migrate-app-syntax of the pre-A-369 build (a369-v3) on the sources first.", false));
+                        "Run migrate-app-syntax of the pre-consolidation build (a369-v3) on the sources first.", false));
             } else if (open && word.equals("persist") && (i == 0 || !tokens.get(i - 1).getText().equals("."))) {
                 found.add(new Finding(t.getLine(), t.getCharPositionInLine() + 1,
                         "persist(operation, target): write persist <param> <operation> keys (columns).",
-                        "Run migrate-app-syntax of the pre-A-369 build (a369-v3) on the sources first.", false));
+                        "Run migrate-app-syntax of the pre-consolidation build (a369-v3) on the sources first.", false));
             }
         }
         return found;
@@ -438,8 +438,8 @@ public final class LegacySpelling {
 
     private static String retiredBuiltin(String name) {
         return switch (name) {
-            case "isAsciiDigits" -> "isAsciiDigits(s) is an XBOD encoding helper and is retired: use s.isDigital (it also accepts a sign and decimals, so add a length or sign check where only digits are legal).";
-            case "parseUnsignedInteger" -> "parseUnsignedInteger(s) is an XBOD encoding helper and is retired: write #s, after s.isDigital.";
+            case "isAsciiDigits" -> "isAsciiDigits(s) is a legacy encoding helper and is retired: use s.isDigital (it also accepts a sign and decimals, so add a length or sign check where only digits are legal).";
+            case "parseUnsignedInteger" -> "parseUnsignedInteger(s) is a legacy encoding helper and is retired: write #s, after s.isDigital.";
             case "isGregorianDate" -> "isGregorianDate(n) decodes an 8-digit date and is retired: keep the field a Date, or test parts with isDate(y, m, d).";
             case "addUtcMonths" -> "addUtcMonths(epoch, n) is retired: use Date arithmetic, d + n months.";
             default -> name + "(n) decodes an 8-digit date and is retired: keep the field a Date and use d.year, d.month, d.day, or Date(y, m, d).";
@@ -451,7 +451,7 @@ public final class LegacySpelling {
             "<", ">", "+", "-", "*", "/", "%", "}", ":", "?", "&&", "||", ")", "]", "[");
 
     /**
-     * A-367: every keyword is a legal field/local/member name. A legacy type word is a name, not a type, when it is a member
+     * every keyword is a legal field/local/member name. A legacy type word is a name, not a type, when it is a member
      * access ({@code x.double}) or is followed by something only a name can be followed by (an operator, ';', ',').
      * Type positions are followed by a name, '(' (precision) or '[' (array).
      */

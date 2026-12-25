@@ -36,11 +36,11 @@ entry.
 A `quantum update` is one command. It holds only transfers, the control flow that selects them (for-each, `if`,
 `switch`, `break`, `continue`, picks), block-local variables and `new` rows that are transfer endpoints; any other
 statement (a write to a request, report or entity fact, an appended line, a row no transfer reaches, a call) is
-`QUANTUM_UPDATE_STATEMENT` (decision A-534; a migration warning until the corpus is migrated, a compile error with
+`QUANTUM_UPDATE_STATEMENT` (a migration warning until the corpus is migrated, a compile error with
 `-Dspp.rule.QUANTUM_UPDATE_STATEMENT=error`): compute such facts in a calculate before the transaction or after the
 update. Amounts and guards that read a position the same update transfers trigger
-`QUANTUM_AMOUNT_READS_POSITION` (A-546), including reads through block-local variables. Calculate those amounts into
-plan fields before the transaction (A-536). The [tutorial sweep](tutorial/spp-tutorial.md#compute-a-transfer-plan-before-the-transaction)
+`QUANTUM_AMOUNT_READS_POSITION`, including reads through block-local variables. Calculate those amounts into
+plan fields before the transaction. The [tutorial sweep](tutorial/spp-tutorial.md#compute-a-transfer-plan-before-the-transaction)
 shows the calculation, the planned transfer and the call-site bounds.
 
 Permitted position reads in the body see the balance at the start of the command. Block-local variables keep

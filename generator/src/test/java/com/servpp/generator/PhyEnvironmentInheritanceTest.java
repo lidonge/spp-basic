@@ -216,7 +216,7 @@ public class PhyEnvironmentInheritanceTest {
         assertEquals(expected, generate());
     }
 
-    /** Audit gate P23 (A-573): two PHY resources of one key must not both be accepted silently. */
+    /** Audit gate P23: two PHY resources of one key must not both be accepted silently. */
 
     @Test public void twoResourcesWithTheSameKeyInOneEnvironmentAreRejected() throws Exception {
         start("first");

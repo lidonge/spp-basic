@@ -12,7 +12,7 @@ import static org.junit.Assert.fail;
 /**
  * multiowner-members, step 1: a stored member collection is wired only on a service parameter that is its owner.
  * Writing it through an array element, a local, a loop variable, a longer path or a takeall/mapsame Role would lose the
- * members silently (A-580) or only worked through a later update; the compiler refuses it for now with STORED_COLLECTION_OWNER_UNSUPPORTED. The cases below are
+ * members silently or only worked through a later update; the compiler refuses it for now with STORED_COLLECTION_OWNER_UNSUPPORTED. The cases below are
  * what is refused (step 1, until steps 2-3 wire them) and what must keep compiling.
  */
 public class StoredCollectionOwnerWriteTest {

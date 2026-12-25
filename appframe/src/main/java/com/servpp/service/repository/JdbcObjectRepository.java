@@ -121,7 +121,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     /**
-     * SAGA stage compensation (A-453): the object's rows as they are now, under the row lock: its table row (by primary
+     * SAGA stage compensation: the object's rows as they are now, under the row lock: its table row (by primary
      * key), its stored snapshot and its role links. Null (not restorable) for a keyless table or a type with quantum
      * facts (their openings are not row state).
      */

@@ -21,7 +21,7 @@ absent or unknown. Positions whose number is known are addressed by array index 
 
 ## Where the number is born
 
-Decision A-381: one store, one counter; the S++ application is a user of the space coordinator.
+Decision: one store, one counter; the S++ application is a user of the space coordinator.
 
 The number is the auto-increment binding number of the quantum store: QService assigns it when a position is
 provisioned or imported (`InMemoryLogicalQuantumBindingRegistry`, starting at 0, never reused), and the coordinator

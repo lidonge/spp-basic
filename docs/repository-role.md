@@ -29,7 +29,7 @@ containers remain a separate maintainer task; this change enables none.
 
 ## Migration verification
 
-Implemented with Codex; exact model build identifier is unavailable. Baseline:
+Implemented with an automated coding agent; exact model build identifier is unavailable. Baseline:
 `51f7d0da04d733e28eabc8e355bf5cdff41db1b0`. The eight new tutorial/manual inputs
 and updated public contribution documents were imported from the reviewed basic
 allowlist at documentation revision `462b63b1`; no private history or commercial

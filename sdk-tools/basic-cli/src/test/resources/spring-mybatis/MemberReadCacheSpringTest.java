@@ -7,7 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/** A-594 (a): the member-row writes of SppMembers are write exits of the read-cache interception of the member table. */
+/** The read-cache interception rule (a): the member-row writes of SppMembers are write exits of the read-cache interception of the member table. */
 @SpringBootTest
 class MemberReadCacheSpringTest {
     @Autowired AccountMapper accounts;

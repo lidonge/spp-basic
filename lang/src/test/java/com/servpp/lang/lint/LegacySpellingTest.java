@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 import java.util.Map;
 import org.junit.Test;
 
-/** A-369: every retired spelling is reported with the new spelling; keywords used as names (A-367) are not. */
+/** every retired spelling is reported with the new spelling; keywords used as names are not. */
 public class LegacySpellingTest {
     private static void flagged(String text, String message) {
         var findings = LegacySpelling.check(text);

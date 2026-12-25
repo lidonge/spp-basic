@@ -27,7 +27,7 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 /**
- * SAGA stages with generated updates (A-453): S++ + APP generated and compiled, run on H2 with the generated APP
+ * SAGA stages with generated updates: S++ + APP generated and compiled, run on H2 with the generated APP
  * tables. The first SAGA stage commits the generated insert and upsert; the second stage's insert fails; the generated
  * writes recorded their rows (SagaStageImages.beforeWrite at each write site), so the first stage is compensated
  * automatically: the inserted row is gone and the upserted row holds its old facts again.

@@ -19,10 +19,10 @@ name the test source line.
 
 ## Execution evidence
 
-Codex API session. Installed CLI version `0.171.0`. The exact model identifier
+A coding-agent API session. Installed CLI version `0.171.0`. The exact model identifier
 and serving runner version were unavailable. Maven used Temurin JDK
 `25.0.5.1+2`, Maven `3.9.16`, the dedicated NVMe Maven cache and the server's
-`heavy.sh` wrapper.
+build wrapper.
 
 | Governing file | SHA-256 at implementation start |
 | --- | --- |

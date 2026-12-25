@@ -38,7 +38,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     }
 
     /**
-     * A member table with APP {@code concurrency: snapshot} (A-370) has no version column: its revision is the one of
+     * A member table with APP {@code concurrency: snapshot} has no version column: its revision is the one of
      * the mirror row in the snapshot store of {@code repository}, the repository that serves the read, as for every
      * other table. The generator passes it for such tables only.
      */
@@ -83,8 +83,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         var known = loaded.get(id);
         if (known != null) return known;
         // No computeIfAbsent on the identity map: remembering the baseline writes into the same map, and a write
-        // from inside the mapping function breaks a ConcurrentHashMap (Recursive update) or a HashMap
-        // (L-1223-member-writeback).
+        // from inside the mapping function breaks a ConcurrentHashMap (Recursive update) or a HashMap.
         var identity = List.of(store, table.name(), id);
         var member = (T) identities.get(identity);
         if (member == null) {
@@ -106,7 +105,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         return member;
     }
 
-    // ----- write-back of changed members (L-1223-member-writeback; book ch.15: the built-in update saves complete facts, A-580)
+    // ----- write-back of changed members (book ch.15: the built-in update saves complete facts)
 
     /** The member row as this invocation read it, or as its own insert or write-back last wrote it. */
     private record Baseline(Object member, TableOps.Row row) { }
@@ -144,8 +143,8 @@ public final class JdbcMembers<T> extends AbstractList<T> {
      * its stored collection. {@code view} makes a view of the owner's stored collection (null without an owner key).
      * When the owner is a copy, its collection holds copies of the members, and they are written through that view:
      * {@code copy} for the copy a projected update makes of the stored player, or a call-site copy of a role passed to
-     * its player's update (A-377b). The view shares the invocation's member instances and baselines (Fable condition 2),
-     * so a member read earlier in the invocation keeps its baseline (Fable diff review B2, L-1223-member-writeback).
+     * its player's update. The view shares the invocation's member instances and baselines,
+     * so a member read earlier in the invocation keeps its baseline.
      */
     public static <O, T> void writeBack(O owner, List<T> list, boolean copy, java.util.function.Function<O, List<T>> view) {
         if (list instanceof JdbcMembers<T> || owner == null) { writeBack(list); return; }
@@ -155,11 +154,11 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     }
 
     /**
-     * The built-in update of a played role (A-377b) writes a copy of the player: its stored collection holds copies of
+     * The built-in update of a played role writes a copy of the player: its stored collection holds copies of
      * the members, not the members of the view the player was read with. Each copy's changed ordinary facts are carried
      * onto the view's member of the same key, then the view writes back as above. A copy whose key no longer names a
-     * member of the view is refused as a changed key (A-1223-mwb Q1); a copy without a view to write through is refused
-     * rather than dropped (L-1223-member-writeback).
+     * member of the view is refused as a changed key; a copy without a view to write through is refused
+     * rather than dropped.
      */
     @SuppressWarnings("unchecked")
     private static <T> void writeBack(List<T> views, List<?> copies) {
@@ -450,7 +449,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
      * the image in its mirror row. After a write-back that image is stale, so the mirror row is deleted on the same
      * connection and the row returns to the first-writer state: its revision reads as 0, a reader that saw the old
      * revision gets a conflict, and the next repository update checks its own read image against the row under the row
-     * lock and writes a new mirror row (Fable snapmembers review M1, L-1223-member-writeback).
+     * lock and writes a new mirror row.
      */
     private void forgetMirror(Connection connection, String id) {
         try {

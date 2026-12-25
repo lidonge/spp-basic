@@ -4,7 +4,7 @@ import static org.junit.Assert.*;
 
 import org.junit.Test;
 
-/** O-1221: a group value is bound under a key; a null key is refused when bound, a missing one is reported on lookup. */
+/** Group key rule: a group value is bound under a key; a null key is refused when bound, a missing one is reported on lookup. */
 public class ScheduledServicesResidentKeyTest {
     @Test public void bindRefusesANullKey() {
         try (var scope = ScheduledServices.open()) {

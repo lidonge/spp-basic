@@ -434,7 +434,7 @@ final class TsNestEmitter {
 
     private static void emitExactReaders(StringBuilder ts, SppDomain domain, Set<SppCompilationUnit> exactTypes)
             throws CompilationException {
-        // A-618: bind the provider's wire facts to the consumer's types, preserving numeric tokens.
+        // bind the provider's wire facts to the consumer's types, preserving numeric tokens.
         ts.append("""
                 export function $readPlayedFact<T>(value: unknown, fact: string, read: (input: unknown) => T): T {
                   try {

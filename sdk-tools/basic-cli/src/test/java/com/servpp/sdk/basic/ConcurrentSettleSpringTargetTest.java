@@ -12,7 +12,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A-556 on spring-mybatis: an optimistic serial step (read, calculation, versioned write ending at a top-level
+ * The optimistic-step rule on spring-mybatis: an optimistic serial step (read, calculation, versioned write ending at a top-level
  * transaction) is replayed after a rolled-back PERSISTENCE_VERSION_CONFLICT, within the APP @optimisticRetry budget
  * (three by default). The emitted project test (src/test/resources/spring-mybatis/ConcurrentSettleSpringTest.java)
  * settles the concurrent-settle fixture from eight threads and injects one conflicting commit; it runs with

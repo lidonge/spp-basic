@@ -721,7 +721,7 @@ public final class QuantumEmit {
     }
 
     /**
-     * A-534: a read of a quantum field anywhere in the body (condition, local, amount) sees the snapshot taken when the
+     * a read of a quantum field anywhere in the body (condition, local, amount) sees the snapshot taken when the
      * update started, never a value an earlier transfer of the same update produced. Only the fields the body moves can
      * differ from the snapshot, so other reads keep their plain rendering (null). {@code current} is the plain value,
      * used when the read row holds no position of this call.

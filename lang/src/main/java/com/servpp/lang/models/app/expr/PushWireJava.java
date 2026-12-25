@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Straight-line wire decoders of a binary push group (A-416). For each pushed service the compiler emits one method
+ * Straight-line wire decoders of a binary push group. For each pushed service the compiler emits one method
  * that reads every projected input in its fixed order: a typed read at the running offset, the bounds and flag
  * checks of {@code PushEncoding.Binary}, and no per-field dispatch, field table or decode plan at run time. Strings
  * and decimals outside the word range go to the host's {@code PushWire} from a fixed place in the code.
@@ -55,7 +55,7 @@ public final class PushWireJava {
     public static String unitMembers(Map<String, Object> group) {
         var services = services(group);
         if (services == null) return "";
-        var out = new StringBuilder("\n// ---- A-416 compiled wire decoders (PushEncoding.Binary format) ----\n");
+        var out = new StringBuilder("\n// ---- compiled wire decoders (PushEncoding.Binary format) ----\n");
         out.append("@Override public boolean wireDecoders() { return true; }\n");
         dispatch(out, services, "@Override public ");
         body(out, services);

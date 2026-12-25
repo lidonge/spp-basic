@@ -19,7 +19,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * The test-service variant of a Store (the {@code *StoreWithProviderOverrides} class) is generated from the same model as the
- * production Store, so the read-cache technical service (A-594, A-591) is applied to it exactly as to the production Store: the
+ * production Store, so the read-cache technical service is applied to it exactly as to the production Store: the
  * same write exits ({@code ReadCacheInterception.written}) and the same cached read ({@code sppRead(key, Supplier)}).
  * A variant whose body ends up equal to the production Store is not generated at all.
  */

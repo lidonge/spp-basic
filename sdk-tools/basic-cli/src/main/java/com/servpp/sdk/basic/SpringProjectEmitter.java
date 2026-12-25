@@ -142,7 +142,7 @@ final class SpringProjectEmitter {
         var beans = new TreeMap<String, String>();
         residentBooks.values().forEach(book -> beans.putAll(book.beans()));
         var java = new StringBuilder();
-        java.append("/**\n * Generated: the resident member collections of this application (A-614), one typed book per collection\n")
+        java.append("/**\n * Generated: the resident member collections of this application, one typed book per collection\n")
                 .append(" * bound in APP. Built once at startup from the member images of the intent log, before any scenario runs.\n */\n");
         java.append("@org.springframework.stereotype.Component\npublic final class SppBooks {\n");
         for (var book : residentBooks.values())

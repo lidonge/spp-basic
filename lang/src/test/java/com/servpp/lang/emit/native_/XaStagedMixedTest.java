@@ -13,7 +13,7 @@ import static org.junit.Assert.*;
  * ngr-staged-mixed: a block of XA updates and a quantum update (an XA deployment) is generated as stages, quantum
  * first, then one XA stage with every XA update (mixed blocks hold prepared updates only, grouped by mode). At run time
  * the XA stage runs on the LocalTx the staged block shares for LOCAL / XA, committed last; its updates on more than
- * one data source are rejected at generation as an XA block's are (A-452, SPP_XA_MULTI_DATASOURCE).
+ * one data source are rejected at generation as an XA block's are (SPP_XA_MULTI_DATASOURCE).
  */
 public class XaStagedMixedTest {
     private static String backend(String name, String resource, String url) {

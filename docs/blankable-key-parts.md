@@ -91,7 +91,7 @@ migration. Which form a key part uses in the database is the choice of the `writ
 
 A role participant is projected to the entity type before the repository is called, with the
 entity-side field names. The declaration is on the entity field, so a find or a write through a
-role of one take, or through a role with several takes (A-032), uses the entity's declaration
+role of one take, or through a role with several takes, uses the entity's declaration
 without further text. The explicit BLANK intent of a role is carried over the projection as well.
 
 Not covered by the marker: the key of an APP `play` (the provider is queried with the consumer's
