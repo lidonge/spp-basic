@@ -526,8 +526,10 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 if (add) write.setObject(3, order.apply(value));
                 if (write.executeUpdate() == 0) return;
             } catch (SQLException duplicate) {
-                // The links key (owner, member key) and the unique order index: the array already holds this key.
-                if (add && duplicate.getSQLState() != null && duplicate.getSQLState().startsWith("23")) throw notUnique(id);
+                // An owner-scoped array: the links key (owner, member key) and the unique order index both name the
+                // member key, so the array already holds it. A system-wide key keeps the write failure of a duplicate.
+                if (add && scope != null && duplicate.getSQLState() != null && duplicate.getSQLState().startsWith("23"))
+                    throw notUnique(id);
                 throw duplicate;
             }
             if (!add) {

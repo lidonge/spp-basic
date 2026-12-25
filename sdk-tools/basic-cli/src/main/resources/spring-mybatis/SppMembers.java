@@ -347,11 +347,15 @@ public final class SppMembers<T> extends AbstractList<T> {
         });
     }
 
-    /** Links the member under this owner; the array already holding the key is the business rejection of {@code unique}. */
+    /**
+     * Links the member under this owner. In an owner-scoped array the array already holding the key is the business
+     * rejection of {@code unique}; a system-wide key keeps the write failure of a duplicate.
+     */
     private void link(String id, T value) {
         try {
             jdbc.update("INSERT INTO " + links + " (owner_key, member_key, sort_key) VALUES (?, ?, ?)", owner(), id, order.apply(value));
         } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+            if (placed == null) throw duplicate;
             throw new BusinessException("MEMBER_KEY_NOT_UNIQUE");
         }
     }
