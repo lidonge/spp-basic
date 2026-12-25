@@ -171,4 +171,24 @@ public class MemberAndMinMaxFollowupsTest {
         org.junit.Assert.assertTrue(single.contains("constid=(owner.rack==null?null:owner.rack.site);"));
         org.junit.Assert.assertTrue(single.contains("constid=memberKey((owner.rack==null?null:owner.rack.site));"));
     }
+
+    /**
+     * A shelf whose key is a foreign key to a rack whose own key is a foreign key: no target can build the key its members
+     * are stored under from plain facts, so the program is refused at compile time on every target (no broken output).
+     */
+    @Test public void aForeignKeyHostWhoseReferencedKeyIsAForeignKeyIsACompileErrorOnEveryTarget() throws Exception {
+        var fixture = fixture("openshelf-fk-nested");
+        for (var target : new String[]{"native", "spring-mybatis", "ts-nest"}) {
+            var output = temporary.newFolder().toPath().resolve("out");
+            var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                    System.getProperty("java.class.path"), "com.servpp.sdk.basic.Main"));
+            if (target.equals("native")) command.addAll(List.of("generate", "--source", fixture.toString(), "--output", output.toString()));
+            else command.addAll(List.of("build", "--target", target, "--source", fixture.toString(), "--out", output.toString()));
+            command.addAll(List.of("--environment", "develop"));
+            var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            String message = new String(process.getInputStream().readAllBytes());
+            org.junit.Assert.assertTrue(target + ": " + message, process.waitFor() != 0);
+            org.junit.Assert.assertTrue(target + ": " + message, message.contains("Stored collection Shelf.blocks: its owner key Shelf.rack refers to a participant"));
+        }
+    }
 }

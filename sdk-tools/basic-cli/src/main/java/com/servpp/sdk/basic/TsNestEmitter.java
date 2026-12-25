@@ -276,7 +276,8 @@ final class TsNestEmitter {
         if (service.contains(" + uuid7()")) copy("src/numbers.ts");
         write("src/model.ts", models(domain, scenarios.playedFactTypes(), instants));
         repository.emit(this);
-        if (repository.hasQuantum() || service.contains("new Settlement(")) copy("src/settlement.ts");
+        if (repository.hasQuantum() || service.contains("new Settlement(") || repository.members().compositeOwners())
+            copy("src/settlement.ts");
         write("src/service.ts", service);
         write("src/queries.ts", scenarios.queries());
         if (scenarios.hasRoleHydration()) write("src/roles.ts", scenarios.roles());

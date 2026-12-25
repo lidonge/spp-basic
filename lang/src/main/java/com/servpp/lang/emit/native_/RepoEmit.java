@@ -301,13 +301,30 @@ public final class RepoEmit {
                 if (snapshot && !self.hasRepositoryHydrationRules())
                     throw new IllegalStateException("SPP_SNAPSHOT_MEMBER_NEEDS_REPOSITORY_READS: " + self.getDomainName() + "." + self.getName()
                             + " reads the stored members of " + member.getName() + " (APP concurrency: snapshot) without a repository read of its own");
-                String key = NameUtil.getNameCall(arg.getName() + "." + layout.ownerKey());
+                String key = memberOwnerKey(self, arg.getName(), layout);
                 code.append("\n        if (").append(key).append(" != null) ")
                         .append(NameUtil.getNameCall(arg.getName() + "." + field.getName(), true))
                         .append('(').append(memberView(self, field, key, qualifier, snapshot ? "$sppReads.repository()" : null)).append(");");
             }
         }
         return code.toString();
+    }
+
+    /**
+     * The key the members of {@code layout} are stored under, for the owner {@code owner}, as one expression: the owner key
+     * fact; for an owner key that is a foreign key, the referenced key fact, or the composite object id of its facts in key
+     * order ({@link MemberStorage#ownerKeyFacts}). Null when the referenced participant or a key part is missing: the owner
+     * then gets no member view (no members), as an owner without its key.
+     */
+    static String memberOwnerKey(SppService self, String owner, MemberStorage layout) {
+        var facts = layout.ownerKeyFacts(self.declaringDomain);
+        if (facts.size() == 1 && facts.getFirst().equals(layout.ownerKey())) return NameUtil.getNameCall(owner + "." + layout.ownerKey());
+        String reference = NameUtil.getNameCall(owner + "." + layout.ownerKey());
+        var parts = facts.stream().map(fact -> NameUtil.getNameCall(owner + "." + fact)).toList();
+        if (parts.size() == 1) return "(" + reference + " == null ? null : " + parts.getFirst() + ")";
+        return "(" + reference + " == null || " + parts.stream().map(part -> "java.util.Objects.isNull(" + part + ")")
+                .collect(java.util.stream.Collectors.joining(" || ")) + " ? null : com.servpp.service.repository.CompositeObjectId.encode(java.util.List.of("
+                + String.join(", ", parts) + ")))";
     }
 
     /** True when the member table of {@code member} has APP {@code concurrency: snapshot} (no version column). */
