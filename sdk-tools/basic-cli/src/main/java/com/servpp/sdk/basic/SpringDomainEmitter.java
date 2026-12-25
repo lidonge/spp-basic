@@ -2471,7 +2471,12 @@ final class SpringDomainEmitter {
         return count;
     }
 
-    private static boolean needsRevisions(List<IServiceBodyStatement> statements) {
+    private boolean upsertWritesBackMembers(String type) {
+        var table = tables.get(type);
+        return table != null && writesBackMembers(table.model());
+    }
+
+    private boolean needsRevisions(List<IServiceBodyStatement> statements) {
         if (statements == null) return false;
         for (var statement : statements) {
             if (statement instanceof SppServiceCall call) {
@@ -2479,7 +2484,10 @@ final class SpringDomainEmitter {
                 var callee = call.getCallee();
                 if (callee != null && (callee.hasLocalServiceBinding()
                         || needsExplicitPersistence(callee) && callee.getScopeItem().getPersistenceRules().stream()
-                                .anyMatch(rule -> Set.of("update", "delete").contains(rule.operation()))
+                                .anyMatch(rule -> Set.of("update", "delete").contains(rule.operation())
+                                        // an upsert of an owner with stored members writes them back,
+                                        // which needs the read baselines of the members.
+                                        || "upsert".equals(rule.operation()) && upsertWritesBackMembers(rule.objectType()))
                         || callee.isImplicitParticipantCrud() && callee.getServiceType() == update
                         && Set.of("update", "delete").contains(Objects.toString(callee.getPersistenceOperation(), "update")))) return true;
             } else if (statement instanceof ConditionalBlock conditional) {
@@ -4343,7 +4351,7 @@ final class SpringDomainEmitter {
         return adapter == null || formalPath == null ? formalPath : SharedPlayerBinding.sourcePath(adapter.fields(), formalPath);
     }
 
-    private void emitAlternateInsert(StringBuilder java, PersistenceWrite write, String argument) {
+    private void emitAlternateInsert(StringBuilder java, PersistenceWrite write, String argument) throws CompilationException {
         var table = write.table();
         emitCanonicalWriteKeys(java, table, argument);
         String mapper = table.variable();
@@ -4386,6 +4394,10 @@ final class SpringDomainEmitter {
             writtenExit(java, 3, this, table, key);
         }
         line(java, 2, "}");
+        // an upsert that hits the stored owner stores its changed existing members like the built-in
+        // update. Outside the if/else on purpose: an owner without ordinary columns has no else branch. Where the owner
+        // was inserted no member has a baseline change, so nothing is written.
+        emitMemberWriteBack(java, table.model(), argument);
     }
 
     private void emitCanonicalWriteKeys(StringBuilder java, Table table, String participant) {

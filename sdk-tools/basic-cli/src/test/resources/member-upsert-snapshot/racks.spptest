@@ -1,0 +1,20 @@
+domain racks;
+application racksApp;
+test "an upsert write-back and a repository update of a snapshot member alternate without a false conflict" scenario bumpSaved {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request bumpSaved { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request bumpSaved { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 2;
+    expect reply.shelf.blocks[0].amount == 207;
+}
