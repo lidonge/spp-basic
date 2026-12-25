@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
@@ -155,6 +156,36 @@ public class HttpRouteServerRequestDecodingTest {
     @Test public void aJacksonParseFailureInsideTheServiceIsInternalNot503() throws Exception {
         assertInternalNotRetryable(new IllegalStateException("Cannot read X snapshot 1",
                 new com.fasterxml.jackson.core.JsonParseException(null, "bad stored json")));
+    }
+
+    /** The remote side executed and answered, but its result cannot be used here: 500 even with an I/O cause, never 503 or 400. */
+    @Test public void anUnusableRemoteResultIsInternalNot503Not400() throws Exception {
+        assertInternalNotRetryable(new IllegalStateException("REMOTE_DOMAIN_RESULT_UNUSABLE: x",
+                new IllegalStateException("REMOTE_DOMAIN_PARTICIPANT_ARITY_MISMATCH")));
+        serviceCalls = 0;
+        assertInternalNotRetryable(new IllegalStateException("REMOTE_DOMAIN_RESULT_UNUSABLE: x", new java.io.IOException("bad reply")));
+    }
+
+    /** The server log for a 500 must not claim a JSON failure when the cause is not one. */
+    @Test public void theInternalFailureLogDoesNotBlameJsonForAnUnusableRemoteResult() throws Exception {
+        var records = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
+        var handler = new java.util.logging.Handler() {
+            @Override public void publish(java.util.logging.LogRecord record) { records.add(record); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        var logger = java.util.logging.Logger.getLogger(HttpRouteServer.class.getName());
+        logger.addHandler(handler);
+        try {
+            serviceFailure = new IllegalStateException("REMOTE_DOMAIN_RESULT_UNUSABLE: x", new java.io.IOException("bad reply"));
+            assertEquals(500, post("{\"kind\":\"a\"}").statusCode());
+        } finally { logger.removeHandler(handler); }
+        var errors = records.stream().filter(r -> r.getLevel().intValue() >= java.util.logging.Level.SEVERE.intValue()).toList();
+        assertEquals(errors.toString(), 1, errors.size());
+        String message = errors.get(0).getMessage();
+        assertTrue(message, message.contains("probe"));
+        assertFalse(message, message.contains("JSON"));
+        assertNotNull("the failure itself is logged", errors.get(0).getThrown());
     }
 
     /** Controls: real transport and store failures, also when wrapped, still answer 503 retryable. */
