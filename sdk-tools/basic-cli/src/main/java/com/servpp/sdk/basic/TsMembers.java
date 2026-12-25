@@ -269,6 +269,12 @@ final class TsMembers {
                         .append("    } catch (error) {\n")
                         .append("      if (error instanceof Rejection && error.code === 'PERSISTENCE_ALREADY_EXISTS') throw new Rejection('MEMBER_KEY_NOT_UNIQUE');\n")
                         .append("      throw error;\n    }\n  }\n");
+            else if (writesBack(layout))
+                // A system-wide key. Whether the object is already the stored member is known before the insert, and
+                // whether this call inserted its row is the insert's result: a skipped insert of an object that is not
+                // the stored member is a new object colliding with a stored key.
+                ts.append("  const $held = add && isStoredMember(value);\n")
+                        .append("  const $inserted = add ? await repository.insert").append(type).append("(trx, value, 'insertIfAbsent') : false;\n");
             else ts.append("  if (add) await repository.insert").append(type).append("(trx, value, 'insertIfAbsent');\n");
             ts.append("  const row = await sql<").append(rows).append(">`SELECT m.*")
                     .append(repository.sharedMemberRevision(member)).append(" FROM ").append(table)
@@ -286,7 +292,7 @@ final class TsMembers {
                         // stored row is kept and the new object's values are dropped (app-collection-bindings.md); the
                         // owner's update never writes it over the stored row. An owner-scoped array keeps its own row.
                         .append(scoped ? "    rememberStorageRevision(value, storageRevision($stored));\n"
-                                : "    if (storageRevision(value) === null) value = $stored;\n"
+                                : "    if (!$inserted && !$held) value = $stored;\n"
                                 + "    else rememberStorageRevision(value, storageRevision($stored));\n");
             if (scoped)
                 // The same number twice in one array instance: a business refusal, not a storage error.
@@ -302,7 +308,7 @@ final class TsMembers {
                 // collection holds (both owners would share the row). One statement links and checks; a duplicate in
                 // one array keeps its write failure.
                 ts.append("    const $sort = value.").append(layout.order()).append("?.toString() ?? null;\n")
-                        .append("    const linked = isStoredMember(value)\n")
+                        .append("    const linked = $held\n")
                         .append("      ? await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) VALUES (${id}, ${key}, ${$sort})`.execute(trx)\n")
                         .append("      : await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) SELECT ${id}, ${key}, ${$sort}\n")
                         .append("          WHERE NOT EXISTS (SELECT 1 FROM ").append(links).append(" WHERE member_key = ${key} AND owner_key <> ${id})`.execute(trx);\n")
