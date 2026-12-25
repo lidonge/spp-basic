@@ -82,6 +82,21 @@ public class NameUtil {
         return ret.toString();
     }
 
+    private static final ThreadLocal<int[]> PLAIN = ThreadLocal.withInitial(() -> new int[1]);
+
+    /**
+     * Runs a rendering in which no participant path is wrapped in the required-link helper. A quantum transfer is rendered
+     * this way: its generated code stays exactly as it was, because it is the hot path of the quantum core.
+     */
+    public static <T> T plain(java.util.function.Supplier<T> rendering) {
+        int[] depth = PLAIN.get();
+        depth[0]++;
+        try { return rendering.get(); } finally { depth[0]--; }
+    }
+
+    /** True while a {@link #plain} rendering is running on this thread. */
+    public static boolean plainNow() { return PLAIN.get()[0] > 0; }
+
     private static final String REQUIRED = "com.servpp.service.runtime.ParticipantPaths.required(";
 
     /**
@@ -90,6 +105,7 @@ public class NameUtil {
      * .first or .last). A path of at most two parts has no middle link and renders as before.
      */
     public static String getCheckedCall(String name, boolean isSet, boolean rootChecked) {
+        if (plainNow()) return name.indexOf('.') < 0 ? name : getNameCall(name, isSet);
         String[] parts = name.split("\\.");
         if (parts.length == 1) return name;
         if (parts.length == 2 && !rootChecked) return getNameCall(name, isSet);
