@@ -246,6 +246,7 @@ export class TestCase {
   /** A field of a unit-test participant after the rule ran: names match ignoring case, `size` counts a collection. */
   participant(value: unknown, path: string): unknown {
     for (const part of path.replace(/\[(\d+)\]/g, ".$1").split(".")) {
+      if (value === null) return null; // a participant not set on the path reads as null
       if (Array.isArray(value)) {
         value = part === "size" ? value.length : value[Number(part)];
       } else if (value !== null && typeof value === "object") {

@@ -1,0 +1,23 @@
+domain stamps;
+
+Role Mark { String code; DateTime at; }
+Contract Inner { String note; DateTime when; }
+Contract Quote { DateTime at; Inner inner; Mark[] marks; }
+
+const DateTime LAUNCH = DateTime("2026-12-10T10:00:00Z");
+
+atomic calculate stampQuote(Mark[], Quote) {
+    quote.at = LAUNCH;
+    for (Mark m : marks) {
+        m.at = LAUNCH;
+        quote.marks += m;
+    }
+}
+
+atomic calculate stampInner(Quote) {
+    quote.inner = new Inner();
+    quote.inner.when = LAUNCH;
+}
+
+Scenario stampMarks = stampQuote;
+Scenario stampNested = stampInner;

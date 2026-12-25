@@ -34,6 +34,8 @@ final class TsTestEmitter {
     private SpringTestEmitter.UnitTestKeys unitKeys;
     /** The variables holding the participants of the unit test being emitted, by name and wire name (lower case). */
     private Map<String, String> unitParticipants;
+    /** The formal parameters behind {@link #unitParticipants}, to know the type of the field an assertion reads. */
+    private Map<String, SppLocalVar> unitFormals;
 
     TsTestEmitter(SppDomain domain, TsRepository repository, TsScenarios scenarios, boolean multiple) {
         this.domain = domain;
@@ -397,6 +399,7 @@ final class TsTestEmitter {
         // An assertion on a participant reads the participant after the rule ran (as the Spring target does), so the
         // arguments are named; only a test with such an assertion pays for the block that scopes the names.
         var participantVariables = new HashMap<String, String>();
+        var participantFormals = new HashMap<String, SppLocalVar>();
         if (assertions.stream().anyMatch(step -> step instanceof CompareContext compare && compare.reference().key() == null
                 && !"reply".equals(compare.reference().identifier().getText()))) {
             var formals = TsScenarios.parameters(service);
@@ -407,8 +410,11 @@ final class TsTestEmitter {
                 ts.append("  const ").append(variable).append(" = ").append(args.get(index)).append(";\n");
                 args.set(index, variable);
                 participantVariables.put(formal.getName().toLowerCase(Locale.ROOT), variable);
-                if (formal.getParticipantWireName() != null)
+                participantFormals.put(formal.getName().toLowerCase(Locale.ROOT), formal);
+                if (formal.getParticipantWireName() != null) {
                     participantVariables.putIfAbsent(formal.getParticipantWireName().toLowerCase(Locale.ROOT), variable);
+                    participantFormals.putIfAbsent(formal.getParticipantWireName().toLowerCase(Locale.ROOT), formal);
+                }
             }
         }
         String invocation;
@@ -424,11 +430,13 @@ final class TsTestEmitter {
         ts.append("  await t.unit(async () => { return ").append(invocation).append("; });\n");
         unitKeys = technicalKeys;
         unitParticipants = participantVariables;
+        unitFormals = participantFormals;
         try {
             emitSteps(ts, assertions, null);
         } finally {
             unitKeys = null;
             unitParticipants = null;
+            unitFormals = null;
         }
         if (!participantVariables.isEmpty()) ts.append("  }\n");
     }
@@ -600,6 +608,9 @@ final class TsTestEmitter {
             String variable = unitParticipants.get(subject.toLowerCase(Locale.ROOT));
             if (variable == null) throw unsupported("unknown unit participant " + subject);
             actual = "t.participant(" + variable + ", " + quote(path) + ")";
+            // a DateTime is compared in its text form, as the native and Spring targets compare it (the model holds epoch milliseconds)
+            if (readsDateTime(unitFormals.get(subject.toLowerCase(Locale.ROOT)), path))
+                actual = "((value) => value == null ? value : instantText(value as number))(" + actual + ")";
         } else {
             var binding = testTable(subject);
             if (binding == null || binding.table().column(path) == null || reference.key() == null)
@@ -615,6 +626,30 @@ final class TsTestEmitter {
         }
         return "t.compare(" + actual + ", " + quote(assertion.OP().getText())
                 + ", " + value(assertion.value(), true) + ")";
+    }
+
+    /** Whether the participant path ends at one DateTime (a field of a nested participant or of a collection member too). */
+    private static boolean readsDateTime(SppLocalVar formal, String path) {
+        Object type = formal.getType();
+        int dimension = formal.getArrayDimension();
+        boolean date = false;
+        var parts = java.util.regex.Pattern.compile("[A-Za-z0-9_$]+").matcher(path);
+        while (parts.find()) {
+            String part = parts.group();
+            date = false;
+            if (dimension > 0) {
+                if (!Character.isDigit(part.charAt(0))) return false;
+                dimension--;
+            } else if (type instanceof SppClass model) {
+                var field = model.getSppFieldList().stream().filter(candidate -> candidate.getName().equalsIgnoreCase(part))
+                        .findFirst().orElse(null);
+                if (field == null) return false;
+                type = field.getType();
+                dimension = field.getArrayDimension();
+                date = dimension == 0 && type != null && "DateTime".equals(field.getType().getName());
+            } else return false;
+        }
+        return date;
     }
 
     private static String fixtureKey(SpringDomainEmitter.Table table, KeyContext declared, String payload)
