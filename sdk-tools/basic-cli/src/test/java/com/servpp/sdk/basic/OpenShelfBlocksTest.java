@@ -56,7 +56,7 @@ public class OpenShelfBlocksTest {
      */
     @Test public void keyRulesOnNative() throws Throwable {
         var fixture = fixture("openshelf-keys");
-        assertEquals(4, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
+        assertEquals(5, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
     }
 
     /**
