@@ -141,8 +141,7 @@ public class FailureStatusAlignTargetsTest {
 
     /**
      * A project of several domains: each domain's outcome.ts marks an unknown outcome through the root infrastructure
-     * module, so every domain folder forwards to it and the project type-checks (with SPP_TS_TEST_DATABASE_URL set,
-     * like the other TypeScript cells).
+     * module, so every domain folder forwards to it and the project type-checks (npm ci and tsc, no database needed).
      */
     @Test public void aProjectOfSeveralDomainsWithAFailHandlerTypeChecks() throws Exception {
         Path out = temporary.getRoot().toPath().resolve("ts-domains");
@@ -152,8 +151,12 @@ public class FailureStatusAlignTargetsTest {
         assertTrue("the fixture has a fail handler", Files.readString(domain.resolve("outcome.ts")).contains("from \"./infrastructure\""));
         assertTrue("the domain forwards to the root module", Files.readString(domain.resolve("infrastructure.ts"))
                 .contains("export * from '../../infrastructure';"));
-        if (System.getenv("SPP_TS_TEST_DATABASE_URL") == null) return;
+        // tsc needs no database: the type check runs on every machine with node
         Path log = out.resolve("tsc.log");
+        try { new ProcessBuilder("npm", "--version").redirectErrorStream(true).start().waitFor(); }
+        catch (java.io.IOException notInstalled) {
+            org.junit.Assume.assumeTrue("node/npm is not installed: the TypeScript type check is skipped", false);
+        }
         for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"), List.of("npx", "tsc", "--noEmit"))) {
             var process = new ProcessBuilder(command).directory(out.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile())).start();

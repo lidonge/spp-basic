@@ -336,6 +336,46 @@ public class HttpRouteServerRequestDecodingTest {
         }
     }
 
+    /**
+     * An Error the transaction layer marked UNKNOWN (the outcome of the transaction is not known) answers like a
+     * RuntimeException marked UNKNOWN: 503 SPP_OUTCOME_UNKNOWN with the retry advice, on both routes.
+     */
+    @Test public void anErrorMarkedUnknownIsAnswered503OutcomeUnknownOnBothRoutes() throws Exception {
+        var unknown = new AssertionError("commit state at db.internal");
+        com.servpp.service.transaction.TransactionOutcomes.record(unknown, com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
+        serviceError = unknown;
+        var envelope = send("/api/probe");
+        assertEquals(envelope.body(), 503, envelope.statusCode());
+        assertEquals("1", envelope.headers().firstValue("Retry-After").orElse(null));
+        JsonNode json = new ObjectMapper().readTree(envelope.body());
+        assertEquals("SPP_OUTCOME_UNKNOWN", json.get("error").asText());
+        assertEquals("same-request-key", json.get("retry").asText());
+        assertEquals(envelope.body(), "AssertionError", json.get("detail").asText());
+        assertFalse(envelope.body(), envelope.body().contains("db.internal"));
+        var rest = send("/probe");
+        assertEquals(rest.body(), 503, rest.statusCode());
+        assertEquals("1", rest.headers().firstValue("Retry-After").orElse(null));
+        assertEquals("application/problem+json", rest.headers().firstValue("Content-Type").orElse(""));
+        JsonNode problem = new ObjectMapper().readTree(rest.body());
+        assertEquals("SPP_OUTCOME_UNKNOWN", problem.get("code").asText());
+        assertEquals("same-request-key", problem.get("retry").asText());
+        assertEquals("AssertionError", problem.get("detail").asText());
+        assertFalse(rest.body(), rest.body().contains("db.internal"));
+    }
+
+    /**
+     * Classifying the Error reads the messages along its cause chain; when that itself fails (a message that throws)
+     * the answer is still the plain 500, promptly, and the exchange is closed: the request never hangs.
+     */
+    @Test public void anErrorThatCannotBeClassifiedIsStillAnswered500OnBothRoutes() throws Exception {
+        serviceError = new ExceptionInInitializerError(new Unreadable());
+        for (String path : new String[] { "/api/probe", "/probe" }) {
+            long start = System.nanoTime();
+            assertInternalError(path, send(path));
+            assertTrue(path + " answered promptly", System.nanoTime() - start < 5_000_000_000L);
+        }
+    }
+
     /** A failure whose message itself fails: the Error comes from inside the failure answer, not from the service. */
     private static final class Unreadable extends IllegalStateException {
         @Override public String getMessage() { throw new AssertionError("message at db.internal"); }
