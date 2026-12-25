@@ -154,6 +154,11 @@ final class TsMembers {
         }
     }
 
+    /** Whether the member key of {@code layout} is a text fact. */
+    private static boolean text(MemberStorage layout) {
+        return "String".equals(layout.element().getField(layout.key()).getType().getName());
+    }
+
     static String change(MemberStorage layout) {
         return "change" + layout.array().getParent().getName() + "_" + layout.array().getName();
     }
@@ -257,7 +262,10 @@ final class TsMembers {
                     .append(" | null, add: boolean) {\n")
                     .append("  if (value == null) throw new Rejection('MEMBER_KEY_REQUIRED');\n")
                     .append("  const id = memberKey(owner.").append(layout.ownerKey()).append(");\n")
-                    .append("  const key = memberKey(").append(encodedKey).append(");\n");
+                    .append("  const key = memberKey(").append(encodedKey).append(");\n")
+                    // An empty text key could never be addressed again: refused where a member joins (insert, +=); a -= of
+                    // one an earlier version stored still goes through. Not trimmed: spaces are a key.
+                    .append(text(layout) ? "  if (add && value." + layout.key() + " === '') throw new Rejection('MEMBER_KEY_REQUIRED');\n" : "");
             if (scoped)
                 // A member already stored under this array instance keeps its row. Any other (new, or moved here from
                 // another instance) gets a row of its own; a row already there means the number is taken here.
