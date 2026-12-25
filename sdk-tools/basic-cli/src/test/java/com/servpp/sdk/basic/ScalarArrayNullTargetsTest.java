@@ -12,7 +12,7 @@ import static org.junit.Assert.assertEquals;
 
 /**
  * A null element of a scalar array (String, long, int, decimal, boolean, Date, enum) is kept, at its position, through a
- * request, the stored row and the reply. Native keeps it; Spring and TypeScript must agree (DateTime[] is covered by
+ * request, the stored row and the reply (box.spptest), and through a request and reply with no storage (echo.spptest). Native keeps it; Spring and TypeScript must agree (DateTime[] is covered by
  * the DateTime tests). The Date case checks size and the null only: the native suite reads a Date element of a reply as
  * [y,m,d], a separate matter.
  */
@@ -30,18 +30,20 @@ public class ScalarArrayNullTargetsTest {
 
     /** One suite per case, so a failure names every array type that loses its null element. */
     @Test public void nativeKeepsNullElements() throws Throwable {
-        String suite = Files.readString(fixture().resolve("box.spptest"));
-        String header = suite.substring(0, suite.indexOf("test \""));
         var failures = new ArrayList<Throwable>();
         int index = 0;
-        for (String body : suite.substring(header.length()).split("(?m)^(?=test \")")) {
-            var source = temporary.newFolder("native-" + index++).toPath();
-            for (String file : new String[]{"box.spp", "box.app", "box.phy"}) Files.copy(fixture().resolve(file), source.resolve(file));
-            Files.writeString(source.resolve("box.spptest"), header + body);
-            try {
-                assertEquals(1, TakeValueCopyTest.runNativeSuite(temporary, source, source.resolve("box.spptest")));
-            } catch (Throwable failure) {
-                failures.add(new AssertionError(body.lines().findFirst().orElse(body), failure));
+        for (String file : new String[]{"box.spptest", "echo.spptest"}) {
+            String suite = Files.readString(fixture().resolve(file));
+            String header = suite.substring(0, suite.indexOf("test \""));
+            for (String body : suite.substring(header.length()).split("(?m)^(?=test \")")) {
+                var source = temporary.newFolder("native-" + index++).toPath();
+                for (String name : new String[]{"box.spp", "box.app", "box.phy"}) Files.copy(fixture().resolve(name), source.resolve(name));
+                Files.writeString(source.resolve(file), header + body);
+                try {
+                    assertEquals(1, TakeValueCopyTest.runNativeSuite(temporary, source, source.resolve(file)));
+                } catch (Throwable failure) {
+                    failures.add(new AssertionError(file + ": " + body.lines().findFirst().orElse(body), failure));
+                }
             }
         }
         MultipleFailureException.assertEmpty(failures);
