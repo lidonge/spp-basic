@@ -20,7 +20,12 @@ public class JsonObjectSnapshotRepository implements ObjectRepository {
 
     @Override
     public void save(String objectType, String objectId, Object value) {
-        store.save(objectType, objectId, value);
+        saveWritten(objectType, objectId, value);
+    }
+
+    @Override
+    public boolean saveWritten(String objectType, String objectId, Object value) {
+        return store.saveWritten(objectType, objectId, value);
     }
 
     @Override public void verifyWriteTransaction() { store.verifyWriteTransaction(); }

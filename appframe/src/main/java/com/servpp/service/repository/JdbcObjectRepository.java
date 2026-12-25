@@ -217,18 +217,28 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     @Override
     public void save(String objectType, String objectId, Object value) {
+        saveWritten(objectType, objectId, value);
+    }
+
+    /** Each path already knows whether it inserted the row: no statement is added to report it. */
+    @Override
+    public boolean saveWritten(String objectType, String objectId, Object value) {
         if (!mapped(objectType)) {
-            onOpen(connection -> { store.save(connection, objectType, objectId, ordinary(value)); return null; }, "Cannot save object snapshot " + objectType + ":" + objectId);
+            boolean inserted = onOpen(connection -> store.saveWritten(connection, objectType, objectId, ordinary(value)), "Cannot save object snapshot " + objectType + ":" + objectId);
             saveRoleRelationships(objectType, objectId, value);
-            return;
+            return inserted;
         }
+        boolean[] inserted = {false};
         executeInTransaction(() -> {
             var table = ops(objectType);
             Object facts = ordinary(value);
             String id = table.physicalId(objectId, facts);
             if (table.versioned()) {
                 // Version column (default): one statement that overwrites under the row lock and bumps the version.
-                if (!table.updateVersioned(enlisted(), id, facts, null)) table.insert(enlisted(), id, facts, false);
+                if (!table.updateVersioned(enlisted(), id, facts, null)) {
+                    table.insert(enlisted(), id, facts, false);
+                    inserted[0] = true;
+                }
                 saveRoleRelationships(objectType, id, value);
                 return;
             }
@@ -237,10 +247,14 @@ public class JdbcObjectRepository implements ObjectRepository {
                 stored(objectType, id).ifPresent(stored ->
                         table.verifyImage(storedFacts(stored), row.get().columns()));
                 table.saveLocked(enlisted(), id, facts, row.get().columns());
-            } else table.insert(enlisted(), id, facts, false);
+            } else {
+                table.insert(enlisted(), id, facts, false);
+                inserted[0] = true;
+            }
             onOpen(connection -> { store.save(connection, objectType, id, facts); return null; }, "Cannot save object snapshot " + objectType + ":" + id);
             saveRoleRelationships(objectType, id, value);
         });
+        return inserted[0];
     }
 
     @Override public void verifyWriteTransaction() {

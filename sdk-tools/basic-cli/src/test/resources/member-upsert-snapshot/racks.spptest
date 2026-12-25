@@ -18,3 +18,53 @@ test "an upsert write-back and a repository update of a snapshot member alternat
     expect reply.shelf.revs == 2;
     expect reply.shelf.blocks[0].amount == 207;
 }
+test "an upsert that inserts the owner stores the request members in a snapshot member table" scenario saveNew {
+    request saveNew { batch = { id = "C" }; shelf = { code = "N"; blocks = [ { blockNo = "2"; pos = 2; amount = 3 }, { blockNo = "1"; pos = 1; amount = 5 } ] } }
+    expect accepted;
+    request showShelf { batch = { id = "C" }; line = { shelf = "N" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].amount == 3;
+    request bumpSaved { batch = { id = "C" }; line = { shelf = "N" } }
+    expect accepted;
+    request bumpBlock { batch = { id = "C" }; tag = { shelf = "N"; no = "1" } }
+    expect accepted;
+    request showShelf { batch = { id = "C" }; line = { shelf = "N" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks[0].amount == 106;
+    expect reply.shelf.blocks[1].amount == 3;
+}
+test "an upsert that inserts an owner of a snapshot owner table stores the request members, and one that hits it stores none" scenario saveNewBin {
+    request saveNewBin { batch = { id = "D" }; bin = { code = "K"; revs = 1; slots = [ { blockNo = "7"; pos = 7; amount = 4 }, { blockNo = "6"; pos = 6; amount = 2 } ] } }
+    expect accepted;
+    request showBin { batch = { id = "D" }; spot = { bin = "K" } }
+    expect accepted;
+    expect reply.bin.revs == 1;
+    expect reply.bin.slots.size == 2;
+    expect reply.bin.slots[0].amount == 2;
+    expect reply.bin.slots[1].amount == 4;
+    request saveNewBin { batch = { id = "D" }; bin = { code = "K"; revs = 2; slots = [ { blockNo = "8"; pos = 8; amount = 9 } ] } }
+    expect accepted;
+    request showBin { batch = { id = "D" }; spot = { bin = "K" } }
+    expect accepted;
+    expect reply.bin.revs == 2;
+    expect reply.bin.slots.size == 2;
+}
+test "an upsert that inserts the owner and its members is rolled back with them when a later check fails" scenario saveNewThenFail {
+    request saveNewThenFail { batch = { id = "E" }; line = { amount = 0; shelf = "Y" }; shelf = { code = "Y"; revs = 1; blocks = [ { blockNo = "5"; pos = 5; amount = 2 } ] } }
+    expect accepted;
+    expect reply.batch.total == 1;
+    request showShelf { batch = { id = "E" }; line = { shelf = "Y" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.blocks.size == 0;
+    request saveNewThenFail { batch = { id = "E" }; line = { amount = 1; shelf = "Y" }; shelf = { code = "Y"; revs = 1; blocks = [ { blockNo = "5"; pos = 5; amount = 2 } ] } }
+    expect accepted;
+    expect reply.batch.total == 0;
+    request showShelf { batch = { id = "E" }; line = { shelf = "Y" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 1;
+}

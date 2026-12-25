@@ -189,12 +189,21 @@ final class RepoWriteEmit {
                 insertMembers(j, indent, self, cls, value, repo, ownerCopy);
             }
             case "UPSERT" -> {
-                j.append(indent).append(repo).append(".save(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
-                // an upsert that hits the stored owner stores its changed existing members like the
-                // built-in update, but only members this call loaded from storage (the owner is the request's, its
-                // members are not stored state). Where it inserts, no member has a baseline, so nothing is written.
-                // (insertIfAbsent writes nothing, members included: no write-back above.)
-                writeBackMembers(j, indent, self, cls, value, repo, ownerCopy, true);
+                // An upsert that inserts the owner stores the members the request supplied, like the built-in insert.
+                // One that hits the stored owner stores the changed existing members like the built-in update, but
+                // only members this call loaded from storage (the owner is the request's, its members are not stored
+                // state); the members the request carries are accepted and not written.
+                // (insertIfAbsent writes nothing on a hit, members included: no write-back above.)
+                if (suppliesMembers(cls, repo, ownerCopy)) {
+                    j.append(indent).append("if (").append(repo).append(".saveWritten(").append(type).append(", ").append(id).append(", ").append(value).append(")) {\n");
+                    insertMembers(j, indent + "    ", self, cls, value, repo, ownerCopy);
+                    j.append(indent).append("} else {\n");
+                    writeBackMembers(j, indent + "    ", self, cls, value, repo, ownerCopy, true);
+                    j.append(indent).append("}\n");
+                } else {
+                    j.append(indent).append(repo).append(".save(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
+                    writeBackMembers(j, indent, self, cls, value, repo, ownerCopy, true);
+                }
             }
             case "DELETE" -> {
                 // The key-only delete has no revision argument. Compare under the transaction's
@@ -248,7 +257,8 @@ final class RepoWriteEmit {
      * the built-in update of an owner also stores the changed existing members of its stored
      * collections, right after the owner row (book ch.15: the update saves the complete facts). None for a member
      * row without an ordinary fact. UPSERT writes them back too when it hits the stored owner;
-     * INSERT_IF_ABSENT/INSERT/DELETE do not (an INSERT stores the supplied members instead, see insertMembers).
+     * INSERT_IF_ABSENT/INSERT/DELETE do not (an INSERT, or an UPSERT that inserts the owner, stores the supplied members
+     * instead, see insertMembers).
      */
     private static void writeBackMembers(StringBuilder j, String indent, SppService self, SppClass cls, String value, String repo,
                                          boolean copy) {

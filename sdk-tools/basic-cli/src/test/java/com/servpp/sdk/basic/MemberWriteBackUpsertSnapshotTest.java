@@ -10,11 +10,13 @@ import static org.junit.Assert.assertEquals;
 
 /**
  * Upsert on a member table with APP {@code concurrency: snapshot} (no version column): the
- * upsert write-back and a repository update of the member alternate without a false conflict. Suite
- * resources/member-upsert-snapshot (native, spring-mybatis, ts-nest).
+ * upsert write-back and a repository update of the member alternate without a false conflict. An upsert that
+ * inserts the owner stores the request's members, also on an owner table with {@code concurrency: snapshot}, and a
+ * later failing check rolls owner and members back. Suite resources/member-upsert-snapshot (native, spring-mybatis,
+ * ts-nest).
  */
 public class MemberWriteBackUpsertSnapshotTest {
-    static final int CASES = 1;
+    static final int CASES = 4;
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 

@@ -318,6 +318,19 @@ A member whose key is held by another owner is refused with `MEMBER_KEY_NOT_UNIQ
 first for each member, in array order: when an earlier member already repeats an order key, `MEMBER_WRITE_FAILED` is
 answered first.
 
+## Upgrade note: an upsert that inserts the owner stores its members
+
+**`persist … upsert` on an owner of stored member collections.** When the upsert inserts the owner row, it now stores
+the members the request carries inside the owner, on every target, exactly like the built-in insert. Before, it accepted
+them and stored none. A member without its key (`MEMBER_KEY_REQUIRED`) or with a key that is already used
+(`MEMBER_KEY_NOT_UNIQUE`, `MEMBER_WRITE_FAILED` or `MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS`) now rejects the whole request and rolls the owner back;
+before, such a request was accepted. Inside a SAGA stage, an upsert that inserts an owner with members now fails with
+`MEMBER_TRANSACTION_REQUIRED`, as the insert does. An upsert that hits an existing owner row is unchanged: it writes only
+the changed members this call read from storage, and the members the request carries are accepted but not written. On
+the TypeScript target the upsert of such an owner with ordinary columns learns in the same statement whether it inserted
+the row, from PostgreSQL's `xmax` system column (`RETURNING (xmax = 0)`); this is a PostgreSQL implementation detail,
+not a documented guarantee, and a partitioned table refuses it, so the owner table must not be partitioned.
+
 ## Retired forms
 
 `argument(index, path)`, `platform(...)`, `singleton(...)`, `persist(operation, target, ...)` and

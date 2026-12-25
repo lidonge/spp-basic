@@ -11,7 +11,7 @@ import static org.junit.Assert.assertEquals;
 /**
  * The same cases as MemberWriteBackUpsertTest on the default member table (no APP member table, so the row is
  * keyed by owner and member key): an upsert that hits an existing owner writes back the changed members loaded in the
- * call. Shared suite resources/member-upsert-scoped (native, spring-mybatis, ts-nest).
+ * call, one that inserts the owner stores the members the request carries. Shared suite resources/member-upsert-scoped (native, spring-mybatis, ts-nest).
  */
 public class MemberWriteBackUpsertScopedTest {
     /** The cases of resources/member-upsert-scoped/racks.spptest. */

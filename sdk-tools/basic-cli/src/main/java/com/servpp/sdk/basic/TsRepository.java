@@ -347,9 +347,10 @@ final class TsRepository {
                 .append(revisionKey).append(", revision: row.sppRevision").append(revisionFacts).append(" });\n");
         ts.append("}\n\n");
 
-        // An owner of stored member collections learns whether its insertIfAbsent inserted the row: the members the request
-        // supplied are stored only after a row this call inserted. Other tables keep the void function.
-        boolean reports = (!sharedMembers.isEmpty() || storedMember && !table.ordinary().isEmpty()) && !linked;
+        // Only owners need to distinguish an upsert insert from a hit. A stored member with ordinary
+        // columns still reports whether insertIfAbsent inserted its row.
+        boolean reportUpsert = !sharedMembers.isEmpty() && !linked;
+        boolean reports = reportUpsert || storedMember && !table.ordinary().isEmpty() && !linked;
         ts.append("export async function insert").append(model).append(argument)
                 .append(", mode: 'insert' | 'insertIfAbsent' | 'upsert' = 'insert')").append(reports ? ": Promise<boolean>" : "").append(" {\n")
                 .append(reports ? "  let inserted = true;\n" : "")
@@ -387,12 +388,21 @@ final class TsRepository {
         var ordinary = table.ordinary();
         if (linked) {
             // no upsert branch: the guard above already rejected every other mode
-        } else if (ordinary.isEmpty() && table.performer() == null)
-            ts.append("    else await query.onConflict((conflict) => conflict.columns([")
+        } else if (ordinary.isEmpty() && table.performer() == null) {
+            ts.append(reportUpsert ? "    else inserted = (await query" : "    else await query")
+                    .append(".onConflict((conflict) => conflict.columns([")
                     .append(table.keys().stream().map(Column::name).collect(Collectors.joining(", ")))
-                    .append("]).doNothing()).execute();\n");
-        else {
-            ts.append("    else await query.onConflict((conflict) => conflict.columns([")
+                    .append("]).doNothing()).execute()")
+                    .append(reportUpsert ? ").some((result) => result.numInsertedOrUpdatedRows !== undefined && result.numInsertedOrUpdatedRows > 0n);\n" : ";\n");
+        } else {
+            if (reportUpsert)
+                // Same statement: (xmax = 0) is true only for a row this statement inserted. It reads the PostgreSQL row
+                // header, an implementation detail the PostgreSQL documentation does not promise; a partitioned table
+                // refuses it ("cannot retrieve a system column in this context"), so this table must not be partitioned.
+                ts.append("    // (xmax = 0): the row was inserted by this statement (PostgreSQL row header, not a documented\n")
+                        .append("    // guarantee); not supported on a partitioned table, which refuses the system column.\n");
+            ts.append(reportUpsert ? "    else inserted = (await query" : "    else await query")
+                    .append(".onConflict((conflict) => conflict.columns([")
                     .append(table.keys().stream().map(Column::name).collect(Collectors.joining(", ")))
                     .append("]).doUpdateSet({\n");
             for (var column : ordinary)
@@ -400,7 +410,8 @@ final class TsRepository {
             if (table.performer() != null)
                 ts.append("      ").append(table.performer().column()).append(": values[")
                         .append(table.performer().column()).append("],\n");
-            ts.append("    })).execute();\n");
+            ts.append(reportUpsert ? "    })).returning(sql<boolean>`(xmax = 0)`.as('inserted')).executeTakeFirstOrThrow()).inserted;\n"
+                    : "    })).execute();\n");
         }
         if (linked) ts.append("    await insertPerformers(db, value, id);\n");
         if (reports) ts.append("    return inserted;\n");

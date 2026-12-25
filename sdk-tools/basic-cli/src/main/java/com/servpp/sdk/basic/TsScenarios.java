@@ -829,14 +829,15 @@ final class TsScenarios {
                 ts.append(line).append("if (").append(missing)
                         .append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
             }
+            boolean upsertWritten = false;
             if (version != null) {
                 emitVersionedWrite(ts, line, call, table, version, argument);
             } else {
                 boolean alternate = operation.equals("upsert") || operation.equals("insertIfAbsent");
-                // The members a request supplied inside the owner follow its insert; an insertIfAbsent stores them
-                // only when it inserted the row (the repository function reports it for an owner of stored collections).
+                // The members a request supplied inside the owner follow its insert; an insertIfAbsent or an upsert stores
+                // them only when it inserted the row (the repository function reports it for an owner of stored collections).
                 boolean members = repository.members().stores(table.model()) && table.relationships() == null;
-                boolean reported = members && operation.equals("insertIfAbsent");
+                boolean reported = members && alternate;
                 ts.append(line);
                 if (reported) ts.append("if (");
                 ts.append("await repository.").append(alternate ? "insert" : operation)
@@ -845,14 +846,21 @@ final class TsScenarios {
                 ts.append(reported ? ")) {\n" : ");\n");
                 if (reported) {
                     repository.members().emitInserts(ts, line + "  ", "$members", table.model(), argument);
+                    if (operation.equals("upsert")) {
+                        // A hit writes the owner the request carries: only members loaded in this call (with a
+                        // baseline) are written; the members the request carries are accepted, not written.
+                        ts.append(line).append("} else {\n");
+                        repository.members().emitWriteBacks(ts, line + "  ", "$members", table.model(), argument, true);
+                    }
                     ts.append(line).append("}\n");
+                    upsertWritten = operation.equals("upsert");
                 } else if (members && operation.equals("insert"))
                     repository.members().emitInserts(ts, line, "$members", table.model(), argument);
             }
             // update and upsert store the changed existing members; insertIfAbsent writes nothing. An
             // upsert writes the owner the request carries: only members loaded in this call (with a baseline) are written.
             if (operation.equals("update")) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument);
-            else if (operation.equals("upsert")) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument, true);
+            else if (operation.equals("upsert") && !upsertWritten) repository.members().emitWriteBacks(ts, line, "$members", table.model(), argument, true);
             if (collection) ts.append(indent).append("}\n");
         }
     }

@@ -10,8 +10,9 @@ import static org.junit.Assert.assertEquals;
 
 /**
  * An APP explicit {@code persist ... upsert} that hits an existing owner row writes
- * back the changed existing members exactly like the built-in update (same transaction, member row check);
- * {@code insertIfAbsent} that hits an existing owner row writes nothing, members included. Shared suite:
+ * back the changed existing members exactly like the built-in update (same transaction, member row check) and stores
+ * none of the members the request carries; one that inserts the owner stores the members the request carries like the
+ * built-in insert. {@code insertIfAbsent} that hits an existing owner row writes nothing, members included. Shared suite:
  * resources/member-upsert (native, spring-mybatis, ts-nest).
  */
 public class MemberWriteBackUpsertTest {

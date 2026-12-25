@@ -263,11 +263,13 @@ public class JdbcObjectSnapshotStore {
     }
 
     public void save(String objectType, String objectId, Object value) {
+        saveWritten(objectType, objectId, value);
+    }
+
+    /** {@link #save(String, String, Object)}, reporting whether this call inserted the snapshot (false: it rewrote one). */
+    public boolean saveWritten(String objectType, String objectId, Object value) {
         try {
-            JdbcTransactionScope.execute(dataSource, connection -> {
-                save(connection, objectType, objectId, value);
-                return null;
-            });
+            return JdbcTransactionScope.execute(dataSource, connection -> saveWritten(connection, objectType, objectId, value));
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot save object snapshot " + objectType + ":" + objectId, e);
         }
@@ -783,7 +785,14 @@ public class JdbcObjectSnapshotStore {
 
     /** Writes the snapshot of one object; returns the revision token it stored. */
     String save(Connection connection, String objectType, String objectId, Object value) throws SQLException {
-        return save(connection, objectType, objectId, value, false);
+        String revision = UUID.randomUUID().toString();
+        save(connection, objectType, objectId, value, false, revision);
+        return revision;
+    }
+
+    /** {@link #save(Connection, String, String, Object)}, reporting whether no snapshot was there (this call inserted it). */
+    boolean saveWritten(Connection connection, String objectType, String objectId, Object value) throws SQLException {
+        return save(connection, objectType, objectId, value, false, UUID.randomUUID().toString());
     }
 
     /**
@@ -792,13 +801,16 @@ public class JdbcObjectSnapshotStore {
      * matches nothing followed by an insert. The stored row is the same.
      */
     String saveInserted(Connection connection, String objectType, String objectId, Object value) throws SQLException {
-        return save(connection, objectType, objectId, value, true);
+        String revision = UUID.randomUUID().toString();
+        save(connection, objectType, objectId, value, true, revision);
+        return revision;
     }
 
-    private String save(Connection connection, String objectType, String objectId, Object value, boolean inserted) throws SQLException {
+    /** Stores {@code revision} with the snapshot; returns whether the snapshot row was inserted rather than rewritten. */
+    private boolean save(Connection connection, String objectType, String objectId, Object value, boolean inserted,
+                         String revision) throws SQLException {
         String payloadJson = serializer.apply(value);
         Timestamp updatedAt = Timestamp.from(Instant.now());
-        String revision = UUID.randomUUID().toString();
         if (inserted && SqlDialect.isPostgres(connection)) {
             try (PreparedStatement upsert = connection.prepareStatement(upsertOneSql)) {
                 upsert.setString(1, objectType);
@@ -811,7 +823,7 @@ public class JdbcObjectSnapshotStore {
             }
             if (TRANSACTION_SNAPSHOT_TYPE.equals(objectType))
                 saveTransactionHistory(connection, objectType, objectId, value, payloadJson, updatedAt);
-            return revision;
+            return true;
         }
         // Rewrite the row in place and insert only when it is absent: the same final row as delete + insert (every
         // column is written), one statement instead of two for an existing snapshot.
@@ -840,7 +852,7 @@ public class JdbcObjectSnapshotStore {
                 saveTransactionHistory(connection, objectType, objectId, value, payloadJson, updatedAt);
             }
         }
-        return revision;
+        return rewritten == 0;
     }
 
     private void saveTransactionHistory(Connection connection, String objectType, String objectId,

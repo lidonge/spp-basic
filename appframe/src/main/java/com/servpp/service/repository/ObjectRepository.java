@@ -43,6 +43,11 @@ public interface ObjectRepository {
 
     void save(String objectType, String objectId, Object value);
 
+    /** {@link #save}, reporting whether this call inserted the row (false: it overwrote the stored one). */
+    default boolean saveWritten(String objectType, String objectId, Object value) {
+        throw new UnsupportedOperationException("Repository does not report whether a save inserted");
+    }
+
     default void verifyWriteTransaction() {
         throw new UnsupportedOperationException("Repository has no declared-transaction write support");
     }

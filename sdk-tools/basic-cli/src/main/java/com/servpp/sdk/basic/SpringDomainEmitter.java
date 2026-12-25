@@ -4456,10 +4456,28 @@ final class SpringDomainEmitter {
             }
             return;
         }
+        // Use the same member view and owner key as insert, including composite foreign keys.
+        // A hit writes back only changed members loaded by this call.
+        boolean members = insertsMembers(table.model());
         line(java, 2, "if (" + mapper + ".sppCurrent(" + key + ") == null) {");
         emitInsertRow(java, 3, table, mapper, argument);
         if (!capturesInsert(table)) line(java, 3, mapper + ".sppInserted(" + key + ");");
         insertedExit(java, 3, table, key);
+        if (members) {
+            emitMemberInserts(java, 3, table.model(), argument, key, "$work");
+            line(java, 2, "} else {");
+            if (!table.ordinary().isEmpty()) {
+                rejectPersistenceIf(java, 3, mapper + ".update(" + argument + ") != 1", "PERSISTENCE_NOT_FOUND");
+                line(java, 3, mapper + ".sppWritten(" + key + ");");
+                writtenExit(java, 3, this, table, key);
+            }
+            // The members the request carries are accepted, not written: only the changed members this call loaded.
+            var writeBack = new StringBuilder();
+            emitMemberWriteBack(writeBack, table.model(), argument);
+            java.append(writeBack.toString().indent(4));
+            line(java, 2, "}");
+            return;
+        }
         if (!table.ordinary().isEmpty()) {
             line(java, 2, "} else {");
             rejectPersistenceIf(java, 3, mapper + ".update(" + argument + ") != 1", "PERSISTENCE_NOT_FOUND");
