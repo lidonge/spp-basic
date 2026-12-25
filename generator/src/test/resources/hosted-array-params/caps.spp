@@ -1,0 +1,11 @@
+domain caps;
+Entity Account { String id; quantum long free; quantum long used; Cap[] caps ordered by key unique; }
+Role Cap { String key; long limit; quantum long left; }
+Role Plan short plan, plans { String key; long take; }
+Contract Ticket { String no; }
+quantum update spend(Account, Plan[]) {
+    for (Plan p : plans) {
+        if (p.take > 0) { account.free -> account.used : p.take; }
+    }
+}
+Scenario use(Account, Ticket, Plan[]) { transaction { spend bounds { account.free: [0, null]; }; } }
