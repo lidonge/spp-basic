@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Kysely, PostgresDialect, sql, type KyselyPlugin } from "kysely";
@@ -19,6 +20,10 @@ const db = new Kysely<Database>({
   }),
 });
 const service = new Service(db);
+// Marks the calls of the test that is running, so a draw left over from an earlier test cannot reach its spy.
+const owner = new AsyncLocalStorage<string>();
+// Eight draws contend for one wallet row and each takes about ten statements: ~9 s at load 80 on a shared host.
+const contended = 60_000;
 
 beforeAll(async () => {
   await admin.query("CREATE SCHEMA " + schema);
@@ -99,7 +104,7 @@ test("a committed draw makes a sweep stale before settlement", async () => {
   }
 });
 
-test("75 units admit 75 of 80 draws and only the rejected draws spend their budget", async () => {
+test("75 units admit 75 of 80 draws and only the rejected draws spend their budget", { timeout: contended }, async () => {
   const code = "draw";
   await open(code, 75);
   const probe = countReads();
@@ -147,12 +152,12 @@ test.skipIf(disabled)("exhaustion returns the last settlement rejection unchange
     try {
       await apply.call(this, constraints);
     } catch (error) {
-      if (error instanceof QuantumBoundRejection) rejections.push(error);
+      if (error instanceof QuantumBoundRejection && owner.getStore() === code) rejections.push(error);
       throw error;
     }
   });
   try {
-    const error = await sweep(probe.executor, code).catch((error: unknown) => error);
+    const error = await owner.run(code, () => sweep(probe.executor, code)).catch((error: unknown) => error);
     expect(error).toMatchObject({ code: "QUANTUM_BOUND_REJECTED", details: { actualValue: "-4" } });
     expect(rejections).toHaveLength(4);
     expect(error).toBe(rejections[3]);
