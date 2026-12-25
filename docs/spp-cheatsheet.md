@@ -164,7 +164,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | All source facts + own | `take Funds as Wallet { takeall; quantum long amount; }` | |
 | Append a line | `page.lines += {debit: 1.00};` | `Line l = new Line(); l.debit = 1; page.lines += l;` |
 | Append a projected object | `Line line = account; page.lines += line;` | |
-| Participant path through an unset link | `deal.owner.parent.level` rejects `PARTICIPANT_MISSING` when `owner` or `owner.parent` is not set (read or write; the last field unset is no value, a `!= null` test and `.first` keep their behaviour); `Org o = orgs[...].first; o.parent.level` rejects when no element matched, so test `o != null` first | |
+| Participant path through an unset link | `deal.owner.parent.level` rejects `PARTICIPANT_MISSING` when `owner` or `owner.parent` is not set (read or write; the last field unset is no value, a `!= null` test and `.first` keep their behaviour); `Org o = orgs[...].first; o.parent.level` rejects when no element matched, so test `o != null` first; inside a quantum update paths are not checked this way and an empty link fails as it always did | |
 | Nested selection in a native local | `Book picked = shelf.bins[slot == 1].first.books[rank == 2].first;` Each selection keeps its element type. | |
 | One element by key | `Item hit = items[acct == "A"].one;` (exactly one, else rejected; quantum endpoint) `items[acct == "A"].first` `.last` (no value when none) | search loop, `pick` (`SPP_LEGACY_SYNTAX`) |
 | Scenario that only calls one calculate | `Scenario applyPromotion = flatPercentItemTotal;` (same domain, takes the calculate's parameters; still a scenario) | `Scenario s(A, B) { calc; }` wrapper |
