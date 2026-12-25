@@ -413,6 +413,11 @@ requests again where it used to stop at `500`; read the retry rules above.
 - Native, both routes: an `Error` raised while a request is handled (a class that
   failed to initialise, an assertion) used to leave the request without an
   answer; it now answers `500 INTERNAL_ERROR`, without its message, and is logged.
+  The request may already have taken effect; check the business result before
+  resending. An `Error` whose outcome the transaction layer recorded as unknown
+  answers `503 SPP_OUTCOME_UNKNOWN`, like any other unknown outcome.
+- Native REST routes: a reply that cannot be written used to drop the connection
+  without an answer; it now answers `500 INTERNAL_ERROR` and is logged.
 - Spring: a connection failure of the JDBC driver (SQLSTATE class `08`,
   `SQLTransientConnectionException`, `SQLRecoverableException`,
   `SQLNonTransientConnectionException`), `SQLTimeoutException`, and Spring's own
