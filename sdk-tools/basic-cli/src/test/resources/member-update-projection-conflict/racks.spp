@@ -6,7 +6,7 @@ const long BUMP = 100;
 const String OLD_BLOCK = "1";
 Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
 Role Slot { String code; long revs; Block[] blocks ordered by pos unique; }
-Role Block { String blockNo; long pos; long amount; }
+Role Block { String blockNo; long pos; long amount; String note; }
 Role Line { long amount; String shelf; }
 Contract Batch { String id; }
 Role Pick { String shelf; }
@@ -19,9 +19,11 @@ atomic calculate bump(Slot) {
     slot.revs = slot.revs + 1;
 }
 atomic calculate dropOld(Shelf) { Block old = shelf.blocks[blockNo == OLD_BLOCK].first; shelf.blocks -= old; }
+atomic calculate noteOld(Shelf) { Block old = shelf.blocks[blockNo == OLD_BLOCK].first; old.note = "hand"; }
 atomic update storeSlot(Slot);
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
 Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
 Scenario bumpStored(Batch, Line, Slot) { transaction { findSlot by line; bump; storeSlot; } }
 Scenario dropThenBump(Batch, Pick, Line, Shelf, Slot) { transaction { findShelf by pick; findSlot by line; dropOld; bump; storeSlot; } }
+Scenario noteThenBump(Batch, Pick, Line, Shelf, Slot) { transaction { findShelf by pick; findSlot by line; noteOld; bump; storeSlot; } }
 readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }

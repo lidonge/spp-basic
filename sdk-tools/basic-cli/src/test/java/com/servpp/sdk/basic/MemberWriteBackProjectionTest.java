@@ -24,10 +24,10 @@ public class MemberWriteBackProjectionTest {
         assertEquals(1, FailRestoreNativeTest.runNativeSuite(temporary, fixture(), fixture().resolve("racks.spptest")));
     }
 
-    /** Observation 3 of the member write-back inc3 review: a projected role write-back of a member the owner deleted in the same call is refused. Native only. */
+    /** A projected role write-back of a member the owner deleted in the same call is refused; a field set directly on a member survives it. Native only. */
     @Test public void aProjectedRoleWriteBackMeetsAMemberDeletedThroughTheOwnerOnNative() throws Throwable {
         Path conflict = Path.of("src", "test", "resources", "member-update-projection-conflict").toAbsolutePath();
-        assertEquals(1, FailRestoreNativeTest.runNativeSuite(temporary, conflict, conflict.resolve("racks.spptest")));
+        assertEquals(2, FailRestoreNativeTest.runNativeSuite(temporary, conflict, conflict.resolve("racks.spptest")));
     }
 
     @Test public void springAndTsRefuseTheProjectedRoleUpdateWithTheirCodes() throws Exception {

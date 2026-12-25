@@ -14,3 +14,15 @@ test "a member deleted through the owner and then written back through a project
     expect reply.shelf.blocks.size == 2;
     expect reply.shelf.blocks[0].amount == 5;
 }
+test "a field set on a member directly survives a projected role write-back of another field of that member" scenario noteThenBump {
+    request openShelf { batch = { id = "N" }; shelf = { code = "U" } }
+    expect accepted;
+    request addBlock { batch = { id = "N" }; pick = { shelf = "U" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request noteThenBump { batch = { id = "N" }; pick = { shelf = "U" }; line = { amount = 0; shelf = "U" } }
+    expect accepted;
+    request showShelf { batch = { id = "N" }; pick = { shelf = "U" } }
+    expect accepted;
+    expect reply.shelf.blocks[0].amount == 105;
+    expect reply.shelf.blocks[0].note == "hand";
+}
