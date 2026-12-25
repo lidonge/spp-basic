@@ -466,4 +466,49 @@ public class JdbcMembersOwnerScopedTest {
         inTransaction(none -> assertEquals(0, amount(owner("A").findByKey("16"))));
         assertEquals(1, memberRows("16"));
     }
+
+    private static final List<String> POSITIONS = List.of("Block.first", "Block.second");
+
+    /** An owner whose members have two quantum positions in the journal store. */
+    private JdbcMembers<Object> positioned(String account) {
+        return new JdbcMembers<>(blockTable, LINKS, account, m -> ObjectPropertyAccess.read(m, "blockNo"),
+                m -> ObjectPropertyAccess.read(m, "blockNo"), POSITIONS, (m, q) -> { },
+                List.of(LINKS), null, true);
+    }
+
+    /** The stored quantum values of each position attribute, whatever the member. */
+    private List<Integer> positionRows() {
+        var counts = new ArrayList<Integer>();
+        for (String attribute : POSITIONS)
+            try (var connection = ds.getConnection();
+                 var statement = connection.prepareStatement("SELECT COUNT(*) FROM quantum_attribute_value WHERE attribute_id=?")) {
+                statement.setString(1, attribute);
+                try (var rows = statement.executeQuery()) { rows.next(); counts.add(rows.getInt(1)); }
+            } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+        return counts;
+    }
+
+    /**
+     * A member replaced in one transaction leaves its zero positions to the new member: after the commit each position
+     * of the row has exactly one value. A replacement removed again in the same transaction leaves no row and no
+     * position.
+     */
+    @Test public void aReplacedNumberKeepsOneZeroPositionEachAndNoneOnceRemoved() {
+        inTransaction(none -> JdbcMembers.change(positioned("A"), block("20", 0), true, "blockNo", null, x -> true));
+        assertEquals(List.of(1, 1), positionRows());
+        inTransaction(none -> {
+            JdbcMembers.change(positioned("A"), positioned("A").findByKey("20"), false, "blockNo", null, x -> true);
+            JdbcMembers.change(positioned("A"), block("20", 0), true, "blockNo", null, x -> true);
+        });
+        assertEquals(1, memberRows("20"));
+        assertEquals("one value per position of the row after the replacement", List.of(1, 1), positionRows());
+        inTransaction(none -> {
+            JdbcMembers.change(positioned("A"), positioned("A").findByKey("20"), false, "blockNo", null, x -> true);
+            Object replacement = block("20", 0);
+            JdbcMembers.change(positioned("A"), replacement, true, "blockNo", null, x -> true);
+            JdbcMembers.change(positioned("A"), replacement, false, "blockNo", null, x -> true);
+        });
+        assertEquals(0, memberRows("20"));
+        assertEquals("the row and its zero positions are gone at the commit", List.of(0, 0), positionRows());
+    }
 }
