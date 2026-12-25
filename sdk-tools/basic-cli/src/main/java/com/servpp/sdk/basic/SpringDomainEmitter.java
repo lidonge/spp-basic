@@ -5070,13 +5070,19 @@ final class SpringDomainEmitter {
         var quantum = member.columns().stream().filter(column -> column.field().isQuantum()).toList();
         var strip = new StringBuilder();
         var open = new StringBuilder();
+        // A position is identified as on the database path: by the array instance and the member key of the row.
+        boolean scoped = member.column(OWNER_PROPERTY) != null;
+        String identity = scoped
+                ? project.basePackage() + ".SppScalarSettlement.compositeKey(" + getter("m", member.column(OWNER_PROPERTY).property())
+                        + ", " + getter("m", memberKey(member).property()) + ")"
+                : getter("m", memberKey(member).property());
         for (var column : quantum) {
             String property = upper(column.property());
             strip.append(" m.set").append(property).append("(d.get").append(property).append("());");
             String ordinal = "SppQ" + property; // as ordinals(table) named it for the member table
             open.append(" m.set").append(ordinal).append("(SppMembers.open(")
                     .append(quote(member.model().getName() + "." + column.property())).append(", ")
-                    .append(getter("m", memberKey(member).property())).append(", m.get").append(ordinal).append("()));");
+                    .append(identity).append(", m.get").append(ordinal).append("()));");
         }
         boolean hydrate = !quantum.isEmpty() && project.quantumReadEntry(domain) != null;
         return "new SppMembers.Book<>(books, " + quote(layout.links()) + ", " + quote(descriptor) + ", " + type + ".class, "
@@ -5084,7 +5090,8 @@ final class SpringDomainEmitter {
                 + field.isArrayUnique() + ", m -> SppParticipants.hydrateCopy(null, m), "
                 + (quantum.isEmpty() ? "m -> { }" : "m -> { var d = new " + type + "();" + strip + " }") + ", "
                 + (quantum.isEmpty() ? "m -> { }" : "m -> {" + open + " }") + ", "
-                + (hydrate ? "m -> " + member.variable() + ".sppQuantum(m)" : "m -> m") + ")";
+                + (hydrate ? "m -> " + member.variable() + ".sppQuantum(m)" : "m -> m") + ", "
+                + (scoped ? "(m, o) -> m.set" + upper(member.column(OWNER_PROPERTY).property()) + "(o)" : "null") + ")";
     }
 
     /**
