@@ -226,11 +226,13 @@ remain the host application's responsibilities.
 
 Web ingress status codes separate business answers from infrastructure. A business rejection keeps its 4xx status
 and its SPP code. A request body that cannot be decoded (bad JSON, an unknown enum code) answers `400`; do not retry it. `503 SPP_INFRA_UNAVAILABLE` means a store, peer domain or coordinator could not be reached
-and nothing took effect, including a quantum command the service reports it never received, or a QService space
-coordinator that is retiring. `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be completing,
-for example while a saga compensation is in flight. Both carry `Retry-After`. Retry with the same
-`X-SPP-Request-Serial` and the same idempotency key, so that the retry meets the earlier attempt instead of acting
-twice. A quantum service command that was sent but got no answer the client can rely on (a timeout or a broken
+while the request ran, including a quantum command the service reports it never received, or a QService space
+coordinator that is retiring; the failed step did not take effect, but work the same request already committed on its
+own is not rolled back. `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be completing,
+for example while a saga compensation is in flight. Both carry `Retry-After` and `"retry": "same-request-key"`, which
+only says that a resend must carry the same request key (the caller plus `X-SPP-Request-Serial`); it does not make the
+resend safe. A resend meets the earlier attempt only when the scenario's requests are protected (see above) and it
+carries the same caller and `X-SPP-Request-Serial`; otherwise it may run again, so check the business result first. A quantum service command that was sent but got no answer the client can rely on (a timeout or a broken
 connection after the request left, a reply that cannot be read, or the service reporting the result in doubt) also
 answers `503 SPP_OUTCOME_UNKNOWN`: the transaction is not compensated automatically, the failure facts carry
 `TransactionOutcome` `UNKNOWN` and `RecoveryStatus` `RECOVERY_REQUIRED`, and the participants are not restored. A retry can meet the earlier attempt only

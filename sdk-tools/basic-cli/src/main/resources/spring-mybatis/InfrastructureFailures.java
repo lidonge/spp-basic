@@ -31,8 +31,8 @@ import org.springframework.web.util.UrlPathHelper;
  *     {@code QueryTimeoutException}). Other Spring data failures (a version conflict, a lock failure without such an
  *     SQLState, a constraint violation) are not answered here.</li>
  * </ul>
- * The unknown outcome wins when both are in the chain. The chain is followed through the causes and through the
- * application exception a failed rollback keeps; a circular chain ends.
+ * The unknown outcome wins when both are in the chain. The chain is followed through the causes; a circular chain
+ * ends.
  *
  * <p>The envelope route ({@code /api/...}) gets {@code {error, detail, retry}}, every other route a problem+json with
  * {@code code} and {@code retry}. {@code retry: "same-request-key"} only says that a resend must carry the same

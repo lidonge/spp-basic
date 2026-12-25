@@ -358,14 +358,23 @@ alone does not retroactively regenerate tracked models.
 The generated web server answers a business rejection with a 4xx status and its
 SPP rejection code; do not retry it unchanged. A request body the server cannot decode (bad JSON, an
 unknown enum code) is answered `400`: do not retry it either. `503 SPP_INFRA_UNAVAILABLE` means
-a store, peer domain or coordinator could not be reached and nothing took effect,
+a store, peer domain or coordinator could not be reached while the request ran,
 including a quantum command the service reports it never received, or a QService space coordinator
-that is retiring.
+that is retiring. The failed step did not take effect, but work the same request
+already committed on its own (an independent transfer, a step in a transaction of
+its own) is not rolled back.
 `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be
-completing. Both carry `Retry-After` and `"retry": "same-request-key"`: retry
-with the same `X-SPP-Request-Serial` and the same idempotency key, so that the
-retry meets the earlier attempt instead of acting twice. Never issue a new key
-for a retry. A quantum service command that was sent but got no answer the
+completing. Both carry `Retry-After` and `"retry": "same-request-key"`. `retry`
+only says that a resend must carry the same request key; it does not make the
+resend safe. The request key is the caller (the authenticated principal, or else
+the browser identifier cookie) plus the `X-SPP-Request-Serial`. A resend meets the
+earlier attempt only when the scenario's requests are protected (see
+[scenario duplicate submission protection](builtin-technical-services.md#scenario-duplicate-submission-protection))
+and the resend carries the same caller and the same `X-SPP-Request-Serial`;
+otherwise it may run again, so check the business result before sending it
+again. A client that sends no `X-SPP-Request-Serial`, or that has no login and
+keeps no cookie, gets a new key on every attempt: each resend acts again. Never
+issue a new key for a retry. A quantum service command that was sent but got no answer the
 client can rely on (a timeout or a broken connection after the request left, a
 reply that cannot be read, or the service reporting the result in doubt) also
 answers `503 SPP_OUTCOME_UNKNOWN`: the transaction is not compensated
@@ -385,6 +394,50 @@ coordinator, a retry of a request whose earlier attempt already completed answer
 attempt took effect and nothing runs again, so look up its business receipt
 instead of submitting a new request. See
 [scenario duplicate submission protection](builtin-technical-services.md#scenario-duplicate-submission-protection).
+
+#### Upgrade note: infrastructure failures and unknown outcomes answer 503 on every target
+
+The generated Spring and TypeScript servers and the REST routes of the native web
+server now answer infrastructure failures and unknown outcomes the way the native
+envelope route already did: `503` with `SPP_INFRA_UNAVAILABLE` or
+`SPP_OUTCOME_UNKNOWN`, `Retry-After: 1` and `"retry": "same-request-key"`. The
+`detail` is the class name of the root cause, never a driver message. On the
+envelope route (`POST /api/<service>`) the body is `{error, detail, retry}`; on a
+REST resource route it is `application/problem+json` with `code`, `detail` and
+`retry`. A client or gateway that retries `503` automatically now sends these
+requests again where it used to stop at `500`; read the retry rules above.
+
+- Native REST routes: an infrastructure failure or an unknown outcome used to
+  answer `500 INTERNAL_ERROR`; it now answers `503`. Other failures still answer
+  `500`.
+- Native, both routes: an `Error` raised while a request is handled (a class that
+  failed to initialise, an assertion) used to leave the request without an
+  answer; it now answers `500 INTERNAL_ERROR`, without its message, and is logged.
+- Spring: a connection failure of the JDBC driver (SQLSTATE class `08`,
+  `SQLTransientConnectionException`, `SQLRecoverableException`,
+  `SQLNonTransientConnectionException`), `SQLTimeoutException`, and Spring's own
+  connection and timeout failures when no driver exception is in the chain answer
+  `503 SPP_INFRA_UNAVAILABLE` (they used to answer `500`). A commit or rollback the
+  database did not confirm, including a connection lost during the commit, answers
+  `503 SPP_OUTCOME_UNKNOWN`. This relies on the generated
+  `spring.dao.exceptiontranslation.enabled=false`; if an application turns it back
+  on, a failed commit is reported as `SPP_INFRA_UNAVAILABLE`. Business rejections
+  (including a version conflict), optimistic locking failures, arithmetic
+  rejections and request bodies that cannot be read keep their status.
+- TypeScript: Node network errors (`ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` and
+  the like, also inside an `AggregateError`) and PostgreSQL connection and
+  shutdown states answer `503 SPP_INFRA_UNAVAILABLE` (they used to answer Nest's
+  default `500`). A failed `COMMIT` answers `503 SPP_OUTCOME_UNKNOWN`. A pool that
+  times out acquiring a connection and a connection that ends without an error
+  code are not recognised and still answer `500`.
+- TypeScript, transactions with a `fail` block: when the outcome is unknown, the
+  failure answers `503 SPP_OUTCOME_UNKNOWN` even if it is a business rejection,
+  with the rejection code as `detail`. This happens when work outside the local
+  transaction already took effect, for example a quantum service settlement
+  followed by a rejection in the same request. That settlement stays: this version
+  does not reverse it automatically, a resend of the same request will not succeed,
+  and the request has to be reconciled from its business result. A resend without
+  the same caller and `X-SPP-Request-Serial` transfers again.
 
 #### Upgrade note: JSON failures inside a service
 
