@@ -1,0 +1,15 @@
+domain purse;
+phy { environment residentprobe {
+    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:books;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; config table = "records"; }
+    backend purseDb { adapter localJdbc; at purseResource; repository records; quantum positions;
+        config datasourceUrl = "jdbc:h2:mem:books;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; }
+    quantumStore positions {
+        adapter quantumService;
+        config serviceProtocol = "LOGICAL_QSERVICE";
+        config namespace = "purse";
+        config endpoint = "https://qservice.purse.local";
+        quantum "Wallet.cash" { numberType LONG; minValue "-999999999999999999"; maxValue "999999999999999999"; scale 0; }
+        quantum "Hold.held" { numberType LONG; minValue "-999999999999999999"; maxValue "999999999999999999"; scale 0; }
+    }
+} }

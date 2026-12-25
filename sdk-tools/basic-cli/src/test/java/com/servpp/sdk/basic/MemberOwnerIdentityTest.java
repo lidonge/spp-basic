@@ -449,4 +449,32 @@ public class MemberOwnerIdentityTest {
             thread.setContextClassLoader(previous);
         }
     }
+
+    /**
+     * A number is unique within its array of its owner, at commit as within the transaction: a block closed earlier in
+     * a transaction frees its number in that array, so a new block may take it before the transaction commits (as a
+     * DELETE then INSERT of one unique key in one database transaction). The freed number is not free in another
+     * owner's array, after a rollback of the close, or in the next transaction once taken again.
+     */
+    @Test public void aNumberClosedEarlierInTheTransactionIsFreeAgainNative() throws Throwable {
+        assertEquals(4, runNativeSuite(fixture("member-owner-replace"), fixture("member-owner-replace").resolve("book.spptest")));
+    }
+
+    /** The same suite on Spring (with -Dspp.spring.verifyGeneratedProjects=true). */
+    @Test public void aNumberClosedEarlierInTheTransactionIsFreeAgainSpring() throws Exception {
+        var source = fixture("member-owner-replace");
+        var output = temporary.getRoot().toPath().resolve("replace-spring-tests");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
+                "--out", output.toString(), "--environment", "testing"});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
+    /** The same suite on TypeScript (PostgreSQL, when SPP_TS_TEST_DATABASE_URL is set). */
+    @Test public void aNumberClosedEarlierInTheTransactionIsFreeAgainTypeScript() throws Exception {
+        var source = fixture("member-owner-replace");
+        var output = temporary.getRoot().toPath().resolve("replace-nest");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        runOnPostgres(output);
+    }
 }

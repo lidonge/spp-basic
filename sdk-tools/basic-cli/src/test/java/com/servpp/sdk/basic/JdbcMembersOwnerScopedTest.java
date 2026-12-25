@@ -271,4 +271,61 @@ public class JdbcMembersOwnerScopedTest {
             TableOps.createTables(scoped, List.of(blockTable));
         }
     }
+
+    /**
+     * A number removed from an owner's array earlier in the transaction is free again in that array: a new object may
+     * take it before the commit, and the commit leaves one row, the new member's.
+     */
+    @Test public void aNewMemberTakesANumberRemovedEarlierInTheSameTransaction() {
+        inTransaction(none -> attach(owner("A"), block("9", 4)));
+        inTransaction(none -> {
+            detach(owner("A"), owner("A").findByKey("9"));
+            attach(owner("A"), block("9", 3));
+        });
+        inTransaction(none -> {
+            attach(owner("A"), block("10", 1));
+            detach(owner("A"), owner("A").findByKey("10"));
+            attach(owner("A"), block("10", 2));
+        });
+        inTransaction(none -> {
+            assertEquals(2, owner("A").size());
+            assertEquals(3, amount(owner("A").findByKey("9")));
+            assertEquals(2, amount(owner("A").findByKey("10")));
+        });
+        assertEquals(1, memberRows("9"));
+        assertEquals(1, memberRows("10"));
+    }
+
+    /** The number is freed only in the array it was removed from, and only in that transaction. */
+    @Test public void aNumberRemovedInOneTransactionIsNotFreeInAnotherArrayOrTheNextTransaction() {
+        inTransaction(none -> {
+            attach(owner("A"), block("11", 4));
+            attach(owner("B"), block("11", 6));
+        });
+        // A rolled-back removal frees nothing.
+        assertThrows(RuntimeException.class, () -> inTransaction(none -> {
+            detach(owner("A"), owner("A").findByKey("11"));
+            throw new IllegalStateException("ROLLBACK");
+        }));
+        var taken = assertThrows(RuntimeException.class, () -> inTransaction(none -> attach(owner("A"), block("11", 1))));
+        assertTrue(String.valueOf(taken), code(taken, "MEMBER_KEY_NOT_UNIQUE") != null);
+        // Removed under A, the number stays taken under B in the same transaction.
+        var other = assertThrows(RuntimeException.class, () -> inTransaction(none -> {
+            detach(owner("A"), owner("A").findByKey("11"));
+            attach(owner("B"), block("11", 2));
+        }));
+        assertTrue(String.valueOf(other), code(other, "MEMBER_KEY_NOT_UNIQUE") != null);
+        // Taken again in one transaction, it is not free in the next.
+        inTransaction(none -> {
+            detach(owner("A"), owner("A").findByKey("11"));
+            attach(owner("A"), block("11", 3));
+        });
+        var next = assertThrows(RuntimeException.class, () -> inTransaction(none -> attach(owner("A"), block("11", 5))));
+        assertTrue(String.valueOf(next), code(next, "MEMBER_KEY_NOT_UNIQUE") != null);
+        inTransaction(none -> {
+            assertEquals(3, amount(owner("A").findByKey("11")));
+            assertEquals(6, amount(owner("B").findByKey("11")));
+        });
+        assertEquals(2, memberRows("11"));
+    }
 }

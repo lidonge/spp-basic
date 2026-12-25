@@ -1,0 +1,22 @@
+domain purse;
+Entity Wallet { String code; quantum long cash; Hold[] holds ordered by eventNo unique; }
+Role Hold { String eventNo; quantum long held; }
+Contract Ask short ask { String code; String eventNo; long amount; }
+take Ask as Wallet { mapsame; }
+quantum update place(Wallet, Ask) {
+    Hold h = new Hold();
+    h.eventNo = ask.eventNo;
+    wallet.holds += h;
+    wallet.cash -> h.held : ask.amount;
+}
+quantum update refund(Wallet, Ask) {
+    Hold h = wallet.holds[eventNo == ask.eventNo].first;
+    h.held -> wallet.cash : ask.amount;
+}
+quantum update close(Wallet, Ask) {
+    Hold h = wallet.holds[eventNo == ask.eventNo].first;
+    wallet.holds -= h;
+}
+Scenario takeHold(Wallet, Ask) { findWallet by ask; transaction { place bounds { wallet.cash: [0, null]; }; } }
+Scenario dropHold(Wallet, Ask) { findWallet by ask; transaction { refund; close; } }
+Scenario openWallet(Wallet, Ask) { transaction { insertWallet; } }

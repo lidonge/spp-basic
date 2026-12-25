@@ -1,0 +1,48 @@
+domain book;
+// A number is unique within its array of its owner. A block closed earlier in a transaction frees its number in that
+// array: a new block may take it before the transaction commits.
+Entity Account { String code; quantum long free; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long note; quantum long blocked; }
+Contract Request { String code; String blockNo; long amount; long renew; }
+take Request as Account { String code = code; }
+quantum update place(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.amount;
+    account.blocks += b;
+    account.free -> b.blocked : request.amount;
+}
+quantum update placeRenewed(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.renew;
+    account.blocks += b;
+    account.free -> b.blocked : request.renew;
+}
+quantum update release(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { b.blocked -> account.free : request.amount; }
+}
+atomic calculate unlink(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { account.blocks -= b; }
+}
+Scenario hold(Account, Request) {
+    findAccount by request;
+    transaction { place bounds { account.free: [0, null]; }; }
+}
+Scenario renewHold(Account, Request) {
+    findAccount by request;
+    transaction { release bounds { account.blocks.blocked: [0, null]; }; unlink; placeRenewed bounds { account.free: [0, null]; }; }
+}
+Scenario holdAndRenew(Account, Request) {
+    findAccount by request;
+    transaction {
+        place bounds { account.free: [0, null]; };
+        release bounds { account.blocks.blocked: [0, null]; };
+        unlink;
+        placeRenewed bounds { account.free: [0, null]; };
+    }
+}
+readonly Scenario inspect(Account, Request) { findAccount by request; }
+Scenario seed(Account, Request) { transaction { insertAccount; } }
