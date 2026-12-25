@@ -260,6 +260,29 @@ public class HostedArrayParamsTest {
                 "if (plans.length > 0) {\n        Plan q = plans[0];\n        q.take = 0;");
     }
 
+    /** A local that names an element only in one branch of an if still names it after the if. */
+    @Test public void anElementWriteThroughALocalSetInAnIfBranchIsRefused() throws Exception {
+        assertRefused("plans", "q.take", LOOP, LOOP + "\n        Plan q;\n        if (p.take > 0) { q = p; }\n        q.take = 0;");
+    }
+
+    /** The same with the alias in the else branch. */
+    @Test public void anElementWriteThroughALocalSetInAnElseBranchIsRefused() throws Exception {
+        assertRefused("plans", "q.take", LOOP,
+                LOOP + "\n        Plan q;\n        if (p.skip) { long n = 1; } else { q = p; }\n        q.take = 0;");
+    }
+
+    /** A local set to an element inside a loop names the element after the loop. */
+    @Test public void anElementWriteAfterTheLoopThroughALocalSetInTheLoopIsRefused() throws Exception {
+        assertRefused("plans", "q.take", "if (plans.length > 0) {",
+                "Plan q;\n    for (Plan r : plans) { q = r; }\n    q.take = 0;\n    if (plans.length > 0) {");
+    }
+
+    /** A write in a loop through a local that the loop sets to an element further down (the next pass writes it). */
+    @Test public void anElementWriteBeforeTheAliasInTheSameLoopIsRefused() throws Exception {
+        assertRefused("plans", "q.take", "if (plans.length > 0) {",
+                "Plan q;\n    for (Plan r : plans) { q.take = 0; q = r; }\n    if (plans.length > 0) {");
+    }
+
     /** Adding to the per-call array is a write of the array. */
     @Test public void anAppendToTheArrayParameterIsRefusedReadably() throws Exception {
         assertRefused("plans", "+=", "if (plans.length > 0) {", "plans += {key: \"x\", take: 1};\n    if (plans.length > 0) {");
@@ -278,6 +301,24 @@ public class HostedArrayParamsTest {
                         atomic calculate clear(Plan) { Plan q = plan; q.take = 0; }
                         atomic calculate tally(Ticket, Plan[]) { for (Plan p : plans) { clear(p); } }
                         Scenario use(""");
+    }
+
+    /**
+     * A calculate's array parameter takes only a per-call array (or a filter of one) in a push group: given a resident
+     * collection, the pushed calculate would append to a copy and the account would not change.
+     */
+    @Test public void aResidentCollectionPassedToACalculateArrayParameterIsRefused() throws Exception {
+        assertRefused("spend", new String[] {"calculate collection parameter notes of grow", "Account.notes", "per-call"},
+                List.of("push group Spend services spend;",
+                        "push group Spend services spend, jot;\nschedule jot(Account) after spend;"),
+                "Cap[] caps ordered by key unique; }", "Cap[] caps ordered by key unique; Note[] notes; }\nRole Note short note, notes { String key; long n; }",
+                MEMBER, """
+                        quantum update spend(Account, Ticket) {
+                            if (ticket.key == "m") { account.free -> account.used : 1; }
+                        }
+                        atomic calculate grow(Note[]) { notes += {key: "x", n: 1}; }
+                        atomic calculate jot(Account) { grow(account.notes); }
+                        Scenario use(Account, Ticket) {""");
     }
 
     /** An element with a quantum field holds positions: not a per-call value. */
