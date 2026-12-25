@@ -544,8 +544,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     @Override
     public Optional<ObjectSnapshot> find(String objectType, String objectId) {
-        if (mapped(objectType)) return physicalRow(objectType, objectId, false).map(row ->
-                new ObjectSnapshot(objectType, row.id(), objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision()));
+        if (mapped(objectType)) return physicalRow(objectType, objectId, false).map(row -> physicalSnapshot(objectType, row));
         return stored(objectType, objectId);
     }
 
@@ -747,20 +746,22 @@ public class JdbcObjectRepository implements ObjectRepository {
         return physicalRow(type, id, lock).isPresent();
     }
 
-    /** Stored rows of one type for inspection: snapshot images, and the rows of a version-column table as facts. */
+    /** Stored rows of one type for inspection: the physical rows of a mapped table as facts (the same image {@link #find} gives), else the snapshot images. */
     public List<ObjectSnapshot> storedSnapshots(String objectType) {
-        if (mapped(objectType) && ops(objectType).versioned()) {
-            return reading(connection -> ops(objectType).allRows(connection)).stream()
-                    .map(row -> new ObjectSnapshot(objectType, row.id(),
-                            objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision())).toList();
-        }
+        if (mapped(objectType))
+            return reading(connection -> ops(objectType).allRows(connection)).stream().map(row -> physicalSnapshot(objectType, row)).toList();
         return store.findByType(objectType);
+    }
+
+    /** A physical row as a snapshot: its facts, and the revision token of the row (the version column, or the mirror token of a snapshot table). */
+    private ObjectSnapshot physicalSnapshot(String objectType, TableOps.Row row) {
+        return new ObjectSnapshot(objectType, row.id(), objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision());
     }
 
     /** The stored spelling of a type name, ignoring case; the name itself when nothing is stored under it. */
     public String storedTypeName(String name) {
         for (TableOps table : tables.values())
-            if (table.versioned() && table.businessType().equalsIgnoreCase(name)) return table.businessType();
+            if (table.businessType().equalsIgnoreCase(name)) return table.businessType();
         for (var snapshot : store.findAll()) if (snapshot.objectType().equalsIgnoreCase(name)) return snapshot.objectType();
         return name;
     }
