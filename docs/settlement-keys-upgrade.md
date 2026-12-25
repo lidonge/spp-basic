@@ -41,9 +41,19 @@ without quantum, empty boundaries). Keys change for:
   when it is the only one;
 - every settlement of a serial that contains `#` or `\`.
 
-A request that was retried across the upgrade under the old key and is retried
-again under a new one settles again. Let in-flight retries of requests of the
-changed shapes finish before the upgrade.
+A request that was started before the upgrade and retried after it:
+
+- Shapes whose key does not change (the first settling context is on the root
+  path and the serial holds neither `#` nor `\`): the retry uses the same key
+  and is replayed as usual. This is safe.
+- A root in a parallel branch (even the only one), or a serial that contains
+  `#` or `\`: the request was booked under the old key, the retry uses the new
+  key and books again. The runtime cannot detect this. Let in-flight retries of
+  requests of these shapes finish before the upgrade.
+- The second and later settlement at the same namespace: before the upgrade it
+  was never booked (it was dropped as a replay, or failed with
+  `IDEMPOTENCY_PAYLOAD_MISMATCH`). After the upgrade the retry books it for the
+  first time. That is a first booking, not a duplicate.
 
 ## Committed boundary payloads
 
@@ -64,6 +74,12 @@ The longest bare serial that fits is `128 - len(namespace) - 1 - 9`. A key with
 a marker is longer by the escapes, one `#` and the marker (3 characters for
 `#n` with n < 10).
 
+This is a change of behaviour: a key whose `namespace/key` length is 120 to 128
+used to settle (it only could not be reversed) and is now rejected. A retry of
+a request of that length that was booked before the upgrade gets
+`SETTLEMENT_KEY_TOO_LONG`, not a replay: the length check runs before the
+lookup of the earlier booking.
+
 ## Nested entries and inbound calls
 
 Occurrence markers number per request attempt. A second entry of the same other
@@ -72,16 +88,32 @@ now continues the count of the first entry instead of restarting it. A peer
 that serves the second call of one service in a request (its request serial
 ends in a marker other than `#0`) prefixes every marker of that call with
 `service/marker@`. First entries and first calls keep the markers they had.
-Not separated: two parallel branches that each enter the same other serial for
-the first time; two different services of one peer, each called once in a
-request; two different domains that each call the same third domain for the
-first time. Telling these apart would change markers of shapes that do not
+Not separated (the second occurrence is taken for a replay of the first):
+
+- two parallel branches that each enter the same other serial for the first
+  time;
+- two different services of one peer, each called once in a request;
+- two different domains that each call the same third domain for the first
+  time;
+- a call chain that returns to the origin domain.
+
+In each of these the effect of the second occurrence is dropped as a replay when
+its payload equals the first, and it fails with `IDEMPOTENCY_PAYLOAD_MISMATCH`
+when it differs. Telling these apart would change markers of shapes that do not
 collide today.
 
 ## A limit of occurrence keys
 
 Keys follow the order of settlements in the attempt. When a retried request
-takes another path (a block skipped this time), a later root takes the number
-of an earlier one: a different payload fails with
-`IDEMPOTENCY_PAYLOAD_MISMATCH` (nothing is booked twice); an identical payload
-is answered as a replay. Hosted push keys behave the same way.
+takes another path, one of two things happens.
+
+- A later root takes the number of an earlier one on the same path (a block
+  skipped this time): a different payload fails with
+  `IDEMPOTENCY_PAYLOAD_MISMATCH` and nothing is booked twice; an identical
+  payload is answered as a replay. "Nothing is booked twice" holds only for this
+  shift of occurrences along the same path.
+- The branch or the entry position changes (the retry binds one branch more or
+  fewer before the root): the root gets a key that was never used and books
+  again. For example the key `REQ-S#0#0` becomes `REQ-S#1#0`.
+
+Hosted push keys behave the same way.
