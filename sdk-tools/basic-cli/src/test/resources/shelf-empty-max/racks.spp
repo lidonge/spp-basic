@@ -1,5 +1,5 @@
 domain racks;
-// .max of an empty collection and of an empty selection reads 0 (a long field and a decimal(15,2)? field), with and without a match.
+// .max of an empty collection and of an empty selection currently reads 0 (a long field and a decimal(15,2)? field), with and without a match. The nullable case is pinned as it is today, not as the rule.
 const String MISSING = "9";
 Entity Shelf { String code; long revs; decimal(15,2)? opt; Block[] blocks ordered by pos unique; }
 Role Block { String blockNo; long pos; long amount; decimal(15,2)? bonus; }
