@@ -13,12 +13,14 @@ import {
   fallbackStatus,
 } from "./application";
 import type { Database } from "./repository";
+import { confirmingOutcomes, InfrastructureFilter } from "./infrastructure";
 import { ProblemFilter } from "./problem";
 import { preserveNumber } from "./wire";
 
 export function openDatabase(connectionString: string, schema?: string) {
   return new Kysely<Database>({
-    dialect: new PostgresDialect({
+    // A commit or rollback PostgreSQL did not confirm is an unknown outcome (503 SPP_OUTCOME_UNKNOWN).
+    dialect: confirmingOutcomes(new PostgresDialect({
       pool: new Pool({
         connectionString,
         types: {
@@ -30,7 +32,7 @@ export function openDatabase(connectionString: string, schema?: string) {
         },
         options: schema ? "-c search_path=" + schema : undefined,
       }),
-    }),
+    })),
   });
 }
 
@@ -54,7 +56,11 @@ export async function createApp(
   });
   if (envelope && webAssets) app.use(express.static(webAssets));
   app.use(express.json({ reviver: preserveNumber }));
-  app.useGlobalFilters(new ProblemFilter(rejectionStatuses, fallbackStatus));
+  // Nest asks the filter registered last first: a business rejection never reaches the catch-all filter.
+  app.useGlobalFilters(
+    new InfrastructureFilter(app.getHttpAdapter()),
+    new ProblemFilter(rejectionStatuses, fallbackStatus),
+  );
   return app;
 }
 

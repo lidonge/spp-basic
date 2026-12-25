@@ -135,7 +135,7 @@ final class TsNestEmitter {
         }
         write("openapi.json", api.render());
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
-                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts", "src/dates.ts", "src/text.ts", "src/collections.ts"))
+                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/infrastructure.ts", "src/wire.ts", "src/dates.ts", "src/text.ts", "src/collections.ts"))
             copy(file);
         if (testCount > 0) {
             copy("src/provider-fakes.ts");

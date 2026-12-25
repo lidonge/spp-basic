@@ -338,6 +338,7 @@ final class SpringProjectEmitter {
         if (webCallContext) helper(basePackage, "WebCallContext");
         if (scenarioResponses) helper(basePackage, "ScenarioResponse");
         helper(basePackage, "RestProblems");
+        helper(basePackage, "InfrastructureFailures");
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
         if (scalarSettlement) helper(basePackage, "SppScalarSettlement");
         if (sourceTransactions) {

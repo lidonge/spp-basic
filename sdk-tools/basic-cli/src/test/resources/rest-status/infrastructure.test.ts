@@ -1,0 +1,242 @@
+import { readFileSync } from "node:fs";
+import { Controller, NotFoundException, Post } from "@nestjs/common";
+import { sql } from "kysely";
+import { afterEach, expect, test, vi } from "vitest";
+import { createApp, databaseUrl, openDatabase } from "./src/bootstrap";
+import { classifyFailure, outcomeUnknown } from "./src/infrastructure";
+import { Rejection } from "./src/problem";
+import { databaseCase } from "./test/database-case";
+
+// Infrastructure failures and unknown outcomes answer 503, as on the native target. failure-vectors.json holds what
+// the native target answers for the shared failures (measured by running its classifier); the failures are built here
+// in the shape a Node driver throws them: a network error code, a PostgreSQL SQLSTATE.
+
+const native: Record<string, string> = JSON.parse(readFileSync(new URL("./failure-vectors.json", import.meta.url), "utf8"));
+
+function coded(message: string, code: string, cause?: unknown) {
+  return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code });
+}
+
+const shared: Record<string, () => unknown> = {
+  "state-08001": () => new Error("x", { cause: coded("connection to db.internal refused", "08001") }),
+  "state-53300": () => coded("sorry, too many clients already", "53300"),
+  "state-57P01": () => coded("terminating connection due to administrator command", "57P01"),
+  "state-40001": () => coded("could not serialize access", "40001"),
+  "state-23505": () => new Error("x", { cause: coded("duplicate key value", "23505") }),
+  "state-x08y1": () => coded("an SQLSTATE that only contains 08", "X08Y1"),
+  "io-refused": () => new Error("x", { cause: coded("connect ECONNREFUSED 127.0.0.1:5432", "ECONNREFUSED") }),
+  "io-reset": () => coded("read ECONNRESET", "ECONNRESET"),
+  timeout: () => coded("connect ETIMEDOUT", "ETIMEDOUT"),
+  "illegal-argument": () => new TypeError("x"),
+  "illegal-state": () => new Error("SOME_CODE"),
+  cycle: () => {
+    const a = new Error("a");
+    const b = new Error("b", { cause: a });
+    a.cause = b;
+    return a;
+  },
+  "cycle-infra": () => {
+    const c = new Error("c");
+    c.cause = coded("connection refused", "08001", c);
+    return c;
+  },
+};
+
+let thrown: unknown;
+
+// Decorated by hand: the test files are not compiled with the project's decorator settings.
+class Probe {
+  rest() {
+    throw thrown;
+  }
+
+  envelope() {
+    throw thrown;
+  }
+}
+Post("probe")(Probe.prototype, "rest", Object.getOwnPropertyDescriptor(Probe.prototype, "rest")!);
+Post("api/probe")(Probe.prototype, "envelope", Object.getOwnPropertyDescriptor(Probe.prototype, "envelope")!);
+Controller()(Probe);
+
+async function probeApp(run: (address: string) => Promise<void>) {
+  const db = openDatabase(databaseUrl());
+  const app = await createApp(db, true, [Probe]);
+  try {
+    await app.listen(0, "127.0.0.1");
+    await run(await app.getUrl());
+  } finally {
+    await app.close();
+    await db.destroy();
+  }
+}
+
+async function post(address: string, path: string, body = "{}") {
+  const reply = await fetch(address + path, { method: "POST", headers: { "content-type": "application/json" }, body });
+  return { status: reply.status, type: reply.headers.get("content-type") ?? "", retryAfter: reply.headers.get("retry-after"), text: await reply.text() };
+}
+
+// The codes and class names of the chain: the only values a 503 detail may take.
+function names(failure: unknown) {
+  const out = new Set<string>();
+  const pending = [failure];
+  const seen = new Set<unknown>();
+  while (pending.length) {
+    const at = pending.shift() as { code?: unknown; cause?: unknown; constructor?: { name: string } } | undefined;
+    if (typeof at !== "object" || at === null || seen.has(at)) continue;
+    seen.add(at);
+    if (typeof at.code === "string") out.add(at.code);
+    if (at.constructor) out.add(at.constructor.name);
+    pending.push(at.cause);
+    if (at instanceof AggregateError) pending.push(...at.errors);
+  }
+  return out;
+}
+
+type Reply = Awaited<ReturnType<typeof post>>;
+
+function assertUnavailable(reply: Reply, path: string, failure: unknown, code: string, detail?: string) {
+  expect(reply.status, `${path} ${reply.text}`).toBe(503);
+  expect(reply.retryAfter).toBe("1");
+  const body = JSON.parse(reply.text);
+  expect(body.retry).toBe("same-request-key");
+  if (detail === undefined) expect([...names(failure)], reply.text).toContain(body.detail);
+  else expect(body.detail).toBe(detail);
+  if (path.startsWith("/api/")) {
+    expect(reply.type).toContain("application/json");
+    expect(Object.keys(body).sort()).toEqual(["detail", "error", "retry"]);
+    expect(body.error).toBe(code);
+  } else {
+    expect(reply.type).toContain("application/problem+json");
+    expect(Object.keys(body).sort()).toEqual(["code", "detail", "instance", "retry", "status", "title", "type"]);
+    expect(body).toMatchObject({ code, status: 503, title: "Service unavailable", instance: path });
+  }
+}
+
+async function expectKind(address: string, kind: string, build: () => unknown) {
+  for (const path of ["/probe", "/api/probe"]) {
+    const failure = build();
+    thrown = failure;
+    const reply = await post(address, path);
+    if (kind === "UNKNOWN") assertUnavailable(reply, path, failure, "SPP_OUTCOME_UNKNOWN");
+    else if (kind === "INFRA") assertUnavailable(reply, path, failure, "SPP_INFRA_UNAVAILABLE");
+    else {
+      // Nest's own answer, unchanged until the status of an unclassified failure is decided
+      expect(reply.status, `${path} ${reply.text}`).toBe(500);
+      expect(JSON.parse(reply.text)).toEqual({ statusCode: 500, message: "Internal server error" });
+      expect(reply.retryAfter).toBeNull();
+    }
+  }
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+test("every shared failure answers as the native target", async () => {
+  expect(Object.keys(shared).filter((name) => !(name in native))).toEqual([]);
+  expect(Object.keys(shared).length).toBeGreaterThanOrEqual(12);
+  await probeApp(async (address) => {
+    for (const [name, build] of Object.entries(shared)) {
+      try {
+        await expectKind(address, native[name], build);
+      } catch (failure) {
+        throw new Error(`${name} (native ${native[name]}): ${(failure as Error).message}`);
+      }
+    }
+  });
+});
+
+test("node and pool failures without a native counterpart", async () => {
+  await probeApp(async (address) => {
+    // a host name with several addresses: one refused connection per address
+    await expectKind(address, "INFRA", () => new AggregateError([coded("connect ECONNREFUSED ::1:5432", "ECONNREFUSED"),
+      coded("connect ECONNREFUSED 127.0.0.1:5432", "ECONNREFUSED")], "connect failed"));
+    // the pool gives up waiting for a connection: a plain Error without a code, not recognised
+    await expectKind(address, "NONE", () => new Error("timeout exceeded when trying to connect"));
+  });
+});
+
+test("an outcome recorded unknown wins, also over an infrastructure code", async () => {
+  await probeApp(async (address) => {
+    await expectKind(address, "UNKNOWN", () => outcomeUnknown(new Error("x")));
+    await expectKind(address, "UNKNOWN", () => new Error("wrapped", { cause: outcomeUnknown(coded("connection lost", "08006")) }));
+    await expectKind(address, "UNKNOWN", () => outcomeUnknown(new Error("x", { cause: coded("read ECONNRESET", "ECONNRESET") })));
+    const detailed = outcomeUnknown(new Error("x"), "k-1");
+    thrown = detailed;
+    assertUnavailable(await post(address, "/probe"), "/probe", detailed, "SPP_OUTCOME_UNKNOWN", "k-1");
+    expect(classifyFailure(new Error("plain"))).toBeUndefined();
+  });
+});
+
+test("business rejections and http exceptions keep their own answers", async () => {
+  await probeApp(async (address) => {
+    for (const path of ["/probe", "/api/probe"]) {
+      thrown = Object.assign(new Rejection("LIMIT_EXCEEDED"), { cause: coded("connection refused", "08001") });
+      const rejected = await post(address, path);
+      expect(rejected.status, rejected.text).toBe(400);
+      expect(rejected.type).toContain("application/problem+json");
+      expect(JSON.parse(rejected.text)).toEqual({ type: "about:blank", title: "Business rejection", status: 400, detail: "LIMIT_EXCEEDED", code: "LIMIT_EXCEEDED" });
+      thrown = new NotFoundException();
+      const missing = await post(address, path);
+      expect(missing.status).toBe(404);
+      expect(JSON.parse(missing.text)).toEqual({ statusCode: 404, message: "Not Found" });
+    }
+    const unknownPath = await post(address, "/nowhere");
+    expect(unknownPath.status).toBe(404);
+  });
+});
+
+test("one warn line per answered request", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await probeApp(async (address) => {
+    thrown = new Error("x", { cause: coded("connection to db.internal refused", "08001") });
+    await post(address, "/probe");
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain("SPP_INFRA_UNAVAILABLE");
+    expect(line).not.toContain("db.internal");
+    thrown = new Error("SOME_CODE");
+    await post(address, "/probe");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A constraint trigger checked at COMMIT fails the commit itself with a connection-class SQLSTATE, the way a connection
+// lost during the commit call does; the same failure raised by the statement is rolled back and stays infrastructure.
+async function faultTriggers(db: Parameters<Parameters<typeof databaseCase>[0]>[0]["db"]) {
+  await sql.raw(`
+    CREATE FUNCTION spp_test_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW."MODE" IN ('commitfail', 'statementfail') THEN
+        RAISE EXCEPTION 'I/O error talking to db.internal' USING ERRCODE = '08006';
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE CONSTRAINT TRIGGER spp_test_commit_fault AFTER INSERT ON "ROWS" DEFERRABLE INITIALLY DEFERRED
+      FOR EACH ROW WHEN (NEW."MODE" = 'commitfail') EXECUTE FUNCTION spp_test_fault();
+    CREATE TRIGGER spp_test_statement_fault AFTER INSERT ON "ROWS"
+      FOR EACH ROW WHEN (NEW."MODE" = 'statementfail') EXECUTE FUNCTION spp_test_fault();
+  `).execute(db);
+}
+
+test("a commit PostgreSQL failed is an unknown outcome; the same failure in a statement is infrastructure", async () => {
+  await databaseCase(
+    async (t) => {
+      await faultTriggers(t.db);
+      let serial = 0;
+      const row = (mode: string) => JSON.stringify({ row: { code: "f" + serial++, mode } });
+      for (const path of ["/rows", "/api/limits.open"]) {
+        const commit = await post(t.address, path, row("commitfail"));
+        assertUnavailable(commit, path, coded("x", "08006"), "SPP_OUTCOME_UNKNOWN", "08006");
+        expect(commit.text).not.toContain("db.internal");
+        const statement = await post(t.address, path, row("statementfail"));
+        assertUnavailable(statement, path, coded("x", "08006"), "SPP_INFRA_UNAVAILABLE", "08006");
+        const plain = await post(t.address, path, row("plain"));
+        expect(plain.status, plain.text).toBeLessThan(300);
+      }
+      const limit = await post(t.address, "/api/limits.open", row("limit"));
+      expect(limit.status, limit.text).toBe(400);
+      expect(JSON.parse(limit.text).error).toBe("LIMIT_EXCEEDED");
+    },
+    false,
+    "limits",
+  );
+});
