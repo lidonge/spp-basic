@@ -261,6 +261,33 @@ public class Uuid7IssuersTest {
         assertFalse(members.contains("gen_random_uuid"));
     }
 
+    /** The Spring template of += numbering is compiled and executed only with -Dspp.spring.verifyGeneratedProjects=true. */
+    @Test public void aGeneratedSpringProjectFillsABlankMemberNumberWithAVersion7() throws Exception {
+        var from = Path.of("src/test/resources/ngr-gaps/members");
+        var source = temporary.newFolder().toPath();
+        for (String name : new String[]{"book.spp", "book.phy", "book.app", "book.spptest"})
+            Files.copy(from.resolve(name), source.resolve(name));
+        var output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        String members;
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            members = Files.readString(files.filter(f -> f.getFileName().toString().equals("SppMembers.java")).findFirst().orElseThrow());
+        }
+        assertTrue(members.contains("ISSUER.next()"));
+        assertFalse(members.contains("gen_random_uuid") || members.contains("random_uuid"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            var test = output.resolve("src/test/java/com/servpp/generated/book/MemberNumberSpringTest.java");
+            Files.createDirectories(test.getParent());
+            Files.copy(Path.of("src/test/resources/spring-mybatis/MemberNumberSpringTest.java"), test);
+            SpringTargetTest.verify(output);
+            String log = Files.readString(output.resolve("verify.log"));
+            assertTrue(log, log.contains("MemberNumberSpringTest"));
+            log.lines().filter(line -> line.matches("\\[[A-Z]+\\] Tests run: \\d+, Failures: \\d+, Errors: \\d+, Skipped: \\d+"))
+                    .forEach(line -> System.out.println("[member-number spring-mybatis] " + line));
+        }
+    }
+
     @Test public void noOtherNumberGeneratorExists() throws Exception {
         var found = new ArrayList<String>();
         for (Path module : List.of(ROOT.resolve("appframe/src/main"), ROOT.resolve("lang/src/main"), Path.of("src/main"))) {
