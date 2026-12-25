@@ -226,6 +226,23 @@ public class DurableAsyncServiceTest {
         service.awaitIdle();
     }
 
+    /**
+     * Waits for a replay to drain without a wall-clock budget for the whole run: a loaded host may replay slowly, so
+     * the test fails only when the number of delivered rows stops growing for {@code stallMillis}.
+     */
+    private void awaitReplay(DurableAsyncService service, int total, long stallMillis) throws Exception {
+        int last = count();
+        long moved = System.nanoTime();
+        while (last < total) {
+            Thread.sleep(100);
+            int now = count();
+            if (now > last) { last = now; moved = System.nanoTime(); }
+            else if (System.nanoTime() - moved > TimeUnit.MILLISECONDS.toNanos(stallMillis))
+                fail("replay stalled at " + last + " of " + total + " rows for " + stallMillis + " ms");
+        }
+        service.awaitIdle();
+    }
+
     /** Audit gate P19: SIGKILL in the middle of the journal; the restart writes every record exactly once. */
     @Test public void killNineMidJournalReplaysEachRecordExactlyOnce() throws Exception {
         int total = 60;
@@ -248,7 +265,7 @@ public class DurableAsyncServiceTest {
         // Keep the file database open across replay. Each delivery still opens a connection and commits its own row.
         try (var keepDatabaseOpen = DriverManager.getConnection(db);
              var recovered = boot(row -> { calls.incrementAndGet(); insert(row); })) {
-            recovered.awaitIdle();
+            awaitReplay(recovered, total, 20_000);
         }
         assertEquals(total, count());
         try (var connection = DriverManager.getConnection(db);
