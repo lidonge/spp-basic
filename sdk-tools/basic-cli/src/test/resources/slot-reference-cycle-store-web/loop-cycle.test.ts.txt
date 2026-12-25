@@ -1,4 +1,4 @@
-// F7-3 / F7-4 on ts-nest: the mark committed before the facts formed a cycle stays and the reply cuts the cycle (200);
+// On ts-nest: the mark committed before the facts formed a cycle stays and the reply cuts the cycle (200);
 // a participant whose stored facts refer back to it is refused inside the transaction with PARTICIPANT_REFERENCE_CYCLE
 // (500) and nothing is stored.
 import { expect, test } from 'vitest';
@@ -7,7 +7,7 @@ import { databaseCase } from './database-case';
 
 type Seen = { response: { status: number; body: unknown } };
 
-test("F7-3 a cycle formed after the transaction: the reply cuts it, the committed mark stays", async () => {
+test("a cycle formed after the transaction: the reply cuts it, the committed mark stays", async () => {
   await databaseCase(async (t) => {
     await t.request("loop.markThenLink", "{\"mark\":{\"code\":\"m1\"},\"pair\":{\"a\":{\"code\":\"a\"},\"b\":{\"code\":\"b\"}}}");
     const response = (t as unknown as Seen).response;
@@ -19,7 +19,7 @@ test("F7-3 a cycle formed after the transaction: the reply cuts it, the committe
   }, false, "loop");
 });
 
-test("F7-4 a participant whose stored facts refer back to it is refused and not stored", async () => {
+test("a participant whose stored facts refer back to it is refused and not stored", async () => {
   await databaseCase(async (t) => {
     await t.request("loop.saveLinked", "{\"book\":{\"code\":\"k9\",\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]},\"pair\":{\"other\":{\"code\":\"k0\"}}}");
     const response = (t as unknown as Seen).response;

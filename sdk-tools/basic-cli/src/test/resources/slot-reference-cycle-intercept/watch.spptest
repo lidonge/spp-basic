@@ -1,7 +1,7 @@
 domain watch;
 application watchApp;
 
-test "F7-4 a technical service reads facts that refer to each other with the cycle cut; the transaction commits" scenario watched {
+test "a technical service reads facts that refer to each other with the cycle cut; the transaction commits" scenario watched {
     request { mark = { code = "w1" }; pair = { a = { code = "a" }; b = { code = "b" } } }
     expect accepted;
     expect Mark "w1".code == "w1";

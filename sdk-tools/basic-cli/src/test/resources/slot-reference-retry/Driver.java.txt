@@ -60,7 +60,7 @@ public final class Driver {
             case "grabThenRegrab" -> { var r = new GrabThenRegrabRequest(); r.setWallet(wallet); r.setSink(sink); r.setAsk(ask); yield r; }
             default -> throw new IllegalArgumentException(scenario);
         };
-        // F7-11: the confirmation of the slot's object (and of the wallet's last stored member) at each intercepted call;
+        // The confirmation of the slot's object (and of the wallet's last stored member) at each intercepted call;
         // the version conflict is armed for spendConflict only.
         Map<String, java.util.function.Supplier<Object>> watched = new LinkedHashMap<>();
         watched.put("held", ask::getHeld);

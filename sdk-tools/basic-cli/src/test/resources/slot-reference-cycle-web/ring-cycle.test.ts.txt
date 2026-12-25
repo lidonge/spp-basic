@@ -6,6 +6,9 @@ import { databaseCase } from './database-case';
 
 const pair = "{\"pair\":{\"a\":{\"code\":\"a\"},\"b\":{\"code\":\"b\"},\"c\":{\"code\":\"c\"}}}";
 const book = "{\"book\":{\"code\":\"k\",\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]}}";
+const forest = "{\"forest\":{\"root\":{\"code\":\"r\"},\"all\":[{\"code\":\"x\"},{\"code\":\"y\"}]}}";
+const crowd = "{\"crowd\":{\"code\":\"c\"}}";
+const loner = "{\"loner\":{\"code\":\"c\"}}";
 // route, request, path below the participants, expected value (shared with the native and Spring tests)
 const expected: ReadonlyArray<readonly [string, string, string, string]> = [
   ["t11a", pair, "/pair/a", "{\"code\":\"a\",\"other\":null}"],
@@ -15,6 +18,20 @@ const expected: ReadonlyArray<readonly [string, string, string, string]> = [
   ["t11e", pair, "/pair/a/peer", "{\"code\":\"c\",\"peer\":null,\"other\":null}"],
   ["t11e", pair, "/pair/b/peer", "{\"code\":\"c\",\"peer\":null,\"other\":null}"],
   ["t11f", pair, "/pair/c", "{\"code\":\"c\",\"peer\":{\"code\":\"b\",\"peer\":{\"code\":\"a\",\"other\":null},\"other\":null},\"other\":null}"],
+  ["t14a", forest, "/forest/root", "{\"code\":\"r\",\"kids\":[]}"],
+  ["t14b", forest, "/forest/root", "{\"code\":\"r\",\"kids\":[{\"code\":\"x\",\"kids\":[]},{\"code\":\"y\",\"kids\":[]}]}"],
+  ["t14b", forest, "/forest/all", "[{\"code\":\"x\",\"kids\":[{\"code\":\"r\",\"kids\":[{\"code\":\"y\",\"kids\":[]}]}]},"
+    + "{\"code\":\"y\",\"kids\":[{\"code\":\"r\",\"kids\":[{\"code\":\"x\",\"kids\":[]}]}]}]"],
+  ["t16a", loner, "/loner", "{\"code\":\"c\"}"],
+  ["t17a", crowd, "/crowd", "{\"code\":\"c\",\"peers\":[{\"code\":\"o\",\"peer\":null,\"peers\":[]}]}"],
+];
+
+// path, request, path in the body, expected value of the APP routes (shared with the native and Spring tests)
+const appRoutes: ReadonlyArray<readonly [string, string, string, string]> = [
+  ["/ring/pairs/links", "{\"order\":\"o\"}", "", "{\"a\":{\"code\":\"a\",\"peer\":{\"code\":\"b\",\"other\":null},\"other\":null}}"],
+  ["/ring/crowds/peer", "{\"code\":\"c\"}", "", "{}"],
+  ["/ring/crowds/peers", "{\"code\":\"c\"}", "", "{\"peers\":[{\"code\":\"o\",\"peer\":null,\"peers\":[]}]}"],
+  ["/ring/books/lines", "{\"code\":\"k\"}", "", "{\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]}"],
 ];
 
 type Seen = {
@@ -36,6 +53,17 @@ for (const [route, payload, path, json] of expected) {
       expect(seen.response.status, JSON.stringify(seen.response.body)).toBe(200);
       expect(at((seen.response.body as { participants: unknown }).participants, path)).toStrictEqual(JSON.parse(json));
       await seen.send("POST", "/ring/" + route, payload, true);
+      expect(seen.response.status, JSON.stringify(seen.response.body)).toBe(200);
+      expect(at(seen.response.body, path)).toStrictEqual(JSON.parse(json));
+    }, false, "ring");
+  });
+}
+
+for (const [route, payload, path, json] of appRoutes) {
+  test("APP route " + route + " cuts a projected fact against its participant", async () => {
+    await databaseCase(async (t) => {
+      const seen = t as unknown as Seen;
+      await seen.send("POST", route, payload, true);
       expect(seen.response.status, JSON.stringify(seen.response.body)).toBe(200);
       expect(at(seen.response.body, path)).toStrictEqual(JSON.parse(json));
     }, false, "ring");

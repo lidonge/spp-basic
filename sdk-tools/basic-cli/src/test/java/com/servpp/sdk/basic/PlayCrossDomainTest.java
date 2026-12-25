@@ -67,6 +67,11 @@ public class PlayCrossDomainTest {
         assertEquals(3, nativeSuite(fixture("play-xdomain"), "play.spptest"));
     }
 
+    /** Native: a played role whose fact refers to itself is refused with PARTICIPANT_REFERENCE_CYCLE (the facts are handed to the provider). */
+    @Test public void nativeRefusesPlayedFactsThatReferToThemselves() throws Throwable {
+        assertEquals(2, nativeSuite(fixture("slot-reference-cycle-play"), "play.spptest"));
+    }
+
     @Test public void springConvertsPlayedFactsOfAnotherDomain() throws Exception {
         var output = spring(fixture("play-xdomain"), "play-xdomain");
         var store = compact(output.resolve("src/main/java/com/servpp/generated/b/PayerStore.java"));

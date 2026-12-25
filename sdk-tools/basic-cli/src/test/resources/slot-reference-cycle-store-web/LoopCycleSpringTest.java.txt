@@ -13,8 +13,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * F7-3 on Spring: the transaction committed the mark, then the facts formed a cycle; the reply is written with the cycle
- * cut (200) and the mark stays. F7-4: storing a participant whose snapshot facts refer back to it fails inside the
+ * On Spring: the transaction committed the mark, then the facts formed a cycle; the reply is written with the cycle
+ * cut (200) and the mark stays. Storing a participant whose snapshot facts refer back to it fails inside the
  * transaction with PARTICIPANT_REFERENCE_CYCLE (500) and stores nothing.
  */
 @SpringBootTest(classes = {Application.class},

@@ -81,7 +81,16 @@ public final class ReplyRendering {
     public static ObjectNode payload() { return JSON.createObjectNode(); }
 
     /** Adds one selected field using the native APP wire representation. */
-    public static void project(ObjectNode target, String path, Object fact) {
+    public static void project(ObjectNode target, String path, Object fact) { project(target, path, fact, NO_ANCESTORS); }
+
+    private static final Object[] NO_ANCESTORS = new Object[0];
+
+    /**
+     * As {@link #project(ObjectNode, String, Object)} for a fact below objects that a reply cuts cycles against: the
+     * ancestors (the participant, then each object down to the fact's owner; null entries are skipped) are on the
+     * output path while the fact is written, so a fact that refers back to one of them is cut as in the whole reply.
+     */
+    public static void project(ObjectNode target, String path, Object fact, Object... ancestors) {
         if (fact == null) return;
         var factory = JSON.getNodeFactory();
         JsonNode value = switch (fact) {
@@ -90,9 +99,31 @@ public final class ReplyRendering {
             case Boolean flag -> factory.booleanNode(flag);
             case Integer number -> factory.numberNode(number.intValue());
             case Long number -> factory.numberNode(number.longValue());
-            default -> JSON.valueToTree(fact);
+            default -> tree(fact, ancestors);
         };
         if (!value.isNull() && !value.isMissingNode()) write(target, path, value);
+    }
+
+    private static JsonNode tree(Object fact, Object[] ancestors) {
+        var above = java.util.Arrays.stream(ancestors).filter(java.util.Objects::nonNull).toArray();
+        if (above.length == 0) return JSON.valueToTree(fact);
+        // a fact that is one of the objects above it is left out, a collection loses the elements that are
+        fact = com.servpp.service.ngr.CycleCut.belowAncestors(fact, above);
+        if (fact == null) return com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+        try {
+            var buffer = new com.fasterxml.jackson.databind.util.TokenBuffer(JSON, false);
+            for (Object ancestor : above) {
+                buffer.writeStartObject(ancestor);
+                buffer.writeFieldName("f");
+            }
+            JSON.writeValue(buffer, fact);
+            for (int index = 0; index < above.length; index++) buffer.writeEndObject();
+            JsonNode node = JSON.readTree(buffer.asParser());
+            for (int index = 0; index < above.length; index++) node = node.get("f");
+            return node;
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     /** Shared APP response projection. */

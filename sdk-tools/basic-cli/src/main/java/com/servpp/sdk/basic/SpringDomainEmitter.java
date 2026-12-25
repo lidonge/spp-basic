@@ -7250,11 +7250,24 @@ final class SpringDomainEmitter {
                 line(java, depth, "if (" + condition + ") " + target + ".set(" + key + ", " + value + ");");
             } else {
                 String type = qualifiedType(replyAccess(scenario, path).field());
+                String tree = switch (type) {
+                    case "String", "Integer", "Long", "Boolean", "java.time.Instant" -> null;
+                    default -> replyTree(scenario, path, value);
+                };
+                if (tree != null && tree.startsWith(project.basePackage() + ".SppReferenceCycles.tree(")) {
+                    // a fact that is the participant itself (or an object above it) has no key in the reply
+                    String cut = value + "Cut";
+                    line(java, depth, "if (" + condition + ") {");
+                    line(java, depth + 1, "var " + cut + " = " + tree + ";");
+                    line(java, depth + 1, "if (" + cut + " != null) " + target + ".set(" + key + ", " + cut + ");");
+                    line(java, depth, "}");
+                    continue;
+                }
                 String assignment = switch (type) {
                     case "String", "Integer", "Long", "Boolean" -> ".put(" + key + ", " + value + ")";
                     // a DateTime leaves as its canonical text, as in every other reply
                     case "java.time.Instant" -> ".put(" + key + ", " + project.basePackage() + ".SppDateTimes.text(" + value + "))";
-                    default -> ".set(" + key + ", json.valueToTree(" + value + "))";
+                    default -> ".set(" + key + ", " + replyTree(scenario, path, value) + ")";
                 };
                 line(java, depth, "if (" + condition + ") " + target + assignment + ";");
             }
@@ -7285,6 +7298,34 @@ final class SpringDomainEmitter {
             value = getter(value, field.getName());
         }
         return new ReplyAccess(String.join(" || ", checks) + " ? null : " + value, field);
+    }
+
+    /**
+     * The fact as a JSON tree. When the participant can reach a reference cycle the objects above the fact (the
+     * participant, then each object down to the fact's owner) are on the output path while it is written, so a fact that
+     * refers back to one of them is cut as in the whole reply; otherwise a plain conversion.
+     */
+    private String replyTree(SppScenario scenario, String path, String value) throws CompilationException {
+        String[] parts = path.split("\\.");
+        var root = webBinding(scenario.getFuncName(), parts[0], parts[1]);
+        if (!(project.referenceCycles() && root.participant().getType() instanceof SppClass model && model.getType() != null
+                && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(model)))
+            return "json.valueToTree(" + value + ")";
+        String owner = "result." + root.participant().getParticipantWireName() + "()";
+        var ancestors = new StringBuilder(", " + owner);
+        var checks = new ArrayList<String>();
+        checks.add(owner + " == null");
+        SppField field = root.field();
+        String current = getter(owner, field.getName());
+        for (int index = 2; index < parts.length; index++) {
+            if (field.getArrayDimension() != 0 || !(field.getType() instanceof SppClass nested)) break;
+            ancestors.append(", ").append(String.join(" || ", checks)).append(" ? null : ").append(current);
+            field = nested.getField(parts[index]);
+            if (field == null) break;
+            checks.add(current + " == null");
+            current = getter(current, field.getName());
+        }
+        return project.basePackage() + ".SppReferenceCycles.tree(json, " + value + ancestors + ")";
     }
 
     private static String replyOwner(String root, String pointer) {

@@ -103,6 +103,8 @@ public class SlotReferenceTest {
             var test = output.resolve("src/test/java/com/servpp/generated/ring/RingCycleSpringTest.java");
             Files.createDirectories(test.getParent());
             Files.copy(fixture("slot-reference-cycle-web").resolve("RingCycleSpringTest.java.txt"), test);
+            Files.copy(fixture("slot-reference-cycle-web").resolve("CutShapesSpringTest.java.txt"),
+                    test.resolveSibling("CutShapesSpringTest.java"));
             SpringTargetTest.verify(output);
         }
     }
@@ -117,7 +119,7 @@ public class SlotReferenceTest {
     }
 
     /**
-     * R1: which models can hold a reference cycle is decided by the compiler from the declared types, never by
+     * Which models can hold a reference cycle is decided by the compiler from the declared types, never by
      * reflection at run time. Native: a model that can reach a type-level cycle (on one, or holding one, as a request
      * does) is marked {@code SppModel.ReachesCycle}; a reply or trace writer cuts cycles only in marked classes and
      * storage walks only them. Spring: such a model implements {@code SppReferenceCycles.Checked} (its generated walk is
@@ -163,7 +165,7 @@ public class SlotReferenceTest {
     }
 
     /**
-     * F7-3: a cycle formed after the transaction committed is cut in the reply; the committed row stays. F7-4: a
+     * A cycle formed after the transaction committed is cut in the reply; the committed row stays. Storing: a
      * participant whose stored facts refer back to it is refused inside the transaction with PARTICIPANT_REFERENCE_CYCLE
      * and nothing is stored; the same participant without the cycle is stored (fixture
      * {@code slot-reference-cycle-store}).
@@ -188,7 +190,7 @@ public class SlotReferenceTest {
     }
 
     /**
-     * F7-3 / F7-4 on Spring: cut in the reply after commit, the committed row stays; a stored participant with a cycle is
+     * On Spring: cut in the reply after commit, the committed row stays; a stored participant with a cycle is
      * refused inside the transaction with PARTICIPANT_REFERENCE_CYCLE and nothing is stored.
      */
     @Test public void springStoredOrRepliedCycle() throws Exception {
@@ -204,7 +206,7 @@ public class SlotReferenceTest {
     }
 
     /**
-     * A coordinated request on Spring: the reply cut after commit is the request's outcome and is replayed. R4: a reply
+     * A coordinated request on Spring: the reply cut after commit is the request's outcome and is replayed. A reply
      * that cannot be written after commit keeps that failure as the outcome, so the request id is not left pending
      * (fixture {@code slot-reference-cycle-request}).
      */
@@ -221,7 +223,7 @@ public class SlotReferenceTest {
     }
 
     /**
-     * F7-3 / F7-4 on ts-nest: cut in the reply after commit with the committed row kept; the stored cycle is refused
+     * On ts-nest: cut in the reply after commit with the committed row kept; the stored cycle is refused
      * with PARTICIPANT_REFERENCE_CYCLE and not stored.
      */
     @Test public void tsStoredOrRepliedCycle() throws Exception {
@@ -252,6 +254,9 @@ public class SlotReferenceTest {
 
     private static final String PAIR = "{\"pair\":{\"a\":{\"code\":\"a\"},\"b\":{\"code\":\"b\"},\"c\":{\"code\":\"c\"}}}";
     private static final String BOOK = "{\"book\":{\"code\":\"k\",\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]}}";
+    private static final String FOREST = "{\"forest\":{\"root\":{\"code\":\"r\"},\"all\":[{\"code\":\"x\"},{\"code\":\"y\"}]}}";
+    private static final String CROWD = "{\"crowd\":{\"code\":\"c\"}}";
+    private static final String LONER = "{\"loner\":{\"code\":\"c\"}}";
     /**
      * Scenario, request, JSON pointer below the participants, the reply written there: the same table is in the Spring
      * ({@code RingCycleSpringTest}) and ts-nest ({@code ring-cycle.test.ts}) tests, so the three targets write the same
@@ -265,7 +270,78 @@ public class SlotReferenceTest {
         {"t11e", PAIR, "/pair/a/peer", "{\"code\":\"c\",\"peer\":null,\"other\":null}"},
         {"t11e", PAIR, "/pair/b/peer", "{\"code\":\"c\",\"peer\":null,\"other\":null}"},
         {"t11f", PAIR, "/pair/c", "{\"code\":\"c\",\"peer\":{\"code\":\"b\",\"peer\":{\"code\":\"a\",\"other\":null},\"other\":null},\"other\":null}"},
+        // Element rule: an element that is an object on the current path is left out of its collection.
+        {"t14a", FOREST, "/forest/root", "{\"code\":\"r\",\"kids\":[]}"},
+        {"t14b", FOREST, "/forest/root", "{\"code\":\"r\",\"kids\":[{\"code\":\"x\",\"kids\":[]},{\"code\":\"y\",\"kids\":[]}]}"},
+        {"t14b", FOREST, "/forest/all", "[{\"code\":\"x\",\"kids\":[{\"code\":\"r\",\"kids\":[{\"code\":\"y\",\"kids\":[]}]}]},"
+                + "{\"code\":\"y\",\"kids\":[{\"code\":\"r\",\"kids\":[{\"code\":\"x\",\"kids\":[]}]}]}]"},
+        // A participant whose own fact is the participant itself.
+        {"t16a", LONER, "/loner", "{\"code\":\"c\"}"},
+        // the participant's own collection holds the participant: left out of it, as is its fact that is itself
+        {"t17a", CROWD, "/crowd", "{\"code\":\"c\",\"peers\":[{\"code\":\"o\",\"peer\":null,\"peers\":[]}]}"},
     };
+
+    /**
+     * APP operation routes that project facts of a participant (path, request body, JSON pointer, expected JSON): a
+     * fact is cut against its participant and the objects above it, as in the whole reply. Shared with the Spring and
+     * ts-nest tests like {@link #RING_REPLIES}.
+     */
+    private static final String[][] APP_REPLIES = {
+        {"/ring/pairs/links", "{\"order\":\"o\"}", "", "{\"a\":{\"code\":\"a\",\"peer\":{\"code\":\"b\",\"other\":null},\"other\":null}}"},
+        {"/ring/crowds/peer", "{\"code\":\"c\"}", "", "{}"},
+        {"/ring/crowds/peers", "{\"code\":\"c\"}", "", "{\"peers\":[{\"code\":\"o\",\"peer\":null,\"peers\":[]}]}"},
+        {"/ring/books/lines", "{\"code\":\"k\"}", "", "{\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]}"},
+    };
+
+    /**
+     * A participant fact declared {@code Cell[][]} is accepted by semantic analysis (the grammar allows repeated
+     * dimensions) and is generated as one list of the element type, so a participant fact is never a list of lists and
+     * the element rule of the cut needs no second level for facts (the nested rule is covered by CycleCutTest). The
+     * model still reaches a cycle and is marked.
+     */
+    @Test public void aTwoDimensionalParticipantFactIsOneListOnNative() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("slot-reference-cycle-grid-native");
+        Main.run(new String[]{"generate", "--source", fixture("slot-reference-cycle-grid").toString(), "--output", output.toString(),
+                "--environment", "testing"});
+        String cell = Files.readString(output.resolve("src/main/java/com/servpp/generated/grid/model/Cell.java"));
+        assertTrue(cell, cell.contains("List<@Valid Cell> rows"));
+        assertFalse(cell, cell.contains("List<List<"));
+        assertTrue(cell, cell.contains("SppModel.ReachesCycle"));
+    }
+
+    /**
+     * An APP route that projects a fact two levels below its participant ({@code peer=pair.a.peer}, fixture
+     * {@code slot-reference-cycle-nested}): the participant and the owner of the fact are on the output path while it is
+     * written. A fact that is its own owner has no key; one that refers back to its owner is written without it.
+     * ts-nest does not compile nested payload paths, so this is native and Spring only.
+     */
+    private static final String[][] NESTED_REPLIES = {
+        {"/nest/pairs/self", "{\"order\":\"o\"}", "", "{}"},
+        {"/nest/pairs/two", "{\"order\":\"o\"}", "", "{\"peer\":{\"code\":\"b\"}}"},
+    };
+
+    @Test public void nativeNestedFactIsCutAgainstTheObjectsAboveIt() throws Exception {
+        var failures = nativeRoutes("slot-reference-cycle-nested", "NestAppApplication", NESTED_REPLIES);
+        assertTrue(String.join("\n", failures), failures.isEmpty());
+    }
+
+    @Test public void springNestedFactIsCutAgainstTheObjectsAboveIt() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("slot-reference-cycle-nested-spring");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", fixture("slot-reference-cycle-nested").toString(),
+                "--tests", fixture("slot-reference-cycle-nested-web").toString(), "--environment", "testing", "--out", output.toString()});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            var test = output.resolve("src/test/java/com/servpp/generated/nest/NestCycleSpringTest.java");
+            Files.createDirectories(test.getParent());
+            Files.copy(fixture("slot-reference-cycle-nested-web").resolve("NestCycleSpringTest.java.txt"), test);
+            SpringTargetTest.verify(output);
+        }
+    }
+
+    /** The APP routes of {@link #APP_REPLIES} on the native wire. */
+    @Test public void nativeAppRoutesCutAgainstTheirParticipant() throws Exception {
+        var failures = nativeRoutes("slot-reference-cycle", "RingAppApplication", APP_REPLIES);
+        assertTrue(String.join("\n", failures), failures.isEmpty());
+    }
 
     /** T11 on the native wire: the cut replies of {@link #RING_REPLIES}, byte for byte as on Spring and ts-nest. */
     @Test public void nativeReplyCutsTheCycleAsTheOtherTargets() throws Exception {
@@ -344,7 +420,7 @@ public class SlotReferenceTest {
                         "outcome", "rejected QUANTUM_BOUND_REJECTED", "heldIsOriginal", true, "originalCode", "a",
                         "tagCode", "b", "badgeIsOriginal", true, "originalBadgeCode", "c", "badgeCode", "d"));
             }
-            // F7-11: every replay starts with the caller's object back in the slot, unconfirmed; the wallet read in the
+            // Every replay starts with the caller's object back in the slot, unconfirmed; the wallet read in the
             // step stays confirmed; a stored member is confirmed through its owner, not by itself, wherever a slot points.
             var member = retry(loader, "spendMember", 5, 10);
             expectConfirmations(failures, "T8 spendMember", member, "before pickMember", 2, "held=false", "wallet=true", "member=false");
@@ -391,7 +467,7 @@ public class SlotReferenceTest {
     }
 
     /**
-     * F7-11. (a) The replayed step's update fails its version check once: a technical service adds one to the stored
+     * (a) The replayed step's update fails its version check once: a technical service adds one to the stored
      * version from a second connection before the first attempt's update. The replay re-reads the row, the slot moved
      * by the calculate in the step is put back first and moved again, and the second attempt commits (version 0, +1
      * from the second connection, +1 by the update). (b) T5b with a stored member: the slot moves to a member of the

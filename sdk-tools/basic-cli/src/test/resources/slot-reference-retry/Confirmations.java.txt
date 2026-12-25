@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * F7-11: records, at each intercepted call, whether the watched objects are confirmed (ParticipantIdentity.isIdentified,
+ * Records, at each intercepted call, whether the watched objects are confirmed (ParticipantIdentity.isIdentified,
  * read inside the execution whose scope holds the confirmations): "phase service name=true|false ...".
  */
 public final class Confirmations implements TechnicalService {

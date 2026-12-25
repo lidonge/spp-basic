@@ -3,6 +3,10 @@ Entity Node { String code; Node peer; Node other; }
 Contract Pair short pair { Node a; Node b; Node c; Node[] spare; String order; }
 Contract Book short book { String code; Line[] lines; }
 Entity Line { String code; Book book; }
+Entity Tree { String code; Tree[] kids; }
+Contract Forest short forest { Tree root; Tree[] all; }
+Contract Loner short loner { String code; Loner peer; }
+Contract Crowd short crowd { String code; Crowd peer; Crowd[] peers; }
 Entity Leaf { String code; }
 Contract Box short box { Leaf x; Leaf y; Leaf w; String order; }
 // T11 (a): a fact that refers to its own owner; the reply leaves that fact out.
@@ -78,6 +82,41 @@ atomic calculate copyHolder(Pair) {
     pair.a.peer = pair.spare[code == "none"].first;
     pair.b.peer = pair.spare[code == "none"].first;
 }
+// Element rule: an element that is an object on the current path is left out of its collection.
+atomic calculate rootElement(Forest) {
+    forest.root.kids += forest.root;
+}
+atomic calculate backElements(Forest) {
+    for (Tree t : forest.all) {
+        forest.root.kids += t;
+        t.kids += forest.root;
+    }
+}
+// A participant whose own fact is the participant itself.
+atomic calculate selfLoner(Loner) {
+    loner.peer = loner;
+}
+// Facts projected one by one by an APP reply (response="a=pair.a") are cut against their participant.
+atomic calculate newTwoWay(Pair) {
+    pair.a = new Node();
+    pair.a.code = "a";
+    pair.b = new Node();
+    pair.b.code = "b";
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+}
+atomic calculate fill(Book) {
+    book.lines += {code: "l1"};
+    book.lines += {code: "l2"};
+}
+// A participant that holds itself in a fact and in its own collection, next to another member.
+atomic calculate selfCrowd(Crowd) {
+    Crowd o = new Crowd();
+    o.code = "o";
+    crowd.peer = crowd;
+    crowd.peers += crowd;
+    crowd.peers += o;
+}
 readonly Scenario t11a(Pair) { selfLink; }
 readonly Scenario t11b(Pair) { twoWay; }
 readonly Scenario t11c(Book) { backToOwner; }
@@ -88,3 +127,11 @@ readonly Scenario t13a(Pair) { copyCycle; }
 readonly Scenario t13b(Pair) { copyShared; }
 readonly Scenario t13c(Box) { copyBox; }
 readonly Scenario t13d(Pair) { copyHolder; }
+readonly Scenario t14a(Forest) { rootElement; }
+readonly Scenario t14b(Forest) { backElements; }
+readonly Scenario t16a(Loner) { selfLoner; }
+readonly Scenario t15a(Pair) { newTwoWay; }
+readonly Scenario t15b(Book) { fill; backToOwner; }
+readonly Scenario t17a(Crowd) { selfCrowd; }
+readonly Scenario t17b(Crowd) { selfCrowd; }
+readonly Scenario t17c(Crowd) { selfCrowd; }

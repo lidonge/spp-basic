@@ -228,6 +228,7 @@ public final class LocalDomainServices {
             Object value = com.servpp.service.repository.ObjectPropertyAccess.read(participant, roleField);
             values.put(providerField, PlayCodeTable.encodeField(play.codeTables(), roleField, value));
         });
+        com.servpp.service.ngr.ModelFacts.requireAcyclic(values);
         Object performer = MAPPER.convertValue(values, play.performer());
         String[] fields = play.fields().values().toArray(String[]::new);
         Runnable query = () -> com.servpp.service.repository.TransactionQueryReads.project(new Object[]{participant}, new Object[]{performer},

@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Replies and traces cut a reference cycle where it closes: while a model is written depth
@@ -38,7 +39,10 @@ public final class CycleCut extends BeanSerializerModifier {
                                                              List<BeanPropertyWriter> properties) {
         if (!SppModel.ReachesCycle.class.isAssignableFrom(description.getBeanClass())) return properties;
         var cut = new ArrayList<BeanPropertyWriter>(properties.size());
-        for (var property : properties) cut.add(property instanceof Cut ? property : new Cut(property));
+        // Only a plain property writer is wrapped: a virtual property (@JsonAppend), an unwrapped property or any other
+        // writer has no field of its own for the copy constructor and is left as Jackson built it.
+        for (var property : properties)
+            cut.add(property.getClass() == BeanPropertyWriter.class ? new Cut(property) : property);
         return cut;
     }
 
@@ -50,7 +54,7 @@ public final class CycleCut extends BeanSerializerModifier {
             Object value = get(bean);
             if (value != null) {
                 if (onPath(generator, value)) return;
-                Object kept = withoutAncestors(generator, value);
+                Object kept = withoutAncestors(item -> onPath(generator, item), value);
                 if (kept != value) {
                     generator.writeFieldName(_name);
                     provider.defaultSerializeValue(kept, generator);
@@ -67,33 +71,63 @@ public final class CycleCut extends BeanSerializerModifier {
         return false;
     }
 
-    /** The collection, map or array without the elements that are on the output path; the value itself when none is. */
-    private static Object withoutAncestors(JsonGenerator generator, Object value) {
+    /**
+     * The collection, map or array without the elements that are on the output path, at every depth (a list of lists,
+     * a map whose values are lists); the value itself when nothing is left out.
+     */
+    private static Object withoutAncestors(Predicate<Object> onPath, Object value) {
         if (value instanceof Collection<?> items) {
-            boolean any = false;
-            for (Object item : items) if (item != null && onPath(generator, item)) { any = true; break; }
-            if (!any) return value;
             var kept = new ArrayList<Object>(items.size());
-            for (Object item : items) if (item == null || !onPath(generator, item)) kept.add(item);
-            return kept;
+            boolean changed = false;
+            for (Object item : items) {
+                Object now = next(onPath, item);
+                if (now != item) changed = true;
+                if (now != DROPPED) kept.add(now);
+            }
+            return changed ? kept : value;
         }
         if (value instanceof Map<?, ?> map) {
-            boolean any = false;
-            for (Object item : map.values()) if (item != null && onPath(generator, item)) { any = true; break; }
-            if (!any) return value;
             var kept = new LinkedHashMap<Object, Object>();
-            map.forEach((key, item) -> { if (item == null || !onPath(generator, item)) kept.put(key, item); });
-            return kept;
+            boolean changed = false;
+            for (var entry : map.entrySet()) {
+                Object item = entry.getValue();
+                Object now = next(onPath, item);
+                if (now != item) changed = true;
+                if (now != DROPPED) kept.put(entry.getKey(), now);
+            }
+            return changed ? kept : value;
         }
         if (value instanceof Object[] items) {
-            int count = 0;
-            for (Object item : items) if (item == null || !onPath(generator, item)) count++;
-            if (count == items.length) return value;
-            Object[] kept = java.util.Arrays.copyOf(items, count);
-            int index = 0;
-            for (Object item : items) if (item == null || !onPath(generator, item)) kept[index++] = item;
-            return kept;
+            var kept = new ArrayList<Object>(items.length);
+            boolean changed = false;
+            for (Object item : items) {
+                Object now = next(onPath, item);
+                if (now != item) changed = true;
+                if (now != DROPPED) kept.add(now);
+            }
+            return changed ? kept.toArray(length -> java.util.Arrays.copyOf(items, length)) : value;
         }
         return value;
     }
+
+    /** An element as it is written: {@code DROPPED} when it is on the path, else itself or its filtered copy. */
+    private static Object next(Predicate<Object> onPath, Object item) {
+        if (item == null) return null;
+        return onPath.test(item) ? DROPPED : withoutAncestors(onPath, item);
+    }
+
+    /**
+     * A fact written below the given objects (a participant and the objects down to the fact's owner), as a reply
+     * writes it: null when the fact is one of those objects (it is left out), else the fact without the elements that
+     * are one of them, at every depth.
+     */
+    public static Object belowAncestors(Object fact, Object[] ancestors) {
+        Predicate<Object> on = item -> {
+            for (Object ancestor : ancestors) if (ancestor == item) return true;
+            return false;
+        };
+        return on.test(fact) ? null : withoutAncestors(on, fact);
+    }
+
+    private static final Object DROPPED = new Object();
 }

@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -91,6 +92,32 @@ public class SppReferenceCycles {
     for (Object value : values) walk(value, null);
   }
 
+  /**
+   * The value as a JSON tree, written with the given objects (the participant, then each object down to the
+   * value's owner; null entries are skipped) on the output path, so a fact that refers back to one of them is cut as in
+   * the whole reply. Null when the value is one of those objects: the key is not written.
+   */
+  public static com.fasterxml.jackson.databind.JsonNode tree(
+      com.fasterxml.jackson.databind.ObjectMapper json, Object value, Object... above) {
+    Object[] path = Arrays.stream(above).filter(item -> item != null).toArray();
+    value = belowAncestors(value, path);
+    if (value == null) return null;
+    try {
+      var buffer = new com.fasterxml.jackson.databind.util.TokenBuffer(json, false);
+      for (Object item : path) {
+        buffer.writeStartObject(item);
+        buffer.writeFieldName("f");
+      }
+      json.writeValue(buffer, value);
+      for (int index = 0; index < path.length; index++) buffer.writeEndObject();
+      com.fasterxml.jackson.databind.JsonNode node = json.readTree(buffer.asParser());
+      for (int index = 0; index < path.length; index++) node = node.get("f");
+      return node;
+    } catch (java.io.IOException failure) {
+      throw new IllegalStateException(failure);
+    }
+  }
+
   /** Walks one value on the current path; a new path for each model reached from the top. */
   public static void walk(Object value, Set<Object> path) {
     if (value instanceof Checked model) {
@@ -106,10 +133,13 @@ public class SppReferenceCycles {
     @Override
     public List<BeanPropertyWriter> changeProperties(
         SerializationConfig config, BeanDescription description, List<BeanPropertyWriter> properties) {
-      if (!Checked.class.isAssignableFrom(description.getBeanClass())) return properties;
+      Class<?> type = description.getBeanClass();
+      if (!Checked.class.isAssignableFrom(type) && !StandsFor.class.isAssignableFrom(type))
+        return properties;
       var cut = new ArrayList<BeanPropertyWriter>(properties.size());
+      // Only a plain writer is wrapped: a virtual property (@JsonAppend) or any other writer is left as built.
       for (var property : properties)
-        cut.add(property instanceof CutProperty ? property : new CutProperty(property));
+        cut.add(property.getClass() == BeanPropertyWriter.class ? new CutProperty(property) : property);
       return cut;
     }
   }
@@ -125,7 +155,7 @@ public class SppReferenceCycles {
       Object value = get(bean);
       if (value != null) {
         if (onPath(generator, value)) return;
-        Object kept = withoutAncestors(generator, value);
+        Object kept = withoutAncestors(item -> onPath(generator, item), value);
         if (kept != value) {
           generator.writeFieldName(_name);
           provider.defaultSerializeValue(kept, generator);
@@ -147,30 +177,58 @@ public class SppReferenceCycles {
     return false;
   }
 
-  private static Object withoutAncestors(JsonGenerator generator, Object value) {
+  /**
+   * The collection, map or array without the elements that are on the output path, at every depth (a
+   * list of lists, a map whose values are lists); the value itself when nothing is left out.
+   */
+  private static Object withoutAncestors(Predicate<Object> onPath, Object value) {
     if (value instanceof Collection<?> items) {
-      if (items.stream().noneMatch(item -> item != null && onPath(generator, item))) return value;
       var kept = new ArrayList<Object>(items.size());
-      for (Object item : items) if (item == null || !onPath(generator, item)) kept.add(item);
-      return kept;
+      boolean changed = false;
+      for (Object item : items) {
+        Object now = item == null ? null : onPath.test(item) ? DROPPED : withoutAncestors(onPath, item);
+        if (now != item) changed = true;
+        if (now != DROPPED) kept.add(now);
+      }
+      return changed ? kept : value;
     }
     if (value instanceof Map<?, ?> map) {
-      if (map.values().stream().noneMatch(item -> item != null && onPath(generator, item)))
-        return value;
       var kept = new LinkedHashMap<Object, Object>();
-      map.forEach(
-          (key, item) -> {
-            if (item == null || !onPath(generator, item)) kept.put(key, item);
-          });
-      return kept;
+      boolean changed = false;
+      for (var entry : map.entrySet()) {
+        Object item = entry.getValue();
+        Object now = item == null ? null : onPath.test(item) ? DROPPED : withoutAncestors(onPath, item);
+        if (now != item) changed = true;
+        if (now != DROPPED) kept.put(entry.getKey(), now);
+      }
+      return changed ? kept : value;
     }
     if (value instanceof Object[] items) {
-      Object[] kept =
-          Arrays.stream(items)
-              .filter(item -> item == null || !onPath(generator, item))
-              .toArray(length -> Arrays.copyOf(items, length));
-      return kept.length == items.length ? value : kept;
+      var kept = new ArrayList<Object>(items.length);
+      boolean changed = false;
+      for (Object item : items) {
+        Object now = item == null ? null : onPath.test(item) ? DROPPED : withoutAncestors(onPath, item);
+        if (now != item) changed = true;
+        if (now != DROPPED) kept.add(now);
+      }
+      return changed ? kept.toArray(length -> Arrays.copyOf(items, length)) : value;
     }
     return value;
   }
+
+  /**
+   * A fact written below the given objects (a participant and the objects down to the fact's owner): null when
+   * the fact is one of those objects (it is left out), else the fact without the elements that are one of them, at
+   * every depth.
+   */
+  private static Object belowAncestors(Object fact, Object[] ancestors) {
+    Predicate<Object> on =
+        item -> {
+          for (Object ancestor : ancestors) if (ancestor == item) return true;
+          return false;
+        };
+    return on.test(fact) ? null : withoutAncestors(on, fact);
+  }
+
+  private static final Object DROPPED = new Object();
 }

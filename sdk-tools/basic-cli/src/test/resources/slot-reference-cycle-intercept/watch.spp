@@ -7,7 +7,7 @@ atomic calculate link(Pair) {
     pair.a.peer = pair.b;
     pair.b.peer = pair.a;
 }
-// F7-4 control: the same calculation without a cycle.
+// Control: the same calculation without a cycle.
 atomic calculate point(Pair) {
     pair.a.peer = pair.b;
 }

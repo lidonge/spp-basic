@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.MvcResult;
 /**
  * A coordinated request (APP request retention) on Spring. A reply whose facts formed a cycle after the transaction
  * committed is written with the cycle cut, and the same request again replays that reply without running the scenario
- * again. R4: when the reply cannot be written after the transaction committed (here a test serializer fails for the
+ * again. When the reply cannot be written after the transaction committed (here a test serializer fails for the
  * node "boom" once the scenario gave it a peer; the request itself is written), the request id is not left pending: the failure is kept as the request's outcome and the same request
  * again answers REQUEST_REPLY_UNWRITABLE, not REQUEST_RECOVERY_REQUIRED, without running the scenario again.
  */

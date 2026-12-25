@@ -18,7 +18,7 @@ quantum update grab(Wallet, Sink, Ask) { ask.badge = ask.badges.first; wallet.ca
 atomic calculate regrab(Ask) { ask.badge = ask.badges.last; }
 // T12: two badges refer to each other.
 atomic calculate pairBadges(Ask, Badge) { ask.badge.peer = badge; badge.peer = ask.badge; }
-// F7-11: a fact of the sink changes, so the update writes the row and checks its version.
+// A fact of the sink changes, so the update writes the row and checks its version.
 atomic calculate noteSink(Sink, Badge) { sink.note = badge.code; }
 // T5b: the slot held a stored member; nothing matches; the slot is empty and the member keeps its confirmation.
 atomic calculate dropHeld(Ask, Wallet) { ask.held = wallet.tags[code == "none"].first; }
@@ -37,7 +37,7 @@ Scenario spendPaired(Badge, Wallet, Sink, Ask) { readSink; pairBadges; transacti
 Scenario pairInside(Badge, Wallet, Sink, Ask) { readWallet; readSink; pairBadges; transaction { draw bounds { wallet.cash: [0, null]; }; } }
 // T14: the cycle is formed inside a transaction that fails; the fail block runs.
 Scenario pairThenFail(Badge, Wallet, Sink, Ask) { readWallet; readSink; transaction { pairBadges; draw bounds { wallet.cash: [0, null]; }; } fail { noteFailure; } }
-// F7-11: the replayed step's update fails its version check once (Bumper), then the replay commits.
+// The replayed step's update fails its version check once (Bumper), then the replay commits.
 Scenario spendConflict(Badge, Wallet, Sink, Ask) { readSink; pickBadge; noteSink; transaction { updateSink; } }
 // T5b with a stored member: the slot moves to the member, then to nothing.
 Scenario emptyAfterMember(Wallet, Sink, Ask) { readWallet; readSink; pickMember; dropHeld; }
