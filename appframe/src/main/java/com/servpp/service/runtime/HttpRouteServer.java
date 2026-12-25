@@ -135,14 +135,14 @@ public final class HttpRouteServer implements AutoCloseable {
         }
     }
 
-    private interface Reply { void send() throws IOException; }
+    interface Reply { void send() throws IOException; }
 
     /**
      * An Error escaped the request (a class that failed to initialise, an assertion): 500 INTERNAL_ERROR without its
      * message, logged here, and the exchange is closed even when the reply cannot be written, so the request never
      * hangs on a pool thread that lost the failure.
      */
-    private static void internalError(HttpExchange exchange, Error error, Reply reply) {
+    static void internalError(HttpExchange exchange, Error error, Reply reply) {
         try {
             reply.send();
         } catch (IOException | RuntimeException | Error unwritten) {
