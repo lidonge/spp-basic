@@ -69,4 +69,40 @@ public class FailureClassificationTest {
         assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(new com.fasterxml.jackson.databind.JsonMappingException(
                 null, "read failed", new java.net.SocketTimeoutException("read"))));
     }
+
+    private static IllegalStateException unusable(Throwable cause) {
+        return new IllegalStateException("REMOTE_DOMAIN_RESULT_UNUSABLE: x", cause);
+    }
+
+    /** The remote side answered and executed; its result cannot be used here. Retrying the same request cannot help. */
+    @Test public void anUnusableRemoteResultIsAnInternalFailure() {
+        assertEquals(Kind.INTERNAL_FAILURE, FailureClassification.classify(
+                unusable(new IllegalStateException("REMOTE_DOMAIN_PARTICIPANT_ARITY_MISMATCH"))));
+        assertEquals(Kind.INTERNAL_FAILURE, FailureClassification.classify(new RuntimeException("wrapped", unusable(null))));
+    }
+
+    /** The remote side did execute, so an I/O cause must not turn this into "nothing took effect" (503 infrastructure). */
+    @Test public void anUnusableRemoteResultWithAnIoCauseIsNotInfrastructure() {
+        assertEquals(Kind.INTERNAL_FAILURE, FailureClassification.classify(unusable(new java.io.IOException("bad reply"))));
+        assertEquals(Kind.INTERNAL_FAILURE, FailureClassification.classify(
+                new RuntimeException("wrapped", unusable(new java.io.UncheckedIOException(new java.io.IOException("bad reply"))))));
+    }
+
+    /** An outcome recorded UNKNOWN anywhere in the chain wins, whichever side of the unusable result it sits on. */
+    @Test public void aRecordedUnknownStillWinsOverAnUnusableRemoteResult() {
+        var inner = new IllegalStateException("REMOTE_DOMAIN_OUTCOME_UNKNOWN", new java.net.SocketTimeoutException("read"));
+        TransactionOutcomes.record(inner, TransactionOutcomes.Outcome.UNKNOWN);
+        assertEquals(Kind.OUTCOME_UNKNOWN, FailureClassification.classify(unusable(inner)));
+        var outer = new IllegalStateException("REMOTE_DOMAIN_OUTCOME_UNKNOWN", unusable(new java.io.IOException("bad reply")));
+        TransactionOutcomes.record(outer, TransactionOutcomes.Outcome.UNKNOWN);
+        assertEquals(Kind.OUTCOME_UNKNOWN, FailureClassification.classify(new RuntimeException("wrapped", outer)));
+    }
+
+    /** Controls: other infrastructure codes with an I/O cause stay infrastructure, and a near-miss prefix is no unusable result. */
+    @Test public void onlyTheUnusableCodeMovesAheadOfInfrastructure() {
+        assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(
+                new IllegalStateException("REMOTE_DOMAIN_NOT_READY: x", new java.io.IOException("down"))));
+        assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(
+                new IllegalStateException("a REMOTE_DOMAIN_RESULT_UNUSABLE: x", new java.io.IOException("down"))));
+    }
 }

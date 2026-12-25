@@ -239,7 +239,8 @@ answers `503 SPP_OUTCOME_UNKNOWN`: the transaction is not compensated automatica
 when the caller sent `X-SPP-Request-Serial`; without it each attempt carries a new key. A JSON processing failure
 inside the service (for example stored data that cannot be read, or a reply that cannot be written) answers `500` with
 `"error": "INTERNAL_ERROR"` and no `Retry-After`: it is a data or programming error on the server, and the same
-request will not succeed by being retried. The attempt may already have taken effect (a reply is written after the
+request will not succeed by being retried. A call to another domain that was executed there but whose result cannot
+be used locally answers the same `500`. The attempt may already have taken effect (a reply is written after the
 transaction committed); if the caller does send it again, it uses the same request key. Other request failures stay
 `400`.
 

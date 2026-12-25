@@ -385,8 +385,9 @@ it each attempt carries a new key, so check the business result before acting
 again. A JSON processing failure inside the service (for example stored data
 that cannot be read, or a reply that cannot be written) answers `500` with
 `"error": "INTERNAL_ERROR"` and no `Retry-After`: it is a data or programming
-error on the server, and the same request will not succeed by being retried. The
-attempt may already have taken effect (a reply is written after the transaction
+error on the server, and the same request will not succeed by being retried. A call
+to another domain that was executed there but whose result cannot be used locally
+answers the same `500`. The attempt may already have taken effect (a reply is written after the transaction
 committed); if the caller does send it again, it uses the same request key.
 Other request failures answer `400`. With the S++ Enterprise DTM
 coordinator, a retry of a request whose earlier attempt already completed answers
