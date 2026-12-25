@@ -87,9 +87,9 @@ General APP queries and payload projections, date operators, computed roles,
 multi-leg net settlement, APP request coordination, and parameterized `.spptest`
 cases remain follow-up work. Unit tests run: `given` (objects and arrays),
 `expect accepted` / `expect rejected`, `reply` assertions and keyed stored-row
-assertions work; an assertion on a field of an output participant
-(`expect shopOrder.subtotal == 120`, `expect goodss.size == 1`) is rejected at
-build time with `TS_TARGET_UNSUPPORTED`. The public routes follow phase 1i
+assertions work, and so do assertions on a field of a participant after the rule
+ran (`expect shopOrder.subtotal == 120`, `expect goodss.size == 1`), as on the
+native and Spring targets. The public routes follow phase 1i
 without generating the Swagger UI.
 
 ## Community key and storage shapes (TSGAP, 2026-12-16)

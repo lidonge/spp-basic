@@ -32,6 +32,8 @@ final class TsTestEmitter {
     private Map<String, FixtureContext> fixtures = Map.of();
     private String suiteFile = "";
     private SpringTestEmitter.UnitTestKeys unitKeys;
+    /** The variables holding the participants of the unit test being emitted, by name and wire name (lower case). */
+    private Map<String, String> unitParticipants;
 
     TsTestEmitter(SppDomain domain, TsRepository repository, TsScenarios scenarios, boolean multiple) {
         this.domain = domain;
@@ -359,6 +361,11 @@ final class TsTestEmitter {
                     ? formal.getName().toLowerCase(Locale.ROOT) : formal.getParticipantWireName().toLowerCase(Locale.ROOT);
             String payload = given.remove(participantKey);
             boolean givenArray = givenArrays.remove(participantKey);
+            // A collection the test does not give starts empty (an output collection the rule fills).
+            if (payload == null && formal.getArrayDimension() != 0) {
+                payload = "[]";
+                givenArray = true;
+            }
             if (givenArray && formal.getArrayDimension() == 0)
                 throw unsupported("participant " + givenName.get(participantKey) + " is not a collection");
             if (payload != null && !givenArray && formal.getArrayDimension() != 0)
@@ -387,6 +394,23 @@ final class TsTestEmitter {
             args.add(decode(formal, input, "model."));
         }
         if (!given.isEmpty()) throw unsupported("unknown atomic test participants on " + name);
+        // An assertion on a participant reads the participant after the rule ran (as the Spring target does), so the
+        // arguments are named; only a test with such an assertion pays for the block that scopes the names.
+        var participantVariables = new HashMap<String, String>();
+        if (assertions.stream().anyMatch(step -> step instanceof CompareContext compare && compare.reference().key() == null
+                && !"reply".equals(compare.reference().identifier().getText()))) {
+            var formals = TsScenarios.parameters(service);
+            ts.append("  {\n");
+            for (int index = 0; index < formals.size(); index++) {
+                var formal = formals.get(index);
+                String variable = "$p" + index;
+                ts.append("  const ").append(variable).append(" = ").append(args.get(index)).append(";\n");
+                args.set(index, variable);
+                participantVariables.put(formal.getName().toLowerCase(Locale.ROOT), variable);
+                if (formal.getParticipantWireName() != null)
+                    participantVariables.putIfAbsent(formal.getParticipantWireName().toLowerCase(Locale.ROOT), variable);
+            }
+        }
         String invocation;
         if (service.isImplicitParticipantCrud() && "insert".equals(service.getPersistenceOperation())
                 && args.size() == 1 && TsScenarios.parameters(service).getFirst().getArrayDimension() == 0) {
@@ -399,11 +423,14 @@ final class TsTestEmitter {
         }
         ts.append("  await t.unit(async () => { return ").append(invocation).append("; });\n");
         unitKeys = technicalKeys;
+        unitParticipants = participantVariables;
         try {
             emitSteps(ts, assertions, null);
         } finally {
             unitKeys = null;
+            unitParticipants = null;
         }
+        if (!participantVariables.isEmpty()) ts.append("  }\n");
     }
 
     private void expand(List<StatementContext> statements, List<StatementContext> steps, Set<String> active)
@@ -569,6 +596,10 @@ final class TsTestEmitter {
         String actual;
         if (subject.equals("reply") && reference.key() == null) {
             actual = "t.reply(" + quote(path) + ")";
+        } else if (reference.key() == null && unitParticipants != null) {
+            String variable = unitParticipants.get(subject.toLowerCase(Locale.ROOT));
+            if (variable == null) throw unsupported("unknown unit participant " + subject);
+            actual = "t.participant(" + variable + ", " + quote(path) + ")";
         } else {
             var binding = testTable(subject);
             if (binding == null || binding.table().column(path) == null || reference.key() == null)

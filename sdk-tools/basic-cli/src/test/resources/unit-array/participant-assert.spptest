@@ -1,0 +1,11 @@
+domain bands;
+application bandsDemo;
+
+unit test "A calculate leaves its totals in the output participant" for sumBands {
+    given bands [ { code = "A"; rate = 1.35 }, { code = "B"; rate = 1.50 } ];
+    expect accepted;
+    expect quote.total == 2.85;
+    expect quote.count == 2;
+    expect quote.firstCode == "A";
+    expect bands.size == 2;
+}
