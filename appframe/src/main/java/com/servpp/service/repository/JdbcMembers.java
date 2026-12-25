@@ -620,7 +620,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             statement.setString(1, id);
             statement.setString(2, owner);
             try (var attached = statement.executeQuery()) {
-                if (attached.next()) throw new IllegalStateException("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS: " + links
+                if (attached.next()) throw new MemberRejection("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS", links
                         + " key " + id + " is already attached to owner " + attached.getString(1) + ", cannot attach it to owner " + owner);
             }
         }
