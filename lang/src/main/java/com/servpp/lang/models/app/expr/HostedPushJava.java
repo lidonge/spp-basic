@@ -933,11 +933,30 @@ public final class HostedPushJava {
         return false;
     }
 
+    private static SppField optionalSelection(IExpression expression) {
+        var read = unwrap(expression);
+        if (read instanceof ConditionalExpression choice) {
+            var selected = optionalSelection(choice.getWhenTrue());
+            return selected != null ? selected : optionalSelection(choice.getWhenFalse());
+        }
+        // Positional access reads the stored field directly. Only the first/last helper invents a zero.
+        if (read instanceof ArrayExpression array && array.indexedField
+                && array.source instanceof ArrayExpression selected && !selected.index)
+            return CollectionChain.nullableNumericRead(array);
+        return null;
+    }
+
     private void assign(StringBuilder out, Reference target, IExpression right, String compound,
                         LinkedHashMap<String, SppLocalVar> scope) {
         var address = address(target, scope);
         var field = address.field;
         var local = field == null ? scope.get(address.owner) : field;
+        if (compound == null && field != null && field.isNullableNumeric()) {
+            var source = optionalSelection(right);
+            if (source != null)
+                throw unsupported("selection of optional " + source.getName()
+                        + " cannot preserve a missing value in " + target.getValue() + ". Keep this calculation local.");
+        }
         // An array change can also be spelled as an assignment of an array expression.
         if (local.getArrayDimension() == 1 && compound == null && right instanceof OperationExpression change
                 && change.collectionDimension == 1 && change.getLeft() instanceof Reference source

@@ -67,7 +67,7 @@ public class HostedLanguageGapsTest {
                 hostedBonus("input.opt = " + source + ";");
                 org.junit.Assert.fail("expected a push group diagnostic for " + source);
             } catch (IllegalArgumentException e) {
-                assertTrue(e.toString(), e.getMessage().contains("PUSH_GROUP_CODEGEN_UNSUPPORTED")
+                assertTrue(e.toString(), e.getMessage().startsWith("PUSH_GROUP_CODEGEN_UNSUPPORTED: push group Orders member ")
                         && e.getMessage().contains("bonus") && e.getMessage().contains("opt"));
             }
         }
