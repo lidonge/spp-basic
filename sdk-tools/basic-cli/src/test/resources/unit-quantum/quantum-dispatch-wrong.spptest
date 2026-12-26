@@ -1,0 +1,73 @@
+domain shop;
+application quantumShop;
+
+// Fails on every target, test by test: each expectation names a leg the update did not move.
+
+unit test "Naming another destination fails" for paySplit {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-9".cash : 10;
+}
+
+unit test "Naming another amount fails" for paySplit {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect transfer Buyer "B-1".points -> Partner "P-1".cash : 3;
+}
+
+unit test "The else leg of a guard that holds fails" for payEither {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 6; viaPartner = true };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 6;
+}
+
+unit test "A transfer under a guard that fails fails" for payUnnamed {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1"; name = "Acme" };
+    given payment { amount = 4 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 4;
+}
+
+unit test "One leg of a balance that moved twice fails" for payShared {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 10;
+}
+
+unit test "One leg to one of several members fails" for payEach {
+    given buyer { membershipNumber = "B-1" };
+    given merchants [ { merchantCode = "M-1" }, { merchantCode = "M-2" } ];
+    given payment { amount = 3 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 3;
+}
+
+unit test "Counting a command for a guard that fails fails" for payUnnamed {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1"; name = "Acme" };
+    given payment { amount = 4 };
+    expect accepted;
+    expect journal count 1;
+}
+
+unit test "Counting a command per leg fails" for paySplit {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect journal count 2;
+}

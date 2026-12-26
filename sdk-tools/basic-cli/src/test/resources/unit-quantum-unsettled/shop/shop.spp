@@ -1,0 +1,23 @@
+domain shop;
+
+// Quantum updates outside the statements that Spring and TypeScript settle: a leg on an entity the update creates
+// and a block-local number. Native runs their unit tests; the other targets report the shape.
+
+Role Buyer { String membershipNumber; quantum decimal(19, 2) wallet; }
+Role Merchant { String merchantCode; quantum decimal(19, 2) cash; }
+Contract Payment { decimal(19, 2) amount; }
+Entity Deposit { String depositNumber; quantum decimal(19, 2) balance; }
+
+quantum update payBound(Buyer, Payment) {
+    Deposit deposit = new Deposit();
+    buyer.wallet -> deposit.balance : payment.amount;
+}
+
+quantum update payHalf(Buyer, Merchant, Payment) {
+    decimal(19, 2) half = payment.amount / 2;
+    buyer.wallet -> merchant.cash : half;
+}
+
+Scenario checkoutBound(Buyer, Payment) { transaction { payBound bounds { buyer.wallet: [null, null]; }; } }
+Scenario checkoutHalf(Buyer, Merchant, Payment) { transaction { payHalf bounds { buyer.wallet: [null, null]; }; } }
+readonly Scenario showBuyer(Buyer) { findBuyer; }

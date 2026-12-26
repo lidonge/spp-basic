@@ -1,0 +1,11 @@
+domain shop;
+application unsettledShop;
+
+// A leg on an entity the update creates needs its stored row: native rejects it in a unit test, Spring and
+// TypeScript have no unit dispatch for the update.
+
+unit test "A leg on a created entity is rejected" for payBound {
+    given buyer { membershipNumber = "B-1" };
+    given payment { amount = 5 };
+    expect rejected QUANTUM_CREATED_ROW_NOT_INSERTED;
+}

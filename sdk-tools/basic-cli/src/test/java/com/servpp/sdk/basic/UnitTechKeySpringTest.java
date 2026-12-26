@@ -25,9 +25,13 @@ public class UnitTechKeySpringTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     static Path build(TemporaryFolder temporary, String target, List<String> suites) throws Exception {
-        Path fixture = UnitTechKeyNativeTest.fixture();
+        return build(temporary, UnitTechKeyNativeTest.fixture(), List.of("people", "shop"), target, suites);
+    }
+
+    static Path build(TemporaryFolder temporary, Path fixture, List<String> domains, String target, List<String> suites)
+            throws Exception {
         Path source = temporary.newFolder().toPath();
-        for (String domain : List.of("people", "shop")) {
+        for (String domain : domains) {
             Files.createDirectories(source.resolve(domain));
             try (var files = Files.list(fixture.resolve(domain))) {
                 for (Path file : files.toList()) Files.copy(file, source.resolve(domain).resolve(file.getFileName()));
@@ -88,11 +92,19 @@ public class UnitTechKeySpringTest {
             verify(out).forEach((name, outcome) -> assertEquals(name + ": " + outcome, 0, outcome.failures() + outcome.errors()));
     }
 
-    /** Spring has no unit dispatch for a conditional transfer: an existing limitation, reported before the key rule. */
-    @Test public void aConditionalTransferStaysALimitationOnSpring() {
-        var failure = assertThrows(Exception.class,
-                () -> build(temporary, "spring-mybatis", List.of("service-reads.spptest")));
-        assertTrue(failure.toString(), failure.toString().contains("unit dispatch for payUnnamed"));
+    /** A conditional transfer dispatches to its plan: the guard reads the identity field as the test gives it. */
+    @Test public void aConditionalTransferRunsOnSpring() throws Exception {
+        Path out = build(temporary, "spring-mybatis", List.of("service-reads.spptest"));
+        String unset = test(out, "ServiceReadsAServiceThatReadsTheIdentityFieldSeesItUnsetAsOnNativeTest");
+        assertTrue(unset, unset.contains("moves = PayUnnamedUnitRules.payUnnamed("));
+        assertTrue(unset, unset.contains("assertTrue(PayUnnamedUnitRules.moved(moves, \"Buyer.wallet\", \"B-100\", \"Merchant.cash\", \"\","
+                + " new BigDecimal(\"4\")),"));
+        String rules = Files.readString(out.resolve("src/test/java/com/servpp/generated/shop/PayUnnamedUnitRules.java"));
+        assertTrue(rules, rules.contains("static List<Move> payUnnamed("));
+        if (!Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) return;
+        var results = verify(out);
+        assertEquals(results.toString(), 2, results.size());
+        results.forEach((name, outcome) -> assertEquals(name + ": " + outcome, 0, outcome.failures() + outcome.errors()));
     }
 
     record Outcome(int tests, int failures, int errors, String message) { }

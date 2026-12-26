@@ -1,0 +1,8 @@
+domain shop;
+application keyShop;
+
+unit test "A negative expected amount is invalid" for nameMerchant {
+    given merchant { customerNumber = "M-1" };
+    expect accepted;
+    expect transfer Buyer "B-100".wallet -> Merchant "T1".cash : -1;
+}

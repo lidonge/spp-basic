@@ -1,0 +1,143 @@
+domain shop;
+application quantumShop;
+
+// A unit test of a quantum update runs its whole body on the given participants and checks the legs it moved, the
+// same on native, Spring and TypeScript. A balance's legs are checked as its net movement, as the journal holds it.
+
+unit test "One transfer moves its leg" for pay {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given payment { amount = 10 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 10;
+}
+
+unit test "A guard that holds moves the leg" for payUnnamed {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given payment { amount = 4 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 4;
+    expect journal count 1;
+}
+
+unit test "A guard that fails moves nothing" for payUnnamed {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1"; name = "Acme" };
+    given payment { amount = 4 };
+    expect accepted;
+    expect journal count 0;
+}
+
+unit test "The then branch pays the partner" for payEither {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 6; viaPartner = true };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Partner "P-1".cash : 6;
+    expect journal count 1;
+}
+
+unit test "The else branch pays the merchant" for payEither {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 6; viaPartner = false };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 6;
+    expect journal count 1;
+}
+
+unit test "An untaken branch still journals its balances at zero" for payEither {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 0; viaPartner = true };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 0;
+    expect journal count 1;
+}
+
+unit test "Two transfers move both legs in one command" for paySplit {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 10;
+    expect transfer Buyer "B-1".points -> Partner "P-1".cash : 2;
+    expect journal count 1;
+}
+
+unit test "A missing amount moves zero" for paySplit {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 5; fee = null };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 5;
+    expect transfer Buyer "B-1".points -> Partner "P-1".cash : 0;
+}
+
+unit test "A negative amount in the first leg rejects the update" for paySplit {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = -5; fee = 1 };
+    expect rejected QUANTUM_TRANSFER_INVALID_AMOUNT;
+    expect journal count 0;
+}
+
+unit test "A negative amount in a later leg rejects the whole update" for paySplit {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 5; fee = -1 };
+    expect rejected QUANTUM_TRANSFER_INVALID_AMOUNT;
+    expect journal count 0;
+}
+
+unit test "A leg of a shared balance matches when it is the balance's whole movement" for payShared {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 10; fee = 0 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 10;
+    expect journal count 1;
+}
+
+unit test "Two legs from one balance are one command" for payShared {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect journal count 1;
+}
+
+unit test "Each member of a collection gets its leg" for payEach {
+    given buyer { membershipNumber = "B-1" };
+    given merchants [ { merchantCode = "M-1" } ];
+    given payment { amount = 3 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 3;
+    expect journal count 1;
+}
+
+unit test "Legs to several members are one command" for payEach {
+    given buyer { membershipNumber = "B-1" };
+    given merchants [ { merchantCode = "M-1" }, { merchantCode = "M-2" } ];
+    given payment { amount = 3 };
+    expect accepted;
+    expect journal count 1;
+}
+
+unit test "An empty collection moves nothing" for payEach {
+    given buyer { membershipNumber = "B-1" };
+    given merchants [];
+    given payment { amount = 3 };
+    expect accepted;
+    expect journal count 0;
+}

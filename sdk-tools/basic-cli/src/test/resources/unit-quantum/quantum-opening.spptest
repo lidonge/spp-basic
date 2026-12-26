@@ -1,0 +1,51 @@
+domain shop;
+application quantumShop;
+
+unit test "Loop scalar" for payEach {
+    given buyer { membershipNumber = "B"; wallet = 20 };
+    given merchants [ { merchantCode = "M"; cash = 7 }, { merchantCode = "N"; cash = 11 } ];
+    given payment { amount = 3 };
+    expect accepted;
+    expect buyer.wallet == 14;
+}
+unit test "Double debit" for payShared {
+    given buyer { membershipNumber = "B"; wallet = 20 };
+    given merchant { merchantCode = "M"; cash = 7 };
+    given partner { partnerCode = "P"; cash = 9 };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect buyer.wallet == 8;
+    expect merchant.cash == 17;
+    expect partner.cash == 11;
+}
+unit test "Mixed case stale" for payShared {
+    given buyer { membershipNumber = "B"; wallet = 20 };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect buyer.WALLET == 20;
+}
+unit test "Reverse negative" for paySplit {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect transfer Merchant "M".cash -> Buyer "B".wallet : -10;
+}
+unit test "Single stale" for pay {
+    given buyer { membershipNumber = "B"; wallet = 20 };
+    given merchant { merchantCode = "M" };
+    given payment { amount = 10 };
+    expect accepted;
+    expect buyer.wallet == 20;
+}
+unit test "Rejected stale" for paySplit {
+    given buyer { membershipNumber = "B"; wallet = 20 };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = -2 };
+    expect rejected QUANTUM_TRANSFER_INVALID_AMOUNT;
+    expect buyer.wallet == 20;
+}

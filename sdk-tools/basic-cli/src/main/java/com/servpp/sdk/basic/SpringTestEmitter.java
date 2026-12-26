@@ -36,6 +36,26 @@ final class SpringTestEmitter {
     private final Map<String, FixtureContext> fixtures = new LinkedHashMap<>();
     private String file;
     private boolean unitComparisons;
+    private boolean unitAfter;
+
+    /** One balance on a participant path, with the properties that identify its actual row in this target. */
+    record UnitPosition(String attribute, List<String> keys) {
+        static UnitPosition find(Map<String, UnitPosition> positions, SppLocalVar formal, String path) {
+            if (positions == null) return null;
+            String canonical = formal.getName() + "." + path.replaceAll("\\[\\d+\\]", "");
+            return positions.get(canonical);
+        }
+    }
+
+    /** A trailing each can iterate a collection parameter or a directly named collection on a participant. */
+    static boolean unitCollection(SppService service, String path) {
+        String[] parts = path.split("\\.");
+        var formal = service.getLocalVar(parts[0]);
+        if (formal == null) return false;
+        if (parts.length == 1) return formal.isParticipantCollection();
+        return parts.length == 2 && formal.getArrayDimension() == 0 && formal.getType() instanceof SppClass type
+                && type.getField(parts[1]) != null && type.getField(parts[1]).getArrayDimension() == 1;
+    }
     private Map<String, JsonNode> caseValues = Map.of();
     private record Entry(SpringDomainEmitter target, String domain, String name) { }
     private final Set<Entry> privateScenarios = new LinkedHashSet<>();
@@ -253,6 +273,13 @@ final class SpringTestEmitter {
                                     .orElse(json.getNodeFactory().missingNode());
                         }
                         return value;
+                    }
+                """);
+        if (unitAfter) fixtureCode.append("""
+
+                    protected JsonNode unitAfter(JsonNode given, BigDecimal moved) {
+                        BigDecimal value = given.isNumber() || given.isTextual() ? new BigDecimal(given.asText()) : BigDecimal.ZERO;
+                        return json.getNodeFactory().numberNode(value.add(moved));
                     }
                 """);
         if (dynamicRequests) fixtureCode.append("""
@@ -501,7 +528,12 @@ final class SpringTestEmitter {
                     + service.getFuncName() + "(work, true, "
                     + arguments + "))";
         }
-        if (service.isDeclaredQuantumService()) {
+        var positions = service.isDeclaredQuantumService() ? emitter.unitPlan(service) : null;
+        boolean listPlan = service.isDeclaredQuantumService() && !emitter.singleTransfer(service);
+        if (listPlan) {
+            line(javaCase, 2, "java.util.List<" + owner + ".Move> moves = null;");
+            invoke = "moves = " + invoke;
+        } else if (service.isDeclaredQuantumService()) {
             line(javaCase, 2, owner + ".Move move = null;");
             invoke = "move = " + invoke;
         }
@@ -517,6 +549,30 @@ final class SpringTestEmitter {
                     if (rejected.ID() != null)
                         line(javaCase, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", rejected.getMessage());");
                 }
+                case TransferContext transfer when service.isDeclaredQuantumService() && value(transfer.value()).isNumber()
+                        && value(transfer.value()).decimalValue().signum() < 0 ->
+                    line(javaCase, 2, "fail(\"Invalid transfer amount\");");
+                case TransferContext transfer when listPlan -> {
+                    var from = transfer.reference(0);
+                    var to = transfer.reference(1);
+                    if (from.key() == null || to.key() == null || !value(transfer.value()).isNumber())
+                        throw limitation(transfer, "nonliteral unit transfer");
+                    String fromKey = planKey(javaCase, technicalKeys, from);
+                    String toKey = planKey(javaCase, technicalKeys, to);
+                    if (fromKey == null || toKey == null) continue;
+                    String source = from.identifier().getText() + "." + from.path().getText();
+                    String destination = to.identifier().getText() + "." + to.path().getText();
+                    String amount = value(transfer.value()).asText();
+                    line(javaCase, 2, "assertNotNull(moves);");
+                    line(javaCase, 2, "assertTrue(" + owner + ".moved(moves, " + quote(source) + ", " + quote(fromKey) + ", "
+                            + quote(destination) + ", " + quote(toKey) + ", new BigDecimal(" + quote(amount) + ")), "
+                            + quote("expect transfer " + source + "[" + fromKey + "] -> " + destination + "[" + toKey + "] : "
+                            + amount + "; planned: ") + " + moves);");
+                }
+                case JournalContext expected when !listPlan && service.isDeclaredQuantumService() ->
+                    line(javaCase, 2, "assertEquals(" + Long.parseLong(expected.NUMBER().getText()) + "L, move == null ? 0L : 1L);");
+                case JournalContext expected when listPlan -> line(javaCase, 2, "assertEquals("
+                        + Long.parseLong(expected.NUMBER().getText()) + "L, moves == null || moves.isEmpty() ? 0L : 1L);");
                 case TransferContext transfer when service.isDeclaredQuantumService() -> {
                     var from = transfer.reference(0);
                     var to = transfer.reference(1);
@@ -537,6 +593,20 @@ final class SpringTestEmitter {
                     unitComparisons = true;
                     String actual = "unitValue(" + args.get(index) + ", "
                             + quote("/" + pointer(reference.path().getText())) + ")";
+                    // A balance the update moves reads as after the update, as on native: the given value plus its movement.
+                    String path = reference.path().getText();
+                    var position = UnitPosition.find(positions, parameters.get(index), path);
+                    if (position != null) {
+                        String fieldPrefix = path.substring(0, path.lastIndexOf('.') + 1);
+                        String keys = position.keys().stream().map(key -> "unitValue(" + args.get(index) + ", "
+                                + quote("/" + pointer(fieldPrefix + key)) + ").asText()").collect(Collectors.joining(", "));
+                        String rowKey = position.keys().size() == 1 ? keys
+                                : project.basePackage() + ".SppScalarSettlement.compositeKey(" + keys + ")";
+                        String moves = listPlan ? "moves" : "move == null ? null : java.util.List.of(move)";
+                        actual = "unitAfter(" + actual + ", " + owner + ".net(" + moves + ", "
+                                + quote(position.attribute()) + ", " + rowKey + "))";
+                        unitAfter = true;
+                    }
                     emitComparison(javaCase, comparison, actual);
                 }
                 default -> throw limitation(step, "unit test statement " + step.getStart().getText());
@@ -556,6 +626,19 @@ final class SpringTestEmitter {
         if (leg == null) line(java, 2, "assertEquals(" + quote(written) + ", move." + accessor + "());");
         else if (leg.missing() != null) line(java, 2, "fail(" + quote(leg.missing()) + ");");
         else line(java, 2, "assertEquals(" + quote(leg.real()) + ", move." + accessor + "(), " + quote(leg.display()) + ");");
+    }
+
+    /**
+     * The key a leg of a unit plan names, as {@link #emitMoveKey}: a test key resolves to the key the participant really
+     * has; a test key no participant has emits the failure and yields null.
+     */
+    private String planKey(StringBuilder java, UnitTestKeys keys, ReferenceContext side) throws IOException {
+        String written = key(side.key()).asText();
+        var leg = keys.leg(side.identifier().getText(), written);
+        if (leg == null) return written;
+        if (leg.missing() == null) return leg.real();
+        line(java, 2, "fail(" + quote(leg.missing()) + ");");
+        return null;
     }
 
     private void emitJournalCount(StringBuilder java, JournalContext expected) {

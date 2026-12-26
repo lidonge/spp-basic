@@ -1,0 +1,13 @@
+domain shop;
+application unsettledShop;
+
+// A block-local number in a quantum update is outside what Spring and TypeScript settle, so neither has unit dispatch
+// for the update; native runs it.
+
+unit test "A local amount moves half" for payHalf {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given payment { amount = 10 };
+    expect accepted;
+    expect transfer Buyer "B-1".wallet -> Merchant "M-1".cash : 5;
+}

@@ -1,0 +1,12 @@
+domain shop;
+application quantumShop;
+
+// A quantum constraint reads the balances after the transfers: native runs it in a unit test, Spring and TypeScript
+// have no unit dispatch for the update.
+
+unit test "A constraint the transfer breaks rejects the update" for payChecked {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given payment { amount = 10 };
+    expect rejected QUANTUM_CONSTRAINT_REJECTED;
+}
