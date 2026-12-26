@@ -1,0 +1,14 @@
+domain racks;
+application racksApp;
+test "after a compensated owner update a second transaction updates the same row" scenario bumpFailThenBump {
+    request openShelf { batch = { id = "R" }; shelf = { code = "R1" } }
+    expect accepted;
+    request openTicket { batch = { id = "R" }; ticket = { code = "TR"; qty = 1 } }
+    expect accepted;
+    request bumpFailThenBump { batch = { id = "R" }; line = { shelf = "R1" }; ticket = { code = "TR"; qty = 2 } }
+    expect accepted;
+    expect reply.batch.count == 0;
+    request showShelf { batch = { id = "R" }; line = { shelf = "R1" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+}

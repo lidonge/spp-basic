@@ -46,11 +46,12 @@ public class MemberWriteBackSagaTest {
     @ClassRule public static TemporaryFolder shared = new TemporaryFolder();
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
-    private static App images, quantum;
+    private static App images, quantum, scoped;
 
     @AfterClass public static void close() throws Exception {
         if (images != null) images.close();
         if (quantum != null) quantum.close();
+        if (scoped != null) scoped.close();
     }
 
     private static synchronized App images() throws Exception {
@@ -61,6 +62,38 @@ public class MemberWriteBackSagaTest {
     private static synchronized App quantum() throws Exception {
         if (quantum == null) quantum = App.boot(shared, "member-saga-quantum", "hold");
         return quantum;
+    }
+
+    private static synchronized App scoped() throws Exception {
+        if (scoped == null) scoped = App.boot(shared, "member-saga-scoped", "racks");
+        return scoped;
+    }
+
+    /**
+     * The default member table (keys scoped to the owner): a write-back, a {@code +=} and a {@code -=} in committed
+     * stages are put back when a later stage fails, member rows and link rows exactly as before.
+     */
+    @Test public void ownerScopedMembersArePutBackInEachForm() throws Exception {
+        App app = scoped();
+        app.ok("openShelf", "{\"shelf\":{\"code\":\"K1\"}}");
+        app.ok("addBlock", "{\"line\":{\"shelf\":\"K1\"},\"block\":{\"blockNo\":\"11\",\"pos\":1,\"amount\":5}}");
+        app.ok("addBlock", "{\"line\":{\"shelf\":\"K1\"},\"block\":{\"blockNo\":\"12\",\"pos\":2,\"amount\":6}}");
+        app.ok("openTicket", "{\"ticket\":{\"code\":\"TK\",\"qty\":1}}");
+        assertTrue("members keyed per owner", app.rows("select * from SPP_BLOCK").getFirst().startsWith("spp-composite:"));
+        List<String> members = app.rows("select * from SPP_BLOCK"), links = app.rows("select * from SPP_SHELVES_BLOCKS"),
+                owner = app.rows("select CODE, REVS from SHELVES where CODE = 'K1'");
+
+        assertCleanRollback(app.call("bumpThenFail", "{\"line\":{\"shelf\":\"K1\",\"no\":\"11\"},\"ticket\":{\"code\":\"TK\",\"qty\":2}}"), "PERSISTENCE_ALREADY_EXISTS");
+        assertEquals("write-back put back", members, app.rows("select * from SPP_BLOCK"));
+        assertEquals(owner, app.rows("select CODE, REVS from SHELVES where CODE = 'K1'"));
+
+        assertCleanRollback(app.call("addThenFail", "{\"line\":{\"shelf\":\"K1\"},\"block\":{\"blockNo\":\"13\",\"pos\":3,\"amount\":7},\"ticket\":{\"code\":\"TK\",\"qty\":2}}"), "PERSISTENCE_ALREADY_EXISTS");
+        assertEquals("+= removed again", members, app.rows("select * from SPP_BLOCK"));
+        assertEquals(links, app.rows("select * from SPP_SHELVES_BLOCKS"));
+
+        assertCleanRollback(app.call("dropThenFail", "{\"line\":{\"shelf\":\"K1\",\"no\":\"12\"},\"ticket\":{\"code\":\"TK\",\"qty\":2}}"), "PERSISTENCE_ALREADY_EXISTS");
+        assertEquals("-= put back", members, app.rows("select * from SPP_BLOCK"));
+        assertEquals("link rows with their ordinals", links, app.rows("select * from SPP_SHELVES_BLOCKS"));
     }
 
     /** T1, T2 and the fail block / second transaction after a compensated stage (spptest, native). */
@@ -388,6 +421,20 @@ public class MemberWriteBackSagaTest {
                 assertFalse(sql + ": one row", rows.next());
                 return value;
             }
+        }
+
+        /** Every row of {@code sql}, columns joined, in key order of the query. */
+        List<String> rows(String sql) throws Exception {
+            List<String> result = new ArrayList<>();
+            try (var connection = dataSource.getConnection(); var rows = connection.createStatement().executeQuery(sql + (sql.contains("order by") ? "" : " order by 1, 2"))) {
+                int columns = rows.getMetaData().getColumnCount();
+                while (rows.next()) {
+                    StringBuilder row = new StringBuilder();
+                    for (int i = 1; i <= columns; i++) row.append(i > 1 ? "|" : "").append(rows.getString(i));
+                    result.add(row.toString());
+                }
+            }
+            return result;
         }
 
         void execute(String sql) throws Exception {

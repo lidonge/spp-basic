@@ -35,6 +35,15 @@ import static org.junit.Assert.*;
 public class GeneratedSagaCompensationTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    /**
+     * No stored members: the compensated owner update gives the participant back the read revision it had before the
+     * stage (the restored row carries it again), so a second transaction that updates the same row is accepted.
+     */
+    @Test public void aSecondTransactionUpdatesTheRowItsCompensatedStageHadWritten() throws Throwable {
+        Path fixture = Path.of("src", "test", "resources", "saga-read-revision").toAbsolutePath();
+        assertEquals(1, FailRestoreNativeTest.runNativeSuite(temporary, fixture, fixture.resolve("racks.spptest")));
+    }
+
     @Test public void aCommittedSagaStageIsCompensatedFromTheRowsItsGeneratedWritesFound() throws Exception {
         var input = temporary.newFolder().toPath();
         Files.writeString(input.resolve("shop.spp"), """
