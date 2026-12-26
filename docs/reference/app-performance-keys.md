@@ -59,6 +59,17 @@ only.
 The 64-bit declaration is the base for most keys below. Columnar rows,
 typed transfers and static-book slot words all need 64-bit quantum fields.
 
+Without the declaration, a quantum decimal of at most 18 digits is still one
+scaled word (the declared representation). Under concurrent entry its moves
+take the row guard: the debit and its bound are checked under the guard, the
+credit is applied when the command commits, and a rollback applies the inverse
+amount. The result is the same with or without `as long`; the declaration only
+replaces the guard by one CAS per side. A quantum move under concurrent entry
+that has no atomic form (an integer quantum field, two scales, or a decimal of
+more than 38 digits) is refused at generation with
+`PUSH_GROUP_CODEGEN_UNSUPPORTED`; without the push group the same S++ runs
+locally as before.
+
 ## Static book
 
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |

@@ -50,6 +50,22 @@ public final class HostedPushJava {
     /** Selected clearing fields (APP key hosted.entry.cells) that entry transfers debit or credit. */
     private final java.util.Map<String, String> entryDebitMembers = new LinkedHashMap<>();
     private final java.util.Set<String> clearingCredits = new java.util.HashSet<>();
+    /**
+     * Quantum moves emitted inline as a plain read-modify-write (neither both sides 64-bit words nor both wide at one
+     * scale). Each one is marked in the text and resolved once the unit is generated: in a unit with split entry, a
+     * move of an entry-shared field gets the row-guarded atomic form next to its plain form; otherwise the marks
+     * go and the text stays as it was.
+     */
+    private record PlainMove(boolean entry, SppField debit, SppField credit, String atomic, String refused) { }
+    private final List<PlainMove> plainMoves = new ArrayList<>();
+    /** Credit and debit cell choices of the entry transfers, by "Type_slot" (filled by resolveCreditCells). */
+    private final Map<String, Boolean> creditCellChoice = new java.util.HashMap<>();
+    private final Map<String, Boolean> debitCellChoice = new java.util.HashMap<>();
+    /** Scaled-word (not 64-bit stored) quantum fields some atomic move reaches: their rows expose them in wide form. */
+    private final Set<SppField> wideForm = new java.util.LinkedHashSet<>();
+    private static final java.util.regex.Pattern MOVE_REGION =
+            java.util.regex.Pattern.compile("@@MOVE:(\\d+)@@.*?@@MOVEEND:\\1@@", java.util.regex.Pattern.DOTALL);
+    private static final java.util.regex.Pattern MOVE_MARK = java.util.regex.Pattern.compile("@@MOVE(END)?:\\d+@@");
     private final Map<String, String> numbers = new LinkedHashMap<>();
     private final Map<SppLocalVar, WideLocal> wideLocals = new java.util.IdentityHashMap<>();
     private Set<SppLocalVar> assignedLocals = Set.of();
@@ -214,8 +230,11 @@ public final class HostedPushJava {
         }
         var retiring = retirementTypes();
         var retirement = retirementMethods(retiring);
-        resolveCreditCells(retirement);
+        boolean splitUnit = !splitCarry.isEmpty();
+        if (splitUnit) registerEntryMoves();
+        resolveCreditCells(retirement, splitUnit);
         resolveSharedTransfers();
+        retirement = resolveMoves(methods, retirement, splitUnit);
         var layouts = layouts(retiring);
         if (typedCalls && !publishableBook.isEmpty()) {
             var lanes = laneMethods(new ArrayList<>(members.keySet()), methods.toString());
@@ -279,6 +298,7 @@ public final class HostedPushJava {
                 decimalDefault == null ? "" : "import com.servpp.hosted.spi.HostedPushFixed;\n",
                 className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
                 results, badService, splitText, methods, retirement, helpers);
+        if (java.contains("@@MOVE")) throw unsupported("an unresolved quantum move mark");
         if (typedTransfers) java = resolveTyped(java);
         if (!columnFields.isEmpty()) java = resolveColumns(java);
         if (slotType != null) java = resolveSlots(java);
@@ -1808,6 +1828,25 @@ public final class HostedPushJava {
         if (sameSlot)
             out.append(" && ").append(source).append(" != ").append(target);
         out.append(") {\n");
+        String atomic = null, refused;
+        if (integer(debit) || integer(credit)) refused = "an integer quantum field cannot be checked against its type"
+                + " range before the first credit";
+        else if (!(compact(debit) || wide(debit)) || !(compact(credit) || wide(credit)))
+            refused = "a decimal of more than 38 digits (or of no declared precision) has no 128-bit form";
+        else if (scale(debit) != scale(credit)) refused = "the two sides have different scales";
+        else {
+            refused = null;
+            if (primitive != null || exact != null) atomic = atomicMove(source, debit, target, credit, "0L", amount);
+            else {
+                // one side is a scaled word (two wide sides of one scale take transferWide), so an amount that does
+                // not fit one word cannot move: amountWord refuses it with DECIMAL_OVERFLOW, as the plain move does
+                String word = "$move" + plainMoves.size();
+                atomic = "long " + word + " = HostedPushNumbers.amountWord(" + amount + ", " + scale(debit) + ");\n"
+                        + atomicMove(source, debit, target, credit, word + " >> 63", word);
+            }
+        }
+        int move = plainMove(debit, credit, atomic, refused);
+        out.append("@@MOVE:").append(move).append("@@");
         String nextDebit = "$debit" + temporary++;
         String nextCredit = "$credit" + temporary++;
         out.append("var ").append(nextDebit).append(" = ").append(nextQuantum(source, debit, amount, true)).append(";\n")
@@ -1824,6 +1863,7 @@ public final class HostedPushJava {
             quantumWrite(out, source, debit, nextDebit);
             quantumWrite(out, target, credit, nextCredit);
         }
+        out.append("@@MOVEEND:").append(move).append("@@");
         out.append("} }\n");
     }
 
@@ -1951,9 +1991,107 @@ public final class HostedPushJava {
         out.append("if (HostedPushNumbers.transferSign(").append(amount.hi).append(", ").append(amount.lo).append(") != 0");
         if (sameSlot) out.append(" && ").append(source).append(" != ").append(target);
         out.append(") {\n");
+        // one amount at one scale: the atomic form exists only when both sides have the scale of the amount
+        String atomic = scale(from.field) != scale(to.field) ? null
+                : atomicMove(source, from.field, target, to.field, amount.hi, amount.lo);
+        int move = plainMove(from.field, to.field, atomic, "the two sides have different scales");
+        out.append("@@MOVE:").append(move).append("@@");
         moveLowered(out, source, from.field, new Wide(amount.hi, amount.lo, false), scale, true);
         moveLowered(out, target, to.field, new Wide(amount.hi, amount.lo, false), scale, false);
+        out.append("@@MOVEEND:").append(move).append("@@");
         out.append("} }\n");
+    }
+
+    /** The atomic transfer call of one move, up to its cell or shared arguments (completed by resolveMoves). */
+    private String atomicMove(String source, SppField debit, String target, SppField credit, String high, String low) {
+        return "call.atomicTransfer(" + source + ", " + slot(debit) + ", " + target + ", " + slot(credit) + ", " + high
+                + ", " + low + ", " + precision(debit) + ", " + precision(credit) + ", ";
+    }
+
+    /** Records an inline move (atomic: its atomic call prefix, or null with the reason it has none); returns its mark. */
+    private int plainMove(SppField debit, SppField credit, String atomic, String refused) {
+        plainMoves.add(new PlainMove(entryStep, debit, credit, atomic, refused));
+        return plainMoves.size() - 1;
+    }
+
+    /** The "Type_slot" key of a field, as the entry transfer sets use it. */
+    private String fieldKey(SppField field) {
+        return javaType(field.getParent()) + "_" + slot(field);
+    }
+
+    /** Entry moves of a unit with split entry register their fields as the entry transfer helpers do. */
+    private void registerEntryMoves() {
+        for (var move : plainMoves) {
+            if (!move.entry()) continue;
+            String debitKey = fieldKey(move.debit());
+            String creditKey = fieldKey(move.credit());
+            entryDebits.add(debitKey);
+            if (entryCells.contains(move.debit().getParent().getName() + "." + move.debit().getName()))
+                entryDebitMembers.putIfAbsent(debitKey, member(move.debit()));
+            if (entryCells.contains(move.credit().getParent().getName() + "." + move.credit().getName()))
+                clearingCredits.add(creditKey);
+            entryCredits.putIfAbsent(creditKey, member(move.credit()));
+        }
+    }
+
+    /**
+     * Resolves the move marks in the generated text. With split entry, a move in an entry step, or one whose debit or
+     * credit field an entry step moves, must not be a plain read-modify-write while the host runs concurrent entry:
+     * it gets the atomic form (the row guard of HostedPushAtomic for a scaled word), or the unit is refused.
+     * Every other move keeps its text byte for byte.
+     */
+    private String resolveMoves(StringBuilder methods, String retirement, boolean splitUnit) {
+        var retirementText = new StringBuilder(retirement);
+        for (int i = 0; i < plainMoves.size(); i++) {
+            String start = "@@MOVE:" + i + "@@", end = "@@MOVEEND:" + i + "@@";
+            var texts = List.of(methods, helpers, retirementText);
+            if (texts.stream().noneMatch(text -> text.indexOf(start) >= 0)) continue;   // text not kept
+            var move = plainMoves.get(i);
+            boolean shared = move.entry() || isEntryShared(move.debit()) || isEntryShared(move.credit());
+            String open = "", close = "";
+            if (splitUnit && shared) {
+                String name = move.debit().getParent().getName() + "." + move.debit().getName() + " -> "
+                        + move.credit().getParent().getName() + "." + move.credit().getName();
+                if (move.atomic() == null)
+                    throw unsupported("quantum move " + name + " under concurrent entry: " + move.refused()
+                            + ", so it has no atomic form");
+                for (var field : List.of(move.debit(), move.credit())) {
+                    if (wide(field) || stored(field) != null) continue;
+                    if (columnFields.contains(field) || slotRow((SppClass) field.getParent())
+                            && "WC".indexOf(slotFields.get(field).kind) < 0)
+                        throw unsupported("quantum move " + name + " under concurrent entry: " + field.getName()
+                                + " has no wide form in its row layout");
+                    wideForm.add(field);
+                }
+                if (move.entry()) {
+                    String debitCell = entryCells.isEmpty() ? ""
+                            : debitCellChoice.getOrDefault(fieldKey(move.debit()), false) + ", ";
+                    String call = move.atomic() + debitCell + creditCellChoice.get(fieldKey(move.credit())) + ");\n";
+                    open = "if (!call.atomicEntry()) {\n";
+                    close = "} else {\n" + call + "}\n";
+                } else {
+                    open = "if (call.atomicEntry() && true) {\n" + move.atomic() + "false);\n} else {\n";
+                    close = "}\n";
+                }
+            }
+            for (var text : texts) {
+                replaceAll(text, start, open);
+                replaceAll(text, end, close);
+            }
+        }
+        var java = new StringBuilder(methods).append(helpers).append(retirementText);
+        if (MOVE_MARK.matcher(java).find()) throw unsupported("an unresolved quantum move mark");
+        return retirementText.toString();
+    }
+
+    private boolean isEntryShared(SppField field) {
+        String key = fieldKey(field);
+        return entryDebits.contains(key) || entryCredits.containsKey(key);
+    }
+
+    private static void replaceAll(StringBuilder text, String token, String replacement) {
+        int at;
+        while ((at = text.indexOf(token)) >= 0) text.replace(at, at + token.length(), replacement);
     }
 
     private String fixedQuantum(String owner, SppField field, Fixed amount, boolean debit) {
@@ -2428,7 +2566,7 @@ public final class HostedPushJava {
      * A target is a credit cell when entry transfers only ever credit it and no entry code reads it: then the
      * order of concurrent credits is immaterial and the 扎帐 thread folds the cells before it reads the field.
      */
-    private void resolveCreditCells(String retirement) {
+    private void resolveCreditCells(String retirement, boolean splitUnit) {
         var scanned = new StringBuilder(entryText).append(retirement);
         int depth = 0;
         boolean inside = false;
@@ -2442,17 +2580,20 @@ public final class HostedPushJava {
             }
             scanned.append(line).append('\n');
         }
-        String text = scanned.toString();
+        // an inline move is a transfer, not a read, once it has its atomic form (split entry), as a helper body is
+        String text = (splitUnit ? MOVE_REGION : MOVE_MARK).matcher(scanned).replaceAll("");
         for (var credit : entryCredits.entrySet()) {
             // a selected clearing field that no entry code reads is a signed cell; otherwise credit-only, as before
             boolean cell = (clearingCredits.contains(credit.getKey()) || !entryDebits.contains(credit.getKey()))
                     && !text.contains(credit.getValue());
+            creditCellChoice.put(credit.getKey(), cell);
             String token = "@@CREDITCELL:" + credit.getKey() + "@@";
             int at;
             while ((at = helpers.indexOf(token)) >= 0) helpers.replace(at, at + token.length(), Boolean.toString(cell));
         }
         for (var debit : entryDebitMembers.entrySet()) {
             boolean cell = !text.contains(debit.getValue());
+            debitCellChoice.put(debit.getKey(), cell);
             String token = "@@DEBITCELL:" + debit.getKey() + "@@";
             int at;
             while ((at = helpers.indexOf(token)) >= 0) helpers.replace(at, at + token.length(), Boolean.toString(cell));
@@ -3397,11 +3538,13 @@ public final class HostedPushJava {
         for (var field : fields) if (compact(field))
             out.append("case ").append(slot(field)).append(": ").append(member(field)).append(" = value; return;\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
-        if (fields.stream().anyMatch(this::wide)) {
+        if (fields.stream().anyMatch(field -> wide(field) || wideForm.contains(field))) {
             out.append("public void restoreWide(int slot, long high, long low) { switch (slot) {\n");
             for (var field : fields) if (wide(field))
                 out.append("case ").append(slot(field)).append(": ").append(member(field)).append("_hi = high; ")
                         .append(member(field)).append("_lo = low; return;\n");
+                else if (wideForm.contains(field))
+                    out.append("case ").append(slot(field)).append(": ").append(restoreWordWide(member(field)));
             out.append("default: throw new IllegalArgumentException(); } }\n");
             for (boolean high : new boolean[]{true, false}) {
                 String part = high ? "High" : "Low";
@@ -3409,6 +3552,8 @@ public final class HostedPushJava {
                 for (var field : fields) if (wide(field))
                     out.append("case ").append(slot(field)).append(": return ").append(member(field))
                             .append(high ? "_hi" : "_lo").append(";\n");
+                    else if (wideForm.contains(field))
+                        out.append("case ").append(slot(field)).append(": ").append(wordWide(member(field), high));
                 out.append("default: throw new IllegalArgumentException(); } }\n");
             }
         }
@@ -3418,6 +3563,21 @@ public final class HostedPushJava {
         metadata(out, fields, "int", "arrayOrderSlot", "-1", field -> field.getArrayOrderKey() == null ? "-1"
                 : Integer.toString(slot(field((SppClass) field.getType(), field.getArrayOrderKey()))));
         out.append("}\n");
+    }
+
+    /**
+     * A scaled-word quantum field in wide form (an atomic move reaches it): ABSENT is ABSENT_HIGH, a value is its sign
+     * extension. No VarHandle and no {@code _hi/_lo} member, so HostedPushAtomic takes the row-guarded path for it.
+     * The restore refuses a pair that is not one word, or is the null marker, with DECIMAL_OVERFLOW (narrowWord; the
+     * fold and an exact inverse are not checked against 18 digits).
+     */
+    private static String restoreWordWide(String member) {
+        return member + " = HostedPushNumbers.narrowWord(high, low, Long.MAX_VALUE); return;\n";
+    }
+
+    private static String wordWide(String member, boolean high) {
+        String value = "{ long v = " + member + "; return v == HostedPushNumbers.ABSENT ? ";
+        return value + (high ? "HostedPushNumbers.ABSENT_HIGH : v >> 63; }\n" : "0 : v; }\n");
     }
 
     /** CAS access to the APP's 64-bit quantum fields through constant VarHandles; none otherwise. */
@@ -4473,18 +4633,25 @@ public final class HostedPushJava {
                 out.append("case ").append(slot(field)).append(": s().").append(plainMember(field)).append(" = value; return;\n");
         }
         out.append("default: throw new IllegalArgumentException(); } }\n");
-        var wideCold = fields.stream().filter(field -> slotFields.get(field).kind == 'C' && wide(field)).toList();
+        var wideCold = fields.stream().filter(field -> slotFields.get(field).kind == 'C' && wide(field)
+                || wideForm.contains(field)).toList();
         if (!wideCold.isEmpty()) {
             out.append("public void restoreWide(int slot, long high, long low) { var t = s(); switch (slot) {\n");
             for (var field : wideCold)
-                out.append("case ").append(slot(field)).append(": t.").append(plainMember(field)).append("_hi = high; t.")
-                        .append(plainMember(field)).append("_lo = low; return;\n");
+                if (wide(field))
+                    out.append("case ").append(slot(field)).append(": t.").append(plainMember(field)).append("_hi = high; t.")
+                            .append(plainMember(field)).append("_lo = low; return;\n");
+                else out.append("case ").append(slot(field)).append(": ").append(restoreWordWide(
+                        slotFields.get(field).kind == 'W' ? own(slotFields.get(field)) : "t." + plainMember(field)));
             out.append("default: throw new IllegalArgumentException(); } }\n");
             for (boolean high : new boolean[]{true, false}) {
                 out.append("public long wide").append(high ? "High" : "Low").append("(int slot) { switch (slot) {\n");
                 for (var field : wideCold)
-                    out.append("case ").append(slot(field)).append(": return s().").append(plainMember(field))
-                            .append(high ? "_hi" : "_lo").append(";\n");
+                    if (wide(field))
+                        out.append("case ").append(slot(field)).append(": return s().").append(plainMember(field))
+                                .append(high ? "_hi" : "_lo").append(";\n");
+                    else out.append("case ").append(slot(field)).append(": ").append(wordWide(
+                            slotFields.get(field).kind == 'W' ? own(slotFields.get(field)) : "s()." + plainMember(field), high));
                 out.append("default: throw new IllegalArgumentException(); } }\n");
             }
         }

@@ -95,6 +95,7 @@ public class HostedConcurrentEntryMovesTest {
         String java = generate(edits(BALANCE, "    quantum decimal(18,14) balance;\n"), edits());
         assertTrue(java.contains("public boolean splitEntry(String service)"));
         assertFalse(java.contains("@@"));
+        assertFalse("the hosted class policy refuses new ArithmeticException", java.contains("new ArithmeticException"));
         for (String entry : List.of("private static Object[] entry_recordSell(", "private static HostedPushRow laneentry_recordSell(")) {
             String body = method(java, entry);
             assertTrue(entry, body.contains("if (!call.atomicEntry()) {\n"));
@@ -108,7 +109,7 @@ public class HostedConcurrentEntryMovesTest {
         assertEquals(java, count(java, "if (call.atomicEntry() && true) {\ncall.atomicTransfer($source"), count(java, INLINE_ATOMIC) - count(java, "if (!call.atomicEntry()) {\n"));
         String row = row(java, "Row_Position");
         assertTrue(row, row.contains("public long wideLow(int slot) { switch (slot) {\ncase 2: { long v = field_balance; return v == HostedPushNumbers.ABSENT ? 0 : v; }"));
-        assertTrue(row, row.contains("case 2: if (high == HostedPushNumbers.ABSENT_HIGH) { field_balance = HostedPushNumbers.ABSENT; return; } if (high != low >> 63"));
+        assertTrue(row, row.contains("case 2: field_balance = HostedPushNumbers.narrowWord(high, low, Long.MAX_VALUE); return;"));
         assertFalse(row, row.contains("atomicWord") || row.contains("field_balance_lo") || row.contains("field_balance_hi"));
     }
 
@@ -125,17 +126,16 @@ public class HostedConcurrentEntryMovesTest {
                 .matcher(java).find());
     }
 
-    /** No APP decimal default: the moves take the decimal (d) form; the amount reaches the atomic form as two words. */
+    /** No APP decimal default: the moves take the decimal (d) form; the amount reaches the atomic form as one word. */
     @Test public void theDecimalMovesWithoutDefaultHaveTheAtomicFormToo() throws Exception {
         String java = generate(edits(BALANCE, "    quantum decimal(18,14) balance;\n",
                 IMPROVEMENT, "    quantum decimal(18,14) improvement;\n"), edits(DEFAULT, ""));
         assertFalse(java.contains("@@"));
+        assertFalse("the hosted class policy refuses new ArithmeticException", java.contains("new ArithmeticException"));
         String body = method(java, "private static Object[] entry_recordSell(");
         assertTrue(body, body.contains("if (!call.atomicEntry()) {\n"));
-        assertTrue(body, Pattern.compile("var (\\$move\\d+) = HostedPushNumbers\\.transferWideAmount\\(\\$amount\\d+, 14\\);\n"
-                + "if \\(\\1 == null\\) throw new ArithmeticException\\(\"DECIMAL_OVERFLOW\"\\);\n").matcher(body).find());
-        assertTrue(body, Pattern.compile("call\\.atomicTransfer\\(\\$source\\d+, 2, \\$target\\d+, 15, \\$move\\d+\\.high\\(\\), \\$move\\d+\\.low\\(\\), 18, 32, false\\);")
-                .matcher(body).find());
+        assertTrue(body, Pattern.compile("long (\\$move\\d+) = HostedPushNumbers\\.amountWord\\(\\$amount\\d+, 14\\);\n"
+                + "call\\.atomicTransfer\\(\\$source\\d+, 2, \\$target\\d+, 15, \\1 >> 63, \\1, 18, 32, false\\);").matcher(body).find());
         int moves = count(java, Pattern.compile("\\$(source|target)\\d+\\.write_field_(balance|improvement)\\(call, \\$(debit|credit)"))
                 + count(java, Pattern.compile("call\\.beforeTransfer\\(\\$source\\d+, 17, "));
         assertEquals(java, moves, count(java, INLINE_ATOMIC));
