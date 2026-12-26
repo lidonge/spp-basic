@@ -703,10 +703,12 @@ final class SpringDomainEmitter {
         java.append("public class ").append(name).append(" implements ").append(project.basePackage())
                 .append(".SppParticipants.Copyable")
                 .append(checked ? ", " + project.basePackage() + ".SppReferenceCycles.Checked" : "").append(" {\n");
+        var table = tables.get(model.getName());
+        var storedArrays = table == null ? Set.of() : table.storedArrays();
         for (var entry : types.entrySet()) {
             var field = entry.getKey();
             String property = javaName(field.getName());
-            String initial = fieldDefault(field, entry.getValue());
+            String initial = storedArrays.contains(field) ? null : fieldDefault(field, entry.getValue());
             if (field.isParticipantCollection()) {
                 participantArrays = true;
                 project.domainUtility("SppDateJson", false);
@@ -730,7 +732,14 @@ final class SpringDomainEmitter {
             }
             line(java, 1, "private " + entry.getValue() + " " + property + (initial == null ? "" : " = " + initial) + ";");
         }
-        var table = tables.get(model.getName());
+        if (!storedArrays.isEmpty()) {
+            // MyBatis skips setters for SQL NULL. Only fresh models should default stored arrays to empty.
+            line(java, 1, "public " + name + "() {");
+            for (var field : types.keySet()) if (storedArrays.contains(field))
+                line(java, 2, "this." + javaName(field.getName()) + " = " + fieldDefault(field, types.get(field)) + ";");
+            line(java, 1, "}");
+            line(java, 1, "private " + name + "(String sppRevision) { this.sppRevision = sppRevision; }");
+        }
         if (table != null && table.relationships() != null) {
             project.addStorageIdentity(pkg + "." + name);
             line(java, 1, "private String sppStorageIdentity;");
@@ -971,13 +980,15 @@ final class SpringDomainEmitter {
     }
 
     private static String fieldDefault(SppField field, String type) throws CompilationException {
+        if (field.isParticipantCollection()) return "new java.util.ArrayList<>()";
+        if (field.getArrayDimension() > 0) return "new " + type.replaceFirst("\\[\\]", "[0]");
         if (field.defaultsToZero()) return switch (type) {
             case "Integer" -> "0";
             case "Long" -> "0L";
             case "BigDecimal" -> "BigDecimal.ZERO";
             default -> throw unsupported("numeric default for " + type);
         };
-        return field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName()) ? "false" : null;
+        return "boolean".equals(field.getType().getName()) ? "false" : null;
     }
 
     private void emitOpenEnum(StringBuilder java, SppEnum enumeration, String name) throws CompilationException {
@@ -1143,6 +1154,9 @@ final class SpringDomainEmitter {
         List<Column> ordinary() { return columns.stream().filter(c -> !c.field().isQuantum() && !keys.contains(c)).toList(); }
         boolean hasQuantum() { return columns.stream().anyMatch(c -> c.field().isQuantum()); }
         boolean hasRevision() { return !hasQuantum() || !ordinary().isEmpty(); }
+        Set<SppField> storedArrays() {
+            return columns.stream().map(Column::field).filter(SppField::isStoredArray).collect(Collectors.toSet());
+        }
     }
 
     /**
@@ -1630,11 +1644,14 @@ final class SpringDomainEmitter {
                 """);
         xml.append("<mapper namespace=\"").append(pkg).append('.').append(table.mapper()).append("\">\n");
         line(xml, 1, "<resultMap id=\"row\" type=\"" + pkg + "." + model + "\">");
+        boolean storedArrays = !table.storedArrays().isEmpty();
+        if (storedArrays)
+            line(xml, 2, "<constructor><arg column=\"SPP_REVISION\" javaType=\"string\"/></constructor>");
         for (var key : table.keys()) resultColumn(xml, "id", key);
         for (var column : table.columns()) {
             if (!table.keys().contains(column) && !(ledger && column.field().isQuantum())) resultColumn(xml, "result", column);
         }
-        if (table.hasRevision()) line(xml, 2, "<result property=\"sppRevision\" column=\"SPP_REVISION\"/>");
+        if (table.hasRevision() && !storedArrays) line(xml, 2, "<result property=\"sppRevision\" column=\"SPP_REVISION\"/>");
         for (var ordinal : ordinals(table))
             line(xml, 2, "<result column=\"" + unquoted(ordinal.column()) + "\" property=\"" + ordinal.property() + "\"/>");
         if (inline != null)
@@ -7311,6 +7328,7 @@ final class SpringDomainEmitter {
                     String memberType = request ? requestType(java, type + upper(field.getName()), field,
                             fact.sourcePath(), requiredInputs, excluded, records, new HashSet<>()) : fact.type();
                     members.add((request ? participantItems(field) : "") + schema(field, request ? fact.required() : !field.isNullableNumeric())
+                            + (request ? requestCollectionDefault(field) : "")
                             + instantJson(memberType) + memberType + " " + identifier(field.getName()));
                 }
                 String stands = standsFor.apply(group.getKey());
@@ -7356,11 +7374,18 @@ final class SpringDomainEmitter {
                     "notify", "notifyAll", "toString", "wait").contains(property);
             String jsonName = renamed ? "@com.fasterxml.jackson.annotation.JsonProperty(" + quote(wireName) + ") " : "";
             members.add(participantItems(field) + schema(field, ParticipantFactFlow.requires(inputs, memberPath, field))
-                    + jsonName + instantJson(type) + type + " " + (renamed ? "$request_" + wireName : property));
+                    + jsonName + requestCollectionDefault(field) + instantJson(type) + type + " "
+                    + (renamed ? "$request_" + wireName : property));
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", members) + ") {}");
         ancestors.remove(model);
         return parameter.isParticipantCollection() ? "java.util.List<" + name + ">" : name + parameter.getArrayString();
+    }
+
+    private static String requestCollectionDefault(SppField field) {
+        // convertValue would write a missing record component back as null over the model default.
+        return field.getArrayDimension() == 0 ? ""
+                : "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ";
     }
 
     /**

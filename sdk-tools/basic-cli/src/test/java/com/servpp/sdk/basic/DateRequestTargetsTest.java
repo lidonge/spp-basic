@@ -59,8 +59,8 @@ public class DateRequestTargetsTest {
         Files.createDirectories(test.getParent());
         Files.copy(Path.of("src/test/resources/spring-mybatis/DateStoredSpringTest.java"), test);
         SpringTargetTest.verify(out);
-        // the suite and the two tests of DateStoredSpringTest
-        assertEquals(SUITE_TESTS + 2, DateTimeTargetsTest.springSuiteTests(out, "stamps"));
+        // the suite and the three tests of DateStoredSpringTest
+        assertEquals(SUITE_TESTS + 3, DateTimeTargetsTest.springSuiteTests(out, "stamps"));
     }
 
     @Test public void typeScriptRefusesABadDateAndReadsAGoodOneBack() throws Exception {

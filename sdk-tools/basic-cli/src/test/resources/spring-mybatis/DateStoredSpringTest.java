@@ -47,6 +47,24 @@ class DateStoredSpringTest {
         assertEquals("1969-12-31", card.path("lead").path("day").asText(), read.getContentAsString());
     }
 
+    @Test void storedNullAndEmptyCollectionsStayDistinct(@Autowired CardMapper cards) {
+        var card = new Card();
+        card.setCode("s2");
+        card.setDays(null);
+        card.setMarks(null);
+        cards.insert(card);
+        var stored = cards.findById("s2");
+        assertNull(stored.getDays());
+        assertNull(stored.getMarks());
+
+        stored.setDays(new java.time.LocalDate[0]);
+        stored.setMarks(java.util.List.of());
+        cards.update(stored);
+        var empty = cards.findById("s2");
+        assertEquals(0, empty.getDays().length);
+        assertEquals(java.util.List.of(), empty.getMarks());
+    }
+
     @Test void aLegacyStoredDateStillReadsBack() throws Exception {
         assertEquals(200, post("/api/stamps.keep", KEEP).getStatus());
         // the format Jackson's default java.time module writes for a LocalDate: [year, month, day]

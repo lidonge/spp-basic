@@ -41,13 +41,13 @@ class RingCycleSpringTest {
         {"t14b", FOREST, "/forest/all", "[{\"code\":\"x\",\"kids\":[{\"code\":\"r\",\"kids\":[{\"code\":\"y\",\"kids\":[]}]}]},"
                 + "{\"code\":\"y\",\"kids\":[{\"code\":\"r\",\"kids\":[{\"code\":\"x\",\"kids\":[]}]}]}]"},
         {"t16a", LONER, "/loner", "{\"code\":\"c\"}"},
-        {"t17a", CROWD, "/crowd", "{\"code\":\"c\",\"peers\":[{\"code\":\"o\",\"peer\":null,\"peers\":null}]}"},
+        {"t17a", CROWD, "/crowd", "{\"code\":\"c\",\"peers\":[{\"code\":\"o\",\"peer\":null,\"peers\":[]}]}"},
     };
     // path, request, JSON pointer, expected value of the APP routes (shared with the native and ts-nest tests)
     private static final String[][] APP_ROUTES = {
         {"/ring/pairs/links", "{\"order\":\"o\"}", "", "{\"a\":{\"code\":\"a\",\"peer\":{\"code\":\"b\",\"other\":null},\"other\":null}}"},
         {"/ring/crowds/peer", "{\"code\":\"c\"}", "", "{}"},
-        {"/ring/crowds/peers", "{\"code\":\"c\"}", "", "{\"peers\":[{\"code\":\"o\",\"peer\":null,\"peers\":null}]}"},
+        {"/ring/crowds/peers", "{\"code\":\"c\"}", "", "{\"peers\":[{\"code\":\"o\",\"peer\":null,\"peers\":[]}]}"},
         {"/ring/books/lines", "{\"code\":\"k\"}", "", "{\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]}"},
     };
     @Autowired MockMvc http;

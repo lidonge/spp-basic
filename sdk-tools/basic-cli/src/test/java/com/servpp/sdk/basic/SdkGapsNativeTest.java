@@ -155,6 +155,12 @@ public class SdkGapsNativeTest {
                 && rules.contains("SppCollections.iterable(bag.getCrates())") && rules.contains("SppCollections.iterable(localC.getPlaced())"));
         assertTrue(rules, rules.contains("SppMath.decimal(bag.getTotal())") && rules.contains("SppMath.decimal(localC.getLoad())"));
         assertFalse(rules, rules.contains("bag.getTotal().add("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            Path test = output.resolve("src/test/java/ex/unset/unset/UnsetListsSpringTest.java");
+            Files.createDirectories(test.getParent());
+            Files.copy(Path.of("src/test/resources/spring-mybatis/UnsetListsSpringTest.java"), test);
+            SpringTargetTest.verify(output);
+        }
     }
 
     @Test public void typeScriptLoopsOverAnUnsetListAsEmptyAndReadsAnUnsetNumberAsZeroInCompoundAssignment() throws Exception {
