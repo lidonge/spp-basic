@@ -333,11 +333,25 @@ not a documented guarantee, and a partitioned table refuses it, so the owner tab
 
 ## Upgrade note for empty numeric selections
 
-A direct copy such as `shelf.opt = shelf.blocks[active].bonus.max;` now writes null when both fields are optional
-numbers and the selection has no non-null bonus. Earlier versions wrote zero. This also applies to `.min` and to
-optional numbers read through `.first` or `.last` when the selected element or its field is missing. A supplied zero
-remains present. Check callers that distinguish an empty reply field from zero or rely on the previous stored value.
-Ordinary numeric destinations and arithmetic still use zero for a missing number.
+For native, Spring and TypeScript, check callers that distinguish an empty reply field from zero or rely on
+the previous stored value. Earlier versions could write zero for an empty selection, let a missing number pass through an ordinary
+local variable, or fail while evaluating a nested conditional.
+
+When both `bonus` and `opt` are optional, `shelf.opt = shelf.blocks[active].bonus.max;` writes null if no
+selected block has a bonus. Both `.min` and `.max` skip missing values. A supplied zero counts as a value.
+Reading an optional number through `.first` or `.last` also preserves null when the element or its field
+is missing. A valid position preserves the stored field value. An invalid position still rejects the request.
+
+A conditional copies the selected branch to the destination. For example, if `block.bonus` is missing,
+`shelf.opt = shelf.revs > 0 ? block.bonus : 1.00;` writes null for a positive revision and 1.00 otherwise.
+An ordinary numeric destination takes zero for a missing value. In `decimal(15,2) x = block.bonus;`
+followed by `shelf.opt = x;`, the local has already converted a missing bonus to a present zero.
+Numeric locals without an initializer start at zero. Arithmetic and numeric comparisons still use zero.
+
+A hosted push group cannot yet preserve a missing optional number in a copy such as
+`shelf.opt = shelf.blocks[active].first.bonus;`. Generation now reports `PUSH_GROUP_CODEGEN_UNSUPPORTED`
+for that copy, including inside a conditional, because the hosted lookup would supply zero for a missing
+element. Keep the calculation local until the hosted target supports this form.
 
 ## Retired forms
 
