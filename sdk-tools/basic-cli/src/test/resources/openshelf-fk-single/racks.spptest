@@ -1,0 +1,29 @@
+domain racks;
+application racksApp;
+test "two shelves each read only the members of their own rack, inserted and added" scenario addBlock {
+    request openRack { batch = { id = "B" }; rack = { site = "S1"; zone = "Z"; cap = 9 } }
+    expect accepted;
+    request openRack { batch = { id = "B" }; rack = { site = "S2"; zone = "Z"; cap = 9 } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S1" }; blocks = [{ blockNo = "11"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S2" }; blocks = [{ blockNo = "12"; pos = 1; amount = 6 }, { blockNo = "13"; pos = 2; amount = 7 }] } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { rack = { site = "S1" } }; block = { blockNo = "14"; pos = 2; amount = 8 } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { rack = { site = "S2" } }; block = { blockNo = "15"; pos = 3; amount = 9 } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S1" } } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].amount == 8;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S2" } } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 3;
+    expect reply.shelf.blocks[2].amount == 9;
+}
+test "a read whose rack has no key builds no member view and fails no request" scenario showShelf {
+    request showShelf { batch = { id = "B" }; line = { rack = { zone = "Z" } } }
+    expect accepted;
+}

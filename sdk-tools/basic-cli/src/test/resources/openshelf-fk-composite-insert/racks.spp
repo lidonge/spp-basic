@@ -1,0 +1,13 @@
+domain racks;
+// openshelf-fk-composite-insert: the built-in insert of a shelf whose key is a foreign key to a two-part key, then a += in
+// the same transaction, then a read.
+Entity Rack { String site; String zone; long cap; }
+Entity Shelf { Rack rack; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { Rack rack; }
+Contract Batch { String id; }
+take Line as Shelf { mapsame; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario openRack(Batch, Rack) { transaction { insertRack; } }
+Scenario addBlock(Batch, Shelf, Block) { transaction { insertShelf; putBlock; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Rack, Shelf) { findShelf by line; }

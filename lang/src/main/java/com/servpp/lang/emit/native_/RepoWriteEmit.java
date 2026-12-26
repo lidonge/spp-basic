@@ -266,7 +266,7 @@ final class RepoWriteEmit {
             // view of the owner's stored collection. A concurrency: snapshot member table takes its
             // revisions from the snapshot store of the repository that writes the owner.
             String owner = "$sppMembersOwner";
-            String key = com.servpp.lang.general.NameUtil.getNameCall(owner + "." + layout.ownerKey());
+            String key = RepoEmit.memberOwnerKey(self, owner, layout);
             j.append(indent).append("com.servpp.service.repository.JdbcMembers.").append(loadedOnly ? "writeBackLoaded" : "writeBack").append("(").append(value).append(", ")
                     .append(value).append(".get").append(accessor(field)).append("()").append(", ").append(copy)
                     .append(", ").append(owner).append(" -> ").append(key).append(" == null ? null : ")
@@ -294,7 +294,7 @@ final class RepoWriteEmit {
             var layout = field.memberStorage();
             if (layout == null) continue;
             String owner = "$sppMembersOwner";
-            String key = com.servpp.lang.general.NameUtil.getNameCall(owner + "." + layout.ownerKey());
+            String key = RepoEmit.memberOwnerKey(self, owner, layout);
             j.append(indent).append(value).append(".set").append(accessor(field)).append("(com.servpp.service.repository.JdbcMembers.insertSupplied(")
                     .append(value).append(", ").append(value).append(".get").append(accessor(field)).append("(), ")
                     .append(owner).append(" -> ").append(key).append(" == null ? null : ")

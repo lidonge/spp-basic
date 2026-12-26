@@ -38,6 +38,34 @@ public record MemberStorage(SppField array, SppClass element, String key, String
                 && field.memberStorage() == null);
     }
 
+    /**
+     * The facts the key of an owner's members is made of, as paths from the owner, in key order: the owner key itself
+     * ({@code code}), or, when the owner key is a foreign key to another participant, that participant's own APP primary
+     * key facts ({@code rack.site}, {@code rack.zone}); never the other facts of the referenced participant. One fact is
+     * stored as its text, several as their composite object id (the encoding the transfer journal names such a row with).
+     * Null when the referenced key is not made of plain facts of the referenced participant; {@link #prepare} refuses
+     * such a collection. {@link #ownerKey()} stays the owner's field path.
+     */
+    public List<String> ownerKeyFacts(SppDomain domain) {
+        return ownerKeyFacts(domain, array.getParent(), ownerKey);
+    }
+
+    private static List<String> ownerKeyFacts(SppDomain domain, SppClass owner, String ownerKey) {
+        var field = owner == null ? null : owner.getField(ownerKey);
+        if (field == null || !(field.getType() instanceof SppClass referenced) || referenced.getType() == null) return List.of(ownerKey);
+        var table = domain.resolveAppTable(referenced.getName());
+        if (field.getArrayDimension() != 0 || table == null || table.getPrimaryKeys().isEmpty()) return null;
+        var facts = new ArrayList<String>();
+        for (var key : table.getPrimaryKeys()) {
+            String path = key.getObjectPath();
+            var fact = path.contains(".") ? null : referenced.getField(path);
+            if (fact == null || fact.getArrayDimension() != 0
+                    || fact.getType() instanceof SppClass nested && nested.getType() != null) return null;
+            facts.add(ownerKey + "." + path);
+        }
+        return List.copyOf(facts);
+    }
+
     public List<String> ddl() {
         String type = numeric() ? "DECIMAL(38,12)" : "VARCHAR(512)";
         return List.of("CREATE TABLE IF NOT EXISTS " + links + " (owner_key VARCHAR(512) NOT NULL, member_key VARCHAR(512) NOT NULL, "
@@ -297,6 +325,12 @@ public record MemberStorage(SppField array, SppClass element, String key, String
         for (var array : fields) {
             var layout = resolve(domain, array, fields, errors);
             if (layout == null) continue;
+            if (ownerKeyFacts(domain, array.getParent(), layout.ownerKey()) == null) {
+                errors.add("Stored collection " + array.getParent().getName() + "." + array.getName() + ": its owner key "
+                        + array.getParent().getName() + "." + layout.ownerKey() + " refers to a participant whose primary key is not"
+                        + " made of its own plain facts; such an owner cannot store members.");
+                continue;
+            }
             var element = layout.element();
             boolean ownerScoped = scoped.computeIfAbsent(element, type -> layout.table() == null
                     && ownerScopedKey(domain, type, layout.key()));

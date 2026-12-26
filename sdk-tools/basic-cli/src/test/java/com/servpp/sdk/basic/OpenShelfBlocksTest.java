@@ -10,14 +10,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 
 /**
- * openshelf-blocks (side finding): the members a request supplies inside the owner are stored by the built-in insert
+ * openshelf-blocks: the members a request supplies inside the owner are stored by the built-in insert
  * (and by an explicit persist insert / insertIfAbsent), in the owner's transaction, through the path of +=. Shared suites
  * (native, spring-mybatis, ts-nest): resources/openshelf-blocks, openshelf-after (the owner's own later steps), openshelf-snapshot (member table with APP
  * concurrency: snapshot), openshelf-persist (explicit persist rules).
  */
 public class OpenShelfBlocksTest {
     /** Fixture name and the number of cases of its racks.spptest. */
-    static final String[][] SUITES = {{"openshelf-blocks", "8"}, {"openshelf-after", "3"}, {"openshelf-snapshot", "4"}, {"openshelf-persist", "3"}, {"openshelf-composite", "1"}};
+    static final String[][] SUITES = {{"openshelf-blocks", "12"}, {"openshelf-after", "3"}, {"openshelf-snapshot", "4"}, {"openshelf-persist", "3"}, {"openshelf-composite", "1"}};
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 

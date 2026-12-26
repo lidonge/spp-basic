@@ -51,12 +51,25 @@ public class FailRestoreNativeTest {
 
     /** Generates the native project of {@code source}, compiles the spptest {@code suite} with it and runs every case. */
     static int runNativeSuite(TemporaryFolder temporary, Path source, Path suite) throws Throwable {
+        return runNativeSuite(temporary, source, suite, null);
+    }
+
+    /**
+     * As above; {@code afterCase}, when not null, is Java code run at the end of every case, inside it, while the case's
+     * private database is still open (its URL is the system property the test application set).
+     */
+    static int runNativeSuite(TemporaryFolder temporary, Path source, Path suite, String afterCase) throws Throwable {
         var output = temporary.newFolder().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
                 "--environment", "develop"});
         var generated = SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
         var testJava = temporary.newFile(generated.className() + ".java").toPath();
-        Files.writeString(testJava, generated.javaSource());
+        String javaSource = generated.javaSource();
+        if (afterCase != null) {
+            assertTrue("the generated case ends with t.finish()", javaSource.contains("t.finish();"));
+            javaSource = javaSource.replace("t.finish();", "t.finish(); " + afterCase);
+        }
+        Files.writeString(testJava, javaSource);
         var classes = temporary.newFolder().toPath();
         String classpath = System.getProperty("java.class.path");
         var arguments = new ArrayList<>(List.of("-classpath", classpath, "-d", classes.toString(), testJava.toString()));

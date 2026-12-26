@@ -91,3 +91,27 @@ test "an upsert that hits the owner without a find accepts request members and l
     expect reply.shelf.blocks.size == 1;
     expect reply.shelf.blocks[0].amount == 5;
 }
+// Pins the present insert branch, which stores no request member yet. Once that branch stores them like the built-in
+// insert, this case expects MEMBER_KEY_REQUIRED instead.
+test "an upsert that inserts the owner accepts a request member with an empty key and stores none" scenario saveNew {
+    request saveNew { batch = { id = "K" }; shelf = { code = "P"; revs = 1; blocks = [ { blockNo = ""; pos = 1; amount = 7 } ] } }
+    expect accepted;
+    request showShelf { batch = { id = "K" }; line = { shelf = "P" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 0;
+}
+test "an upsert that hits the owner accepts a request member with an empty key and leaves the stored member alone" scenario saveNew {
+    request openShelf { batch = { id = "L" }; shelf = { code = "Q" } }
+    expect accepted;
+    request addBlock { batch = { id = "L" }; line = { shelf = "Q" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request saveNew { batch = { id = "L" }; shelf = { code = "Q"; revs = 3; blocks = [ { blockNo = ""; pos = 2; amount = 99 } ] } }
+    expect accepted;
+    request showShelf { batch = { id = "L" }; line = { shelf = "Q" } }
+    expect accepted;
+    expect reply.shelf.revs == 3;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].blockNo == "1";
+    expect reply.shelf.blocks[0].amount == 5;
+}

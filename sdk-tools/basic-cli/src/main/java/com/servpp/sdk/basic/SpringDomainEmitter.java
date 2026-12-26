@@ -4434,7 +4434,7 @@ final class SpringDomainEmitter {
         if ("insertIfAbsent".equals(write.operation())) {
             // A hit stores nothing: the members the request supplied follow only a row this call inserted,
             // and outside the try, so a duplicate member key is not taken for the owner's duplicate.
-            boolean members = table.keys().size() == 1 && insertsMembers(table.model());
+            boolean members = insertsMembers(table.model());
             String inserted = "$inserted" + queryOrdinal++;
             if (members) line(java, 2, "boolean " + inserted + " = false;");
             line(java, 2, "try {");
@@ -4579,8 +4579,7 @@ final class SpringDomainEmitter {
             if (table.hasRevision() && recordInsertRevision) rememberWritten(java, 2, mapper, argument, key);
             // The insert-only form records no baseline and has no unit of work (its signature stays without one): its
             // views keep no baselines either.
-            if (table.keys().size() == 1)
-                emitMemberInserts(java, 2, table.model(), argument, key, table.hasRevision() && recordInsertRevision ? "$work" : "null");
+            emitMemberInserts(java, 2, table.model(), argument, key, table.hasRevision() && recordInsertRevision ? "$work" : "null");
         } else {
             rejectPersistenceIf(java, 2, mapper + "." + operation + "("
                     + ("delete".equals(operation) ? key : argument) + ") != 1", "PERSISTENCE_NOT_FOUND");
@@ -4982,7 +4981,22 @@ final class SpringDomainEmitter {
         return row;
     }
 
-    private void emitMembers(StringBuilder java, SppClass owner, String argument, String key) {
+    /**
+     * The key the members of {@code owner} are stored under, from its row key {@code key}: the key itself, or for an owner
+     * whose primary key is a foreign key to a key of several facts (its row key lists them, in key order) their composite
+     * object id, the encoding the other targets store and the transfer journal names such a row with; null when a part is
+     * missing, so the owner gets no member view.
+     */
+    private String memberOwnerKey(SppClass owner, String key) {
+        var table = tables.get(owner.getName());
+        if (table == null || table.keys().size() == 1 || owner.getSppFieldList().stream().allMatch(field -> field.memberStorage() == null))
+            return key;
+        project.useScalarSettlement();
+        return project.basePackage() + ".SppScalarSettlement.compositeKey(" + key + ")";
+    }
+
+    private void emitMembers(StringBuilder java, SppClass owner, String argument, String rowKey) {
+        String key = memberOwnerKey(owner, rowKey);
         for (var field : owner.getSppFieldList()) {
             if (field.memberStorage() == null) continue;
             line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
@@ -5082,8 +5096,9 @@ final class SpringDomainEmitter {
      * baseline; none is numbered, as {@code number(...)} is only accepted on a {@code +=} service); the owner's collection becomes the stored view, as after a read. A resident bound collection
      * holds its members in this process and has no member SQL: unchanged.
      */
-    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key, String work) {
+    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String rowKey, String work) {
         if (!insertsMembers(owner)) return;
+        String key = memberOwnerKey(owner, rowKey);
         for (var field : owner.getSppFieldList()) {
             var layout = field.memberStorage();
             if (layout == null) continue;

@@ -64,3 +64,40 @@ test "control: a += of a member without its key is refused the same way" scenari
     request addBlock { batch = { id = "B" }; line = { shelf = "M" }; block = { pos = 1; amount = 5 } }
     expect rejected MEMBER_KEY_REQUIRED;
 }
+test "a supplied member with a blank key is refused, the owner row with it" scenario openShelf {
+    request openShelf { batch = { id = "B" }; shelf = { code = "N"; blocks = [{ blockNo = ""; pos = 1; amount = 5 }] } }
+    expect rejected MEMBER_KEY_REQUIRED;
+    request openShelf { batch = { id = "B" }; shelf = { code = "N"; blocks = [{ blockNo = "95"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "N" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+}
+test "a += of a member with a blank key is refused the same way" scenario addBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "O" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "O" }; block = { blockNo = ""; pos = 1; amount = 5 } }
+    expect rejected MEMBER_KEY_REQUIRED;
+    request showShelf { batch = { id = "B" }; line = { shelf = "O" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 0;
+}
+test "pin: a key of spaces is not blank (no trimming)" scenario addBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "P" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "P" }; block = { blockNo = " "; pos = 1; amount = 5 } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "P" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+}
+test "pin: a -= with a blank key is not refused and removes nothing else" scenario takeBlock {
+    request openShelf { batch = { id = "B" }; shelf = { code = "Q"; blocks = [{ blockNo = "96"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request takeBlock { batch = { id = "B" }; line = { shelf = "Q" }; block = { blockNo = ""; pos = 1; amount = 5 } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { shelf = "Q" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].blockNo == "96";
+}

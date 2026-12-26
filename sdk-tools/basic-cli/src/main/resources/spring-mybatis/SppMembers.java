@@ -358,6 +358,10 @@ public final class SppMembers<T> extends AbstractList<T> {
     private void change(T value, boolean add, Predicate<T> removable) {
         Object memberKey = key.apply(value);
         if (memberKey == null) throw new BusinessException("MEMBER_KEY_REQUIRED");
+        // An empty text key could never be addressed again: refused where a member joins
+        // (insert, +=). A -= of one that an earlier version stored still goes through.
+        // Not trimmed: spaces are a key.
+        if (add && memberKey instanceof CharSequence text && text.isEmpty()) throw new BusinessException("MEMBER_KEY_REQUIRED");
         String id = memberKey.toString();
         if (placed != null) { changeScoped(value, id, add, removable); return; }
         if (add) {

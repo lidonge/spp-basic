@@ -14,10 +14,12 @@ import static com.servpp.sdk.basic.TsNestEmitter.quote;
 import static com.servpp.sdk.basic.TsNestEmitter.unsupported;
 
 final class TsMembers {
+    private final SppDomain domain;
     private final TsRepository repository;
     private final List<MemberStorage> layouts;
 
     TsMembers(SppDomain domain, TsRepository repository) throws CompilationException {
+        this.domain = domain;
         this.repository = repository;
         var definitions = new LinkedHashSet<>(MemberStorage.played(domain));
         for (var table : domain.getRuleBlock().getAllTables().values())
@@ -63,6 +65,26 @@ final class TsMembers {
 
     boolean present() {
         return !layouts.isEmpty();
+    }
+
+    /** Whether some owner stores its members under the composite object id of a foreign key ({@code settlement.ts}). */
+    boolean compositeOwners() {
+        return layouts.stream().anyMatch(layout -> layout.ownerKeyFacts(domain).size() > 1);
+    }
+
+    /**
+     * The key the members of {@code layout} are stored under, from {@code owner}: the owner key fact; for an owner key that
+     * is a foreign key, the referenced key fact, or the composite object id of its facts in key order
+     * ({@link MemberStorage#ownerKeyFacts}), as the other targets store it; null when a part is missing.
+     */
+    private String ownerKey(MemberStorage layout, String owner) {
+        var facts = layout.ownerKeyFacts(domain);
+        String reference = owner + "." + layout.ownerKey();
+        if (facts.size() == 1 && facts.getFirst().equals(layout.ownerKey())) return reference;
+        var parts = facts.stream().map(fact -> owner + "." + fact).toList();
+        if (parts.size() == 1) return "(" + reference + " == null ? null : " + parts.getFirst() + ")";
+        return "(" + reference + " == null || " + parts.stream().map(part -> part + " == null").collect(Collectors.joining(" || "))
+                + " ? null : compositeKey([" + String.join(", ", parts) + "]))";
     }
 
     List<String> relations() {
@@ -154,6 +176,11 @@ final class TsMembers {
         }
     }
 
+    /** Whether the member key of {@code layout} is a text fact. */
+    private static boolean text(MemberStorage layout) {
+        return "String".equals(layout.element().getField(layout.key()).getType().getName());
+    }
+
     static String change(MemberStorage layout) {
         return "change" + layout.array().getParent().getName() + "_" + layout.array().getName();
     }
@@ -174,6 +201,7 @@ final class TsMembers {
             ts.insert(ts.indexOf("import { canonicalBlank }"), "import { enterMemberScope, leaveMemberScope, memberOwner, memberScope, rememberMemberOwner, takeVacatedMember, vacateMember } from './member-transactions';\n");
         if (layouts.stream().anyMatch(layout -> !scoped(repository.table(layout.element().getName()))))
             ts.insert(ts.indexOf("import { canonicalBlank }"), "import { forgetStoredMember, isStoredMember, rememberStoredMember } from './member-transactions';\n");
+        if (compositeOwners()) ts.insert(ts.indexOf("import { canonicalBlank }"), "import { compositeKey } from './settlement';\n");
         boolean images = layouts.stream().anyMatch(this::writesBack);
         if (images) ts.append("""
                 import { storageRevision, rememberStorageRevision, writeStoredJson } from './wire';
@@ -204,7 +232,7 @@ final class TsMembers {
             if (!member.hasQuantum()) rows += " & { sppRevision: string }";
             ts.append("export async function ").append(load(layout))
                     .append("(db: Kysely<repository.Database>, owner: model.").append(owner).append(") {\n")
-                    .append("  const id = owner.").append(layout.ownerKey()).append(";\n")
+                    .append("  const id = ").append(ownerKey(layout, "owner")).append(";\n")
                     .append("  if (id == null) return;\n")
                     .append(scoped ? "  const scope = memberScope(" + linksName + ", String(id));\n" : "")
                     .append("  const { rows } = await sql<").append(rows).append(">`\n")
@@ -256,8 +284,11 @@ final class TsMembers {
                     .append("owner: model.").append(owner).append(", value: model.").append(type)
                     .append(" | null, add: boolean) {\n")
                     .append("  if (value == null) throw new Rejection('MEMBER_KEY_REQUIRED');\n")
-                    .append("  const id = memberKey(owner.").append(layout.ownerKey()).append(");\n")
-                    .append("  const key = memberKey(").append(encodedKey).append(");\n");
+                    .append("  const id = memberKey(").append(ownerKey(layout, "owner")).append(");\n")
+                    .append("  const key = memberKey(").append(encodedKey).append(");\n")
+                    // An empty text key could never be addressed again: refused where a member joins (insert, +=); a -= of
+                    // one an earlier version stored still goes through. Not trimmed: spaces are a key.
+                    .append(text(layout) ? "  if (add && value." + layout.key() + " === '') throw new Rejection('MEMBER_KEY_REQUIRED');\n" : "");
             if (scoped)
                 // A member already stored under this array instance keeps its row. Any other (new, or moved here from
                 // another instance) gets a row of its own; a row already there means the number is taken here.

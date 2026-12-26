@@ -504,10 +504,21 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         return members;
     }
 
+    /**
+     * The key of a member being added or removed. A member without its key is refused; so is one whose text key is the
+     * empty string when it joins the collection (insert, {@code +=}): it could never be addressed again. A {@code -=}
+     * of such a key, which an earlier version may have stored, still goes through. Not trimmed: spaces are a key.
+     */
+    private String memberKey(T value, boolean add) {
+        Object id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED");
+        if (add && id instanceof CharSequence text && text.isEmpty()) throw new IllegalStateException("MEMBER_KEY_REQUIRED");
+        return id.toString();
+    }
+
     private void change(T value, boolean add, Predicate<T> removable) {
         if (remote != null) {
             var context = Objects.requireNonNull(QuantumStores.activeContext(), "MEMBER_TRANSACTION_REQUIRED");
-            String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
+            String id = memberKey(value, add);
             if (!add && !versions.containsKey(id)) findByKey(id);
             remote.change(context, links, owner, table.businessType(), id, order.apply(value), unique, attributes,
                     value, versions.get(id), add);
@@ -523,7 +534,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         var tx = JdbcTransactionScope.currentOwner(store.getDataSource());
         if (tx == null) throw new IllegalStateException("MEMBER_TRANSACTION_REQUIRED");
         var connection = tx.connection();
-        String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
+        String id = memberKey(value, add);
         String rowId = rowId(id);
         T member = value;
         beforeStageWrite(tx, connection, id, rowId, value, true);

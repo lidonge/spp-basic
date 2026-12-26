@@ -1,0 +1,55 @@
+domain racks;
+application racksApp;
+test "control: a member added with += to a shelf whose key is a foreign key to a composite key is stored" scenario addBlock {
+    request openRack { batch = { id = "B" }; rack = { site = "S1"; zone = "Z1"; cap = 9 } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S1"; zone = "Z1" } } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { rack = { site = "S1"; zone = "Z1" } }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S1"; zone = "Z1" } } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+}
+test "members a request supplies inside a shelf whose key is a foreign key to a composite key are stored with it" scenario openShelf {
+    request openRack { batch = { id = "B" }; rack = { site = "S2"; zone = "Z2"; cap = 9 } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S2"; zone = "Z2" }; blocks = [{ blockNo = "11"; pos = 1; amount = 5 }, { blockNo = "12"; pos = 2; amount = 6 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S2"; zone = "Z2" } } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[1].amount == 6;
+}
+test "two shelves whose racks share a site each read only their own members" scenario addBlock {
+    request openRack { batch = { id = "B" }; rack = { site = "S3"; zone = "Z3"; cap = 1 } }
+    expect accepted;
+    request openRack { batch = { id = "B" }; rack = { site = "S3"; zone = "Z4"; cap = 2 } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S3"; zone = "Z3" }; blocks = [{ blockNo = "21"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S3"; zone = "Z4" }; blocks = [{ blockNo = "22"; pos = 1; amount = 6 }, { blockNo = "23"; pos = 2; amount = 7 }] } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { rack = { site = "S3"; zone = "Z3" } }; block = { blockNo = "24"; pos = 2; amount = 8 } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { rack = { site = "S3"; zone = "Z4" } }; block = { blockNo = "25"; pos = 3; amount = 9 } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S3"; zone = "Z3" } } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 5;
+    expect reply.shelf.blocks[1].amount == 8;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S3"; zone = "Z4" } } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 3;
+    expect reply.shelf.blocks[0].amount == 6;
+    expect reply.shelf.blocks[2].amount == 9;
+}
+test "a read whose rack misses a key part builds no member view and fails no request" scenario showShelf {
+    request openRack { batch = { id = "B" }; rack = { site = "S6"; zone = "Z6"; cap = 1 } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { rack = { site = "S6"; zone = "Z6" }; blocks = [{ blockNo = "61"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S6" } } }
+    expect accepted;
+}

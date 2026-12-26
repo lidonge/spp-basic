@@ -1,0 +1,13 @@
+domain racks;
+application racksApp;
+test "the supplied members and one added in the same transaction are stored and read back" scenario addBlock {
+    request openRack { batch = { id = "B" }; rack = { site = "S1"; zone = "Z1"; cap = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; shelf = { rack = { site = "S1"; zone = "Z1" }; blocks = [{ blockNo = "1"; pos = 1; amount = 5 }] }; block = { blockNo = "2"; pos = 2; amount = 6 } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    request showShelf { batch = { id = "B" }; line = { rack = { site = "S1"; zone = "Z1" } } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[1].amount == 6;
+}
