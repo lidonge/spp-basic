@@ -1,0 +1,16 @@
+domain book;
+Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Role Giver;
+Contract Request { String code; String blockNo; }
+Role Reply { long amount; }
+take Request as Shelf { mapsame; }
+take Request as Giver { mapsame; }
+atomic calculate add(Shelf, Block) { shelf.blocks += block; }
+atomic calculate readBlock(Giver, Request, Reply) {
+    Block found = giver.blocks[blockNo == request.blockNo].first;
+    if (found != null) { reply.amount = found.amount; }
+}
+Scenario openShelf(Request, Shelf) { transaction { insertShelf; } }
+Scenario place(Request, Shelf, Block) { findShelf by request; transaction { add; updateShelf; } }
+readonly Scenario lookup(Request, Giver, Reply) { findGiver by request; readBlock; }
