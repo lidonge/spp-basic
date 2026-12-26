@@ -1,0 +1,20 @@
+domain racks;
+// A SAGA block whose last stage fails: the committed owner update is compensated from its row image, and the
+// participant gets back the read revision it had before the stage, so the fail block and a second transaction
+// that updates the same row are accepted (no stored member collection involved).
+Entity Shelf { String code; long revs; }
+Role Line { String shelf; }
+Contract Batch { String id; long count; }
+Contract Ticket { String code; long qty; }
+take Line as Shelf { String code = shelf; }
+atomic calculate bump(Shelf) { shelf.revs = shelf.revs + 1; }
+atomic calculate note(Batch, Shelf) { batch.count = shelf.revs; }
+atomic update addTicket(Ticket);
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openTicket(Batch, Ticket) { transaction { addTicket; } }
+Scenario bumpFailThenBump(Batch, Line, Shelf, Ticket) {
+    findShelf by line;
+    transaction { bump; updateShelf; addTicket; } fail(batch) { note; }
+    transaction { bump; updateShelf; }
+}
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

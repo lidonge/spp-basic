@@ -120,6 +120,9 @@ public class JdbcObjectRepository implements ObjectRepository {
         this.root = root; this.bound = connection; this.route = route;
     }
 
+    /** Connection-bound writes and the revisions they advance identify the same repository. */
+    JdbcObjectRepository root() { return root; }
+
     @Override public ObjectRepository on(java.sql.Connection connection) { return new JdbcObjectRepository(root, Objects.requireNonNull(connection), ReadRoute.DEFAULT); }
 
     @Override public ObjectRepository readView(java.sql.Connection borrowed) {

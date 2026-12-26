@@ -2,6 +2,7 @@ package com.servpp.service.ngr;
 
 import com.servpp.service.Service;
 import com.servpp.service.jdbc.JdbcTransactionScope;
+import com.servpp.service.repository.RepositoryParticipantSnapshots;
 import com.servpp.service.transaction.QuantumBoundaries;
 import com.servpp.service.transaction.QuantumStageStore;
 import com.servpp.service.transaction.QuantumInvocationBounds;
@@ -461,6 +462,8 @@ public final class LocalBlocks {
         }
         List<Committed> completed = new ArrayList<>();
         Held held = Held.open(stages);
+        Stage running = null;
+        SagaStageImages pending = null;
         try {
             for (Stage stage : stages) {
                 boolean joins = held.joins(stage);
@@ -468,10 +471,12 @@ public final class LocalBlocks {
                 TransactionContext[] context = {null};
                 SagaStageImages images = !joins && (stage.mode() == TransactionMode.SAGA || stage.mode() == TransactionMode.AT)
                         ? new SagaStageImages(stage.mode()) : null;
+                running = stage;
+                pending = images;
                 TransactionContext lastBefore = LAST_CONTEXT.get();
                 SourceTransactionBoundary.executeStage(stage.mode(), () -> {
                     Runnable body = () -> SagaStageImages.run(images, () -> openLocal(stage.mode(), true, stage.body()));
-                    if (joins) held.run(body); else body.run();
+                    if (joins) held.runStage(body); else body.run();
                     if (stage.mode() == TransactionMode.QUANTUM) {
                         context[0] = LAST_CONTEXT.get();
                         evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
@@ -482,6 +487,8 @@ public final class LocalBlocks {
                         evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
                     }
                 });
+                running = null;
+                pending = null;
                 List<String> pushes = hostedPushesCommitted(context[0]);
                 if (!joins) completed.add(new Committed(stage, evidence[0], context[0], images, pushes));
                 else if (evidence[0] != null || !pushes.isEmpty())
@@ -510,6 +517,11 @@ public final class LocalBlocks {
                 }
                 // A hosted push of the stage committed in QService: no reverse transfer undoes it.
                 if (!committed.hostedPushes().isEmpty()) unreversed(failure, committed.hostedPushes());
+            }
+            // A failed stage can have already called an external service. A local rollback cannot certify its outcome.
+            if (running != null && irreversibleWrites(running, pending)) {
+                recoveryRequired(failure, new IllegalStateException("IRREVERSIBLE_STAGE_OUTCOME_UNKNOWN"), null);
+                TransactionOutcomes.recordUnreversed(failure);
             }
             if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
                 com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
@@ -551,7 +563,7 @@ public final class LocalBlocks {
             List<LocalTx> owners = new ArrayList<>(1);
             JdbcTransactionScope.suspend(() -> {
                 for (var source : sources.keySet()) {
-                    try { owners.add(LocalTx.begin(source)); }
+                    try { owners.add(LocalTx.beginShared(source)); }
                     catch (java.sql.SQLException failure) { throw new IllegalStateException("Cannot execute repository transaction", failure); }
                 }
             });
@@ -573,6 +585,13 @@ public final class LocalBlocks {
         }
 
         void run(Runnable body) { JdbcTransactionScope.resume(owners, body); }
+
+        void runStage(Runnable body) {
+            var before = RepositoryParticipantSnapshots.checkpoint();
+            run(body);
+            var after = RepositoryParticipantSnapshots.checkpoint();
+            owners.getFirst().onRollback(() -> RepositoryParticipantSnapshots.restoreChanges(before, after));
+        }
 
         void commit() {
             if (owners.isEmpty()) return;
@@ -623,6 +642,15 @@ public final class LocalBlocks {
         TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
         com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan",
                 "RECOVERY_REQUIRED", recovery.getMessage(), payload);
+    }
+
+    /** A declaration or an observed skipped image can identify an external effect before the stage returns. */
+    private static boolean irreversibleWrites(Stage stage, SagaStageImages images) {
+        if (images != null && images.irreversibleWrites()) return true;
+        if (stage.updates() != null)
+            for (Service update : stage.updates())
+                if (com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(update)) return true;
+        return false;
     }
 
     private static void reverse(Committed committed) {

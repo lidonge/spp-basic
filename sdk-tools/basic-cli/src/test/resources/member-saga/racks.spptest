@@ -1,0 +1,45 @@
+domain racks;
+application racksApp;
+test "a compensated SAGA stage puts back the member its owner update wrote back" scenario bumpThenFail {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request openTicket { batch = { id = "B" }; ticket = { code = "T1"; qty = 1 } }
+    expect accepted;
+    request bumpThenFail { batch = { id = "B" }; line = { shelf = "S" }; ticket = { code = "T1"; qty = 2 } }
+    expect rejected PERSISTENCE_ALREADY_EXISTS;
+    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 5;
+}
+test "a compensated SAGA stage removes the member its owner update inserted" scenario addThenFail {
+    request openShelf { batch = { id = "C" }; shelf = { code = "U" } }
+    expect accepted;
+    request openTicket { batch = { id = "C" }; ticket = { code = "T2"; qty = 1 } }
+    expect accepted;
+    request addThenFail { batch = { id = "C" }; line = { shelf = "U" }; block = { blockNo = "7"; pos = 7; amount = 5 }; ticket = { code = "T2"; qty = 2 } }
+    expect rejected PERSISTENCE_ALREADY_EXISTS;
+    request showShelf { batch = { id = "C" }; line = { shelf = "U" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 0;
+}
+test "after a compensated stage the fail block and a second transaction see the stored members" scenario bumpFailThenBump {
+    request openShelf { batch = { id = "D" }; shelf = { code = "V" } }
+    expect accepted;
+    request addBlock { batch = { id = "D" }; line = { shelf = "V" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request openTicket { batch = { id = "D" }; ticket = { code = "T3"; qty = 1 } }
+    expect accepted;
+    request bumpFailThenBump { batch = { id = "D" }; line = { shelf = "V" }; ticket = { code = "T3"; qty = 2 } }
+    expect accepted;
+    expect reply.batch.count == 1;
+    expect reply.batch.amount == 5;
+    request showShelf { batch = { id = "D" }; line = { shelf = "V" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 105;
+}

@@ -1,0 +1,25 @@
+domain racks;
+// A SAGA stage writes back a member of a table with APP concurrency: snapshot, which drops the member's mirror row.
+// A later stage fails: compensation puts the member row and its mirror row back, so the next repository update of the
+// member itself checks against a consistent mirror row and is accepted (no false conflict).
+const long ONE = 1;
+const long BUMP = 100;
+Entity Shelf { String code; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Contract Batch { String id; }
+Contract Ticket { String code; long qty; }
+Role Tag { String shelf; String no; }
+take Tag as Shelf { String code = shelf; }
+take Tag as Block { String blockNo = no; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate bump(Block) { block.amount = block.amount + ONE; }
+atomic calculate bumpMember(Shelf, Tag) { Block b = shelf.blocks[blockNo == tag.no].first; b.amount = b.amount + BUMP; }
+atomic update addTicket(Ticket);
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openTicket(Batch, Ticket) { transaction { addTicket; } }
+Scenario addBlock(Batch, Tag, Block, Shelf) { findShelf by tag; transaction { putBlock; updateShelf; } }
+// Through the member's own repository update: writes the mirror row of the member.
+Scenario bumpBlock(Batch, Tag, Block) { findBlock by tag; transaction { bump; updateBlock; } }
+// Through the owner: the owner update writes the member back (and drops its mirror row); the ticket stage fails.
+Scenario bumpInShelfThenFail(Batch, Tag, Shelf, Ticket) { findShelf by tag; transaction { bumpMember; updateShelf; addTicket; } }
+readonly Scenario showShelf(Batch, Tag, Shelf) { findShelf by tag; }

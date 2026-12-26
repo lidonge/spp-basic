@@ -61,11 +61,20 @@ public final class LocalTx implements AutoCloseable {
 
     /** Opens a boundary on {@code dataSource}, or joins the one this thread already holds on it. */
     public static LocalTx begin(DataSource dataSource) throws SQLException {
+        return begin(dataSource, false);
+    }
+
+    /** Independent stages can commit while this owner is open. Its joined stages register their own read restores. */
+    static LocalTx beginShared(DataSource dataSource) throws SQLException {
+        return begin(dataSource, true);
+    }
+
+    private static LocalTx begin(DataSource dataSource, boolean shared) throws SQLException {
         var open = JdbcTransactionScope.currentConnection(dataSource);
         if (open.isPresent())
             return new LocalTx(dataSource, open.get(), false, null, JdbcTransactionScope.currentOwner(dataSource));
         JdbcTransactionScope.requireNewResourceAllowed();
-        var baselines = RepositoryParticipantSnapshots.checkpoint();
+        var baselines = shared ? null : RepositoryParticipantSnapshots.checkpoint();
         LocalTx tx = new LocalTx(dataSource, dataSource.getConnection(), true, baselines, null);
         try {
             tx.autoCommit = tx.connection.getAutoCommit();

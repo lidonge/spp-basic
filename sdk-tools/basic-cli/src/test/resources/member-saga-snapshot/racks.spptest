@@ -1,0 +1,20 @@
+domain racks;
+application racksApp;
+test "a compensated write-back of a snapshot member puts its mirror row back" scenario bumpInShelfThenFail {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" }; block = { blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request openTicket { batch = { id = "B" }; ticket = { code = "T1"; qty = 1 } }
+    expect accepted;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request bumpInShelfThenFail { batch = { id = "B" }; tag = { shelf = "S"; no = "1" }; ticket = { code = "T1"; qty = 2 } }
+    expect rejected PERSISTENCE_ALREADY_EXISTS;
+    request bumpBlock { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; tag = { shelf = "S"; no = "1" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 7;
+}

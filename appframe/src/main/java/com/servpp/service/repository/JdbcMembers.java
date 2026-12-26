@@ -362,6 +362,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     private void write(LocalTx tx, String key, Object member, Baseline baseline) {
         var connection = tx.connection();
         String id = rowId(key);
+        beforeStageWrite(tx, connection, key, id, member, false);
         TableOps.Row image;
         Long expected = null;
         if (baseline == null) {
@@ -525,6 +526,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         String id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED").toString();
         String rowId = rowId(id);
         T member = value;
+        beforeStageWrite(tx, connection, id, rowId, value, true);
         try {
             if (add && scope != null) addScoped(tx, connection, id, rowId, value);
             else if (add && table.rowsByKey(connection, List.of(id), false).isEmpty()) {
@@ -557,7 +559,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
             if (!add) {
                 ParticipantCollections.requireRemovable(value, removable);
                 if (scope != null) vacated(tx).put(List.of(store, table.name(), rowId), new Vacated(value, removable));
-                tx.beforeCommitLast(() -> deleteUnreferenced(connection, id, value, true));
+                com.servpp.service.ngr.SagaStageImages.beforeCommitLast(tx, connection, () -> deleteUnreferenced(connection, id, value, true));
             }
             if (scope != null) {
                 if (add) joined(value);
@@ -703,6 +705,33 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         try {
             if (snapshots.find(connection, table.businessType(), id).isPresent()) snapshots.delete(connection, table.businessType(), id);
         } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
+    }
+
+    /**
+     * Inside a SAGA or AT stage (automatic technical compensation, {@link com.servpp.service.ngr.SagaStageImages}): the
+     * rows of member {@code id} as the stage first finds them, before it changes them: the member row and its mirror row,
+     * and with {@code link} this owner's link row (+= / -=; its {@code ordinal} goes back as it was). A member type with
+     * quantum facts is recorded as not restorable, as an owner with quantum facts is. Outside a stage it does nothing.
+     */
+    private void beforeStageWrite(LocalTx tx, Connection connection, String id, String rowId, Object value, boolean link) {
+        if (!com.servpp.service.ngr.SagaStageImages.recording()) return;
+        String type = table.businessType();
+        Runnable invalidate = () -> { identities.clear(); loaded.clear(); rows = null; };
+        com.servpp.service.ngr.SagaStageImages.beforeMemberWrite(tx, this, "member:" + table.name() + ":" + rowId, type + ":" + rowId,
+                () -> attributes.isEmpty() ? memberImage(connection, rowId, value) : null, invalidate);
+        if (link) com.servpp.service.ngr.SagaStageImages.beforeMemberWrite(tx, this, "link:" + links + ":" + owner + ":" + id,
+                links + ":" + owner + ":" + id, () -> attributes.isEmpty() ? new WriteImage(store.getDataSource(), links + ":" + owner + ":" + id,
+                        List.of(RowImage.read(connection, links, List.of("owner_key", "member_key"), List.of(owner, id)))) : null, invalidate);
+    }
+
+    private WriteImage memberImage(Connection connection, String rowId, Object value) {
+        RowImage row = table.rowImage(connection, rowId, value);
+        if (row == null) return null;
+        var parts = new ArrayList<RowImage>(2);
+        parts.add(row);
+        if (snapshots != null) parts.add(RowImage.read(connection, snapshots.getTableName(), List.of("object_type", "object_id"),
+                List.of(table.businessType(), rowId)));
+        return new WriteImage(store.getDataSource(), table.businessType() + ":" + rowId, parts);
     }
 
     /**

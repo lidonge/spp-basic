@@ -1,0 +1,29 @@
+domain hold;
+// A member type with a quantum fact in a SAGA stage: its rows cannot be put back on their own (its quantum positions
+// are not row state, as for an owner with quantum facts), so a later failure leaves the outcome UNKNOWN and the member
+// as the stage wrote it. Driven from Java (MemberWriteBackSagaTest).
+Entity Account { String code; long uses; Hold[] holds ordered by eventNo unique; }
+Role Hold { String eventNo; long note; quantum long reserved; }
+Contract Request { String code; String eventNo; long note; }
+Contract Ticket { String code; long qty; }
+take Request as Account { String code = code; }
+atomic calculate annotate(Account, Request) {
+    Hold h = account.holds[eventNo == request.eventNo].first;
+    h.note = request.note;
+    account.uses = account.uses + 1;
+}
+atomic calculate addHold(Account, Request) {
+    Hold h = new Hold();
+    h.eventNo = request.eventNo;
+    h.note = request.note;
+    account.holds += h;
+}
+atomic update addTicket(Ticket);
+Scenario seed(Account, Request) { transaction { insertAccount; } }
+Scenario openTicket(Request, Ticket) { transaction { addTicket; } }
+Scenario openHold(Account, Request) { findAccount by request; transaction { addHold; updateAccount; } }
+// The calculation stage adds a hold (its quantum position opens at zero); the ticket stage fails.
+Scenario holdThenFail(Account, Request, Ticket) { findAccount by request; transaction { addHold; updateAccount; addTicket; } }
+// The owner update writes back the changed hold; the ticket stage fails on an existing ticket.
+Scenario noteThenFail(Account, Request, Ticket) { findAccount by request; transaction { annotate; updateAccount; addTicket; } }
+readonly Scenario inspect(Account, Request) { findAccount by request; }

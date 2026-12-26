@@ -1505,6 +1505,49 @@ public final class TxEmit {
                 && !QuantumEmit.hasQuantumConstraints(provider) && QuantumEmit.hostedPushGroup(provider) == null;
     }
 
+    /**
+     * A calculation that adds or removes members of a stored member collection ({@code +=} / {@code -=}, with a
+     * {@code number(...)} assigned on {@code +=}): the member store writes the member and link rows at once, on the
+     * connection the current LocalTx holds on its data source.
+     */
+    static boolean memberCalculation(SppService callee) {
+        return callee != null && "ATOMIC_CALCULATE".equals(kind(callee))
+                && MemberStorage.mutations(callee, false).stream().anyMatch(field -> field.memberStorage() != null);
+    }
+
+    /**
+     * The boundary of a member calculation stage: a LocalTx on the data source of the member store (the JDBC quantum
+     * journal store the member rows use), detached when that store is not JDBC.
+     */
+    static String memberBoundary(String store) {
+        return "com.servpp.service.ngr.QuantumStores.current().getQuantumJournalStore() instanceof com.servpp.service.transaction.JdbcQuantumJournalStore "
+                + store + " ? com.servpp.service.ngr.LocalTx.begin(" + store + ".getDataSource()) : com.servpp.service.ngr.LocalTx.detached()";
+    }
+
+    /**
+     * The generated update of the block that writes the owner of the stored collections a member calculation stage
+     * changes, named in that stage's updates so the staged block sees its data source (the stage then joins a LOCAL /
+     * XA transaction the block holds there). It writes through its repository with row images, so a compensation of
+     * the stage never calls it; null when the block has no such update.
+     */
+    static String memberStageWriter(SppService self, List<TxEntry> stage, List<List<TxEntry>> stages) {
+        Set<String> owners = new LinkedHashSet<>();
+        for (var entry : stage)
+            if (!entry.opaque() && memberCalculation(entry.call().getCallee()))
+                for (var field : MemberStorage.mutations(entry.call().getCallee(), false))
+                    if (field.memberStorage() != null && field.getParent() != null) owners.add(field.getParent().getName());
+        Set<String> writers = new LinkedHashSet<>();
+        for (var other : stages)
+            for (var entry : other) {
+                if (entry.opaque() || entry.call().getCallee() == null || plainRead(self, entry.call())) continue;
+                var callee = entry.call().getCallee();
+                if (callee.localServiceBinding != null || !callee.hasPersistenceRules()) continue;
+                for (var rule : callee.getScopeItem().getPersistenceRules())
+                    if (owners.stream().anyMatch(owner -> owner.equalsIgnoreCase(rule.objectType()))) writers.add(callee.getFuncName());
+            }
+        return writers.isEmpty() ? null : String.join(", ", writers);
+    }
+
     /** The update (or the provider it delegates to) writes repository rows: the block's boundary is its data source. */
     static boolean writesRepository(SppService callee) {
         return callee.hasPersistenceRules() || callee.localServiceBinding != null && callee.getLocalServiceProvider() != null
@@ -1539,6 +1582,10 @@ public final class TxEmit {
                 boundary = "com.servpp.service.ngr.LocalTx.forService(" + entry.call().getCallee().getFuncName() + ")";
                 break;
             }
+        // A calculation stage of a staged block that adds or removes stored members writes their rows at once, as in
+        // a LOCAL block: its boundary is a real LocalTx on the data source of the member store.
+        if (!framed && updates.isEmpty() && entries.stream().anyMatch(entry -> memberCalculation(entry.call().getCallee())))
+            boundary = memberBoundary(tx.replace("$sppTx", "$sppMembers"));
         requireSingleDataSource(self, updates, mode);
         openLocalBlock(self, java, objects, tx, q, boundary, quantum, updates, indent, mode, plan, framed);
         String resource = updates.isEmpty() ? null : updates.getFirst().getTransactionResourceIdLiteral();
@@ -1798,6 +1845,10 @@ public final class TxEmit {
             var writes = branch ? conditional.updates().stream()
                     : members.stream().map(TxEntry::call).filter(call -> !plainRead(self, call));
             String updates = writes.map(call -> call.getCallee().getFuncName()).distinct().collect(Collectors.joining(", "));
+            if (!branch && updates.isEmpty()) {
+                String writer = memberStageWriter(self, members, stages);
+                if (writer != null) updates = writer;
+            }
             java.append(",\n");
             TxEmit.indent(self, java, indent + 4).append("new ").append(LB).append(".Stage(").append(MODE).append(stageModes.get(index))
                     .append(", new Service[]{").append(updates).append("}, () -> {\n");
