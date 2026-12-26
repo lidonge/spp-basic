@@ -234,6 +234,36 @@ loop. The SDK writes only the sink adapter and the cursor.
 Not decided: whether the journal relay is part of the open basic edition or an optional component, and the cursor
 storage when several application instances share one database.
 
+## Upgrade note: reference keys in REST paths
+
+Regenerate Spring and NestJS clients for all routes addressed by a reference
+key, including writes such as `POST /baskets/{memberMemberNo}/rename`.
+The path supplies the nested key. The request body schema excludes that key
+and retains any other required fields.
+
+In Petstore, replace `POST /carts/{buyer.membershipNumber}` and its hidden
+GET with the single public `GET /carts/{buyerMembershipNumber}`. For example,
+send `GET /carts/M-1` without a body or query parameters.
+
+In an explicit APP path, replace `{buyer.membershipNumber}` with
+`{buyerMembershipNumber}`. A dotted placeholder is a compile error. If two
+keys produce the same placeholder, the compiler reports both keys. Use
+a derived route or an explicit request mapping to disambiguate them.
+A placeholder with no exposed key binding also fails compilation. If the
+compiler reports an internal binding error, it shows the expected and
+generated names. Report that mismatch with the APP declaration.
+See the [naming rules](design/emit-spring-mybatis.md#phase-1i-resource-http-endpoints).
+
+Three APP declarations that could compile in 26.12.5 are rejected again
+when they traverse a reference. Replace the nested field with a direct
+field in each affected declaration.
+
+| Declaration | Rejected form |
+| --- | --- |
+| Stored collection member key | `primarykey(Lot.holder.code)` |
+| Reservation field | `@reserved(field="X.a.b")` |
+| Number declaration | `number(X.a.b, …)` |
+
 ## Upgrade note: default rejection status
 
 **Default status of a business rejection (REST).** A business rejection that the APP does not map (`@rejectionStatus`),

@@ -810,9 +810,18 @@ Spring and Nest use kebab-case model names and inflect the last word. A final
 `z`, `ch` and `sh` take `es`, and other names take `s`. Use APP
 `@parameter(path="...")` for irregular names or to pin a previous spelling.
 Declared paths have priority over inferred routes. APP primary key fields form
-the path in declared order, including composite keys. A read-only scenario or
-query entry with only path keys (or no input) uses GET. With additional
-inputs, the public operation uses POST with a participant body. The original
+the path in declared order, including composite keys. When a key is a
+reference, join its field names and capitalize the first letter of each
+subsequent name. For example, `Cart.buyer` references a buyer keyed by
+`membershipNumber`, so `buyer.membershipNumber` becomes
+`{buyerMembershipNumber}`. Spring and Nest bind that path value to the
+nested key and omit the key from the request schema. Other required fields
+of the reference stay in the request. If two derived names coincide, the
+emitter prefixes the later name with the participant name and adds a numeric
+suffix if needed.
+
+A read-only scenario or query entry with only path keys (or no input)
+uses GET. With additional inputs, the public operation uses POST with a participant body. The original
 GET with its query parameters stays callable as a compatibility route and is
 hidden from Spring OpenAPI. An unkeyed collection read appends the scenario
 name to its POST path to leave the collection POST available for creation.
@@ -861,6 +870,11 @@ method while keeping the derived DTOs. Write the path relative to the domain
 and use the primary key names for placeholders. For example, an override for an
 invoice read can use `@parameter(method="GET", path="billing/{invoiceId}") {
 readInvoice; }` in APP, which publishes `GET /invoicing/billing/{invoiceId}`.
+For a reference key use the joined name, as in
+`@parameter(method="GET", path="carts/{buyerMembershipNumber}") { readShopCart; }`.
+The compiler preserves explicit paths. It rejects a dotted placeholder,
+a name shared by two keys, or a key that cannot supply a path parameter.
+See the [upgrade note](../app-interface-adapters.md#upgrade-note-reference-keys-in-rest-paths).
 For another key name or a custom field projection, declare the companion
 `@payload` mapping. Existing explicit APP request and response projections
 keep their declared transport contract.
