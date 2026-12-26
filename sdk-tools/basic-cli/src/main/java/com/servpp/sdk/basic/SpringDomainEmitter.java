@@ -4781,9 +4781,13 @@ final class SpringDomainEmitter {
     }
 
     private String playerMapper(PlayerTable player) {
-        if (player.owner().domain == domain) return player.table().variable();
-        String name = "$mapper_" + player.play().providerDomain() + "_" + player.table().variable();
-        localServices.put(name, player.owner().pkg + "." + player.table().mapper());
+        return mapperFor(player.owner(), player.table());
+    }
+
+    private String mapperFor(SpringDomainEmitter owner, Table table) {
+        if (owner.domain == domain) return table.variable();
+        String name = "$mapper_" + owner.domain.getName() + "_" + table.variable();
+        localServices.put(name, owner.pkg + "." + table.mapper());
         return name;
     }
 
@@ -4802,6 +4806,7 @@ final class SpringDomainEmitter {
                     + ") : " + player.owner().cachedFind(table, mapper, key) + ";");
             if (hasProviderFakes() && player.owner().domain != domain) {
                 String target = play.providerDomain() + ".find" + play.providerType();
+                line(java, 2, "boolean $overridden = false;");
                 line(java, 2, "var $override = $providerOverrides.getIfAvailable();");
                 line(java, 2, "if ($override != null) {");
                 // The fake gets its own copy: $row may be the shared cached object.
@@ -4811,16 +4816,16 @@ final class SpringDomainEmitter {
                 line(java, 3, "if ($override.invoke(" + quote(domain.getName()) + ", " + quote(target)
                         + ", $work.identities(), true, java.util.List.of(new " + project.basePackage()
                         + ".ProviderOverrides.Argument(" + quote(call.getSppParameterList().getFirst().getParticipantWireName())
-                        + ", $view, " + player.type() + ".class)))) $row = $view;");
+                        + ", $view, " + player.type() + ".class)))) { $row = $view; $overridden = true; }");
                 line(java, 2, "}");
             }
             line(java, 2, "if ($row != null) {");
-            emitPlayerFacts(java, 3, "$row", table.model(), argument, (SppClass) domain.getSppClass(play.role()), play.fields(),
-                    player.owner().domain == domain, false);
+            var role = (SppClass) domain.getSppClass(play.role());
+            emitPlayerFacts(java, 3, "$row", table.model(), argument, role, play.fields(), player.owner(), key);
             line(java, 3, "$work.identify(" + argument + ");");
             line(java, 2, "} else $work.forgetIdentity(" + argument + ");");
             if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", $row);");
-            emitMembers(java, (SppClass) domain.getSppClass(play.role()), argument, key);
+            emitMembers(java, role, argument, key);
             return;
         }
         if (!"update".equals(service.getPersistenceOperation()) || !writable.equals("true")
@@ -4836,7 +4841,7 @@ final class SpringDomainEmitter {
         String row = current + "Patch";
         line(java, 2, "var " + row + " = " + mapper + ".sppCopy(" + current + ");");
         emitPlayerFacts(java, 2, argument, (SppClass) domain.getSppClass(play.role()), row, table.model(), patch,
-                player.owner().domain == domain, true);
+                player.owner(), null);
         line(java, 2, row + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         rejectPersistenceIf(java, 2, mapper + ".update(" + row + ") != 1", "PERSISTENCE_NOT_FOUND");
         line(java, 2, mapper + ".sppWritten(" + key + ");");
@@ -4855,12 +4860,29 @@ final class SpringDomainEmitter {
      * Converted facts (enum from String, numeric adapters) keep the bean projection; write-back never crosses domains.
      */
     private void emitPlayerFacts(StringBuilder java, int depth, String source, SppClass from, String target, SppClass to,
-                                 Map<String, String> mapping, boolean sameDomain, boolean writeBack) throws CompilationException {
+                                 Map<String, String> mapping, SpringDomainEmitter provider, String ownerKey) throws CompilationException {
+        boolean sameDomain = provider.domain == domain;
+        boolean writeBack = ownerKey == null;
         var conversions = new LinkedHashMap<String, String>();
         for (var entry : mapping.entrySet()) {
             var origin = from.getField(entry.getValue());
             var fact = to.getField(entry.getKey());
-            if (origin != null && fact != null && origin.getType().getType() == null && fact.getType().getType() == null
+            if (!writeBack && origin != null && fact != null && origin.memberStorage() != null) {
+                // The mapper row has no members. Use the player's storage even when the role renames the collection.
+                String view = memberView(provider, origin, ownerKey);
+                if (sameDomain) {
+                    line(java, depth, target + ".set" + upper(fact.getName()) + "(" + view + ");");
+                } else {
+                    // The provider row may be cached. Convert the loaded collection through the usual domain binding.
+                    String copy = "$player" + upper(fact.getName());
+                    line(java, depth, "var " + copy + " = " + source + ".sppShallowCopy();");
+                    // An override already supplied the provider facts, including its collection.
+                    String load = hasProviderFakes() ? "if (!$overridden) " : "";
+                    line(java, depth, load + copy + ".set" + upper(origin.getName()) + "(" + view + ");");
+                    line(java, depth, "SppParticipants.copyBoundFact($providerJson, " + copy + ", " + target + ", "
+                            + quote(fact.getName()) + ", " + quote(origin.getName()) + ");");
+                }
+            } else if (origin != null && fact != null && origin.getType().getType() == null && fact.getType().getType() == null
                     && origin.getArrayDimension() == 0 && javaType(origin).equals(javaType(fact))) {
                 line(java, depth, target + ".set" + upper(fact.getName()) + "(" + getter(source, origin.getName()) + ");");
             } else if (origin != null && fact != null && sameJavaClass(origin, fact, sameDomain)) {
@@ -4955,22 +4977,25 @@ final class SpringDomainEmitter {
 
     private void emitMembers(StringBuilder java, SppClass owner, String argument, String key) {
         for (var field : owner.getSppFieldList()) {
-            var layout = field.memberStorage();
-            if (layout == null) continue;
-            var member = tables.get(layout.element().getName());
-            var binding = domain.boundCollection(field);
-            if (binding != null && project.residentBoundCollections(domain)) {
-                // Resident: the bound class holds the owner's members in this process; no member or links SQL.
-                String book = project.residentBook(lower(typeWords(layout.links().toLowerCase(Locale.ROOT))), layout.links(),
-                        pkg + "." + member.model().getName(), residentBook(member, layout, field, binding.descriptor()),
-                        residentBeans(member));
-                line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName()) + "($books." + book
-                        + ".members(" + key + "));");
-                continue;
-            }
+            if (field.memberStorage() == null) continue;
             line(java, 2, "if (" + key + " != null) " + argument + ".set" + upper(field.getName())
-                    + "(" + membersView(field, layout, member, binding, key) + ");");
+                    + "(" + memberView(this, field, key) + ");");
         }
+    }
+
+    private String memberView(SpringDomainEmitter provider, SppField field, String key) {
+        var layout = field.memberStorage();
+        var member = provider.tables.get(layout.element().getName());
+        var binding = provider.domain.boundCollection(field);
+        if (binding != null && project.residentBoundCollections(provider.domain)) {
+            // Resident: the bound class holds the owner's members in this process; no member or links SQL.
+            localServices.put("$books", project.basePackage() + ".SppBooks");
+            String book = project.residentBook(lower(typeWords(layout.links().toLowerCase(Locale.ROOT))), layout.links(),
+                    provider.pkg + "." + member.model().getName(), provider.residentBook(member, layout, field, binding.descriptor()),
+                    provider.residentBeans(member));
+            return "$books." + book + ".members(" + key + ")";
+        }
+        return membersView(provider, field, layout, member, binding, key, "$work");
     }
 
     /**
@@ -4982,17 +5007,12 @@ final class SpringDomainEmitter {
     }
 
     /** The stored view of one member collection of the owner whose key is {@code key}: {@code new SppMembers<>(...)}. */
-    private String membersView(SppField field, MemberStorage layout, Table member, com.servpp.lang.models.app.RuleBlock.CollectionBinding binding,
-                               String key) {
-        return membersView(field, layout, member, binding, key, "$work");
-    }
-
-    /** As above; {@code work} is the unit of work of the store method, {@code null} for one that has none. */
-    private String membersView(SppField field, MemberStorage layout, Table member, com.servpp.lang.models.app.RuleBlock.CollectionBinding binding,
-                               String key, String work) {
-        String mapper = member.variable();
-        var links = Stream.concat(tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
-                .map(SppField::memberStorage), MemberStorage.played(domain).stream()).filter(other -> other != null && other.element() == layout.element())
+    private String membersView(SpringDomainEmitter provider, SppField field, MemberStorage layout, Table member,
+                               com.servpp.lang.models.app.RuleBlock.CollectionBinding binding, String key, String work) {
+        String mapper = mapperFor(provider, member);
+        String memberType = (provider == this ? "" : provider.pkg + ".") + member.model().getName();
+        var links = Stream.concat(provider.tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
+                .map(SppField::memberStorage), MemberStorage.played(provider.domain).stream()).filter(other -> other != null && other.element() == layout.element())
                 .map(other -> quote(other.links())).collect(Collectors.joining(", "));
         // An owner-scoped member row is keyed by its owner column and the member key; the view passes both, encoded.
         boolean scoped = member.column(OWNER_PROPERTY) != null;
@@ -5008,12 +5028,12 @@ final class SpringDomainEmitter {
         if (binding != null) {
             project.useBoundMembers();
             materialize = "$items -> { var $bound = spp.lib.CollectionBinding.of(" + quote(binding.descriptor())
-                    + ").<" + member.model().getName() + ">create(); for (var $item : $items) $bound.insertOrdered($item, "
+                    + ").<" + memberType + ">create(); for (var $item : $items) $bound.insertOrdered($item, "
                     + "$v -> " + getter("$v", layout.order()) + ", " + field.isArrayUnique() + "); return $bound; }";
         }
         // The member-row writes are write exits of the member table's read-cache interception (read-cache interception, part a).
-        String evict = rowCached(member) ? " " + readCacheInterception(pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
-        String insertEvict = !capturesInsert(member) || member.sharedCached() ? evict : "";
+        String evict = rowCached(member) ? " " + readCacheInterception(provider.pkg, member) + ".written(" + getter("$m", member.key()) + ");" : "";
+        String insertEvict = !provider.capturesInsert(member) || member.sharedCached() ? evict : "";
         // With an external quantum store the member row's positions are allocated by the store's insert hook, as
         // for every quantum-owning row; the collection itself stays in these tables unless it is
         // resident (above).
@@ -5026,7 +5046,7 @@ final class SpringDomainEmitter {
             // Built once per store on first use (its lambdas reach the mapper through the store), bound per read.
             String shape = "sppMembers" + typeWords(layout.links().toLowerCase(Locale.ROOT)) + member.model().getName();
             if (memberShapes.add(memberStore + "." + shape)) {
-                String type = "SppMembers.Shape<" + member.model().getName() + ">";
+                String type = "SppMembers.Shape<" + memberType + ">";
                 var fields = storage.computeIfAbsent(memberStore, unused -> new StringBuilder());
                 fields.append('\n');
                 line(fields, 1, "private " + type + " " + shape + ";");
@@ -5036,17 +5056,17 @@ final class SpringDomainEmitter {
                 line(fields, 2, "if ($shape == null) " + shape + " = $shape = new SppMembers.Shape<>(" + quote(layout.links())
                         + ", java.util.List.of(" + links + "), $m -> " + getter("$m", memberKey) + ", $m -> "
                         + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), $m -> " + insert
-                        + ", $m -> " + delete + ", " + materialize + ", " + memberImage(member) + placed + ");");
+                        + ", $m -> " + delete + ", " + materialize + ", " + memberImage(member, memberType) + placed + ");");
                 line(fields, 2, "return $shape;");
                 line(fields, 1, "}");
             }
-            return "new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", " + work + ")";
+            return "new SppMembers<" + memberType + ">($jdbc, " + shape + "(), " + key + ", " + work + ")";
         }
-        return "new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
+        return "new SppMembers<" + memberType + ">($jdbc, " + quote(layout.links())
                 + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", memberKey)
                 + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
                 + "$m -> " + insert + ", $m -> " + delete + ", "
-                + materialize + ", " + memberImage(member) + ", " + work + placed + ")";
+                + materialize + ", " + memberImage(member, memberType) + ", " + work + placed + ")";
     }
 
     /**
@@ -5064,7 +5084,7 @@ final class SpringDomainEmitter {
             var binding = domain.boundCollection(field);
             if (member == null || binding != null && project.residentBoundCollections(domain)) continue;
             line(java, depth, "if (" + key + " != null) " + argument + ".set" + upper(field.getName()) + "(SppMembers.insertSupplied("
-                    + getter(argument, field.getName()) + ", " + membersView(field, layout, member, binding, key, work) + "));");
+                    + getter(argument, field.getName()) + ", " + membersView(this, field, layout, member, binding, key, work) + "));");
         }
     }
 
@@ -5077,8 +5097,7 @@ final class SpringDomainEmitter {
      * The baseline image of a member row: the generated deep copy, independent of the member
      * instance, with the stored revision (an insert stores a missing revision as '0').
      */
-    private static String memberImage(Table member) {
-        String type = member.model().getName();
+    private static String memberImage(Table member, String type) {
         return "$m -> { var $image = (" + type + ") $m.sppCopyInto(null, new java.util.IdentityHashMap<>());"
                 + (member.hasRevision() ? " $image.setSppRevision(java.util.Objects.requireNonNullElse($m.getSppRevision(), \"0\"));" : "")
                 + " return $image; }";

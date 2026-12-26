@@ -1,0 +1,10 @@
+domain book;
+application bookApp;
+test "A played role reads the owner's stored member" scenario lookup {
+    given Shelf "S" { code = "S" }
+    request place { request = { code = "S" }; block = { blockNo = "B"; amount = 7 } }
+    expect accepted;
+    request lookup { request = { code = "S"; blockNo = "B" } }
+    expect accepted;
+    expect reply.reply.amount == 7;
+}

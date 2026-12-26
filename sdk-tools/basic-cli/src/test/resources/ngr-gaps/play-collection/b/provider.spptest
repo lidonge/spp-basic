@@ -1,0 +1,9 @@
+domain b;
+application twoApp;
+
+test "A provider fake supplies the members of a played role" scenario peekPayer {
+    fake a.findPocket returns { account = "F"; blocks = [{ blockNo = "B1"; blocked = 9 }] }
+    request peekPayer { ask = { account = "F" } }
+    expect accepted;
+    expect reply.reply.amount == 9;
+}

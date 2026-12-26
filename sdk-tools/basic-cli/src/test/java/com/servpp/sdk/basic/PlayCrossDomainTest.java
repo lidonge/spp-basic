@@ -65,6 +65,29 @@ public class PlayCrossDomainTest {
         return TakeValueCopyTest.runNativeSuite(temporary, source, source.resolve(suite));
     }
 
+    @Test public void nativePlayedRoleReadsStoredMembers() throws Throwable {
+        assertEquals(1, nativeSuite(fixture("play-members"), "book.spptest"));
+    }
+
+    @Test public void springPlayedRoleReadsStoredMembers() throws Exception {
+        verifySpring(spring(fixture("play-members"), "play-members"));
+    }
+
+    @Test public void nativePlayedRoleReadsMembersFromAFake() throws Throwable {
+        assertEquals(1, nativeSuite(fixture("ngr-gaps/play-collection"), "b/provider.spptest"));
+    }
+
+    @Test public void springPlayedRoleReadsStoredMembersOfAnotherDomain() throws Exception {
+        verifySpring(spring(fixture("ngr-gaps/play-collection"), "play-collection"));
+    }
+
+    @Test public void tsPlayedRoleReadsStoredMembers() throws Exception {
+        var output = ts(fixture("play-members"), "play-members");
+        TakeValueCopyTest.runTs(output);
+        if (System.getenv("SPP_TS_TEST_DATABASE_URL") != null)
+            System.out.println("[play-members ts-nest on PostgreSQL] passed");
+    }
+
     private static Path ownTable() { return fixture("play-xdomain-own-table"); }
 
     private Path ownTableVariant(String name) throws Exception {
