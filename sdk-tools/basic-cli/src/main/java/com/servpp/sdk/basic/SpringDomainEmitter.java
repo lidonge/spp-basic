@@ -55,6 +55,9 @@ final class SpringDomainEmitter {
     private final Map<String, String> unitOwners = new HashMap<>();
     private final Set<String> tracedUnits = new HashSet<>();
     private final Set<String> statefulUnits = new HashSet<>();
+    // Unit plans of quantum updates other than one transfer: service name to the attribute of each scalar participant
+    // balance its legs move (participant path such as buyer.wallet to Buyer.wallet).
+    private final Map<String, Map<String, String>> unitPlans = new HashMap<>();
     private final Map<SppService, String> atomicBodies = new IdentityHashMap<>();
     private final Map<SppScenario, Boolean> revisionTracking = new IdentityHashMap<>();
     private final Set<SppService> loweringRules = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -169,6 +172,7 @@ final class SpringDomainEmitter {
         unitOwners.putAll(variant.unitOwners);
         tracedUnits.addAll(variant.tracedUnits);
         statefulUnits.addAll(variant.statefulUnits);
+        unitPlans.putAll(variant.unitPlans);
     }
 
     Stream<String> testServiceImports() {
@@ -181,6 +185,14 @@ final class SpringDomainEmitter {
 
     boolean unitNeedsTrace(SppService service) {
         return tracedUnits.contains(service.getFuncName());
+    }
+
+    /**
+     * The balances of the participants that the unit plan of a quantum update moves, by participant path; null when
+     * the update is one transfer (its plan returns that single move).
+     */
+    Map<String, String> unitPlan(SppService service) {
+        return unitPlans.get(service.getFuncName());
     }
 
     boolean unitNeedsWork(SppService service) {
@@ -205,7 +217,10 @@ final class SpringDomainEmitter {
         // Leave unsupported unit dispatch to the individual test so partial emission can report its name.
         if (service.isDeclaredQuantumService()) {
             var body = service.getDeclaredJavaStatements();
-            return body != null && body.size() == 1 && body.getFirst() instanceof QuantumTransferStatement;
+            if (body == null || body.isEmpty()) return false;
+            if (body.size() == 1 && body.getFirst() instanceof QuantumTransferStatement) return true;
+            return !service.hasMemberEndpoints() && MemberStorage.mutations(service, false).isEmpty()
+                    && unitPlanStatements(service, body, false, true);
         }
         return service.hasBusinessImplementation() && Set.of(calculate, check).contains(service.getServiceType())
                 || service.isImplicitParticipantCrud() && service.getServiceType() == update;
@@ -5173,12 +5188,45 @@ final class SpringDomainEmitter {
         return transfer;
     }
 
+    /**
+     * The statements a unit plan runs, as the scalar settlement lowers them: transfers, if/else and blocks, and a
+     * trailing each over a collection participant. Picks, locals, assignments and quantum constraints need stored rows
+     * or member storage: such an update has no unit dispatch on this target.
+     */
+    private boolean unitPlanStatements(SppService service, List<? extends IJavaStatement> statements, boolean looped,
+                                       boolean top) {
+        for (int index = 0; index < statements.size(); index++) {
+            var statement = statements.get(index);
+            if (statement instanceof QuantumTransferStatement) continue;
+            if (statement instanceof CalculationRule rule) {
+                if (!unitPlanStatements(service, rule.getWhenTrue(), looped, false)
+                        || !unitPlanStatements(service, rule.getWhenFalse(), looped, false)) return false;
+            } else if (statement instanceof CalculationControl block && block.kind == CalculationControl.Kind.BLOCK
+                    && block.appendTarget == null) {
+                if (!unitPlanStatements(service, block.body, looped, false)) return false;
+            } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH && !looped
+                    && index == statements.size() - 1 && top
+                    && loop.condition instanceof Reference reference && service.getLocalVar(reference.getValue()) != null
+                    && service.getLocalVar(reference.getValue()).isParticipantCollection()
+                    && tables.get(loop.local.getType().getName()) instanceof Table table && !table.keys().isEmpty()
+                    && table.model() == loop.local.getType() && !memberLoop(service, loop)) {
+                if (!unitPlanStatements(service, loop.body, true, false)) return false;
+            } else return false;
+        }
+        return true;
+    }
+
     /** Atomic tests observe the proposed transfer before settlement, without requiring stored rows. */
     private void emitUnitTransfer(StringBuilder java, SppService provider) throws CompilationException {
         var parameters = provider.getServiceBody().getSppLocalVarList();
         var call = new SppServiceCall();
         call.setCallee(provider);
         parameters.forEach(call::addParameter);
+        var body = provider.getDeclaredJavaStatements();
+        if (body.size() != 1 || !(body.getFirst() instanceof QuantumTransferStatement)) {
+            emitUnitPlan(java, provider, call);
+            return;
+        }
         var transfer = transferStatement(provider);
         var from = endpoint(call, transfer.source());
         var to = endpoint(call, transfer.destination());
@@ -5188,6 +5236,123 @@ final class SpringDomainEmitter {
         line(java, 2, "return new Move(" + quote(from.attribute()) + ", String.valueOf(" + from.key() + "), "
                 + quote(to.attribute()) + ", String.valueOf(" + to.key() + "), " + amount + ");");
         line(java, 1, "}");
+    }
+
+    /**
+     * The unit plan of a quantum update other than one transfer: runs the body on the given participants and lists the
+     * legs it moves, in order. A negative amount rejects the update (a missing one is zero), as on native. Native
+     * journals one net movement per position, every position of the update's legs once any leg moves (an untaken
+     * branch's at zero): {@code moved} checks an expected transfer against those net movements, and {@code net} gives
+     * the movement of one participant balance.
+     */
+    private void emitUnitPlan(StringBuilder java, SppService provider, SppServiceCall call) throws CompilationException {
+        var parameters = provider.getServiceBody().getSppLocalVarList();
+        var expressions = new SpringExpressions(provider, Map.of());
+        var attributes = new LinkedHashMap<String, String>();
+        var registered = new LinkedHashMap<String, String>();
+        var stages = new StringBuilder();
+        emitUnitStages(stages, 2, call, provider.getDeclaredJavaStatements(), expressions, new HashMap<>(), attributes,
+                registered);
+        line(java, 1, "record Move(String from, String fromKey, String to, String toKey, BigDecimal amount) { }");
+        line(java, 1, "static java.util.List<Move> " + identifier(provider.getFuncName()) + "(" + signature(parameters) + ") {");
+        line(java, 2, "var $moves = new java.util.ArrayList<Move>();");
+        java.append(stages);
+        if (!registered.isEmpty()) {
+            line(java, 2, "if (!$moves.isEmpty()) {");
+            for (var position : registered.values()) line(java, 3, position);
+            line(java, 2, "}");
+        }
+        line(java, 2, "return $moves;");
+        line(java, 1, "}");
+        line(java, 1, "static boolean moved(java.util.List<Move> moves, String from, String fromKey, String to, String toKey,"
+                + " BigDecimal amount) {");
+        line(java, 2, "var debit = position(moves, from, fromKey);");
+        line(java, 2, "var credit = position(moves, to, toKey);");
+        line(java, 2, "return debit != null && credit != null && debit.compareTo(amount.negate()) == 0"
+                + " && credit.compareTo(amount) == 0;");
+        line(java, 1, "}");
+        line(java, 1, "static BigDecimal net(java.util.List<Move> moves, String attribute) {");
+        line(java, 2, "var net = BigDecimal.ZERO;");
+        line(java, 2, "if (moves != null) for (var move : moves) {");
+        line(java, 3, "if (move.to().equals(attribute)) net = net.add(move.amount());");
+        line(java, 3, "if (move.from().equals(attribute)) net = net.subtract(move.amount());");
+        line(java, 2, "}");
+        line(java, 2, "return net;");
+        line(java, 1, "}");
+        line(java, 1, "private static BigDecimal position(java.util.List<Move> moves, String attribute, String key) {");
+        line(java, 2, "BigDecimal net = null;");
+        line(java, 2, "for (var move : moves) {");
+        line(java, 3, "if (move.to().equals(attribute) && move.toKey().equals(key))");
+        line(java, 4, "net = (net == null ? BigDecimal.ZERO : net).add(move.amount());");
+        line(java, 3, "if (move.from().equals(attribute) && move.fromKey().equals(key))");
+        line(java, 4, "net = (net == null ? BigDecimal.ZERO : net).subtract(move.amount());");
+        line(java, 2, "}");
+        line(java, 2, "return net;");
+        line(java, 1, "}");
+        // A balance that a loop member also moves, or that two paths move, is not one participant's.
+        var shared = new HashSet<String>();
+        var seen = new HashSet<String>();
+        attributes.forEach((path, attribute) -> {
+            if (path.startsWith("[") || !seen.add(attribute)) shared.add(attribute);
+        });
+        attributes.values().removeIf(shared::contains);
+        unitPlans.put(provider.getFuncName(), attributes);
+    }
+
+    /**
+     * {@code attributes}: participant path to the attribute its legs move ({@code [attribute]} for one a loop member
+     * moves); {@code registered}: the zero movement of each leg on scalar participants, by leg.
+     */
+    private void emitUnitStages(StringBuilder java, int depth, SppServiceCall call, List<? extends IJavaStatement> statements,
+                                SpringExpressions expressions, Map<String, PickedMember> picks,
+                                Map<String, String> attributes, Map<String, String> registered) throws CompilationException {
+        var provider = call.getCallee();
+        for (var statement : statements) {
+            if (statement instanceof QuantumTransferStatement transfer) {
+                var source = scalarPosition(call, transfer.source(), new HashMap<>(), picks);
+                var destination = scalarPosition(call, transfer.destination(), new HashMap<>(), picks);
+                if (source.scale() != destination.scale())
+                    throw unsupported("multi-leg transfer across different balance scales in " + provider.getFuncName());
+                var from = source.endpoint();
+                var to = destination.endpoint();
+                String legs = quote(from.attribute()) + ", String.valueOf(" + from.rowIdentity() + "), "
+                        + quote(to.attribute()) + ", String.valueOf(" + to.rowIdentity() + "), ";
+                line(java, depth, "{");
+                line(java, depth + 1, "BigDecimal $amount = " + expressions.decimal(transfer.amount()) + ";");
+                line(java, depth + 1, "if ($amount.signum() < 0) throw new " + project.basePackage()
+                        + ".BusinessException(\"QUANTUM_TRANSFER_INVALID_AMOUNT\");");
+                line(java, depth + 1, "$moves.add(new Move(" + legs + "$amount));");
+                line(java, depth, "}");
+                for (var side : List.of(Map.entry(transfer.source(), from), Map.entry(transfer.destination(), to))) {
+                    String path = side.getKey().getValue();
+                    String attribute = side.getValue().attribute();
+                    attributes.put(picks.containsKey(path.split("\\.")[0]) ? "[" + attribute + "]" : path, attribute);
+                }
+                if (picks.isEmpty()) registered.putIfAbsent(legs, "$moves.add(new Move(" + legs + "BigDecimal.ZERO));");
+            } else if (statement instanceof CalculationRule rule) {
+                line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
+                emitUnitStages(java, depth + 1, call, rule.getWhenTrue(), expressions, picks, attributes, registered);
+                if (!rule.getWhenFalse().isEmpty()) {
+                    line(java, depth, "} else {");
+                    emitUnitStages(java, depth + 1, call, rule.getWhenFalse(), expressions, picks, attributes, registered);
+                }
+                line(java, depth, "}");
+            } else if (statement instanceof CalculationControl block && block.kind == CalculationControl.Kind.BLOCK) {
+                emitUnitStages(java, depth, call, block.body, expressions, picks, attributes, registered);
+            } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH
+                    && loop.condition instanceof Reference reference) {
+                var formals = provider.getServiceBody().getSppLocalVarList();
+                var argument = call.getSppParameterList().get(formals.indexOf(provider.getLocalVar(reference.getValue())));
+                String receiver = "$local_" + plainName(loop.local.getName());
+                var members = new LinkedHashMap<>(picks);
+                members.put(loop.local.getName(), settlementMember(provider, loop.local, argument, receiver));
+                line(java, depth, "for (var " + receiver + " : SppCollections.iterable(" + expressions.value(loop.condition) + ")) {");
+                emitUnitStages(java, depth + 1, call, loop.body, expressions, members, attributes, registered);
+                line(java, depth, "}");
+            } else {
+                throw unsupported("unit plan statement " + statement.getClass().getSimpleName() + " in " + provider.getFuncName());
+            }
+        }
     }
 
     private void emitTransferProvider(StringBuilder java, SppService provider) throws CompilationException {

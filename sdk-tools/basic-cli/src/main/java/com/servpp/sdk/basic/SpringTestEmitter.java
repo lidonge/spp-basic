@@ -36,6 +36,7 @@ final class SpringTestEmitter {
     private final Map<String, FixtureContext> fixtures = new LinkedHashMap<>();
     private String file;
     private boolean unitComparisons;
+    private boolean unitAfter;
     private Map<String, JsonNode> caseValues = Map.of();
     private record Entry(SpringDomainEmitter target, String domain, String name) { }
     private final Set<Entry> privateScenarios = new LinkedHashSet<>();
@@ -253,6 +254,13 @@ final class SpringTestEmitter {
                                     .orElse(json.getNodeFactory().missingNode());
                         }
                         return value;
+                    }
+                """);
+        if (unitAfter) fixtureCode.append("""
+
+                    protected JsonNode unitAfter(JsonNode given, BigDecimal moved) {
+                        BigDecimal value = given.isNumber() || given.isTextual() ? new BigDecimal(given.asText()) : BigDecimal.ZERO;
+                        return json.getNodeFactory().numberNode(value.add(moved));
                     }
                 """);
         if (dynamicRequests) fixtureCode.append("""
@@ -501,7 +509,12 @@ final class SpringTestEmitter {
                     + service.getFuncName() + "(work, true, "
                     + arguments + "))";
         }
-        if (service.isDeclaredQuantumService()) {
+        // A quantum update other than one transfer lists the legs it moves; one transfer returns its single move.
+        var plan = service.isDeclaredQuantumService() ? emitter.unitPlan(service) : null;
+        if (plan != null) {
+            line(javaCase, 2, "java.util.List<" + owner + ".Move> moves = null;");
+            invoke = "moves = " + invoke;
+        } else if (service.isDeclaredQuantumService()) {
             line(javaCase, 2, owner + ".Move move = null;");
             invoke = "move = " + invoke;
         }
@@ -517,6 +530,25 @@ final class SpringTestEmitter {
                     if (rejected.ID() != null)
                         line(javaCase, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", rejected.getMessage());");
                 }
+                case TransferContext transfer when plan != null -> {
+                    var from = transfer.reference(0);
+                    var to = transfer.reference(1);
+                    if (from.key() == null || to.key() == null || !value(transfer.value()).isNumber())
+                        throw limitation(transfer, "nonliteral unit transfer");
+                    String fromKey = planKey(javaCase, technicalKeys, from);
+                    String toKey = planKey(javaCase, technicalKeys, to);
+                    if (fromKey == null || toKey == null) continue;
+                    String source = from.identifier().getText() + "." + from.path().getText();
+                    String destination = to.identifier().getText() + "." + to.path().getText();
+                    String amount = value(transfer.value()).asText();
+                    line(javaCase, 2, "assertNotNull(moves);");
+                    line(javaCase, 2, "assertTrue(" + owner + ".moved(moves, " + quote(source) + ", " + quote(fromKey) + ", "
+                            + quote(destination) + ", " + quote(toKey) + ", new BigDecimal(" + quote(amount) + ")), "
+                            + quote("expect transfer " + source + "[" + fromKey + "] -> " + destination + "[" + toKey + "] : "
+                            + amount + "; planned: ") + " + moves);");
+                }
+                case JournalContext expected when plan != null -> line(javaCase, 2, "assertEquals("
+                        + Long.parseLong(expected.NUMBER().getText()) + "L, moves == null || moves.isEmpty() ? 0L : 1L);");
                 case TransferContext transfer when service.isDeclaredQuantumService() -> {
                     var from = transfer.reference(0);
                     var to = transfer.reference(1);
@@ -537,6 +569,11 @@ final class SpringTestEmitter {
                     unitComparisons = true;
                     String actual = "unitValue(" + args.get(index) + ", "
                             + quote("/" + pointer(reference.path().getText())) + ")";
+                    // A balance the update moves reads as after the update, as on native: the given value plus its movement.
+                    String moved = plan == null ? null
+                            : plan.get(parameters.get(index).getName() + "." + reference.path().getText());
+                    if (moved != null) actual = "unitAfter(" + actual + ", " + owner + ".net(moves, " + quote(moved) + "))";
+                    unitAfter |= moved != null;
                     emitComparison(javaCase, comparison, actual);
                 }
                 default -> throw limitation(step, "unit test statement " + step.getStart().getText());
@@ -556,6 +593,19 @@ final class SpringTestEmitter {
         if (leg == null) line(java, 2, "assertEquals(" + quote(written) + ", move." + accessor + "());");
         else if (leg.missing() != null) line(java, 2, "fail(" + quote(leg.missing()) + ");");
         else line(java, 2, "assertEquals(" + quote(leg.real()) + ", move." + accessor + "(), " + quote(leg.display()) + ");");
+    }
+
+    /**
+     * The key a leg of a unit plan names, as {@link #emitMoveKey}: a test key resolves to the key the participant really
+     * has; a test key no participant has emits the failure and yields null.
+     */
+    private String planKey(StringBuilder java, UnitTestKeys keys, ReferenceContext side) throws IOException {
+        String written = key(side.key()).asText();
+        var leg = keys.leg(side.identifier().getText(), written);
+        if (leg == null) return written;
+        if (leg.missing() == null) return leg.real();
+        line(java, 2, "fail(" + quote(leg.missing()) + ");");
+        return null;
     }
 
     private void emitJournalCount(StringBuilder java, JournalContext expected) {
