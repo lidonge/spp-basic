@@ -498,12 +498,19 @@ requests again where it used to stop at `500`; read the retry rules above.
   a driver code. An unclassified disconnect without a code still answers `500`.
 - TypeScript, transactions with a `fail` block: when the outcome is unknown, the
   failure answers `503 SPP_OUTCOME_UNKNOWN` even if it is a business rejection,
-  with the rejection code as `detail`. This happens when work outside the local
-  transaction already took effect, for example a quantum service settlement
-  followed by a rejection in the same request. That settlement stays: this version
-  does not reverse it automatically, a resend of the same request will not succeed,
-  and the request has to be reconciled from its business result. A resend without
-  the same caller and `X-SPP-Request-Serial` transfers again.
+  with the rejection code as `detail`. With a quantum service, a settlement that
+  succeeded before a later step of the same transaction failed is reversed
+  automatically by a reverse transfer, with or without a `fail` block. Once the
+  reversal is confirmed, that transaction answers as it would have without the
+  transfer: a `fail` block sees `RecoveryStatus` `REVERSED` and the failure is
+  handled, and a transaction without one answers the failure's own status. A
+  transaction step of the same scenario that already committed keeps its
+  transfer. When the reversal cannot be confirmed at once, the request answers
+  `503 SPP_OUTCOME_UNKNOWN`; the reversal is then completed as soon as the
+  quantum service answers again, also after a restart, and a balance read in
+  between can still show the transfer. A resend with the same caller and
+  `X-SPP-Request-Serial` answers `503` again while the reversal is in progress,
+  and is a new execution once the earlier attempt is reversed.
 
 #### Upgrade note: missing participants and request Dates
 
