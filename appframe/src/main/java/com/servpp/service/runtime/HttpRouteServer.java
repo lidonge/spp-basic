@@ -36,6 +36,7 @@ public final class HttpRouteServer implements AutoCloseable {
 
     private final HttpServer server;
     private final ObjectMapper mapper;
+    private final ObjectMapper requestMapper;
     private final List<HttpPayloadRoute.Template> payloads = new ArrayList<>();
     private ObjectMapper payloadMapper;
     private final Map<String, Route> routes;
@@ -44,7 +45,10 @@ public final class HttpRouteServer implements AutoCloseable {
 
     public HttpRouteServer(Map<String, Route> routes, ObjectMapper mapper, InetSocketAddress address) throws IOException {
         this.routes = Map.copyOf(routes);
-        this.mapper = mapper;
+        // only the mapper that decodes caller input reads a Date strictly; the runtime's own mapper keeps reading stored facts
+        this.requestMapper = mapper.copy().registerModule(SppDateJson.module());
+        // Replies cut a reference cycle where it closes (CycleCut); payload replies use a copy of this mapper.
+        this.mapper = com.servpp.service.ngr.CycleCut.on(mapper);
         server = HttpServer.create(address, 0);
         server.setExecutor(executor);
         // An Error from anywhere in a request (binding, the service, a failure answer, the reply) is answered 500 and the
@@ -83,7 +87,7 @@ public final class HttpRouteServer implements AutoCloseable {
     /** Adds generated APP operations before the server starts. */
     public void registerPayload(HttpPayloadRoute route) {
         // A DateTime path, query or body value is read by the strict reader, as a model field is (SPP_DATETIME_INVALID).
-        if (payloadMapper == null) payloadMapper = DecimalJson.configure(mapper).registerModule(SppDateTimeJson.module());
+        if (payloadMapper == null) payloadMapper = DecimalJson.configure(mapper).registerModule(SppDateTimeJson.module()).registerModule(SppDateJson.module());
         payloads.add(new HttpPayloadRoute.Template(route));
         payloads.sort(Comparator.comparingInt(template -> template.names().size()));
     }
@@ -102,7 +106,7 @@ public final class HttpRouteServer implements AutoCloseable {
             byte[] body = exchange.getRequestBody().readNBytes(1024 * 1024 + 1);
             if (body.length > 1024 * 1024) { json(exchange, 413, Map.of("error", "REQUEST_TOO_LARGE")); return; }
             Object request;
-            try { request = mapper.readValue(body, route.requestType()); }
+            try { request = requestMapper.readValue(body, route.requestType()); }
             catch (com.fasterxml.jackson.core.JsonProcessingException undecodable) {
                 var invalid = SppDateTimeJson.rejection(undecodable);
                 if (invalid != null) { json(exchange, 400, Map.of("error", invalid.code(), "detail", invalid.getFailureReason())); return; }
@@ -125,6 +129,10 @@ public final class HttpRouteServer implements AutoCloseable {
             if (!checked.passed()) response.put("error", checked.code());
             json(exchange, checked.passed() ? 200 : 400, response);
         } catch (Exception failure) {
+            if (referenceCycle(failure)) {
+                json(exchange, 500, Map.of("error", com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE));
+                return;
+            }
             Throwable cause = failure;
             while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
             String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
@@ -184,6 +192,12 @@ public final class HttpRouteServer implements AutoCloseable {
             }
         }
     }
+
+    private static ParticipantRejection participantMissing(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause())
+            if (cause instanceof ParticipantRejection rejection) return rejection;
+        return null;
+    }
     private Object invoke(HttpExchange exchange, Route route, Object request, String requestedLocale) {
         String serial = exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial");
         if (serial == null || serial.isBlank()) serial = UUID.randomUUID().toString();
@@ -240,13 +254,24 @@ public final class HttpRouteServer implements AutoCloseable {
                 // a data or programming error on the server: the reason stays in the log, the same request will not
                 // succeed by being sent again
                 LOG.log(System.Logger.Level.ERROR, "Web request " + requestPath + " reply could not be written", unwritable);
-                problem(exchange, 500, "INTERNAL_ERROR");
+                problem(exchange, 500, referenceCycle(unwritable) ? com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE : "INTERNAL_ERROR");
                 return true;
             } catch (RuntimeException failure) {
                 switch (FailureClassification.classify(failure)) {
                     case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
                     case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
-                    default -> problem(exchange, 500, "INTERNAL_ERROR");
+                    case REQUEST_FAILED -> {
+                        if (referenceCycle(failure)) {
+                            problem(exchange, 500, com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE);
+                            break;
+                        }
+                        // a path through an unset participant is a rejection of the request, and only that
+                        var missing = participantMissing(failure);
+                        if (missing != null) problem(exchange, operation.catalog().statusOf(missing.code()), missing.code());
+                        else problem(exchange, 500, "INTERNAL_ERROR");
+                    }
+                    default -> problem(exchange, 500, referenceCycle(failure)
+                            ? com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE : "INTERNAL_ERROR");
                 }
                 return true;
             }
@@ -333,5 +358,14 @@ public final class HttpRouteServer implements AutoCloseable {
         exchange.getResponseHeaders().set("Content-Type", contentType);
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.sendResponseHeaders(status, data.length); exchange.getResponseBody().write(data); exchange.close();
+    }
+
+    /** A stored participant whose facts refer back to it was refused inside the transaction: one code, status 500. */
+    private static boolean referenceCycle(Throwable failure) {
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable current = failure; current != null && seen.add(current); current = current.getCause())
+            if (current instanceof IllegalStateException
+                    && com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE.equals(current.getMessage())) return true;
+        return false;
     }
 }

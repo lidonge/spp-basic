@@ -29,9 +29,11 @@ public class MemberWriteBackRoleTest {
 
     @Test public void springAndTsRefuseThePlayedRoleUpdateAtBuildTime() throws Throwable {
         for (String target : new String[]{"spring-mybatis", "ts-nest"}) {
-            var out = temporary.newFolder().toPath();
-            assertThrows(target, Exception.class, () -> Main.run(new String[]{"build", "--target", target, "--source",
-                    fixture().toString(), "--out", out.toString(), "--environment", "develop"}));
+            var out = temporary.newFolder().toPath().resolve(target);
+            Exception failure = assertThrows(target, Exception.class, () -> Main.run(new String[]{"build", "--target", target,
+                    "--source", fixture().toString(), "--out", out.toString(), "--environment", "develop"}));
+            assertEquals(String.valueOf(failure), target.startsWith("spring") ? "SPRING_TARGET_UNSUPPORTED" : "TS_TARGET_UNSUPPORTED",
+                    ((com.servpp.sdk.CompilationException) failure).code());
         }
     }
 }

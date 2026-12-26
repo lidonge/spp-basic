@@ -1,0 +1,90 @@
+domain parties;
+application partiesApp;
+test "A read through an owner that is not set is refused" scenario runReadOwner {
+    request { deal = { code = "d1" } }
+    expect rejected PARTICIPANT_MISSING;
+}
+test "A read through an owner that is set reads its field, an unset last field reads as 0" scenario runReadOwner {
+    request { deal = { code = "d2"; owner = { code = "o"; level = 3 } } }
+    expect accepted;
+    expect reply.deal.ownerLevel == 3;
+    request { deal = { code = "d3"; owner = { code = "o" } } }
+    expect accepted;
+    expect reply.deal.ownerLevel == 0;
+}
+test "A text field that is unset at the end of a path reads as no value, a missing owner is refused" scenario runReadOwnerCode {
+    request { deal = { code = "d4"; owner = { level = 1 } } }
+    expect accepted;
+    expect reply.deal.ownerCode == null;
+    request { deal = { code = "d5" } }
+    expect rejected PARTICIPANT_MISSING;
+}
+test "A read two participants deep is refused at either missing link" scenario runReadParent {
+    request { deal = { code = "d6"; owner = { code = "o"; parent = { code = "p"; level = 4 } } } }
+    expect accepted;
+    expect reply.deal.parentLevel == 4;
+    request { deal = { code = "d7"; owner = { code = "o" } } }
+    expect rejected PARTICIPANT_MISSING;
+    request { deal = { code = "d8" } }
+    expect rejected PARTICIPANT_MISSING;
+}
+test "A check reads through the owner like a calculate" scenario runCheckOwner {
+    request { deal = { code = "d9" } }
+    expect rejected PARTICIPANT_MISSING;
+    request { deal = { code = "d10"; owner = { code = "o" } } }
+    expect rejected BAD;
+    request { deal = { code = "d11"; owner = { code = "o"; level = 2 } } }
+    expect accepted;
+}
+test "A write through an owner that is not set is refused, through one that is set it is written" scenario runWriteOwner {
+    request { deal = { code = "w1" } }
+    expect rejected PARTICIPANT_MISSING;
+    request { deal = { code = "w2"; owner = { code = "o" } } }
+    expect accepted;
+    expect reply.deal.owner.level == 5;
+}
+test "A write two participants deep is refused at either missing link" scenario runWriteParent {
+    request { deal = { code = "w3"; owner = { code = "o" } } }
+    expect rejected PARTICIPANT_MISSING;
+    request { deal = { code = "w4" } }
+    expect rejected PARTICIPANT_MISSING;
+    request { deal = { code = "w5"; owner = { code = "o"; parent = { code = "p" } } } }
+    expect accepted;
+    expect reply.deal.owner.parent.level == 5;
+}
+test "A != null test guards the read" scenario runGuardOwner {
+    request { deal = { code = "g1" } }
+    expect accepted;
+    expect reply.deal.ownerLevel == -1;
+    request { deal = { code = "g2"; owner = { code = "o"; level = 6 } } }
+    expect accepted;
+    expect reply.deal.ownerLevel == 6;
+}
+test "A != null test on each link guards a path two deep" scenario runGuardParent {
+    request { deal = { code = "g3"; owner = { code = "o" } } }
+    expect accepted;
+    expect reply.deal.parentLevel == -1;
+    request { deal = { code = "g4"; owner = { code = "o"; parent = { code = "p"; level = 2 } } } }
+    expect accepted;
+    expect reply.deal.parentLevel == 2;
+}
+test "A .first that selects nothing still reads as no value" scenario runFirstChain {
+    request { deal = { code = "f1"; orgs = [ { code = "a" } ] } }
+    expect accepted;
+    expect reply.deal.firstCode == null;
+    request { deal = { code = "f2" } }
+    expect accepted;
+    expect reply.deal.firstCode == null;
+}
+test "A loop variable reads through an element's participant like any path" scenario runLoopParent {
+    request { deal = { code = "l1"; orgs = [ { code = "a"; parent = { level = 2 } }, { code = "b"; parent = { level = 3 } } ] } }
+    expect accepted;
+    expect reply.deal.orgLevels == 5;
+    request { deal = { code = "l2"; orgs = [ { code = "a"; parent = { level = 2 } }, { code = "b" } ] } }
+    expect rejected PARTICIPANT_MISSING;
+}
+test "A != null test guards the read of a loop variable" scenario runGuardedLoopParent {
+    request { deal = { code = "l3"; orgs = [ { code = "a"; parent = { level = 2 } }, { code = "b" } ] } }
+    expect accepted;
+    expect reply.deal.orgLevels == 2;
+}

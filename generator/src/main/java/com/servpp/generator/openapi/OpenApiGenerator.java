@@ -226,15 +226,18 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         return result;
     }
 
-    public void createJavaSpringMustache(File yamlOutPath) throws IOException { createJavaSpringMustache(yamlOutPath, false); }
+    public void createJavaSpringMustache(File yamlOutPath) throws IOException { createJavaSpringMustache(yamlOutPath, false, false); }
 
-    /** {@code instants}: some domain of the project has a DateTime field, whose JSON is the strict UTC text. */
-    public void createJavaSpringMustache(File yamlOutPath, boolean instants) throws IOException {
+    /**
+     * {@code instants}: some domain of the project has a DateTime field, whose JSON is the strict UTC text.
+     * {@code referenceCycles}: a model of the project lies on a reference cycle (see RoleEmit).
+     */
+    public void createJavaSpringMustache(File yamlOutPath, boolean instants, boolean referenceCycles) throws IOException {
         try (InputStream template = org.openapitools.codegen.DefaultGenerator.class.getResourceAsStream("/JavaSpring/pojo.mustache")) {
             if (template == null) throw new IOException("Missing pinned OpenAPI JavaSpring pojo template");
             String pojo = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             if (trackingExtension != null) pojo = trackingExtension.decorateJavaSpringTemplate(pojo);
-            pojo = com.servpp.lang.emit.native_.RoleEmit.modelAccessTemplate(pojo);
+            pojo = com.servpp.lang.emit.native_.RoleEmit.modelAccessTemplate(pojo, referenceCycles);
             pojo = com.servpp.lang.emit.native_.RepoEmit.modelIdentityTemplate(pojo);
             pojo = upperCaseAccessors(pojo);
             pojo = isoDatesWithoutSpring(pojo, instants);
@@ -1622,6 +1625,30 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         openAPI.schema(sppEnum.getName(), schema);
     }
 
+    /** A participant model on a reference cycle of its participant facts (see {@code SppClass.onReferenceCycle}). */
+    public static boolean onReferenceCycle(SppClass sppClass) {
+        var type = sppClass.getType();
+        return (type == IConstance.CompilationUnitType.entity || type == IConstance.CompilationUnitType.role
+                || type == IConstance.CompilationUnitType.contract || type == IConstance.CompilationUnitType.reference)
+                && sppClass.onReferenceCycle();
+    }
+
+    /** A participant model (or a request or reply envelope) from which a reference cycle can be reached. */
+    public static boolean reachesReferenceCycle(SppClass sppClass) {
+        var type = sppClass.getType();
+        return (type == IConstance.CompilationUnitType.entity || type == IConstance.CompilationUnitType.role
+                || type == IConstance.CompilationUnitType.contract || type == IConstance.CompilationUnitType.reference)
+                && sppClass.reachesReferenceCycle();
+    }
+
+    /** Whether any participant model of the domains lies on a reference cycle. */
+    public static boolean referenceCycles(java.util.Collection<SppDomain> domains) {
+        for (var domain : domains)
+            for (var unit : domain.getMapsOfClass().values())
+                if (unit instanceof SppClass model && !(unit instanceof SppService) && onReferenceCycle(model)) return true;
+        return false;
+    }
+
     private void createASchema(SppClass sppClass, OpenAPI openAPI) {
         Schema schema = new Schema();
         schema.setName(sppClass.getName());
@@ -1633,6 +1660,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         List<SppField> fields = sppClass.getSppFieldList();
         if (fields.stream().anyMatch(SppField::defaultsToZero)) schema.addExtension("x-spp-zero-fields", true);
         if (fields.stream().anyMatch(SppField::isNullableNumeric)) schema.addExtension("x-spp-nullable-fields", true);
+        if (onReferenceCycle(sppClass)) schema.addExtension("x-spp-reference-cycle", true);
+        if (reachesReferenceCycle(sppClass)) schema.addExtension("x-spp-reaches-cycle", true);
         for (SppField field : fields) {
             if (field.isSyntheticRolePerformer()) {
                 continue;

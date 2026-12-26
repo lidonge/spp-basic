@@ -86,6 +86,101 @@ public final class ModelFacts {
     }
 
     /**
+     * A deep copy of a model whose type lies on a reference cycle (its generated {@code sppCopy}): one identity map for
+     * the whole copy, so a fact referred to twice is copied once and a cycle in the facts becomes the same cycle in the
+     * copy instead of a copy without end. Models on no cycle keep their plain generated copy.
+     */
+    @SuppressWarnings("unchecked")
+    public static <T extends SppModel> T copyGraph(T model) {
+        return (T) copyGraph(model, new java.util.IdentityHashMap<>());
+    }
+
+    /**
+     * A deep copy of a model or of a list, set, map or array of them, with one identity map for the whole copy: an object
+     * referred to twice in the value is copied once, and a cycle becomes the same cycle in the copy.
+     */
+    @SuppressWarnings("unchecked")
+    public static <T> T copyShared(T value) {
+        return (T) copyGraph(value, new java.util.IdentityHashMap<>());
+    }
+
+    private static Object copyGraph(Object value, Map<Object, Object> copies) {
+        if (value == null) return null;
+        Object existing = copies.get(value);
+        if (existing != null) return existing;
+        if (value instanceof SppModel model) {
+            SppModel result = model.sppNew();
+            copies.put(value, result);
+            model.sppEach((property, fact) -> result.sppSet(property, copyGraph(fact, copies)));
+            return result;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> result = new ArrayList<>(list.size());
+            copies.put(value, result);
+            for (Object item : list) result.add(copyGraph(item, copies));
+            return result;
+        }
+        if (value instanceof Set<?> set) {
+            Set<Object> result = new LinkedHashSet<>();
+            copies.put(value, result);
+            for (Object item : set) result.add(copyGraph(item, copies));
+            return result;
+        }
+        if (value instanceof Map<?, ?> map) {
+            Map<Object, Object> result = new LinkedHashMap<>();
+            copies.put(value, result);
+            map.forEach((key, item) -> result.put(key, copyGraph(item, copies)));
+            return result;
+        }
+        if (value instanceof Object[] items) {
+            Object[] result = items.clone();
+            copies.put(value, result);
+            for (int i = 0; i < result.length; i++) result[i] = copyGraph(result[i], copies);
+            return result;
+        }
+        return copy(value);
+    }
+
+    /** The code with which a stored participant whose facts contain a reference cycle is refused. */
+    public static final String REFERENCE_CYCLE = "PARTICIPANT_REFERENCE_CYCLE";
+
+    /**
+     * Refuses a graph of facts that refers back to an object on its own path ({@code a.peer = a}, {@code a.peer = b;
+     * b.peer = a}) before it is stored: a stored document is a tree, and cutting the cycle would lose facts (a reply or a
+     * trace cuts it instead, {@link CycleCut}). Throws {@code IllegalStateException(REFERENCE_CYCLE)}. An object
+     * reached twice on different paths is not a cycle. The value is a model, or a list, set, map or array of them. Only
+     * models the compiler marked {@link SppModel.ReachesCycle} are walked, through their typed accessors; for every
+     * other value this is a type test.
+     */
+    public static void requireAcyclic(Object value) {
+        if (value instanceof SppModel model) {
+            if (model instanceof SppModel.ReachesCycle)
+                acyclic(model, java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+        } else if (value instanceof java.util.Collection<?> items) {
+            for (Object item : items) requireAcyclic(item);
+        } else if (value instanceof Map<?, ?> map) {
+            for (Object item : map.values()) requireAcyclic(item);
+        } else if (value instanceof Object[] items) {
+            for (Object item : items) requireAcyclic(item);
+        }
+    }
+
+    private static void acyclic(Object value, Set<Object> path) {
+        if (value instanceof SppModel model) {
+            if (!(model instanceof SppModel.ReachesCycle)) return;
+            if (!path.add(model)) throw new IllegalStateException(REFERENCE_CYCLE);
+            model.sppEach((property, fact) -> acyclic(fact, path));
+            path.remove(model);
+        } else if (value instanceof java.util.Collection<?> items) {
+            for (Object item : items) acyclic(item, path);
+        } else if (value instanceof Map<?, ?> map) {
+            for (Object item : map.values()) acyclic(item, path);
+        } else if (value instanceof Object[] items) {
+            for (Object item : items) acyclic(item, path);
+        }
+    }
+
+    /**
      * A copy of an array of the same component type: object arrays element by element through {@code element},
      * primitive arrays by value.
      */

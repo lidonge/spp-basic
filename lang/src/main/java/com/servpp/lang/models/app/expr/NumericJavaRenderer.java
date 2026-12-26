@@ -22,7 +22,16 @@ public final class NumericJavaRenderer {
 
     public NumericJavaRenderer(SppService service) { this.service = service; }
 
-    public String takeAssignment(SppField field, IExpression value) {
+    /**
+     * A quantum update renders its participant paths exactly as it always did: it is the hot path of the quantum core, and a
+     * path to an unset participant fails there at the quantum call or the lock, not through the required-link helper.
+     */
+    private <T> T quantumPlain(java.util.function.Supplier<T> rendering) {
+        return service.isDeclaredQuantumService() ? NameUtil.plain(rendering) : rendering.get();
+    }
+
+    public String takeAssignment(SppField field, IExpression value) { return quantumPlain(() -> takeAssignment0(field, value)); }
+    private String takeAssignment0(SppField field, IExpression value) {
         var target = new CalculationReference();
         target.setValue("$sppTakeTarget." + field.getName());
         target.field = field;
@@ -36,7 +45,8 @@ public final class NumericJavaRenderer {
         return expression(assignment) + ";";
     }
 
-    public String statement(IJavaStatement statement) {
+    public String statement(IJavaStatement statement) { return quantumPlain(() -> statement0(statement)); }
+    private String statement0(IJavaStatement statement) {
         String rendered = renderStatement(statement);
         return SppSourcePosition.wrap(service.sourceOf(statement), rendered);
     }
@@ -46,7 +56,7 @@ public final class NumericJavaRenderer {
     }
 
     private String renderStatement(IJavaStatement statement) {
-        if (statement instanceof QuantumTransferStatement transfer) { return transfer(transfer); }
+        if (statement instanceof QuantumTransferStatement transfer) { return NameUtil.plain(() -> transfer(transfer)); }
         if (statement instanceof CalculationServiceCall call) {
             String type = call.callee.getBasePackage() + "." + call.callee.getDomainName() + ".handler." + call.callee.getName();
             var args = call.resolvedArguments.stream().map(reference -> {
@@ -244,7 +254,8 @@ public final class NumericJavaRenderer {
         return receiver(reference) + ", \"" + path.substring(property + 1) + "\"";
     }
 
-    public String boundEndpoint(IExpression expression, SppLocalVar field) {
+    public String boundEndpoint(IExpression expression, SppLocalVar field) { return quantumPlain(() -> boundEndpoint0(expression, field)); }
+    private String boundEndpoint0(IExpression expression, SppLocalVar field) {
         if (isNull(expression)) return "null";
         if (expression instanceof ConditionalExpression choice)
             return "(" + condition(choice.getCondition()) + " ? " + boundEndpoint(choice.getWhenTrue(), field)
@@ -261,7 +272,8 @@ public final class NumericJavaRenderer {
     public String boundAdapter(SppLocalVar field) {
         return field.getNumericAdapter() == null ? "null" : adapterCall(field.getNumericAdapter());
     }
-    public String condition(IExpression expression) {
+    public String condition(IExpression expression) { return quantumPlain(() -> condition0(expression)); }
+    private String condition0(IExpression expression) {
         if (expression instanceof IOperationExpression brackets && "(".equals(brackets.getOperation().getOperator()))
             return "(" + condition(brackets.getRight()) + ")";
         if (expression instanceof CalculationReference ref && ref.field != null && ref.field.getArrayDimension() == 0
@@ -280,11 +292,21 @@ public final class NumericJavaRenderer {
     private String referenceName(Reference reference) {
         return reference instanceof CalculationReference ref && ref.local ? "$sppLocal_" + reference.getValue() : reference.getValue();
     }
+    private String setter(Reference ref) {
+        return NameUtil.getCheckedCall(referenceName(ref), true, ref instanceof CalculationReference cr && cr.checkedRoot());
+    }
     private String receiver(Reference ref) {
         if (ref == null) return null;
         String path = referenceName(ref);
         int dot = path.lastIndexOf('.');
-        return dot < 0 ? null : NameUtil.getNameCall(path.substring(0, dot));
+        if (dot < 0) return null;
+        String owner = path.substring(0, dot);
+        if (NameUtil.plainNow()) return NameUtil.getNameCall(owner);
+        boolean rootChecked = ref instanceof CalculationReference cr && cr.checkedRoot();
+        if (rootChecked && owner.indexOf('.') < 0) return "com.servpp.service.runtime.ParticipantPaths.required(" + owner + ")";
+        // the object a property is written to (or read from) is itself a middle link of the whole path
+        return owner.indexOf('.') < 0 ? owner : "com.servpp.service.runtime.ParticipantPaths.required("
+                + NameUtil.getCheckedCall(owner, false, rootChecked) + ")";
     }
     private String localType(SppLocalVar local) {
         if ("char".equals(local.getType().getName())) { return "String" + local.getArrayString(); }
@@ -576,14 +598,15 @@ public final class NumericJavaRenderer {
                         : COLLECTIONS + ".bound(" + value + ", " + orderKeyLambda(field) + ", " + field.isArrayUnique()
                                 + ", " + binding + ")";
             }
-            return NameUtil.getNameCall(referenceName(target), true) + "(" + value + ")";
+            return setter(target) + "(" + value + ")";
         }
         String arrayType = localType(resolve(target));
         String component = arrayType.substring(0, arrayType.length() - 2);
         return referenceName(target) + " = " + com.servpp.lang.models.SppParameter.typedArray(value, component);
     }
 
-    public String expression(IExpression expression) {
+    public String expression(IExpression expression) { return quantumPlain(() -> expression0(expression)); }
+    private String expression0(IExpression expression) {
         if (expression instanceof ArrayExpression array) return arraySelection(array);
         if (expression instanceof EnumConstruction construction) {
             return construction.render(this::expression);
@@ -627,7 +650,10 @@ public final class NumericJavaRenderer {
             }
             if (function.getName().equals("sameFacts")) { return factsComparison(function); }
             if (function.getName().equals("copy")) {
-                return "com.servpp.service.runtime.ParticipantCopies.copy(" + expression(function.getArguments().get(0)) + ")";
+                IExpression copied = function.getArguments().get(0);
+                // One identity map per copy wherever the value can hold one participant twice, as Spring and ts-nest.
+                return "com.servpp.service.runtime.ParticipantCopies." + (copiesShared(copied) ? "copyShared(" : "copy(")
+                        + expression(copied) + ")";
             }
             if (TEXT_VALUES.contains(function.getName())) return textValue(function);
             if (DATE_VALUES.contains(function.getName())) return dateValue(function);
@@ -691,7 +717,7 @@ public final class NumericJavaRenderer {
                     throw new IllegalArgumentException("PHY numeric assignment requires a field or parameter target.");
                 }
                 if (isNull(right) && assignment.getAssocOperation() == null && reference.getValue().contains("."))
-                    return NameUtil.getNameCall(referenceName(reference), true) + "(null)";
+                    return setter(reference) + "(null)";
                 SppLocalVar target = resolve(reference);
                 String adapter = target.getNumericAdapter();
                 if (adapter == null) { adapter = findAdapter(right); }
@@ -719,7 +745,7 @@ public final class NumericJavaRenderer {
                         && resolve(source) instanceof SppField fact && fact.isNullableNumeric())
                     converted = source.getExpr() + " == null ? null : " + converted;
                 return reference.getValue().contains(".")
-                        ? NameUtil.getNameCall(referenceName(reference), true) + "(" + converted + ")"
+                        ? setter(reference) + "(" + converted + ")"
                         : referenceName(reference) + " = " + converted;
             }
             if (operation.getOperation() instanceof IAssignOperation && left instanceof Reference reference) {
@@ -752,21 +778,20 @@ public final class NumericJavaRenderer {
                     String componentType=arrayType.substring(0,arrayType.length()-2);
                     value=com.servpp.lang.models.SppParameter.typedArray(value, componentType);
                 }
+                // A whole participant assigned to a participant fact is a reference: the fact points at the right side and
+                // the object it referred to before is left as it was (a take projects into a new object, an empty right
+                // side leaves the fact empty). A reference to a stored member keeps the selected row's identity.
                 if (!service.isDeclaredQuantumService() && right instanceof Reference && reference.getValue().contains(".") && resolve(reference) != null && resolve(reference).getArrayDimension() == 0
-                        && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null) {
-                    if (take == null && right.getReturnType() == left.getReturnType()
-                            && com.servpp.lang.models.MemberStorage.isStoredMember(service.getDeclaringDomain(), left.getReturnType())) {
-                        // A reference to a stored member must keep the selected row's identity.
-                        value = expression(right);
-                    } else value = take == null ? "com.servpp.service.runtime.ParticipantFacts.assign(" + expression(left) + ", " + value + ")"
-                            : take.javaMapper() + ".projectInto(" + expression(right) + ", " + expression(left) + ")";
-                }
+                        && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null
+                        && take == null && right.getReturnType() == left.getReturnType()
+                        && com.servpp.lang.models.MemberStorage.isStoredMember(service.getDeclaringDomain(), left.getReturnType()))
+                    value = expression(right);
                 if (operation.getOperation() instanceof IAssignOperation assignment
                         && assignment.getAssocOperation() != null && !assignment.getAssocOperation().isBlank()) {
                     value = "(" + expression(left) + " " + assignment.getAssocOperation() + " " + value + ")";
                 }
                 return reference.getValue().contains(".")
-                        ? NameUtil.getNameCall(referenceName(reference), true) + "(" + value + ")"
+                        ? setter(reference) + "(" + value + ")"
                         : referenceName(reference) + " = " + value;
             }
             if (operation instanceof OperationExpression comparison && comparison.ordering != null) {
@@ -1359,6 +1384,22 @@ public final class NumericJavaRenderer {
         return value instanceof Reference reference && (reference.getValue().contains(".") || entranceCollection(reference))
                 && resolve(reference) != null && resolve(reference).getArrayDimension() == 1;
     }
+    /**
+     * Whether the value a {@code .copy} copies can refer to one participant twice: a collection, or a participant with
+     * participant facts. Leaf participants keep the plain copy.
+     */
+    private boolean copiesShared(IExpression value) {
+        if (value instanceof Reference reference) {
+            SppLocalVar target = resolve(reference);
+            if (target != null) {
+                if (target.getArrayDimension() > 0) return true;
+                if (target.getType() instanceof SppClass type) return type.holdsParticipants();
+            }
+        }
+        if (modelCollection(value) || rootArray(value)) return true;
+        return !(value.getReturnType() instanceof SppClass type) || type.holdsParticipants();
+    }
+
     private boolean rootArray(IExpression value) {
         if (value instanceof ParticipantConstruction construction) { return construction.isCollection(); }
         if (value instanceof CalculationFunction function && function.getName().equals("copy")) {

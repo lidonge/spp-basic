@@ -14,10 +14,11 @@ import java.util.Objects;
 
 /** Portable, versioned S++ execution trace. Locations are relative to the S++ source root. */
 public record SppTrace(int version, String id, List<Step> steps) {
-    static final ObjectMapper JSON = JsonMapper.builder().findAndAddModules()
+    /** A traced participant whose facts refer back to it has the cycle cut where it closes, as in a reply. */
+    static final ObjectMapper JSON = com.servpp.service.ngr.CycleCut.on(JsonMapper.builder().findAndAddModules()
             .addModule(SppDateTimeJson.outputModule())
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build());
 
     public SppTrace {
         if (version != 1) throw new IllegalArgumentException("Unsupported S++ trace version " + version);

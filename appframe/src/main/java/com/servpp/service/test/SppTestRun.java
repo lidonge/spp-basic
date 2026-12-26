@@ -355,6 +355,12 @@ public final class SppTestRun implements AutoCloseable {
      * would remove this binding but touches every lowered test; it is not needed for the runtime rule (no metadata
      * reflection in the service path).
      */
+    private com.fasterxml.jackson.databind.ObjectMapper requestMapper;
+    private com.fasterxml.jackson.databind.ObjectMapper requestMapper() {
+        if (requestMapper == null) requestMapper = app.mapper.copy().registerModule(com.servpp.service.runtime.SppDateJson.module());
+        return requestMapper;
+    }
+
     private Object buildRequest(String qualified, Map<String, Object> participants) {
         Class<?> type = app.application.requestType(qualified);
         if (type == null) throw fail("no generated request type for " + qualified, null, null);
@@ -405,7 +411,7 @@ public final class SppTestRun implements AutoCloseable {
                 participantType.ifPresent(participant -> arguments.put(declaredName, unitDefaults(participant, fields)));
             }
         }
-        try { return app.mapper.convertValue(arguments, type); }
+        try { return requestMapper().convertValue(arguments, type); }
         catch (IllegalArgumentException bad) {
             var invalid = com.servpp.service.runtime.SppDateTimeJson.rejection(bad);
             if (invalid != null) throw invalid;

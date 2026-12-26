@@ -66,6 +66,9 @@ final class SpringDomainEmitter {
     private final Map<String, StringBuilder> scenarioStages = new LinkedHashMap<>();
     private final Map<String, StringBuilder> settlements = new LinkedHashMap<>();
     private final Map<String, Boolean> storedOperations = new HashMap<>();
+    /** The method name of each stored operation (see emitStorageCall), and the signatures already taken. */
+    private final Map<String, String> storedMethods = new HashMap<>();
+    private final Set<String> storedSignatures = new HashSet<>();
     private int queryOrdinal;
 
     SpringDomainEmitter(SpringProjectEmitter project, SppDomain domain, String basePackage) throws CompilationException {
@@ -459,7 +462,7 @@ final class SpringDomainEmitter {
 
                 """);
         java.append("import ").append(project.basePackage()).append(".BusinessException;\n\n");
-        for (String helper : List.of("SppMath", "SppDates", "SppDateTimes", "SppText", "SppCollections", "SppParticipants", "SppMembers", "UnitOfWork", "NumberService")) {
+        for (String helper : List.of("SppMath", "SppDates", "SppDateTimes", "SppText", "SppCollections", "SppPaths", "SppParticipants", "SppMembers", "UnitOfWork", "NumberService")) {
             if (uses(body, helper)) {
                 java.append("import ").append(project.basePackage()).append('.').append(helper).append(";\n");
                 project.domainUtility(helper, testService);
@@ -680,8 +683,10 @@ final class SpringDomainEmitter {
         if (model.getDocumentation() != null)
             line(java, 0, "@io.swagger.v3.oas.annotations.media.Schema(description = " + quote(model.getDocumentation()) + ")");
         project.domainUtility("SppParticipants", false);
+        boolean checked = project.referenceCycles() && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(model);
         java.append("public class ").append(name).append(" implements ").append(project.basePackage())
-                .append(".SppParticipants.Copyable {\n");
+                .append(".SppParticipants.Copyable")
+                .append(checked ? ", " + project.basePackage() + ".SppReferenceCycles.Checked" : "").append(" {\n");
         for (var entry : types.entrySet()) {
             var field = entry.getKey();
             String property = javaName(field.getName());
@@ -690,6 +695,7 @@ final class SpringDomainEmitter {
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
             line(java, 1, schema(field, !field.isNullableNumeric() && !field.isSystemResult()));
+            if (entry.getValue().contains("LocalDate")) dateHelpers();
             if (entry.getValue().startsWith("java.time.Instant") || entry.getValue().equals("java.util.List<java.time.Instant>")) {
                 // a DateTime: strict UTC text in (SPP_DATETIME_INVALID), canonical YYYY-MM-DDTHH:MM:SS.SSSZ out
                 project.domainUtility("SppDateTimes", false);
@@ -737,6 +743,7 @@ final class SpringDomainEmitter {
             line(java, 1, "public void set" + upper(property) + "(" + type + " value) { this." + property + " = value; }");
         }
         emitModelCopies(java, model, name, table);
+        if (checked) emitCycleCheck(java, model);
         for (var field : model.getSppFieldList()) {
             String property = javaName(field.getName());
             String type = javaType(field);
@@ -802,6 +809,27 @@ final class SpringDomainEmitter {
         for (String property : technical) line(java, 2, "sppOut." + property + " = this." + property + ";");
         if (table != null && table.hasRevision()) line(java, 2, "sppOut.sppRevision = this.sppRevision;");
         line(java, 2, "return sppOut;");
+        line(java, 1, "}");
+    }
+
+    /**
+     * The generated reference-cycle check of a model from which a cycle can be reached (SppReferenceCycles.Checked),
+     * used before the model is stored: refuses the model when it is already on the current path, else walks the facts
+     * that can reach a cycle. A reply needs no generated code: the serializer cuts the cycle for Checked classes.
+     */
+
+    private void emitCycleCheck(StringBuilder java, SppClass model) throws CompilationException {
+        String cycles = project.basePackage() + ".SppReferenceCycles";
+        java.append('\n');
+        line(java, 1, "/** Generated reference-cycle check: the facts from which a reference cycle can be reached. */");
+        line(java, 1, "@Override");
+        line(java, 1, "public void sppAcyclic(java.util.Set<Object> sppPath) {");
+        line(java, 2, "if (!sppPath.add(this)) throw new " + cycles + ".Refused();");
+        for (var field : model.getSppFieldList())
+            if (field.getType() instanceof SppClass next && next.getType() != null
+                    && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(next))
+                line(java, 2, cycles + ".walk(this." + javaName(field.getName()) + ", sppPath);");
+        line(java, 2, "sppPath.remove(this);");
         line(java, 1, "}");
     }
 
@@ -993,6 +1021,18 @@ final class SpringDomainEmitter {
     }
 
     /** The DateTime helper (SppDateTimes) of the project: written only when some DateTime is used. */
+    /** The strict request-side Date reader of the project (SppDateJson, SppDateJsonWeb): written only when some Date is used. */
+    private void dateHelpers() {
+        try { project.domainUtility("SppDateJson", false); project.domainUtility("SppDateJsonWeb", false); }
+        catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+        dateModels = true;
+    }
+
+    /** The class whose rejection(...) names the Date or DateTime code behind an unreadable request. */
+    private String dateRejections() {
+        return project.basePackage() + (domain.usesDateTime() || instantModels ? ".SppDateTimes" : ".SppDateJson");
+    }
+
     private void instantHelper() {
         try { project.domainUtility("SppDateTimes", false); }
         catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
@@ -1937,6 +1977,7 @@ final class SpringDomainEmitter {
     private final Set<String> emittedJsonHandlers = new HashSet<>();
     /** Some model of this domain carries a DateTime, also one it plays from another domain (models come before routes). */
     private boolean instantModels;
+    private boolean dateModels;
     private static final String FRESH_SELECT = " flushCache=\"true\" useCache=\"false\"";
 
     private boolean rowCached(Table table) {
@@ -4084,11 +4125,11 @@ final class SpringDomainEmitter {
         String type = javaType(parameter);
         var model = service.getImplicitCrudTarget();
         String owner = storageClass(model);
-        String method = identifier(service.getFuncName());
+        String name = identifier(service.getFuncName());
         var table = tables.get(model.getName());
         boolean recordInsertRevision = !"insert".equals(service.getPersistenceOperation())
                 || table != null && table.hasRevision() && trackRevisions;
-        String identity = owner + "." + method + "(" + type + ")" + (recordInsertRevision ? "" : "#insertOnly");
+        String identity = owner + "." + name + "(" + type + ")" + (recordInsertRevision ? "" : "#insertOnly");
         if (!storedOperations.containsKey(identity)) {
             var body = new StringBuilder();
             int ordinal = queryOrdinal;
@@ -4103,15 +4144,24 @@ final class SpringDomainEmitter {
             }
             var methods = storage.computeIfAbsent(owner, unused -> new StringBuilder());
             methods.append('\n');
-            line(methods, 1, "/** " + description(method) + ". */");
             boolean stateful = uses(body.toString(), "$work");
             storedOperations.put(identity, stateful);
+            // An insert that records no revision and one that does can have the same signature: the one that comes
+            // second takes a name of its own. A project that has no such pair keeps the plain names.
+            String method = name;
+            String signature = owner + "." + stateful + read + "." + type + ".";
+            if (!storedSignatures.add(signature + name)) {
+                method = name + (recordInsertRevision ? "WithRevision" : "Only");
+                storedSignatures.add(signature + method);
+            }
+            storedMethods.put(identity, method);
+            line(methods, 1, "/** " + description(method) + ". */");
             line(methods, 1, "void " + method + "(" + (stateful ? "UnitOfWork $work, " : "")
                     + (read ? "boolean $writable, " : "") + type + " $participant) {");
             methods.append(body);
             line(methods, 1, "}");
         }
-        line(java, 2, "$" + lower(owner) + "." + method + "("
+        line(java, 2, "$" + lower(owner) + "." + storedMethods.get(identity) + "("
                 + (storedOperations.get(identity) ? "$work, " : "")
                 + (read ? writable + ", " : "") + argument + ");");
     }
@@ -4378,7 +4428,7 @@ final class SpringDomainEmitter {
             line(java, 2, "}");
             if (members) {
                 line(java, 2, "if (" + inserted + ") {");
-                emitMemberInserts(java, 3, table.model(), argument, key);
+                emitMemberInserts(java, 3, table.model(), argument, key, "$work");
                 line(java, 2, "}");
             }
             return;
@@ -4504,7 +4554,10 @@ final class SpringDomainEmitter {
             insertedExit(java, 2, table, key);
             if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
             if (table.hasRevision() && recordInsertRevision) rememberWritten(java, 2, mapper, argument, key);
-            if (table.keys().size() == 1) emitMemberInserts(java, 2, table.model(), argument, key);
+            // The insert-only form records no baseline and has no unit of work (its signature stays without one): its
+            // views keep no baselines either.
+            if (table.keys().size() == 1)
+                emitMemberInserts(java, 2, table.model(), argument, key, table.hasRevision() && recordInsertRevision ? "$work" : "null");
         } else {
             rejectPersistenceIf(java, 2, mapper + "." + operation + "("
                     + ("delete".equals(operation) ? key : argument) + ") != 1", "PERSISTENCE_NOT_FOUND");
@@ -4907,6 +4960,12 @@ final class SpringDomainEmitter {
     /** The stored view of one member collection of the owner whose key is {@code key}: {@code new SppMembers<>(...)}. */
     private String membersView(SppField field, MemberStorage layout, Table member, com.servpp.lang.models.app.RuleBlock.CollectionBinding binding,
                                String key) {
+        return membersView(field, layout, member, binding, key, "$work");
+    }
+
+    /** As above; {@code work} is the unit of work of the store method, {@code null} for one that has none. */
+    private String membersView(SppField field, MemberStorage layout, Table member, com.servpp.lang.models.app.RuleBlock.CollectionBinding binding,
+                               String key, String work) {
         String mapper = member.variable();
         var links = Stream.concat(tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
                 .map(SppField::memberStorage), MemberStorage.played(domain).stream()).filter(other -> other != null && other.element() == layout.element())
@@ -4957,13 +5016,13 @@ final class SpringDomainEmitter {
                 line(fields, 2, "return $shape;");
                 line(fields, 1, "}");
             }
-            return "new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", $work)";
+            return "new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", " + work + ")";
         }
         return "new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
                 + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", memberKey)
                 + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
                 + "$m -> " + insert + ", $m -> " + delete + ", "
-                + materialize + ", " + memberImage(member) + ", $work" + placed + ")";
+                + materialize + ", " + memberImage(member) + ", " + work + placed + ")";
     }
 
     /**
@@ -4972,7 +5031,7 @@ final class SpringDomainEmitter {
      * baseline; none is numbered, as {@code number(...)} is only accepted on a {@code +=} service); the owner's collection becomes the stored view, as after a read. A resident bound collection
      * holds its members in this process and has no member SQL: unchanged.
      */
-    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key) {
+    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key, String work) {
         if (!insertsMembers(owner)) return;
         for (var field : owner.getSppFieldList()) {
             var layout = field.memberStorage();
@@ -4981,7 +5040,7 @@ final class SpringDomainEmitter {
             var binding = domain.boundCollection(field);
             if (member == null || binding != null && project.residentBoundCollections(domain)) continue;
             line(java, depth, "if (" + key + " != null) " + argument + ".set" + upper(field.getName()) + "(SppMembers.insertSupplied("
-                    + getter(argument, field.getName()) + ", " + membersView(field, layout, member, binding, key) + "));");
+                    + getter(argument, field.getName()) + ", " + membersView(field, layout, member, binding, key, work) + "));");
         }
     }
 
@@ -6594,12 +6653,12 @@ final class SpringDomainEmitter {
             line(java, 2, "return controller." + name + "(request" + (header == null ? "" : ", http, response")
                     + (localized ? ", language" : "") + ");");
             line(java, 1, "}");
-            if (domain.usesDateTime() || instantModels) {
+            if (domain.usesDateTime() || instantModels || dateModels) {
                 // an unreadable envelope body answers like the native envelope route: 400 {"error": code}, the DateTime
                 // rejection when a DateTime text is not a UTC instant
                 line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)");
                 line(java, 1, "public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> unreadable(Exception unreadable) {");
-                line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
+                line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
                 line(java, 2, "return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(\"error\", code == null ? \"MALFORMED_REQUEST\" : code));");
                 line(java, 1, "}");
             }
@@ -6669,10 +6728,12 @@ final class SpringDomainEmitter {
         String requestType = prefix + "Request";
         String replyType = projected ? "JsonNode" : prefix + "Response";
         if (!queryParameters && !input.isEmpty())
-            requestType = emitResourceRecord(java, requestType, input, endpoint.requiredInputs(), endpoint.pathSources(), records);
+            requestType = emitResourceRecord(java, requestType, input, endpoint.requiredInputs(), endpoint.pathSources(),
+                    records, participant -> null);
         if (legacy) line(java, 1, "@io.swagger.v3.oas.annotations.Hidden");
         else {
-            if (!projected) replyType = emitResourceRecord(java, replyType, response, null, Set.of(), records);
+            if (!projected) replyType = emitResourceRecord(java, replyType, response, null, Set.of(), records,
+                    this::standsFor);
             emitOperation(java, scenario, createsRoot && method.equals("POST") ? 201 : 200, false);
         }
         String mapping = switch (method) {
@@ -6777,7 +6838,8 @@ final class SpringDomainEmitter {
             if (facts.getFirst().field() != null) {
                 value = "new " + replyType + upper(role) + "(" + facts.stream()
                         .map(fact -> getter("result." + role + "()", fact.field().getName()))
-                        .collect(Collectors.joining(", ")) + ")";
+                        .collect(Collectors.joining(", "))
+                        + (standsFor(group.getKey()) == null ? "" : ", result." + role + "()") + ")";
             }
             replyArguments.add(value);
         }
@@ -6789,10 +6851,10 @@ final class SpringDomainEmitter {
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({"
                 + "org.springframework.http.converter.HttpMessageNotReadableException.class, "
                 + "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})");
-        if (domain.usesDateTime() || instantModels) {
+        if (domain.usesDateTime() || instantModels || dateModels) {
             // a body that is unreadable only because a DateTime text is not a UTC instant rejects with that code
             line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest(Exception unreadable) {");
-            line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
+            line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
             line(java, 2, "return code == null ? " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\")");
             line(java, 3, ": " + project.basePackage() + ".RestProblems.rejection(" + project.basePackage() + ".RestProblems.status(code, 0), code);");
             line(java, 1, "}");
@@ -6865,9 +6927,21 @@ final class SpringDomainEmitter {
     }
 
     // Emit context-specific record shapes so the same model can have different required facts per route.
+    /**
+     * The interface a reply record of the participant implements when the participant can reach a reference cycle
+     * (SppReferenceCycles.StandsFor): the record lists the participant's facts, and the reply cut must see the
+     * participant itself on the output path. Null for every other participant.
+     */
+    private String standsFor(SppParameter participant) {
+        return project.referenceCycles() && participant.getType() instanceof SppClass model && model.getType() != null
+                && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(model)
+                ? project.basePackage() + ".SppReferenceCycles.StandsFor" : null;
+    }
+
     // {@code records} holds the record names already used in the controller; the final name is returned.
     private String emitResourceRecord(StringBuilder java, String name, List<RestFact> projection,
-                                      Set<String> requiredInputs, Set<String> excluded, Set<String> records)
+                                      Set<String> requiredInputs, Set<String> excluded, Set<String> records,
+                                      java.util.function.Function<SppParameter, String> standsFor)
             throws CompilationException {
         name = recordName(records, name);
         boolean request = requiredInputs != null;
@@ -6886,7 +6960,11 @@ final class SpringDomainEmitter {
                     members.add(schema(field, request ? fact.required() : !field.isNullableNumeric())
                             + instantJson(memberType) + memberType + " " + identifier(field.getName()));
                 }
-                line(java, 1, "public record " + type + "(" + String.join(", ", members) + ") {}");
+                String stands = standsFor.apply(group.getKey());
+                if (stands != null) members.add("@com.fasterxml.jackson.annotation.JsonIgnore "
+                        + "@io.swagger.v3.oas.annotations.media.Schema(hidden = true) Object sppStandsFor");
+                line(java, 1, "public record " + type + "(" + String.join(", ", members) + ")"
+                        + (stands == null ? "" : " implements " + stands) + " {}");
             } else if (request) {
                 type = requestType(java, name + upper(role), group.getKey(),
                         facts.getFirst().sourcePath(), requiredInputs, excluded, records, new HashSet<>());
@@ -6951,11 +7029,17 @@ final class SpringDomainEmitter {
 
     /** A path or query DateTime arrives as text and is read with the strict rule; any other fact keeps its type. */
     private String parameterType(RestFact fact) throws CompilationException {
-        return "java.time.Instant".equals(fact.type()) ? "String" : fact.type();
+        return "java.time.Instant".equals(fact.type()) || dateType(fact.type()) ? "String" : fact.type();
     }
+
+    private static boolean dateType(String type) { return "java.time.LocalDate".equals(type) || "LocalDate".equals(type); }
 
     private String parameterValue(RestFact fact) throws CompilationException {
         String raw = "$" + fact.name();
+        if (dateType(fact.type())) {
+            dateHelpers();
+            return project.basePackage() + ".SppDateJson.parse(" + raw + ")";
+        }
         if (!"java.time.Instant".equals(fact.type())) return raw;
         instantHelper();
         return "(" + raw + " == null ? null : " + project.basePackage() + ".SppDateTimes.parse(" + raw + "))";
@@ -7108,6 +7192,11 @@ final class SpringDomainEmitter {
                 instantHelper();
                 decoded = project.basePackage() + ".SppDateTimes.parse(" + (body ? value + ".isTextual() ? " + value
                         + ".textValue() : " + value + ".toString()" : value) + ")";
+            } else if (dateType(fieldType)) {
+                // a Date: the strict YYYY-MM-DD text, whatever the source; anything else rejects with SPP_DATE_INVALID
+                dateHelpers();
+                decoded = project.basePackage() + ".SppDateJson.parse(" + (body ? value + ".isTextual() ? " + value
+                        + ".textValue() : " + value + ".toString()" : value) + ")";
             } else if (body || !fieldType.equals("String")) {
                 decodesJson = true;
                 String node = body ? value : "json.getNodeFactory().textNode(" + value + ")";
@@ -7207,11 +7296,24 @@ final class SpringDomainEmitter {
                 line(java, depth, "if (" + condition + ") " + target + ".set(" + key + ", " + value + ");");
             } else {
                 String type = qualifiedType(replyAccess(scenario, path).field());
+                String tree = switch (type) {
+                    case "String", "Integer", "Long", "Boolean", "java.time.Instant" -> null;
+                    default -> replyTree(scenario, path, value);
+                };
+                if (tree != null && tree.startsWith(project.basePackage() + ".SppReferenceCycles.tree(")) {
+                    // a fact that is the participant itself (or an object above it) has no key in the reply
+                    String cut = value + "Cut";
+                    line(java, depth, "if (" + condition + ") {");
+                    line(java, depth + 1, "var " + cut + " = " + tree + ";");
+                    line(java, depth + 1, "if (" + cut + " != null) " + target + ".set(" + key + ", " + cut + ");");
+                    line(java, depth, "}");
+                    continue;
+                }
                 String assignment = switch (type) {
                     case "String", "Integer", "Long", "Boolean" -> ".put(" + key + ", " + value + ")";
                     // a DateTime leaves as its canonical text, as in every other reply
                     case "java.time.Instant" -> ".put(" + key + ", " + project.basePackage() + ".SppDateTimes.text(" + value + "))";
-                    default -> ".set(" + key + ", json.valueToTree(" + value + "))";
+                    default -> ".set(" + key + ", " + replyTree(scenario, path, value) + ")";
                 };
                 line(java, depth, "if (" + condition + ") " + target + assignment + ";");
             }
@@ -7242,6 +7344,34 @@ final class SpringDomainEmitter {
             value = getter(value, field.getName());
         }
         return new ReplyAccess(String.join(" || ", checks) + " ? null : " + value, field);
+    }
+
+    /**
+     * The fact as a JSON tree. When the participant can reach a reference cycle the objects above the fact (the
+     * participant, then each object down to the fact's owner) are on the output path while it is written, so a fact that
+     * refers back to one of them is cut as in the whole reply; otherwise a plain conversion.
+     */
+    private String replyTree(SppScenario scenario, String path, String value) throws CompilationException {
+        String[] parts = path.split("\\.");
+        var root = webBinding(scenario.getFuncName(), parts[0], parts[1]);
+        if (!(project.referenceCycles() && root.participant().getType() instanceof SppClass model && model.getType() != null
+                && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(model)))
+            return "json.valueToTree(" + value + ")";
+        String owner = "result." + root.participant().getParticipantWireName() + "()";
+        var ancestors = new StringBuilder(", " + owner);
+        var checks = new ArrayList<String>();
+        checks.add(owner + " == null");
+        SppField field = root.field();
+        String current = getter(owner, field.getName());
+        for (int index = 2; index < parts.length; index++) {
+            if (field.getArrayDimension() != 0 || !(field.getType() instanceof SppClass nested)) break;
+            ancestors.append(", ").append(String.join(" || ", checks)).append(" ? null : ").append(current);
+            field = nested.getField(parts[index]);
+            if (field == null) break;
+            checks.add(current + " == null");
+            current = getter(current, field.getName());
+        }
+        return project.basePackage() + ".SppReferenceCycles.tree(json, " + value + ancestors + ")";
     }
 
     private static String replyOwner(String root, String pointer) {

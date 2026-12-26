@@ -449,7 +449,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         if (net.signum() != 0) {
             throw new IllegalStateException("Quantum service logical mutations are not conserved: " + net + ".");
         }
-        String original = context.getTraceId();
+        String original = context.getSettleKey(namespace);
         return Optional.of(new SettlementCommand(
                 new SettlementKey(namespace, operation == Operation.SETTLE ? original : original + ":reversal"),
                 operation == Operation.SETTLE ? Optional.empty() : Optional.of(original),

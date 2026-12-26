@@ -1,0 +1,66 @@
+package com.servpp.generated.ring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.fasterxml.jackson.databind.annotation.JsonAppend;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generated.SppReferenceCycles;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The reply cut of the generated mapper module: the element rule at every depth (a list of lists, a map whose values are
+ * lists, an array of arrays) and writers that are not plain properties (an {@code @JsonAppend} attribute) written as
+ * Jackson built them. The same cases as the native CycleCutTest.
+ */
+class CutShapesSpringTest {
+    private final ObjectMapper json = new ObjectMapper().registerModule(SppReferenceCycles.sppReferenceCycleCut());
+
+    public static class Tree implements SppReferenceCycles.Checked {
+        private final String code;
+        Tree(String code) { this.code = code; }
+        public String getCode() { return code; }
+        private final List<List<Tree>> grid = new ArrayList<>();
+        public List<List<Tree>> getGrid() { return grid; }
+        private final Map<String, List<Tree>> byName = new LinkedHashMap<>();
+        public Map<String, List<Tree>> getByName() { return byName; }
+        private Tree[][] rows = new Tree[0][];
+        public Tree[][] getRows() { return rows; }
+        private final List<Object> mixed = new ArrayList<>();
+        public List<Object> getMixed() { return mixed; }
+        @Override public void sppAcyclic(Set<Object> path) { }
+    }
+
+    @JsonAppend(attrs = @JsonAppend.Attr("tag"))
+    public static class Tagged implements SppReferenceCycles.Checked {
+        public String code = "t";
+        public Tagged peer;
+        @Override public void sppAcyclic(Set<Object> path) { }
+    }
+
+    @Test void anElementOnThePathIsLeftOutAtEveryDepth() throws Exception {
+        var root = new Tree("r");
+        var x = new Tree("x");
+        root.getGrid().add(new ArrayList<>(List.of(root, x)));
+        root.getGrid().add(new ArrayList<>(List.of(root)));
+        root.getByName().put("k", new ArrayList<>(List.of(root, x)));
+        root.getByName().put("m", new ArrayList<>(List.of(root)));
+        root.rows = new Tree[][] {{root, x}};
+        root.getMixed().add(new ArrayList<>(List.of(root)));
+        x.getGrid().add(new ArrayList<>(List.of(root, x)));
+        String plain = "{\"code\":\"x\",\"grid\":[[]],\"byName\":{},\"rows\":[],\"mixed\":[]}";
+        assertEquals(json.readTree("{\"code\":\"r\",\"grid\":[[" + plain + "],[]],\"byName\":{\"k\":[" + plain + "],\"m\":[]},"
+                + "\"rows\":[[" + plain + "]],\"mixed\":[[]]}"), json.readTree(json.writeValueAsString(root)));
+    }
+
+    @Test void aVirtualPropertyOfACheckedClassIsWrittenAsBuilt() throws Exception {
+        var node = new Tagged();
+        node.peer = node;
+        assertEquals(json.readTree("{\"code\":\"t\",\"tag\":\"v\"}"),
+                json.readTree(json.writer().withAttribute("tag", "v").writeValueAsString(node)));
+    }
+}

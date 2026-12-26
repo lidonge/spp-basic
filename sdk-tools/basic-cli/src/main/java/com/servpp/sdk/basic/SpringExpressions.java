@@ -149,7 +149,9 @@ final class SpringExpressions {
             if (!target.getValue().contains(".")) return "SppCollections.hydrate(" + existing + ", SppCollections.iterable(" + result + "));";
             return path(target, true) + "(SppCollections.assign(" + existing + ", " + result + "));";
         }
-        if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass model && model.getType() != null)
+        // A whole participant assigned to a participant fact (p.f = v) is a reference: the fact points at the result and
+        // the object it referred to before is left as it was. A bare parameter keeps its own object and takes the facts.
+        if (!target.getValue().contains(".") && field.getArrayDimension() == 0 && field.getType() instanceof SppClass model && model.getType() != null)
             return path(target, true) + "(SppParticipants.assign(" + path(target, false) + ", " + result + ", $work.identities()));";
         return path(target, true) + "(" + result + ");";
     }
@@ -582,10 +584,11 @@ final class SpringExpressions {
             case ArrayExpression array: {
                 String chained = value(array);
                 // The field of the first / last match when nothing matches is no value, and a number with no value reads 0
-                //, as on native: SppMath.decimal is the generator's reading of a null number. Only this chain form
-                // (.first.f, .last.f); .min / .max of an empty selection and a position out of range are not touched.
+                //, as on native: SppMath.decimal is the generator's reading of a null number. So is .min / .max of an
+                // empty selection (.first.f, .last.f, .f.min, .f.max); a position out of range is not touched.
                 var chain = CollectionChain.of(array);
-                boolean selected = chain != null && chain.projection != null && ("first".equals(chain.terminal) || "last".equals(chain.terminal));
+                boolean selected = chain != null && chain.projection != null && chain.terminal != null
+                        && Set.of("first", "last", "min", "max").contains(chain.terminal);
                 String chainType = array.getReturnType().getName();
                 // the cast fixes the type argument of a generic helper (at, atOf, firstOf) that the call cannot infer
                 if (selected && Set.of("int", "long", "short", "BigInteger", "decimal", "BigDecimal").contains(chainType))
@@ -759,15 +762,21 @@ final class SpringExpressions {
             throw unsupported("participant reassignment " + reference.getValue());
         String result = reference instanceof CalculationReference ref && ref.local
                 ? "$local_" + plainName(parts[0]) : variable(aliases.getOrDefault(parts[0], parts[0]));
+        if (parts.length > 1 && reference instanceof CalculationReference ref && ref.checkedRoot()) result = "SppPaths.required(" + result + ")";
         return accessChain(result, parts, 1, setter);
     }
 
-    /** The getter chain of parts[from..] on root: the one read of a participant path, in a loop or in a filter. */
+    /**
+     * The getter chain of parts[from..] on root: the one read of a participant path, in a loop or in a filter. Every
+     * link before the last is read through SppPaths.required: an empty middle participant rejects instead of throwing.
+     */
     private static String accessChain(String root, String[] parts, int from, boolean setter) throws CompilationException {
         String result = root;
         for (int index = from; index < parts.length; index++) {
             String name = upper(plainName(parts[index]));
-            result += setter && index == parts.length - 1 ? ".set" + name : ".get" + name + "()";
+            boolean last = index == parts.length - 1;
+            result += setter && last ? ".set" + name : ".get" + name + "()";
+            if (!last) result = "SppPaths.required(" + result + ")";
         }
         return result;
     }

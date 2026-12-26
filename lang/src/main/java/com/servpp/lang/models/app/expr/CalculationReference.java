@@ -22,7 +22,7 @@ public final class CalculationReference extends Reference {
     @Override public String getExpr() {
         if (textMember != null) {
             String path = getValue().substring(0, getValue().length() - textMember.length() - 1);
-            return "com.servpp.service.runtime.SppText." + textMember + "(" + com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + path : path) + ")";
+            return "com.servpp.service.runtime.SppText." + textMember + "(" + checked(local ? "$sppLocal_" + path : path) + ")";
         }
         if (dateMember != null) {
             String path = getValue().substring(0, getValue().length() - dateMember.length() - 1);
@@ -30,25 +30,32 @@ public final class CalculationReference extends Reference {
         }
         if (instantPath != null) return read(getValue());
         if (filterReceiver != null)
-            return com.servpp.lang.general.NameUtil.getNameCall(filterReceiver + "." + getValue());
+            return checked(filterReceiver + "." + getValue());
         if (collectionMember != null && (projectionField != null || !java.util.Set.of("length", "first", "last").contains(collectionMember))
                 || collectionMember == null && projectionField != null)
-            return CollectionChain.of(this).java(com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + CollectionChain.of(this).basePath
+            return CollectionChain.of(this).java(checked(local ? "$sppLocal_" + CollectionChain.of(this).basePath
                     : CollectionChain.of(this).basePath), null);
         if (collectionMember != null) {
             String path = getValue().substring(0, getValue().length() - collectionMember.length() - 1);
-            return "com.servpp.service.runtime.ParticipantCollections." + collectionMember + "(" + com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + path : path) + ")";
+            return "com.servpp.service.runtime.ParticipantCollections." + collectionMember + "(" + checked(local ? "$sppLocal_" + path : path) + ")";
         }
         if (field instanceof com.servpp.lang.models.SppConstant constant) return constant.getJavaValue();
-        if (!local) { return super.getExpr(); }
+        if (!local) return checked(getValue());
         String value = "$sppLocal_" + getValue();
-        return com.servpp.lang.general.NameUtil.getNameCall(value);
+        return checked(value);
+    }
+
+    /** True when the root is a local bound from a .first or .last, so a path through it checks that local too. */
+    public boolean checkedRoot() { return local && root != null && root.isEndpointLocal(); }
+
+    private String checked(String path) {
+        return com.servpp.lang.general.NameUtil.getCheckedCall(path, false, checkedRoot());
     }
 
     /** The Java read of a path; through a DateTime's .date it is the UTC day of that instant. */
     private String read(String path) {
         if (instantPath != null && path.equals(instantPath + ".date"))
-            return "com.servpp.service.runtime.SppDateTimes.date(" + com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + instantPath : instantPath) + ")";
-        return com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + path : path);
+            return "com.servpp.service.runtime.SppDateTimes.date(" + checked(local ? "$sppLocal_" + instantPath : instantPath) + ")";
+        return checked(local ? "$sppLocal_" + path : path);
     }
 }

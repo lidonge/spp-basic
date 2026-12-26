@@ -1,0 +1,46 @@
+domain purse;
+Role Tag { String code; }
+Entity Badge { String code; Badge peer; }
+Entity Wallet { String code; quantum long cash; Tag[] tags ordered by code unique; }
+Entity Sink { String code; quantum long cash; String note; }
+Contract Ask { long amount; Tag held; Badge badge; Badge[] badges; }
+quantum update draw(Wallet, Sink, Ask) { wallet.cash -> sink.cash : ask.amount; }
+// Appending makes the wallet's tags stored members.
+atomic calculate addTag(Wallet, Tag) { wallet.tags += tag; }
+// The slot points at a stored member of the wallet.
+atomic calculate pickMember(Ask, Wallet) { ask.held = wallet.tags.last; }
+// The slot points at another scenario participant (a stored member type).
+atomic calculate pickTag(Ask, Tag) { ask.held = tag; }
+// The slot points at another scenario participant.
+atomic calculate pickBadge(Ask, Badge) { ask.badge = badge; }
+// T7: a quantum update points the slot at a member (native keeps the reference); a later calculate moves it.
+quantum update grab(Wallet, Sink, Ask) { ask.badge = ask.badges.first; wallet.cash -> sink.cash : ask.amount; }
+atomic calculate regrab(Ask) { ask.badge = ask.badges.last; }
+// T12: two badges refer to each other.
+atomic calculate pairBadges(Ask, Badge) { ask.badge.peer = badge; badge.peer = ask.badge; }
+// A fact of the sink changes, so the update writes the row and checks its version.
+atomic calculate noteSink(Sink, Badge) { sink.note = badge.code; }
+// T5b: the slot held a stored member; nothing matches; the slot is empty and the member keeps its confirmation.
+atomic calculate dropHeld(Ask, Wallet) { ask.held = wallet.tags[code == "none"].first; }
+// T14: the fail block of a transaction runs after the attempt; it records that it ran.
+atomic calculate noteFailure(Ask) { ask.amount = 0; }
+atomic query readWallet(Wallet);
+atomic query readSink(Sink);
+Scenario spendMember(Wallet, Sink, Ask) { readWallet; readSink; pickMember; transaction { draw bounds { wallet.cash: [0, null]; }; } }
+Scenario spendTag(Tag, Wallet, Sink, Ask) { readWallet; readSink; pickTag; transaction { draw bounds { wallet.cash: [0, null]; }; } }
+Scenario spendBadge(Badge, Wallet, Sink, Ask) { readWallet; readSink; pickBadge; transaction { draw bounds { wallet.cash: [0, null]; }; } }
+Scenario spendInside(Badge, Wallet, Sink, Ask) { readWallet; readSink; transaction { pickBadge; draw bounds { wallet.cash: [0, null]; }; } }
+Scenario grabThenRegrab(Wallet, Sink, Ask) { readWallet; readSink; transaction { grab bounds { wallet.cash: [0, null]; }; } regrab; }
+// T12a/c: the cycle is formed in an earlier step; the replayed step moves a slot, then the transfer is bounded.
+Scenario spendPaired(Badge, Wallet, Sink, Ask) { readSink; pairBadges; transaction { updateSink; } readWallet; readSink; pickBadge; transaction { draw bounds { wallet.cash: [0, null]; }; } }
+// T12b: the replayed step forms the cycle itself.
+Scenario pairInside(Badge, Wallet, Sink, Ask) { readWallet; readSink; pairBadges; transaction { draw bounds { wallet.cash: [0, null]; }; } }
+// T14: the cycle is formed inside a transaction that fails; the fail block runs.
+Scenario pairThenFail(Badge, Wallet, Sink, Ask) { readWallet; readSink; transaction { pairBadges; draw bounds { wallet.cash: [0, null]; }; } fail { noteFailure; } }
+// The replayed step's update fails its version check once (Bumper), then the replay commits.
+Scenario spendConflict(Badge, Wallet, Sink, Ask) { readSink; pickBadge; noteSink; transaction { updateSink; } }
+// T5b with a stored member: the slot moves to the member, then to nothing.
+Scenario emptyAfterMember(Wallet, Sink, Ask) { readWallet; readSink; pickMember; dropHeld; }
+Scenario openWallet(Wallet, Ask) { transaction { insertWallet; } }
+Scenario tagWallet(Wallet, Tag, Ask) { readWallet; transaction { addTag; updateWallet; } }
+Scenario openSink(Sink, Ask) { transaction { insertSink; } }

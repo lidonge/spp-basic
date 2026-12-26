@@ -1,0 +1,33 @@
+package slotretry;
+
+import com.servpp.service.runtime.ParticipantIdentity;
+import com.servpp.service.technical.TechnicalInvocation;
+import com.servpp.service.technical.TechnicalService;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Supplier;
+
+/**
+ * Records, at each intercepted call, whether the watched objects are confirmed (ParticipantIdentity.isIdentified,
+ * read inside the execution whose scope holds the confirmations): "phase service name=true|false ...".
+ */
+public final class Confirmations implements TechnicalService {
+    private static final List<String> SEEN = new ArrayList<>();
+    private static final Map<String, Supplier<Object>> WATCHED = new LinkedHashMap<>();
+
+    static void watch(Map<String, Supplier<Object>> watched) { SEEN.clear(); WATCHED.clear(); WATCHED.putAll(watched); }
+
+    static List<String> seen() { return List.copyOf(SEEN); }
+
+    @Override public void handle(TechnicalInvocation event) {
+        String service = event.serviceName();
+        var line = new StringBuilder(event.phase().name().toLowerCase(Locale.ROOT)).append(' ')
+                .append(service.substring(service.lastIndexOf('.') + 1));
+        for (var watched : WATCHED.entrySet())
+            line.append(' ').append(watched.getKey()).append('=').append(ParticipantIdentity.isIdentified(watched.getValue().get()));
+        SEEN.add(line.toString());
+    }
+}

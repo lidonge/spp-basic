@@ -1,0 +1,13 @@
+domain racks;
+// as shelf-insert-kinds, with the insert-alone scenario named so that it comes after the other kind: the Spring target
+// names the second kind of a clashing pair, so this pins the other naming.
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario zOpenOnly(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openThenUpdate(Batch, Shelf) { transaction { insertShelf; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

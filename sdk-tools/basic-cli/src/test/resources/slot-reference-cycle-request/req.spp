@@ -1,0 +1,10 @@
+domain req;
+Entity Node { String code; Node peer; }
+Entity Mark { String code; }
+Contract Pair short pair { Node a; Node b; }
+// The facts refer to each other only after the transaction committed the mark; the reply cuts the cycle.
+atomic calculate link(Pair) {
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+}
+Scenario markThenLink(Mark, Pair) { transaction { insertMark; } link; }

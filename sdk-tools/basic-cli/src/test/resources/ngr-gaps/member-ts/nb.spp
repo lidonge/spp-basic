@@ -1,0 +1,22 @@
+domain nb;
+// The stored-member suites in the member form ts-nest generates (a member participant appended with +=).
+Entity Book { String account; business("Edit count") long version; Block[] blocks ordered by blockNo unique; }
+Entity Bin { String code; business("Edit count") long version; Block[] kept ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Contract Ask { String account; String code; }
+take Ask as Book { String account = account; }
+take Ask as Bin { String code = code; }
+atomic calculate makeBook(Book, Ask) { book.account = ask.account; }
+atomic calculate attach(Book, Block) { book.blocks += block; }
+atomic calculate attachBin(Bin, Block) { bin.kept += block; }
+atomic calculate bump(Book) { for (Block m : book.blocks) { m.amount += 100; } }
+atomic update saveBook(Book);
+atomic update saveBin(Bin);
+Scenario seed(Ask, Block, Book) { findBook by ask; transaction { attach; saveBook; } }
+Scenario seedBin(Ask, Block, Bin) { findBin by ask; transaction { attachBin; saveBin; } }
+Scenario attachBump(Ask, Block, Book) { findBook by ask; transaction { attach; bump; saveBook; } }
+Scenario createAttach(Ask, Block, Book) { makeBook; transaction { insertBook; attach; bump; saveBook; } }
+Scenario createWith(Ask, Book) { transaction { insertBook; } }
+Scenario createBump(Ask, Book) { transaction { insertBook; bump; saveBook; } }
+readonly Scenario showBook(Ask, Book) { findBook by ask; }
+readonly Scenario showBin(Ask, Bin) { findBin by ask; }

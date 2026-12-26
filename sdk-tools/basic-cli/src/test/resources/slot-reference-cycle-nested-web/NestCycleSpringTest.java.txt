@@ -1,0 +1,40 @@
+package com.servpp.generated.nest;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generated.Application;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+/**
+ * An APP route that projects a fact two levels below its participant: the participant and the owner of the fact are on the
+ * output path while the fact is written, so a fact that is its own owner has no key and a fact that refers back to its
+ * owner is written without it. The same table is in the native test.
+ */
+@SpringBootTest(classes = {Application.class}, properties = {"spp.web-startup.enabled=false"})
+@AutoConfigureMockMvc
+class NestCycleSpringTest {
+    // path, request, expected body (shared with the native test)
+    private static final String[][] ROUTES = {
+        {"/nest/pairs/self", "{\"order\":\"o\"}", "{}"},
+        {"/nest/pairs/two", "{\"order\":\"o\"}", "{\"peer\":{\"code\":\"b\"}}"},
+    };
+    @Autowired MockMvc http;
+    private final ObjectMapper json = new ObjectMapper();
+
+    @Test void aNestedFactIsCutAgainstTheObjectsAboveIt() throws Exception {
+        for (String[] route : ROUTES) {
+            MvcResult response = http.perform(post(route[0]).contentType("application/json").content(route[1])).andReturn();
+            assertEquals(200, response.getResponse().getStatus(), route[0] + " " + response.getResponse().getContentAsString());
+            JsonNode body = json.readTree(response.getResponse().getContentAsString());
+            assertEquals(json.readTree(route[2]), body, route[0]);
+        }
+    }
+}

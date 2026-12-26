@@ -1,0 +1,142 @@
+domain racks;
+application racksApp;
+test "a field read through a local that holds an empty first is refused" scenario localRead {
+    request openShelf { batch = { id = "L1" }; shelf = { code = "L1"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L1" }; line = { shelf = "L1" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request localRead { batch = { id = "L1" }; line = { shelf = "L1" } }
+    expect rejected PARTICIPANT_MISSING;
+    request showShelf { batch = { id = "L1" }; line = { shelf = "L1" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}
+test "the same through .last" scenario localLast {
+    request openShelf { batch = { id = "L2" }; shelf = { code = "L2"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L2" }; line = { shelf = "L2" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request localLast { batch = { id = "L2" }; line = { shelf = "L2" } }
+    expect rejected PARTICIPANT_MISSING;
+    request showShelf { batch = { id = "L2" }; line = { shelf = "L2" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}
+test "a field read through a local that holds a match is read" scenario matchedRead {
+    request openShelf { batch = { id = "L3" }; shelf = { code = "L3"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L3" }; line = { shelf = "L3" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request matchedRead { batch = { id = "L3" }; line = { shelf = "L3" } }
+    expect accepted;
+    request showShelf { batch = { id = "L3" }; line = { shelf = "L3" } }
+    expect accepted;
+    expect reply.shelf.revs == 6;
+}
+test "a read through the empty local in a check is refused" scenario checkRead {
+    request openShelf { batch = { id = "L4" }; shelf = { code = "L4"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L4" }; line = { shelf = "L4" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request checkRead { batch = { id = "L4" }; line = { shelf = "L4" } }
+    expect rejected PARTICIPANT_MISSING;
+    request showShelf { batch = { id = "L4" }; line = { shelf = "L4" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}
+test "a write through a local that holds an empty first is refused and the host row is unchanged" scenario localWrite {
+    request openShelf { batch = { id = "L5" }; shelf = { code = "L5"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L5" }; line = { shelf = "L5" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request localWrite { batch = { id = "L5" }; line = { shelf = "L5" } }
+    expect rejected PARTICIPANT_MISSING;
+    request showShelf { batch = { id = "L5" }; line = { shelf = "L5" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}
+test "a write through a local that holds a match is written" scenario matchedWrite {
+    request openShelf { batch = { id = "L6" }; shelf = { code = "L6"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L6" }; line = { shelf = "L6" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request matchedWrite { batch = { id = "L6" }; line = { shelf = "L6" } }
+    expect accepted;
+}
+test "a local assigned later from an empty first is refused" scenario assignedRead {
+    request openShelf { batch = { id = "L7" }; shelf = { code = "L7"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L7" }; line = { shelf = "L7" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request assignedRead { batch = { id = "L7" }; line = { shelf = "L7" } }
+    expect rejected PARTICIPANT_MISSING;
+    request showShelf { batch = { id = "L7" }; line = { shelf = "L7" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}
+test "control: a != null test takes the else branch" scenario guardedRead {
+    request openShelf { batch = { id = "L8" }; shelf = { code = "L8"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L8" }; line = { shelf = "L8" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request guardedRead { batch = { id = "L8" }; line = { shelf = "L8" } }
+    expect accepted;
+    request showShelf { batch = { id = "L8" }; line = { shelf = "L8" } }
+    expect accepted;
+    expect reply.shelf.revs == 7;
+}
+test "control: a == null test is not refused" scenario equalsRead {
+    request openShelf { batch = { id = "L9" }; shelf = { code = "L9"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "L9" }; line = { shelf = "L9" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request equalsRead { batch = { id = "L9" }; line = { shelf = "L9" } }
+    expect accepted;
+    request showShelf { batch = { id = "L9" }; line = { shelf = "L9" } }
+    expect accepted;
+    expect reply.shelf.revs == 8;
+}
+test "control: a whole assignment and a whole comparison are not refused" scenario wholeRead {
+    request openShelf { batch = { id = "LA" }; shelf = { code = "LA"; revs = 1 } }
+    expect accepted;
+    request addBlock { batch = { id = "LA" }; line = { shelf = "LA" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request wholeRead { batch = { id = "LA" }; line = { shelf = "LA" } }
+    expect accepted;
+    request showShelf { batch = { id = "LA" }; line = { shelf = "LA" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}
+test "unchanged: the chain form reads no value" scenario chainRead {
+    request openShelf { batch = { id = "LB" }; shelf = { code = "LB"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "LB" }; line = { shelf = "LB" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request chainRead { batch = { id = "LB" }; line = { shelf = "LB" } }
+    expect accepted;
+    request showShelf { batch = { id = "LB" }; line = { shelf = "LB" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+}
+test "unchanged: a loop variable reads its element" scenario loopRead {
+    request openShelf { batch = { id = "LC" }; shelf = { code = "LC"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "LC" }; line = { shelf = "LC" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request loopRead { batch = { id = "LC" }; line = { shelf = "LC" } }
+    expect accepted;
+    request showShelf { batch = { id = "LC" }; line = { shelf = "LC" } }
+    expect accepted;
+    expect reply.shelf.revs == 5;
+}
+test "unchanged: a position out of range is SPP_ARRAY_RANGE" scenario atRead {
+    request openShelf { batch = { id = "LD" }; shelf = { code = "LD"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "LD" }; line = { shelf = "LD" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request atRead { batch = { id = "LD" }; line = { shelf = "LD" } }
+    expect rejected SPP_ARRAY_RANGE;
+    request showShelf { batch = { id = "LD" }; line = { shelf = "LD" } }
+    expect accepted;
+    expect reply.shelf.revs == 9;
+}

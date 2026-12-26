@@ -1,8 +1,8 @@
 domain racks;
 // openshelf-blocks: members of a stored collection that a request supplies inside the owner. The built-in insert of
 // the owner stores them with it (same transaction, the path of +=).
-// (Every insert of Shelf here is the same kind of call, an insert with no later write of the owner: the Spring target
-// emits one insertShelf method per kind and a scenario mix of the two clashes; see openshelf-after.)
+// (Every insert of Shelf here is the same kind of call, an insert with no later write of the owner; shelf-insert-kinds
+// has the mix of the two.)
 Enum Rej { BAD }
 Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; Note[] notes; }
 Role Block { String blockNo; long pos; long amount; }

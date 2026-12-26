@@ -1,0 +1,15 @@
+domain a;
+application twoApp;
+
+test "a played role without a cycle is read" scenario showPocket {
+    given Pocket "P" { account = "P"; tag = { name = "n" } }
+    request b.showPayer { ask = { account = "P" } }
+    expect accepted;
+    expect reply.payer.tag.name == "n";
+}
+
+test "a played role whose fact refers to itself is not handed to the domain of its player" scenario showPocket {
+    given Pocket "P" { account = "P"; tag = { name = "n" } }
+    request b.knotPayer { ask = { account = "P" } }
+    expect rejected PARTICIPANT_REFERENCE_CYCLE;
+}

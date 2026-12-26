@@ -1,0 +1,12 @@
+domain gaps;
+Contract Party short party { String code; int rank; }
+Contract Row short row { String code; Date day; Party owner; int level; }
+atomic calculate lift(Row) { row.level = row.owner.rank; }
+Scenario open(Row) { lift(row); transaction { insertRow; } }
+Scenario place(Row) { lift(row); transaction { insertRow; } }
+Scenario quiet(Row) { transaction { insertRow; } }
+readonly Scenario peek(Row) { lift(row); }
+Scenario dayBody(Row) { transaction { insertRow; } }
+Scenario dayPath(Row) { transaction { insertRow; } }
+Scenario dayQuery(Row) { transaction { insertRow; } }
+Scenario stamp(Row) { transaction { insertRow; } }

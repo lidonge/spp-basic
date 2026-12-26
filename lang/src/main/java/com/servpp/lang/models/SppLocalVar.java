@@ -9,6 +9,10 @@ public class SppLocalVar extends SppParameter{
     boolean isQuantum;
     private boolean contextParameter;
     private boolean queryKey;
+    private boolean endpointLocal;
+    /** A participant local bound from a .first or .last: its own emptiness is a missing participant when a path goes through it. */
+    public boolean isEndpointLocal() { return endpointLocal; }
+    public void setEndpointLocal(boolean value) { endpointLocal = value; }
     public boolean isQueryKey() { return queryKey; }
     public void setQueryKey(boolean value) { queryKey = value; }
 
@@ -29,6 +33,7 @@ public class SppLocalVar extends SppParameter{
         SppLocalVar localVar = new SppLocalVar(type,name,getArrayDimension(),index,isQuantum);
         localVar.contextParameter = contextParameter;
         localVar.queryKey = queryKey;
+        localVar.endpointLocal = endpointLocal;
         copyNumericConfiguration(localVar);
         return localVar;
     }

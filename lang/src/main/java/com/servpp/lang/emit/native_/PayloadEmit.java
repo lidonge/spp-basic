@@ -95,6 +95,7 @@ final class PayloadEmit {
         }
         out.append("        var result = (").append(requestClass).append(") request;\n");
         var facts = new LinkedHashMap<String, String>();
+        var along = new LinkedHashMap<String, String>();
         var formatted = new LinkedHashSet<String>();
         var requested = new LinkedHashSet<String>();
         for (var entry : outputs) requested.add(wirePath(service, entry.participant() + "." + entry.field()));
@@ -102,13 +103,13 @@ final class PayloadEmit {
             String target = wirePath(service, format.target());
             if (!requested.contains(target)) continue;
             formatted.add(target);
-            addFact(facts, service, format.target());
-            if (format.source() != null) addFact(facts, service, format.source().path());
-            for (var argument : format.arguments().values()) addFact(facts, service, argument.path());
+            addFact(facts, along, service, format.target());
+            if (format.source() != null) addFact(facts, along, service, format.source().path());
+            for (var argument : format.arguments().values()) addFact(facts, along, service, argument.path());
         }
         if (!facts.isEmpty()) {
             out.append("        var facts = ").append(RENDERING).append(".payload();\n");
-            facts.forEach((path, getter) -> write(out, "facts", path, getter));
+            facts.forEach((path, getter) -> write(out, "facts", path, getter, along.getOrDefault(path, "")));
             out.append("        var rendered = ").append(formatter).append("(facts, language);\n");
         }
         out.append("        var reply = ").append(RENDERING).append(".payload();\n");
@@ -116,18 +117,46 @@ final class PayloadEmit {
             String fact = entry.participant() + "." + entry.field();
             String path = wirePath(service, fact);
             String value = formatted.contains(path) ? RENDERING + ".read(rendered, " + lit(path) + ")" : getter(service, fact);
-            write(out, "reply", entry.wireName(), value);
+            write(out, "reply", entry.wireName(), value, formatted.contains(path) ? "" : ancestors(service, fact));
         }
         out.append("        return reply;\n    }\n");
     }
 
-    private static void addFact(LinkedHashMap<String, String> facts, SppService service, String path) {
-        facts.putIfAbsent(wirePath(service, path), getter(service, path));
+    private static void addFact(LinkedHashMap<String, String> facts, LinkedHashMap<String, String> along,
+                                SppService service, String path) {
+        String wire = wirePath(service, path);
+        if (facts.putIfAbsent(wire, getter(service, path)) == null) along.put(wire, ancestors(service, path));
     }
 
-    private static void write(StringBuilder out, String object, String path, String getter) {
+    private static void write(StringBuilder out, String object, String path, String getter, String ancestors) {
         out.append("        ").append(RENDERING).append(".project(").append(object).append(", ")
-                .append(lit(path)).append(", ").append(getter).append(");\n");
+                .append(lit(path)).append(", ").append(getter).append(ancestors).append(");\n");
+    }
+
+    /**
+     * The objects above a projected fact, from its participant down, as extra arguments (empty unless the participant's
+     * model can reach a reference cycle): a reply cuts a cycle where it closes with the participant on the path, so a
+     * fact that refers back to its participant is cut the same way whether the fact is written alone or in the whole.
+     */
+    private static String ancestors(SppService service, String path) {
+        String[] parts = path.split("\\.");
+        var participant = participant(service, parts[0]);
+        if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass root)
+                || !root.reachesReferenceCycle()) return "";
+        var out = new StringBuilder();
+        String value = "result.get" + accessor(participant.getParticipantWireName()) + "()";
+        var checks = new java.util.ArrayList<String>();
+        out.append(", ").append(value);
+        var owner = root;
+        for (int index = 1; index < parts.length - 1; index++) {
+            SppField field = owner.getField(parts[index]);
+            if (field == null || field.getArrayDimension() != 0 || !(field.getType() instanceof SppClass nested)) break;
+            checks.add(value + " == null");
+            value += ".get" + accessor(field.getName()) + "()";
+            out.append(", ").append(String.join(" || ", checks)).append(" ? null : ").append(value);
+            owner = nested;
+        }
+        return out.toString();
     }
 
     private static String getter(SppService service, String path) {

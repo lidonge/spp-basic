@@ -1,0 +1,29 @@
+domain nb;
+Entity Book { String account; business("Edit count") long version; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Contract Ask { String account; String blockNo; long amount; }
+take Ask as Book { String account = account; }
+atomic calculate makeBook(Book, Ask) { book.account = ask.account; }
+atomic calculate attachAndBump(Book, Ask) {
+    Block b = new Block();
+    b.blockNo = ask.blockNo;
+    b.amount = ask.amount;
+    book.blocks += b;
+    for (Block m : book.blocks) { m.amount += 100; }
+}
+atomic calculate attach(Book, Ask) {
+    Block b = new Block();
+    b.blockNo = ask.blockNo;
+    b.amount = ask.amount;
+    book.blocks += b;
+}
+atomic calculate bump(Book) {
+    for (Block m : book.blocks) { m.amount += 100; }
+}
+atomic update saveBook(Book);
+Scenario oneCalc(Ask, Book) { makeBook; transaction { insertBook; attachAndBump; saveBook; } }
+Scenario twoCalcs(Ask, Book) { makeBook; transaction { insertBook; attach; bump; saveBook; } }
+Scenario noUpdate(Ask, Book) { makeBook; transaction { insertBook; attachAndBump; } }
+Scenario createWith(Ask, Book) { transaction { insertBook; } }
+Scenario createBump(Ask, Book) { transaction { insertBook; bump; saveBook; } }
+readonly Scenario showBook(Ask, Book) { findBook by ask; }

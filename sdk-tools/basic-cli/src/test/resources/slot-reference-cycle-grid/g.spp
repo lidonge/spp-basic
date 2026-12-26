@@ -1,0 +1,6 @@
+domain grid;
+// A participant fact declared with two dimensions is accepted and generated as one list of the element type.
+Entity Cell { String code; Cell[][] rows; }
+Contract Board short board { Cell root; String order; }
+atomic calculate touch(Board) { board.order = "x"; }
+readonly Scenario t1(Board) { touch; }

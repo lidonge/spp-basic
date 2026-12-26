@@ -28,3 +28,18 @@ unit test "Different from its own text fails for a DateTime of a participant" fo
     expect accepted;
     expect quote.at != "2026-12-10T10:00:00.000Z";
 }
+
+unit test "A DateTime element of an array field is compared as text" for stampQuote {
+    given marks [ { code = "A" } ];
+    given quote { times = [ "2026-12-10T10:00:00.000Z" ] }
+    expect accepted;
+    expect quote.times.size == 1;
+    expect quote.times[0] == "2026-12-10T10:00:00.000Z";
+}
+
+unit test "Different from its own text fails for a DateTime array element" for stampQuote {
+    given marks [ { code = "A" } ];
+    given quote { times = [ "2026-12-10T10:00:00.000Z" ] }
+    expect accepted;
+    expect quote.times[0] != "2026-12-10T10:00:00.000Z";
+}

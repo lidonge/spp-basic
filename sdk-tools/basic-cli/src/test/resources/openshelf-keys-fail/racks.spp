@@ -1,0 +1,25 @@
+domain racks;
+// openshelf-keys, native only: what a fail block reads when a supplied member is refused.
+// openshelf-blocks: members of a stored collection that a request supplies inside the owner. The built-in insert of
+// the owner stores them with it (same transaction, the path of +=).
+// (Every insert of Shelf here is the same kind of call, an insert with no later write of the owner: the Spring target
+// emits one insertShelf method per kind and a scenario mix of the two clashes; see openshelf-after.)
+Enum Rej { BAD }
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; Note[] notes; }
+Role Block { String blockNo; long pos; long amount; }
+Contract Note { String text; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; String seen; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+atomic calculate sawBareCode(Batch) { batch.seen = "BARE"; }
+atomic calculate sawOtherCode(Batch) { batch.seen = "OTHER"; }
+atomic check mustBeZero(Shelf) { require(shelf.revs == 0, Rej.BAD); }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario openGuarded(Batch, Shelf) {
+    transaction { insertShelf; } fail {
+        if (ResultInfo.failure.code == "MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS") { sawBareCode; } else { sawOtherCode; }
+    }
+}
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

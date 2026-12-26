@@ -1,0 +1,11 @@
+domain watch;
+application watchApp;
+
+test "a technical service reads facts that refer to each other with the cycle cut; the transaction commits" scenario watched {
+    request { mark = { code = "w1" }; pair = { a = { code = "a" }; b = { code = "b" } } }
+    expect accepted;
+    expect Mark "w1".code == "w1";
+    request pointed { mark = { code = "w2" }; pair = { a = { code = "a" }; b = { code = "b" } } }
+    expect accepted;
+    expect Mark "w2".code == "w2";
+}

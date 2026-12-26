@@ -1,0 +1,38 @@
+domain nb;
+application nbApp;
+test "created owner: add a member, change it, then the owner update stores it" scenario oneCalc {
+    request { ask = { account = "A"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    expect reply.book.blocks[0].amount == 105;
+    request showBook { ask = { account = "A" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "created owner: add and change in two calculates, then the owner update" scenario twoCalcs {
+    request { ask = { account = "B"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "B" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
+test "created owner without an owner update: the member is stored as appended, the later change is not" scenario noUpdate {
+    request { ask = { account = "S"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request showBook { ask = { account = "S" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 5;
+}
+test "members the request brings with a new owner are stored by its insert" scenario createWith {
+    request { ask = { account = "R" }; book = { account = "R"; blocks = [{ blockNo = "1"; amount = 5 }, { blockNo = "2"; amount = 6 }] } }
+    expect accepted;
+    request showBook { ask = { account = "R" } }
+    expect reply.book.blocks.size == 2;
+    expect reply.book.blocks[1].amount == 6;
+}
+test "members a new owner brings, changed after its insert, are stored by the owner update" scenario createBump {
+    request { ask = { account = "T" }; book = { account = "T"; blocks = [{ blockNo = "1"; amount = 5 }] } }
+    expect accepted;
+    request showBook { ask = { account = "T" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}

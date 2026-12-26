@@ -269,7 +269,16 @@ final class TsMembers {
                         .append("    } catch (error) {\n")
                         .append("      if (error instanceof Rejection && error.code === 'PERSISTENCE_ALREADY_EXISTS') throw new Rejection('MEMBER_KEY_NOT_UNIQUE');\n")
                         .append("      throw error;\n    }\n  }\n");
-            else ts.append("  if (add) await repository.insert").append(type).append("(trx, value, 'insertIfAbsent');\n");
+            else {
+                // A system-wide key. Whether the object is already the stored member is known before the insert (the
+                // cross-owner check of the link below uses it), and whether this call inserted its row is the insert's
+                // result: a skipped insert of an object that is not the stored member is a new object colliding with a
+                // stored key.
+                ts.append("  const $held = add && isStoredMember(value);\n");
+                if (writesBack(layout))
+                    ts.append("  const $inserted = add ? await repository.insert").append(type).append("(trx, value, 'insertIfAbsent') : false;\n");
+                else ts.append("  if (add) await repository.insert").append(type).append("(trx, value, 'insertIfAbsent');\n");
+            }
             ts.append("  const row = await sql<").append(rows).append(">`SELECT m.*")
                     .append(repository.sharedMemberRevision(member)).append(" FROM ").append(table)
                     .append(" m WHERE ").append(keyClause).append(" = ${key}").append(ownerClause).append(" FOR UPDATE`.execute(trx);\n")
@@ -282,7 +291,12 @@ final class TsMembers {
                 ts.append("    const $stored = model.read").append(type).append("({});\n")
                         .append("    repository.hydrate").append(type).append("($stored, row.rows[0]);\n")
                         .append("    remember").append(type).append("($stored);\n")
-                        .append("    rememberStorageRevision(value, storageRevision($stored));\n");
+                        // A new object carrying the key of a stored member (its insert was skipped and nothing read it): the
+                        // stored row is kept and the new object's values are dropped (app-collection-bindings.md); the
+                        // owner's update never writes it over the stored row. An owner-scoped array keeps its own row.
+                        .append(scoped ? "    rememberStorageRevision(value, storageRevision($stored));\n"
+                                : "    if (!$inserted && !$held) value = $stored;\n"
+                                + "    else rememberStorageRevision(value, storageRevision($stored));\n");
             if (scoped)
                 // The same number twice in one array instance: a business refusal, not a storage error.
                 ts.append("    try {\n")
@@ -294,14 +308,18 @@ final class TsMembers {
                         .append("    enterMemberScope(trx, value, scope);\n");
             else
                 // A system-wide key: a new member must not take the key of a stored member another owner of this
-                // collection holds (both owners would share the row). One statement links and checks; a duplicate in
-                // one array keeps its write failure.
+                // collection holds (both owners would share the row). One statement links and checks; a duplicate
+                // (the order key) in one array is the business rejection MEMBER_WRITE_FAILED, as on native.
                 ts.append("    const $sort = value.").append(layout.order()).append("?.toString() ?? null;\n")
-                        .append("    const linked = isStoredMember(value)\n")
-                        .append("      ? await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) VALUES (${id}, ${key}, ${$sort})`.execute(trx)\n")
-                        .append("      : await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) SELECT ${id}, ${key}, ${$sort}\n")
-                        .append("          WHERE NOT EXISTS (SELECT 1 FROM ").append(links).append(" WHERE member_key = ${key} AND owner_key <> ${id})`.execute(trx);\n")
-                        .append("    if (linked.numAffectedRows === 0n) throw new Rejection('MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS');\n")
+                        .append("    try {\n")
+                        .append("      const linked = $held\n")
+                        .append("        ? await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) VALUES (${id}, ${key}, ${$sort})`.execute(trx)\n")
+                        .append("        : await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) SELECT ${id}, ${key}, ${$sort}\n")
+                        .append("            WHERE NOT EXISTS (SELECT 1 FROM ").append(links).append(" WHERE member_key = ${key} AND owner_key <> ${id})`.execute(trx);\n")
+                        .append("      if (linked.numAffectedRows === 0n) throw new Rejection('MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS');\n")
+                        .append("    } catch (error) {\n")
+                        .append("      if ((error as { code?: unknown }).code === '23505') throw new Rejection('MEMBER_WRITE_FAILED');\n")
+                        .append("      throw error;\n    }\n")
                         .append("    rememberStoredMember(value);\n");
             ts
                     .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)

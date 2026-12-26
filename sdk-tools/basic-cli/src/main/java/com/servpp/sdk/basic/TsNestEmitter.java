@@ -110,6 +110,9 @@ final class TsNestEmitter {
         // DateTime helpers: a file of their own, written only when some domain has a DateTime (dates.ts stays as is)
         boolean instants = ordered.values().stream().anyMatch(SppDomain::usesDateTime);
         if (instants) copy("src/datetimes.ts");
+        boolean pathHelper = false;
+        for (var part : parts) pathHelper |= TsScenarios.usesPaths(services.get(part.domain().getName())) || TsScenarios.usesPaths(part.scenarios().rules());
+        if (pathHelper) copy("src/paths.ts");
         if (multiple) write("src/repository.ts", database.append("}\n").toString());
         var api = writeApplication(parts);
         var paths = new ResourceRoutes.Paths();
@@ -266,9 +269,12 @@ final class TsNestEmitter {
         if (TsRequests.needed(domain) && domain.usesDateTime()) requestsWithInstants();
         else if (TsRequests.needed(domain)) copy("src/requests.ts");
         if (TsTrace.enabled(domain)) copy("src/trace.ts");
+        if (referenceCycles(domain)) copy("src/cycles.ts");
         if (namespaced() && repository.members().present())
             write("src/member-transactions.ts", "export * from '../../member-transactions';\n");
         if (namespaced() && domain.usesDateTime()) write("src/datetimes.ts", "export * from '../../datetimes';\n");
+        if (namespaced() && (TsScenarios.usesPaths(service) || TsScenarios.usesPaths(scenarios.rules())))
+            write("src/paths.ts", "export * from '../../paths';\n");
         if (namespaced() && scenarios.all().stream().anyMatch(TsOrderKeys::bound))
             write("src/order-keys.ts", "export * from '../../order-keys';\n");
         if (scenarios.all().stream().anyMatch(SppScenario::isUsesSystemResult)) copy("src/outcome.ts");
@@ -283,6 +289,14 @@ final class TsNestEmitter {
         write("src/controller.ts", controller.emit(api));
         write("src/envelope-controller.ts", controller.envelope(false, "./"));
         return controller;
+    }
+
+    /**
+     * Whether a model of the domain lies on a reference cycle of its participant facts: replies then cut such cycles
+     * and storage refuses them (src/cycles.ts); a domain without one is emitted as before.
+     */
+    static boolean referenceCycles(SppDomain domain) {
+        return com.servpp.generator.openapi.OpenApiGenerator.referenceCycles(List.of(domain));
     }
 
     private static void validate(SppDomain domain, TargetEmitExtension extension) throws CompilationException {

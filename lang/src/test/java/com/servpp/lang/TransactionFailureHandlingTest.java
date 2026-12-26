@@ -27,7 +27,7 @@ public class TransactionFailureHandlingTest {
         String java = scene.getScenarioBodyJava();
         // all scenario participants but the ResultInfo are restored on a confirmed recovery (native-fail-restore C9)
         assertTrue(java, java.contains("TransactionFailureHandling.execute(ResultInfo, Agreement, new Object[]{Buyer, Agreement}, "));
-        assertTrue(java, java.contains("ResultInfo.getFailure().getCode()"));
+        assertTrue(java, java.contains("ParticipantPaths.required(ResultInfo.getFailure()).getCode()"));
     }
     @Test public void multipleContractsRequireAnExplicitSelection() throws Exception {
         String definitions = "Contract Other { Buyer buyer; }";

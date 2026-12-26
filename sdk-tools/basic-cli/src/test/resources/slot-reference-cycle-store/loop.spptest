@@ -1,0 +1,18 @@
+domain loop;
+application loopApp;
+
+test "a cycle formed after the transaction: the reply cuts it, the committed mark stays" scenario markThenLink {
+    request { mark = { code = "m1" }; pair = { a = { code = "a" }; b = { code = "b" } } }
+    expect accepted;
+    expect reply.pair.a.peer.code == "b";
+    expect reply.pair.a.peer.peer == null;
+    expect Mark "m1".code == "m1";
+}
+
+test "a participant whose stored facts refer back to it is not stored" scenario saveLinked {
+    request { book = { code = "k1"; lines = [{ code = "l1" }, { code = "l2" }] }; pair = { other = { code = "k0" } } }
+    expect rejected PARTICIPANT_REFERENCE_CYCLE;
+    request savePointed { book = { code = "k1"; lines = [{ code = "l1" }] }; pair = { other = { code = "k0" } } }
+    expect accepted;
+    expect Book "k1".lines[0].book.code == "k0";
+}

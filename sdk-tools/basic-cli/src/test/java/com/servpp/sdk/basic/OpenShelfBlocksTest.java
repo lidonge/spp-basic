@@ -49,14 +49,20 @@ public class OpenShelfBlocksTest {
         });
     }
 
+    /** A fail block over a refused key of another owner reads the bare code in ResultInfo.failure.code (native). */
+    @Test public void aFailBlockReadsTheBareCodeOnNative() throws Throwable {
+        var fixture = fixture("openshelf-keys-fail");
+        assertEquals(1, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
+    }
+
     /**
-     * The key rules of +=, through the owner insert. Native only: on the Spring and TS targets the control (a plain +=) itself
-     * differs from native today (a duplicate order key is a 500 on TS and an error on Spring; a key of another owner is
-     * accepted), so the insert, which shares the += path there, cannot be pinned to the native codes. Pre-existing, not changed here.
+     * The key rules of +=, through the owner insert, on native. The Spring and TypeScript runs of the same suite are in
+     * ShelfDifferencesTest: a duplicate order key is the business rejection MEMBER_WRITE_FAILED and a key of another
+     * owner is refused, on every target.
      */
     @Test public void keyRulesOnNative() throws Throwable {
         var fixture = fixture("openshelf-keys");
-        assertEquals(4, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
+        assertEquals(5, FailRestoreNativeTest.runNativeSuite(own(), fixture, fixture.resolve("racks.spptest")));
     }
 
     /**

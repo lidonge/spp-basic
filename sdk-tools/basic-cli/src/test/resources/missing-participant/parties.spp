@@ -1,0 +1,29 @@
+domain parties;
+// missing-participant: a read or a write through a single-valued participant field that is not set, in the middle of a
+// path, rejects PARTICIPANT_MISSING; the last field of a path unset reads as no value (0, null); a != null test, a
+// .first chain, and a position out of range keep their behaviour.
+Enum Rej { BAD }
+Contract Org short org { String code; int level; Org parent; }
+Contract Deal short deal { String code; Org owner; Org[] orgs; int ownerLevel; int parentLevel; int orgLevels; String ownerCode; String firstCode; }
+atomic calculate readOwner(Deal) { deal.ownerLevel = deal.owner.level; }
+atomic calculate readOwnerCode(Deal) { deal.ownerCode = deal.owner.code; }
+atomic calculate readParent(Deal) { deal.parentLevel = deal.owner.parent.level; }
+atomic check checkOwner(Deal) { require(deal.owner.level > 0, Rej.BAD); }
+atomic calculate writeOwner(Deal) { deal.owner.level = 5; }
+atomic calculate writeParent(Deal) { deal.owner.parent.level = 5; }
+atomic calculate guardOwner(Deal) { if (deal.owner != null) { deal.ownerLevel = deal.owner.level; } else { deal.ownerLevel = -1; } }
+atomic calculate guardParent(Deal) { if (deal.owner != null && deal.owner.parent != null) { deal.parentLevel = deal.owner.parent.level; } else { deal.parentLevel = -1; } }
+atomic calculate firstChain(Deal) { deal.firstCode = deal.orgs[code == "zz"].first.code; }
+atomic calculate loopParent(Deal) { int n = 0; for (Org o : deal.orgs) { n += o.parent.level; } deal.orgLevels = n; }
+atomic calculate guardedLoopParent(Deal) { int n = 0; for (Org o : deal.orgs) { if (o.parent != null) { n += o.parent.level; } } deal.orgLevels = n; }
+Scenario runReadOwner(Deal) { readOwner; }
+Scenario runReadOwnerCode(Deal) { readOwnerCode; }
+Scenario runReadParent(Deal) { readParent; }
+Scenario runCheckOwner(Deal) { checkOwner; }
+Scenario runWriteOwner(Deal) { writeOwner; }
+Scenario runWriteParent(Deal) { writeParent; }
+Scenario runGuardOwner(Deal) { guardOwner; }
+Scenario runGuardParent(Deal) { guardParent; }
+Scenario runFirstChain(Deal) { firstChain; }
+Scenario runLoopParent(Deal) { loopParent; }
+Scenario runGuardedLoopParent(Deal) { guardedLoopParent; }

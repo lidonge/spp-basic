@@ -11,6 +11,7 @@ final class ParticipantSnapshotJson {
     private ParticipantSnapshotJson() { }
     static String encode(Object value) {
         if (value == null) return null;
+        com.servpp.service.ngr.ModelFacts.requireAcyclic(value);
         try { return MAPPER.writeValueAsString(value); }
         catch (java.io.IOException failure) { throw new IllegalStateException("PARTICIPANT_SNAPSHOT_WRITE_FAILED",failure); }
     }

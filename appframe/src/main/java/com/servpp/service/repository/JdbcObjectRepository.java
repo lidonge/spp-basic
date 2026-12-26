@@ -75,7 +75,11 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     /** The stored image of a participant, decided by the generated tables (no catalog). */
     private Object ordinary(Object value) {
-        return storedFacts.of(value);
+        Object facts = storedFacts.of(value);
+        // Stored whole (not projected to columns and keys), a participant is a tree: one that refers back to itself is
+        // refused inside the transaction.
+        if (facts == value) com.servpp.service.ngr.ModelFacts.requireAcyclic(value);
+        return facts;
     }
 
     private Boolean referencing;
@@ -99,7 +103,10 @@ public class JdbcObjectRepository implements ObjectRepository {
         this.store = store;
         this.objectMapper = objectMapper;
         this.tables = new java.util.LinkedHashMap<>();
-        this.storedFacts = new StoredFacts(tables::get, fact -> objectMapper.convertValue(fact, Object.class), this::referencing);
+        this.storedFacts = new StoredFacts(tables::get, fact -> {
+            com.servpp.service.ngr.ModelFacts.requireAcyclic(fact);
+            return objectMapper.convertValue(fact, Object.class);
+        }, this::referencing);
         this.root = this;
         this.bound = null;
         this.route = ReadRoute.DEFAULT;
@@ -544,8 +551,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     @Override
     public Optional<ObjectSnapshot> find(String objectType, String objectId) {
-        if (mapped(objectType)) return physicalRow(objectType, objectId, false).map(row ->
-                new ObjectSnapshot(objectType, row.id(), objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision()));
+        if (mapped(objectType)) return physicalRow(objectType, objectId, false).map(row -> physicalSnapshot(objectType, row));
         return stored(objectType, objectId);
     }
 
@@ -747,20 +753,22 @@ public class JdbcObjectRepository implements ObjectRepository {
         return physicalRow(type, id, lock).isPresent();
     }
 
-    /** Stored rows of one type for inspection: snapshot images, and the rows of a version-column table as facts. */
+    /** Stored rows of one type for inspection: the physical rows of a mapped table as facts (the same image {@link #find} gives), else the snapshot images. */
     public List<ObjectSnapshot> storedSnapshots(String objectType) {
-        if (mapped(objectType) && ops(objectType).versioned()) {
-            return reading(connection -> ops(objectType).allRows(connection)).stream()
-                    .map(row -> new ObjectSnapshot(objectType, row.id(),
-                            objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision())).toList();
-        }
+        if (mapped(objectType))
+            return reading(connection -> ops(objectType).allRows(connection)).stream().map(row -> physicalSnapshot(objectType, row)).toList();
         return store.findByType(objectType);
+    }
+
+    /** A physical row as a snapshot: its facts, and the revision token of the row (the version column, or the mirror token of a snapshot table). */
+    private ObjectSnapshot physicalSnapshot(String objectType, TableOps.Row row) {
+        return new ObjectSnapshot(objectType, row.id(), objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision());
     }
 
     /** The stored spelling of a type name, ignoring case; the name itself when nothing is stored under it. */
     public String storedTypeName(String name) {
         for (TableOps table : tables.values())
-            if (table.versioned() && table.businessType().equalsIgnoreCase(name)) return table.businessType();
+            if (table.businessType().equalsIgnoreCase(name)) return table.businessType();
         for (var snapshot : store.findAll()) if (snapshot.objectType().equalsIgnoreCase(name)) return snapshot.objectType();
         return name;
     }

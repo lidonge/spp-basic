@@ -1,0 +1,7 @@
+domain nest;
+application nestApp;
+
+test "a fact that is its own owner is accepted" scenario n1 {
+    request { pair = { order = "o" } }
+    expect accepted;
+}

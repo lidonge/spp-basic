@@ -41,4 +41,11 @@ public interface SppModel {
 
     /** A deep copy of the facts (nested models, lists, maps, arrays); storage identity and confirmation travel out of band. */
     SppModel sppCopy();
+
+    /**
+     * Marks a model from which a reference cycle of declared participant facts can be reached; the compiler decides
+     * from the type graph and adds it only then. A reply or trace writer cuts such a model's cycles where they close
+     * ({@link CycleCut}); storage refuses them ({@link ModelFacts#requireAcyclic}). Other models are never walked.
+     */
+    interface ReachesCycle { }
 }

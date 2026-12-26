@@ -1,0 +1,114 @@
+package com.servpp.generated.req;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.databind.BeanDescription;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.Module;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationConfig;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.fasterxml.jackson.databind.ser.BeanSerializerModifier;
+import com.fasterxml.jackson.databind.ser.ResolvableSerializer;
+import com.servpp.generated.Application;
+import java.io.IOException;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+/**
+ * A coordinated request (APP request retention) on Spring. A reply whose facts formed a cycle after the transaction
+ * committed is written with the cycle cut, and the same request again replays that reply without running the scenario
+ * again. When the reply cannot be written after the transaction committed (here a test serializer fails for the
+ * node "boom" once the scenario gave it a peer; the request itself is written), the request id is not left pending: the failure is kept as the request's outcome and the same request
+ * again answers REQUEST_REPLY_UNWRITABLE, not REQUEST_RECOVERY_REQUIRED, without running the scenario again.
+ */
+@SpringBootTest(classes = {Application.class, RequestCycleSpringTest.Unwritable.class},
+        properties = {"spp.web-startup.enabled=false", "spp.web.envelope-enabled=true"})
+@AutoConfigureMockMvc
+class RequestCycleSpringTest {
+    @Autowired MockMvc http;
+    @Autowired JdbcTemplate jdbc;
+    private final ObjectMapper json = new ObjectMapper();
+
+    @TestConfiguration
+    static class Unwritable {
+        @Bean Module unwritableNode() {
+            return new SimpleModule("test-unwritable-node").setSerializerModifier(new BeanSerializerModifier() {
+                @Override public JsonSerializer<?> modifySerializer(SerializationConfig config, BeanDescription description,
+                                                                    JsonSerializer<?> serializer) {
+                    return description.getBeanClass() == Node.class ? new Failing(serializer) : serializer;
+                }
+            });
+        }
+    }
+
+    /** Writes a node as usual, except the node "boom" once it refers to a peer. */
+    static final class Failing extends JsonSerializer<Object> implements ResolvableSerializer {
+        private final JsonSerializer<Object> base;
+
+        @SuppressWarnings("unchecked")
+        Failing(JsonSerializer<?> base) { this.base = (JsonSerializer<Object>) base; }
+
+        @Override public void resolve(SerializerProvider provider) throws JsonMappingException {
+            if (base instanceof ResolvableSerializer resolvable) resolvable.resolve(provider);
+        }
+
+        @Override public void serialize(Object value, JsonGenerator out, SerializerProvider provider) throws IOException {
+            var node = (Node) value;
+            if ("boom".equals(node.getCode()) && node.getPeer() != null) throw new IllegalStateException("TEST_REPLY_UNWRITABLE");
+            base.serialize(value, out, provider);
+        }
+    }
+
+    private MvcResult post(String serial, String mark, String node) throws Exception {
+        return http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/req.markThenLink")
+                .principal(() -> "service-a").header("X-SPP-Request-Serial", serial).contentType("application/json")
+                .content("{\"mark\":{\"code\":\"" + mark + "\"},\"pair\":{\"a\":{\"code\":\"" + node
+                        + "\"},\"b\":{\"code\":\"b\"}}}")).andReturn();
+    }
+
+    private int marks(String code) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM \"MARK\" WHERE \"CODE\" = ?", Integer.class, code);
+    }
+
+    @Test void cutReplyIsTheOutcomeOfTheRequest() throws Exception {
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            var response = post("serial-1", "r1", "a");
+            String body = response.getResponse().getContentAsString();
+            assertEquals(200, response.getResponse().getStatus(), "attempt " + attempt + ": " + body);
+            var a = json.readTree(body).at("/participants/pair/a");
+            assertEquals(json.readTree("{\"code\":\"a\",\"peer\":{\"code\":\"b\"}}"), a, "attempt " + attempt + ": " + body);
+            assertEquals(attempt == 2, json.readTree(body).path("replayed").asBoolean(), "attempt " + attempt + ": " + body);
+            assertEquals(1, marks("r1"));
+        }
+    }
+
+    @Test void unwritableReplyAfterCommitIsTheOutcomeOfTheRequest() {
+        var first = assertThrows(Exception.class, () -> post("serial-2", "r2", "boom"));
+        assertTrue(causes(first, "TEST_REPLY_UNWRITABLE"), String.valueOf(first));
+        assertEquals(1, marks("r2"));
+        var again = assertThrows(Exception.class, () -> post("serial-2", "r2", "boom"));
+        assertTrue(causes(again, "REQUEST_REPLY_UNWRITABLE"), String.valueOf(again));
+        assertFalse(causes(again, "REQUEST_RECOVERY_REQUIRED"), String.valueOf(again));
+        assertEquals(1, marks("r2"));
+    }
+
+    private static boolean causes(Throwable failure, String message) {
+        for (Throwable t = failure; t != null; t = t.getCause())
+            if (t.getMessage() != null && t.getMessage().contains(message)) return true;
+        return false;
+    }
+}

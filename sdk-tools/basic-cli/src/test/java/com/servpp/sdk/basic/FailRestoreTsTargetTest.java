@@ -43,7 +43,8 @@ public class FailRestoreTsTargetTest {
             if (!Files.exists(domain)) Files.createSymbolicLink(domain, Path.of("src"));
         }
         Path log = project.resolve("run.log");
-        for (var command : List.of(List.of("npm", "install", "--no-audit", "--no-fund"), List.of("npx", "vitest", "run"))) {
+        // tsc before vitest: vitest strips types, so a generated name that is not declared would only fail at run time
+        for (var command : List.of(List.of("npm", "install", "--no-audit", "--no-fund"), List.of("npx", "tsc", "--noEmit"), List.of("npx", "vitest", "run"))) {
             var builder = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             builder.environment().put("DATABASE_URL", url);

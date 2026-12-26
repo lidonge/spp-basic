@@ -37,6 +37,19 @@ final class TsController {
         this.paths = paths;
         this.qualified = multiple || !domain.getRuleBlock().getApplicationDeployments().isEmpty();
         routes = new ResourceRoutes(domain, repository::keys, paths, scenarios::fieldUsage);
+        cycles = TsNestEmitter.referenceCycles(domain);
+    }
+
+    /** Whether a model of the domain lies on a reference cycle of its participant facts (then cycles.ts is emitted). */
+    private final boolean cycles;
+
+    /** Whether the reply of the scenario can hold a reference cycle: it is then cut where it closes (cycles.ts). */
+    private boolean cutsReply(SppScenario scenario) {
+        if (!cycles) return false;
+        for (var participant : parameters(scenario))
+            if (participant.getType() instanceof SppClass model && model.getType() != null
+                    && com.servpp.generator.openapi.OpenApiGenerator.reachesReferenceCycle(model)) return true;
+        return false;
     }
 
     /** A domain with DateTime facts replies through the DateTime wire helpers: every instant leaves as its text. */
@@ -59,9 +72,10 @@ final class TsController {
         if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
         instantReplies(ts, "import { inputObject, inputAt, projectReply, renderLocalized, wireFact } from './wire';",
                 "import { inputObject, inputAt, renderLocalized } from './wire';\nimport { projectReply, wireFact } from './datetimes';");
-        ts.append("""
+        if (cycles) ts.append("import { UseFilters } from '@nestjs/common';\n"
+                + "import { cutCycles, ReferenceCycleFilter } from './cycles';\n");
+        ts.append(cycles ? "\n@NestController()\n@UseFilters(ReferenceCycleFilter)" : "\n@NestController()").append("""
 
-                @NestController()
                 export class Controller {
                   constructor(@Inject(Service) private readonly service: Service) {}
                 """);
@@ -88,6 +102,13 @@ final class TsController {
         if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
         instantReplies(ts, "import { inputAt, inputObject, wireFact } from './wire';",
                 "import { inputAt, inputObject } from './wire';\nimport { wireFact } from './datetimes';");
+        if (cycles) {
+            String filters = "@UseFilters(EnvelopeFilter)\n";
+            int at = ts.indexOf(filters);
+            ts.replace(at, at + filters.length(), "@UseFilters(EnvelopeFilter, ReferenceCycleFilter)\n");
+            at = ts.indexOf("\n@NestController('api')");
+            ts.insert(at, "import { cutCycles, ReferenceCycleFilter } from './cycles';\n");
+        }
         var web = domain.getRuleBlock().getWebServiceNames();
         for (var scenario : scenarios.all()) {
             boolean exposed = web.contains(scenario.getFuncName());
@@ -139,7 +160,7 @@ final class TsController {
         ts.append(String.join(", ", args)).append(") {\n");
         if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
         if (!endpoint.input().isEmpty()) ts.append("    const fields = inputObject(input);\n");
-        ts.append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
+        ts.append(cutsReply(scenario) ? "    const result = cutCycles(await this.service." : "    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
         for (var participant : parameters(scenario)) {
             if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass model)
                     || model.getType() == null) {
@@ -171,7 +192,7 @@ final class TsController {
             ts.append("      }),\n");
         }
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
-        ts.append("    );\n");
+        ts.append(cutsReply(scenario) ? "    ));\n" : "    );\n");
         if (declaration != null && !declaration.response().isEmpty()) {
             emitReply(ts, scenario, declaration.response(), formats);
         } else {
@@ -270,10 +291,10 @@ final class TsController {
                         .append(TsNestEmitter.decode(field, value, "model.")).append(";\n");
             }
         }
-        ts.append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
+        ts.append(cutsReply(scenario) ? "    const result = cutCycles(await this.service." : "    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
         for (String argument : arguments) ts.append("      ").append(argument).append(",\n");
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
-        ts.append("    );\n");
+        ts.append(cutsReply(scenario) ? "    ));\n" : "    );\n");
         if (operation.response().isEmpty()) ts.append("    return wireFact(result);\n");
         else emitReply(ts, scenario, operation.response(), formats);
         ts.append("  }\n");
@@ -376,14 +397,14 @@ final class TsController {
             }
             ts.append("    };\n");
         }
-        ts.append("    const result = await withEnvelopeParticipants(\n")
+        ts.append(cutsReply(scenario) ? "    const result = cutCycles(await withEnvelopeParticipants(\n" : "    const result = await withEnvelopeParticipants(\n")
                 .append("      () => this.service.").append(name).append("(\n");
         for (var param : parameters(scenario))
             ts.append("        participants[").append(quote(param.getParticipantWireName())).append("],\n");
         if (TsRequests.coordinated(scenario)) ts.append("        context,\n");
-        ts.append("      ),\n      () => wireFact(")
+        ts.append(cutsReply(scenario) ? "      ),\n      () => wireFact(cutCycles(" : "      ),\n      () => wireFact(")
                 .append(header == null ? "participants" : "{ ...participants, AppHeader: appHeader }")
-                .append("),\n    );\n")
+                .append(cutsReply(scenario) ? ")),\n    ));\n" : "),\n    );\n")
                 .append("    return { result: { technicalStatus: null }, replayed: ")
                 .append(TsRequests.coordinated(scenario) ? "context.replayed" : "false").append(", participants: {\n");
         if (header != null) ts.append("      AppHeader: appHeader,\n");

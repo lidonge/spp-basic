@@ -1,0 +1,103 @@
+domain pf;
+application pfApp;
+
+test "T1 a slot assigned from a collection points at the member; the old slot object stays in the collection" scenario t1 {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.order == "pqh";
+    expect reply.board.entries.size == 3;
+    expect reply.board.entries[0].code == "p";
+    expect reply.board.entries[1].code == "q";
+    expect reply.board.entries[2].code == "h";
+    expect reply.board.entries[0].rank == 2;
+    expect reply.board.entries[1].rank == 4;
+    expect reply.board.entries[2].rank == 9;
+    expect reply.board.held.code == "p";
+}
+
+test "T3 a second reassignment only moves the reference; the order keys are unchanged" scenario t3 {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.order == "pqh";
+    expect reply.board.entries.size == 3;
+    expect reply.board.entries[0].rank == 2;
+    expect reply.board.entries[1].rank == 4;
+    expect reply.board.entries[2].rank == 9;
+    expect reply.board.held.code == "h";
+}
+
+test "T2 a local holding the old slot object keeps it" scenario t2 {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.order == "h";
+    expect reply.board.held.code == "q";
+}
+
+test "T4a a copy assigned to the slot is a snapshot" scenario t4a {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.entries[0].code == "p";
+    expect reply.board.held.code == "z";
+}
+
+test "T4b a write through the slot reaches the member it refers to" scenario t4b {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.entries[0].code == "z";
+    expect reply.board.held.code == "z";
+}
+
+test "T4c a copy assigned over a slot leaves the old slot object unchanged" scenario t4c {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.entries.size == 3;
+    expect reply.board.entries[2].code == "h";
+    expect reply.board.entries[2].rank == 9;
+    expect reply.board.held.code == "p";
+}
+
+test "T5 when the right side finds nothing the slot becomes empty" scenario t5 {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.held == null;
+    expect reply.board.order == "empty";
+    expect reply.board.entries.size == 2;
+}
+
+test "T5b an empty right side after a member reference leaves the member unchanged" scenario t5b {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.held == null;
+    expect reply.board.order == "empty";
+    expect reply.board.entries[0].code == "p";
+    expect reply.board.entries[0].rank == 2;
+}
+
+test "T6a a constructor gives the slot a new object" scenario t6a {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.entries[2].code == "h";
+    expect reply.board.entries[2].rank == 9;
+    expect reply.board.held.code == "n";
+}
+
+test "T6b a take into the slot gives a new projection" scenario t6b {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } }; detail = { code = "d"; rank = 7 } }
+    expect accepted;
+    expect reply.board.entries[2].code == "h";
+    expect reply.board.entries[2].rank == 9;
+    expect reply.board.held.code == "d";
+    expect reply.board.held.rank == 7;
+}
+
+test "Order key: assigning a slot that holds a member moves the reference; the member keeps its key and position" scenario tk {
+    request { board = { entries = [{ code = "p"; rank = 2 }, { code = "q"; rank = 4 }]; held = { code = "h"; rank = 9 } } }
+    expect accepted;
+    expect reply.board.order == "pq";
+    expect reply.board.entries[0].code == "p";
+    expect reply.board.entries[0].rank == 2;
+    expect reply.board.entries[1].code == "q";
+    expect reply.board.entries[1].rank == 4;
+    expect reply.board.held.code == "o";
+    expect reply.board.held.rank == 1;
+}

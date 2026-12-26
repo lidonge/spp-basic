@@ -21,7 +21,7 @@ test "a supplied member whose key belongs to another owner is refused as a += is
     request openShelf { batch = { id = "B" }; shelf = { code = "F"; blocks = [{ blockNo = "51"; pos = 1; amount = 5 }] } }
     expect accepted;
     request openShelf { batch = { id = "B" }; shelf = { code = "G"; blocks = [{ blockNo = "51"; pos = 1; amount = 5 }] } }
-    expect rejected;
+    expect rejected MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS;
     request showShelf { batch = { id = "B" }; line = { shelf = "F" } }
     expect accepted;
     expect reply.shelf.blocks.size == 1;
@@ -32,5 +32,14 @@ test "control: a += of a key that belongs to another owner is refused" scenario 
     request openShelf { batch = { id = "B" }; shelf = { code = "I" } }
     expect accepted;
     request addBlock { batch = { id = "B" }; line = { shelf = "I" }; block = { blockNo = "61"; pos = 1; amount = 5 } }
-    expect rejected;
+    expect rejected MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS;
+}
+test "a key that belongs to another owner is refused for its key, not its order key, when the order key also repeats inside the supplied array" scenario openShelf {
+    request openShelf { batch = { id = "B" }; shelf = { code = "J"; blocks = [{ blockNo = "71"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request openShelf { batch = { id = "B" }; shelf = { code = "K"; blocks = [{ blockNo = "72"; pos = 2; amount = 5 }, { blockNo = "71"; pos = 2; amount = 5 }] } }
+    expect rejected MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS;
+    request showShelf { batch = { id = "B" }; line = { shelf = "J" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
 }

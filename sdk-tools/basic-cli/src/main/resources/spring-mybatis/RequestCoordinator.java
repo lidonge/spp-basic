@@ -25,6 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class RequestCoordinator {
     private static final String TABLE = "\"SPP_REQUEST_OUTCOMES\"";
+    /** The outcome kept when the scenario ran but its reply could not be written. */
+    static final String REPLY_UNWRITABLE = "REQUEST_REPLY_UNWRITABLE";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
@@ -122,7 +124,19 @@ public class RequestCoordinator {
         } finally {
             current.remove();
         }
-        ObjectNode outcome = json.valueToTree(response);
+        ObjectNode outcome;
+        try {
+            outcome = json.valueToTree(response);
+        } catch (RuntimeException unwritable) {
+            // The scenario ran and may have committed: the claim keeps an outcome, so the same request is answered
+            // with the same failure instead of staying pending (REQUEST_RECOVERY_REQUIRED).
+            try {
+                complete(serial, duplicate, json.createObjectNode().put("error", REPLY_UNWRITABLE));
+            } catch (RuntimeException storeFailure) {
+                unwritable.addSuppressed(storeFailure);
+            }
+            throw unwritable;
+        }
         complete(serial, duplicate, outcome);
         return outcome;
     }
@@ -192,6 +206,8 @@ public class RequestCoordinator {
     }
 
     private static ObjectNode replay(ObjectNode outcome, Runnable replayed) {
+        if (outcome.size() == 1 && REPLY_UNWRITABLE.equals(outcome.path("error").asText(null)))
+            throw new IllegalStateException(REPLY_UNWRITABLE);
         replayed.run();
         return outcome.deepCopy().put("replayed", true);
     }

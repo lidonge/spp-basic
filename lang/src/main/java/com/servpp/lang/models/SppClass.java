@@ -215,4 +215,48 @@ public class SppClass extends SppCompilationUnit implements INamedObject {
 //    public SppMethod getMethod(String methodName){
 //        return methodMap.get(methodName);
 //    }
+
+    /**
+     * True when this participant model lies on a cycle of its declared participant facts (singular or collection):
+     * {@code Node { Node peer; }}, or {@code Agreement { Line[] lines; }} with {@code Line { Agreement deposit; }}. Only
+     * such models can hold a reference cycle at run time; their generated copy keeps one identity map per copy.
+     */
+    public boolean onReferenceCycle() {
+        return reaches(this, new java.util.HashSet<>());
+    }
+
+    /**
+     * True when a cycle of declared participant facts can be reached from this model: it lies on one, or a fact of it
+     * (singular or collection), transitively, does. Only values of such a model can hold a reference cycle at run time:
+     * every reference between models is a declared participant fact (S++ has no untyped field, and a Role reaches the
+     * participant that plays it through the storage identity, not through a fact), so a reference cycle at run time is a
+     * cycle of declared fact types.
+     */
+    public boolean reachesReferenceCycle() {
+        return reachesCycle(this, new java.util.HashSet<>());
+    }
+
+    private static boolean reachesCycle(SppClass from, java.util.Set<SppClass> seen) {
+        if (!seen.add(from)) return false;
+        if (from.onReferenceCycle()) return true;
+        for (SppField field : from.getSppFieldList())
+            if (field.getType() instanceof SppClass next && next.getType() != null && reachesCycle(next, seen)) return true;
+        return false;
+    }
+
+    /** True when the model declares a participant fact (singular or collection): one copy of it can share an object. */
+    public boolean holdsParticipants() {
+        for (SppField field : getSppFieldList())
+            if (field.getType() instanceof SppClass next && next.getType() != null) return true;
+        return false;
+    }
+
+    private boolean reaches(SppClass from, java.util.Set<SppClass> seen) {
+        for (SppField field : from.getSppFieldList()) {
+            if (!(field.getType() instanceof SppClass next) || next.getType() == null) continue;
+            if (next == this) return true;
+            if (seen.add(next) && reaches(next, seen)) return true;
+        }
+        return false;
+    }
 }

@@ -1,0 +1,11 @@
+domain nb;
+application nbApp;
+test "a collection kept in the owner row: bump, then the owner update stores it (same result as a member table)" scenario bumpSave {
+    request create { ask = { account = "E" }; book = { account = "E"; blocks = [{ blockNo = "1"; amount = 5 }] } }
+    expect accepted;
+    request { ask = { account = "E"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request showBook { ask = { account = "E" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 105;
+}
