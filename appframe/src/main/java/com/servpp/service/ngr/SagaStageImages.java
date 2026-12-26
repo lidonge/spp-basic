@@ -46,6 +46,8 @@ public final class SagaStageImages {
     private final Map<Object, Runnable> invalidations = new IdentityHashMap<>();
     /** The read baselines (revisions) of the participants when the stage began, put back with its rows. */
     private Map<Object, Object> baselines;
+    /** Whether the stage wrote through an irreversible service: those rows stay, and so do the revisions read from them. */
+    private boolean irreversibleWrites;
     /** Whether the generated update now writing on this thread is irreversible (its member write-backs are not recorded). */
     private static final ThreadLocal<Boolean> IRREVERSIBLE_WRITER = new ThreadLocal<>();
     /** SAGA or AT: names the conflict ({@code <mode>_COMPENSATION_CONFLICT}). */
@@ -117,7 +119,10 @@ public final class SagaStageImages {
     private synchronized void record(LocalTx tx, Object service, ObjectRepository repository, String objectType, String objectId,
                                      Object value) {
         if (service instanceof com.servpp.service.Service generated
-                && com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(generated)) return;
+                && com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(generated)) {
+            irreversibleWrites = true;
+            return;
+        }
         if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) return;
         Connection connection = repository == null ? null : repository.transactionConnection().orElse(null);
         String key = System.identityHashCode(connection) + "|" + objectType + ":" + objectId;
@@ -128,7 +133,10 @@ public final class SagaStageImages {
 
     private synchronized void recordMember(LocalTx tx, Object view, String rows, String label,
                                            java.util.function.Supplier<WriteImage> read, Runnable invalidate) {
-        if (Boolean.TRUE.equals(IRREVERSIBLE_WRITER.get())) return;
+        if (Boolean.TRUE.equals(IRREVERSIBLE_WRITER.get())) {
+            irreversibleWrites = true;
+            return;
+        }
         if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) return;
         invalidations.putIfAbsent(view, invalidate);
         Connection connection = tx.connection();
@@ -175,7 +183,15 @@ public final class SagaStageImages {
      * first). Fails with COMMITTED_STAGE_COMPENSATION_REQUIRED when a write had no image, with
      * {@code <mode>_COMPENSATION_CONFLICT} when a row changed after the stage committed; a failure rolls that LocalTx back.
      */
-    synchronized void compensate() {
+    /** Whether the stage skipped the row images of an irreversible service's writes. */
+    synchronized boolean irreversibleWrites() { return irreversibleWrites; }
+
+    /**
+     * Puts the stage's rows back. {@code restoreReads}: also put back the read revisions of the participants from when
+     * the stage began. The caller passes false for a block with irreversible writes: their rows stay, and a whole-table
+     * restore of any stage would drop the revisions the participants read from them.
+     */
+    synchronized void compensate(boolean restoreReads) {
         if (restoreCalculation != null) restoreCalculation.run();
         // The stage committed, so its rollback restores never ran: member views read again from the rows.
         for (Runnable invalidate : invalidations.values()) invalidate.run();
@@ -202,6 +218,6 @@ public final class SagaStageImages {
         }
         // The rows carry their revisions from before the stage again: so do the participants read before it (as a
         // LOCAL rollback restores them), else the next update of the same row is a version conflict.
-        if (baselines != null) com.servpp.service.repository.RepositoryParticipantSnapshots.restore(baselines);
+        if (restoreReads && baselines != null) com.servpp.service.repository.RepositoryParticipantSnapshots.restore(baselines);
     }
 }

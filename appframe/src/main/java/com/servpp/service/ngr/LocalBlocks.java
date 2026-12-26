@@ -499,10 +499,11 @@ public final class LocalBlocks {
             if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) throw failure;
             if (TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNKNOWN) throw failure;
             boolean compensated = false;
+            boolean restoreReads = completed.stream().noneMatch(LocalBlocks::irreversibleWrites);
             for (int index = completed.size() - 1; index >= 0; index--) {
                 Committed committed = completed.get(index);
                 try {
-                    TransactionOutcomes.observeIndependent(() -> reverse(committed));
+                    TransactionOutcomes.observeIndependent(() -> reverse(committed, restoreReads));
                     compensated |= committed.images() != null;
                     com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "REVERSED", committed.stage().mode().name());
                 } catch (RuntimeException | Error recovery) {
@@ -625,7 +626,16 @@ public final class LocalBlocks {
                 "RECOVERY_REQUIRED", recovery.getMessage(), payload);
     }
 
-    private static void reverse(Committed committed) {
+    /** A committed stage whose writes stay: an irreversible update of the stage, or a write it skipped as irreversible. */
+    private static boolean irreversibleWrites(Committed committed) {
+        if (committed.images() != null && committed.images().irreversibleWrites()) return true;
+        if (committed.stage().updates() != null)
+            for (Service update : committed.stage().updates())
+                if (com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(update)) return true;
+        return false;
+    }
+
+    private static void reverse(Committed committed, boolean restoreReads) {
         if (committed.stage().mode() == TransactionMode.QUANTUM) {
             if (committed.quantumPayload() == null) {
                 // Only hosted pushes: nothing booked locally to reverse (reported by the caller).
@@ -641,7 +651,7 @@ public final class LocalBlocks {
                     && (committed.images() == null || !imaged(update)))
                 calls.add(new com.servpp.service.transaction.SourceSagaCompensation.Call(update.getName(), new Object[0]));
         com.servpp.service.transaction.SourceSagaCompensation.compensate(false, calls);
-        if (committed.images() != null) committed.images().compensate();
+        if (committed.images() != null) committed.images().compensate(restoreReads);
     }
 
     /** A generated update whose repository writes record their row images ({@link SagaStageImages#beforeWrite}). */

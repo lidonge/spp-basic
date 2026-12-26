@@ -11,6 +11,7 @@ import com.servpp.service.Service;
 import com.servpp.service.repository.JdbcObjectRepository;
 import com.servpp.service.repository.JdbcObjectSnapshotStore;
 import com.servpp.service.repository.ObjectRepository;
+import com.servpp.service.repository.RepositoryParticipantSnapshots;
 import com.servpp.service.transaction.SourceTransactionBoundary;
 import com.servpp.service.transaction.TransactionMode;
 import com.servpp.service.transaction.TransactionOutcomes;
@@ -220,6 +221,48 @@ public class SagaStageCompensationTest {
         assertEquals("the reversible write is compensated", null, payload("Y"));
         assertTrue("the irreversible call's effect stays for the business fail path", payload("X") != null);
         assertNotEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+    }
+
+    /**
+     * A compensated stage puts the participants' read revisions back with its rows: a revision the participant read in
+     * the stage is gone again, as after a LOCAL rollback (the restored row carries the revision from before the stage).
+     */
+    @Test
+    public void compensationPutsBackTheReadRevisionsOfTheStage() throws Exception {
+        Map<String, Object> participant = item("A", 1);
+        RepositoryParticipantSnapshots.advanced(participant, repository, "Item", "A", "BEFORE");
+        assertThrows(IllegalStateException.class, () -> sagas(
+                stage(SAVE, w -> {
+                    write(w, "upsert", "A", 5);
+                    RepositoryParticipantSnapshots.advanced(participant, repository, "Item", "A", "IN-STAGE");
+                }),
+                failing("LATER")));
+        assertEquals("BEFORE", RepositoryParticipantSnapshots.requireRevision(participant, repository, "Item", "A"));
+    }
+
+    /**
+     * The rows an irreversible service wrote stay after the block fails, and so does the revision a participant read
+     * from them, for the business fail path to write the same row: no stage of such a block puts the read revisions
+     * back, not even an earlier stage that is compensated.
+     */
+    @Test
+    public void aBlockWithAnIrreversibleWriteKeepsTheReadRevisions() throws Exception {
+        var vendor = new Irreversible("submitVendor");
+        Map<String, Object> participant = item("X", 1);
+        var failure = assertThrows(IllegalStateException.class, () -> sagas(
+                stage(SAVE, w -> write(w, "insert", "Y", 1)),
+                new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{vendor}, () -> {
+                    try (LocalTx tx = LocalTx.begin(dataSource)) {
+                        write(new Writes(tx, vendor, repository.on(tx.connection())), "insert", "X", 1);
+                        RepositoryParticipantSnapshots.advanced(participant, repository, "Item", "X", "AFTER-IRREVERSIBLE");
+                        tx.commit();
+                    } catch (SQLException sql) { throw new IllegalStateException(sql); }
+                }),
+                failing("LATER")));
+        assertEquals("LATER", failure.getMessage());
+        assertEquals("the earlier reversible stage is compensated", null, payload("Y"));
+        assertTrue("the irreversible write stays", payload("X") != null);
+        assertEquals("AFTER-IRREVERSIBLE", RepositoryParticipantSnapshots.requireRevision(participant, repository, "Item", "X"));
     }
 
     @Test
