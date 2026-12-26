@@ -307,7 +307,16 @@ character is `4`) must accept `7`, and should not check it at all. A number carr
 millisecond, and anyone who holds the number can read it. Numbering a member of a stored collection no longer asks the
 database for an identifier: it is issued in the process, as on the other numbering paths.
 
-**Duplicate keys in a system-key array.** A member whose key is held by another owner is refused with `MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS`, and that check comes first for each member, in array order: when an earlier member already repeats an order key, `MEMBER_WRITE_FAILED` is answered first. A duplicate member key or order key inside one system-key array answers `MEMBER_WRITE_FAILED` (HTTP 400) on the Spring and TypeScript targets, as it already did on native; before, those two answered a database error.
+## Upgrade note: a duplicate order key in a stored collection
+
+In a stored collection whose members have a system-wide key, two members with the same order key (two `+=`, or two
+members supplied with the owner's insert) are refused with the business rejection `MEMBER_WRITE_FAILED`, the code native
+already answered, and the owner row is rolled back with it. On the `spring-mybatis` and `ts-nest` targets the reply is
+HTTP 400; before, these two targets answered with a database error (HTTP 500).
+
+A member whose key is held by another owner is refused with `MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS`, and that check comes
+first for each member, in array order: when an earlier member already repeats an order key, `MEMBER_WRITE_FAILED` is
+answered first.
 
 ## Retired forms
 

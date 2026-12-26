@@ -1,0 +1,16 @@
+domain racks;
+application racksApp;
+test "insert alone, named after the other" scenario zOpenOnly {
+    request zOpenOnly { batch = { id = "N0" }; shelf = { code = "N0"; revs = 1; blocks = [{ blockNo = "81"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "N0" }; line = { shelf = "N0" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+}
+test "insert then update" scenario openThenUpdate {
+    request openThenUpdate { batch = { id = "N1" }; shelf = { code = "N1"; revs = 1; blocks = [{ blockNo = "82"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request showShelf { batch = { id = "N1" }; line = { shelf = "N1" } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+}

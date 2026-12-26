@@ -54,3 +54,14 @@ test "max of an empty selection into a decimal(15,2)? field currently reads 0 (p
     expect reply.shelf.opt == 0;
     expect reply.shelf.opt != null;
 }
+test "min of an empty selection reads 0" scenario minFiltered {
+    request openShelf { batch = { id = "M5" }; shelf = { code = "M5"; revs = 9 } }
+    expect accepted;
+    request addBlock { batch = { id = "M5" }; line = { shelf = "M5" }; block = { blockNo = "75"; pos = 1; amount = 5 } }
+    expect accepted;
+    request minFiltered { batch = { id = "M5" }; line = { shelf = "M5" } }
+    expect accepted;
+    request showShelf { batch = { id = "M5" }; line = { shelf = "M5" } }
+    expect accepted;
+    expect reply.shelf.revs == 0;
+}
