@@ -37,3 +37,20 @@ persisted balances after a commit and after each bounds rejection.
 This check covers one PostgreSQL database on the NestJS side and embedded H2 on
 the Spring side. Distributed transaction modes, QService, the central quantum
 store, and recovery across process or database failures are outside this check.
+
+## Keys reached through a reference
+
+Use the same CLI and an isolated PostgreSQL 16 database with Node 22,
+JDK 25 and Maven on the path. Run the `parity-route-keys` check with
+
+```sh
+scripts/ts-parity/verify-route-keys.sh \
+    sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar
+```
+
+The runner builds Spring and NestJS twice, once for the route keys fixture
+and once for Petstore. Each pair listens on ephemeral loopback ports. Spring
+uses H2. NestJS creates and drops a schema per project, so the database user
+needs permission to create schemas. The fixture covers reads, writes and
+numeric keys. Petstore registers a buyer over HTTP and reads that buyer's
+cart with `GET /carts/M-1` without a body or query string.
