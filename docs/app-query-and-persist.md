@@ -331,6 +331,14 @@ the TypeScript target the upsert of such an owner with ordinary columns learns i
 the row, from PostgreSQL's `xmax` system column (`RETURNING (xmax = 0)`); this is a PostgreSQL implementation detail,
 not a documented guarantee, and a partitioned table refuses it, so the owner table must not be partitioned.
 
+## Upgrade note for empty numeric selections
+
+A direct copy such as `shelf.opt = shelf.blocks[active].bonus.max;` now writes null when both fields are optional
+numbers and the selection has no non-null bonus. Earlier versions wrote zero. This also applies to `.min` and to
+optional numbers read through `.first` or `.last` when the selected element or its field is missing. A supplied zero
+remains present. Check callers that distinguish an empty reply field from zero or rely on the previous stored value.
+Ordinary numeric destinations and arithmetic still use zero for a missing number.
+
 ## Retired forms
 
 `argument(index, path)`, `platform(...)`, `singleton(...)`, `persist(operation, target, ...)` and

@@ -692,13 +692,13 @@ final class TsExpressions {
         return field instanceof SppField fact && fact.isNullableNumeric() && fact.getArrayDimension() == 0;
     }
 
-    /** Whether the copied expression can be "no value": a null, an optional number field, a first/last chain read of one. */
+    /** Whether the copied expression can be "no value": a null, an optional number field, a chain read of one. */
     private boolean mayBeNull(IExpression expression) throws CompilationException {
         var base = unparenthesized(expression);
         if (base instanceof CalculationFunction function && function.useQualifiedReference) return mayBeNull(function.substitute());
         if (base instanceof ConditionalExpression choice) return mayBeNull(choice.getWhenTrue()) || mayBeNull(choice.getWhenFalse());
         if (base instanceof Literal literal) return "null".equals(literal.getValue());
-        if (base instanceof ArrayExpression) return CollectionChain.nullableNumericRead(base) != null;
+        if (CollectionChain.nullableNumericRead(base) != null) return true;
         return base instanceof Reference reference && !prefabParameters.contains(reference.getValue())
                 && field(reference) instanceof SppField fact && fact.isNullableNumeric();
     }
@@ -713,9 +713,14 @@ final class TsExpressions {
         // A required decimal field or local can still be null in the model. Normalize it before integer rounding,
         // including on the ordinary branch of a conditional whose other branch can keep null.
         if (keepsNull(target) && mayBeNull(base)) return value(base);
-        if (decimalType(target) && (base instanceof Reference reference && !prefabParameters.contains(reference.getValue())
-                && decimalType(field(reference)) || base instanceof Literal literal && "null".equals(literal.getValue())))
-            return value(base);
+        // An unfiltered extremum looks like a decimal reference, but an empty ordinary number reads as zero.
+        if (base instanceof CalculationReference ref && ("min".equals(ref.collectionMember) || "max".equals(ref.collectionMember)))
+            return decimal(base);
+        if (decimalType(target)) {
+            if (base instanceof Literal literal && "null".equals(literal.getValue())) return value(base);
+            if (base instanceof Reference reference && !prefabParameters.contains(reference.getValue())
+                    && decimalType(field(reference))) return value(base);
+        }
         return decimal(base);
     }
 

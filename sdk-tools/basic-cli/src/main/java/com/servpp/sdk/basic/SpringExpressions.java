@@ -208,7 +208,7 @@ final class SpringExpressions {
             return "(" + condition(choice.getCondition()) + " ? " + assignedValue(field, choice.getWhenTrue())
                     + " : " + assignedValue(field, choice.getWhenFalse()) + ")";
         }
-        // a first/last chain read of a nullable number copied to a nullable field: no match stays no value. The chain is
+        // a chain read of a nullable number copied to a nullable field: no match stays no value. The chain is
         // evaluated once (the instanceof pattern binds it); arithmetic and comparisons still read 0 through decimal().
         if (number && field instanceof SppField kept && kept.isNullableNumeric() && CollectionChain.nullableNumericRead(expression) != null)
             return "(" + value(expression) + " instanceof Number $sppChainValue ? "
@@ -238,9 +238,10 @@ final class SpringExpressions {
         return switch (unparenthesized(expression)) {
             case ConditionalExpression choice -> passesNull(choice.getWhenTrue()) || passesNull(choice.getWhenFalse());
             case CalculationReference member when member.dateMember != null || member.textMember != null -> false;
-            case ArrayExpression chain when CollectionChain.nullableNumericRead(chain) != null -> true;
-            case Reference reference -> field(reference) instanceof SppField fact
-                    ? fact.isNullableNumeric() : reference instanceof CalculationReference local && local.local;
+            case ArrayExpression chain -> CollectionChain.nullableNumericRead(chain) != null;
+            case Reference reference -> CollectionChain.nullableNumericRead(reference) != null
+                    || (field(reference) instanceof SppField fact ? fact.isNullableNumeric()
+                    : reference instanceof CalculationReference local && local.local);
             default -> isNull(expression);
         };
     }

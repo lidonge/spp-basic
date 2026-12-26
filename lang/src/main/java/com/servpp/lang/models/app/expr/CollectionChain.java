@@ -1,6 +1,8 @@
 package com.servpp.lang.models.app.expr;
 
 import com.servpp.lang.general.NameUtil;
+import com.servpp.lang.models.SppClass;
+import com.servpp.lang.models.SppField;
 
 /**
  * An array chain a[cond].field.terminal viewed as one loop: a base collection, an optional element predicate, an optional
@@ -66,20 +68,34 @@ public final class CollectionChain {
         return new CollectionChain(source, null, false, filter, projection, terminal);
     }
 
-    /**
-     * The nullable numeric field (int?, long?, decimal?) that a[cond].first.f or a[cond].last.f reads, or null for any other
-     * expression. A plain copy of such a read into a nullable field keeps "no value" when nothing matched, like a copy of a
-     * stored null field; every other position (an ordinary field, arithmetic, a comparison) reads 0.
-     */
-    public static com.servpp.lang.models.SppField nullableNumericRead(IExpression expression) {
-        if (!(expression instanceof ArrayExpression array) || !array.indexedField || array.member == null) return null;
-        var chain = of(array);
-        if (chain == null || chain.projection == null || chain.index != null
-                || !("first".equals(chain.terminal) || "last".equals(chain.terminal))) return null;
-        if (array.source instanceof ArrayExpression selected && selected.getReturnType() instanceof com.servpp.lang.models.SppClass element
-                && element.getField(array.member) instanceof com.servpp.lang.models.SppField field
-                && field.isNullableNumeric() && field.getArrayDimension() == 0) return field;
+    /** Optional scalar projected by a selector or an extremum. Sum always has a value, even on an empty input. */
+    public static SppField nullableNumericRead(IExpression expression) {
+        if (expression instanceof ArrayExpression array) {
+            var chain = of(array);
+            if (chain == null || chain.projection == null || chain.base == null
+                    || !("first".equals(chain.terminal) || "last".equals(chain.terminal)
+                    || "min".equals(chain.terminal) || "max".equals(chain.terminal))) return null;
+            return chain.base.getReturnType() instanceof SppClass element ? optionalField(element, chain.projection) : null;
+        }
+        // An unfiltered projection such as shelf.blocks.bonus.min is a single reference.
+        if (expression instanceof CalculationReference ref && ref.projectionField != null && ref.root != null
+                && ("min".equals(ref.collectionMember) || "max".equals(ref.collectionMember))) {
+            String path = of(ref).basePath;
+            int dot = path.indexOf('.');
+            var type = ref.root.getType();
+            if (dot >= 0 && type instanceof SppClass owner) {
+                var fields = owner.fieldChain(path.substring(dot + 1));
+                if (fields == null) return null;
+                type = fields.getLast().getType();
+            }
+            if (type instanceof SppClass element) return optionalField(element, ref.projectionField);
+        }
         return null;
+    }
+
+    private static SppField optionalField(SppClass element, String name) {
+        var field = element.getField(name);
+        return field != null && field.isNullableNumeric() && field.getArrayDimension() == 0 ? field : null;
     }
 
     /** The chain a reference like lines.amount.sum or lines.exists denotes, or null for an ordinary reference. */
