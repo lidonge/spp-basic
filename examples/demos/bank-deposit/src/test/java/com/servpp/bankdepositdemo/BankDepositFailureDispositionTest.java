@@ -38,7 +38,8 @@ public class BankDepositFailureDispositionTest {
             assertEquals(1,RejectFailureRecord.attempts.get());
             var info=demo.mapper.valueToTree(request).path(reversing ? "cashReversalAgreement" : "cashDepositAgreement").path("resultInfo");
             assertEquals("FAILED",info.path("status").asText());assertFalse(info.path("handled").asBoolean());
-            assertEquals("testing".equals(System.getProperty("spp.environment")) ? "RECOVERY_REQUIRED" : "ROLLED_BACK",
+            // Native recovery reverses completed stages before the failed disposition is recorded.
+            assertEquals("testing".equals(System.getProperty("spp.environment")) ? "REVERSED" : "ROLLED_BACK",
                     info.path("failure").path("recoveryStatus").asText());
             assertTrue(info.toString(),info.path("failure").path("code").asText().contains("EXAMPLE_SERVICE_FAULT"));
             assertTrue("Secondary disposition failure must remain visible: "+info,info.path("failure").path("suppressedCodes").size()>0);
