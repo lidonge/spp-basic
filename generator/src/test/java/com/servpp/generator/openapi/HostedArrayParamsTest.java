@@ -2,6 +2,7 @@ package com.servpp.generator.openapi;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -11,6 +12,9 @@ import com.servpp.calc.CalcTree;
 import com.servpp.generator.GeneratorUtil;
 import com.servpp.lang.models.PushGroupProjection;
 import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppService;
+import com.servpp.lang.models.app.expr.ArrayExpression;
+import com.servpp.lang.models.app.expr.CalculationControl;
 import com.servpp.lang.models.app.expr.HostedPushJava;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.BusinessChecks;
@@ -124,8 +128,8 @@ public class HostedArrayParamsTest {
         return text.toString();
     }
 
-    private List<String> runLocal(boolean push) throws Exception {
-        Path source = source(push);
+    private List<String> runLocal(boolean push, String... edits) throws Exception {
+        Path source = source(push, edits);
         Path root = source.getParent();
         GeneratedDatabaseFixture.run(root, source, "caps", Fixture.class, "");
         String log = Files.readString(root.resolve("runtime.log"));
@@ -202,6 +206,38 @@ public class HostedArrayParamsTest {
             throw new AssertionError("the hosted unit must be generated for an array parameter: " + chain(failure), failure);
         }
         assertTrue(unit, unit.contains("run_spend("));
+    }
+
+    /** Exercise the generator guard directly. The validator normally requires a selector before the field. */
+    @Test public void aFilterAloneCannotSupplyAScalarFieldReceiver() throws Exception {
+        var domain = generate(source(true, "for (Plan p : plans) {",
+                "long n = plans[take > 0].first.take; for (Plan p : plans) {"));
+        var group = group(domain);
+        var spend = (SppService) domain.getSppClass("Spend");
+        var local = (CalculationControl) spend.getDeclaredJavaStatements().getFirst();
+        var field = (ArrayExpression) local.condition;
+        var selector = (ArrayExpression) field.source;
+        var unselected = new ArrayExpression(selector.source, null, field.member, null);
+        unselected.indexedField = true;
+        unselected.setReturnType(field.getReturnType());
+        local.condition = unselected;
+        var failure = assertThrows(IllegalArgumentException.class, () -> HostedPushJava.generate(domain, "Spend", group));
+        assertTrue(chain(failure), failure.getMessage().startsWith("PUSH_GROUP_CODEGEN_UNSUPPORTED: push group Spend member spend"));
+        assertTrue(chain(failure), chain(failure).contains("take"));
+    }
+
+    @Test public void anArrayFieldOfASelectedElementIsRefusedReadably() throws Exception {
+        String[] edits = {"long limit;", "long limit; Plan[] notes;",
+                "for (Plan p : plans) {", """
+                if (account.caps[key == ticket.key].first.notes.length > 0) { account.free -> account.used : 1; }
+                    for (Plan p : plans) {"""};
+        assertEquals(EXPECTED, runLocal(false, edits));
+        assertRefused("notes", "array", edits);
+    }
+
+    @Test public void aChainedLastReadIsGenerated() throws Exception {
+        String unit = hosted("plans[key == ticket.key].first.take", "plans[key == ticket.key].last.take");
+        assertTrue(unit, unit.contains("last("));
     }
 
     /** A chained read after .first on a resident array (a scalar member, no array parameter) is generated. */
@@ -302,6 +338,34 @@ public class HostedArrayParamsTest {
     @Test public void anElementAppendedToAResidentCollectionIsRefused() throws Exception {
         assertRefused("plans", "Account.kept", LOOP, LOOP + "\n        account.kept += p;",
                 "Cap[] caps ordered by key unique; }", "Cap[] caps ordered by key unique; Plan[] kept; }");
+    }
+
+    @Test public void aLocalArrayCanCollectPerCallElements() throws Exception {
+        String[] edits = {"for (Plan p : plans) {", """
+                Plan[] xs = new Plan[] {};
+                    for (Plan item : plans) { xs += item; }
+                    for (Plan p : xs) {"""};
+        assertEquals(EXPECTED, runLocal(false, edits));
+        assertEquals(EXPECTED, runLocal(true, edits));
+        String unit = hosted(edits);
+        assertTrue(unit, unit.contains("local_xs.append(local_item);"));
+    }
+
+    @Test public void aLocalArrayInitializedFromAFilterCanBeExtended() throws Exception {
+        String unit = hosted("if (plans.length > 0) {", """
+                Plan[] xs = plans[take > 0];
+                    if (plans.length > 0) {
+                        xs += plans[0];""");
+        assertTrue(unit, unit.contains("local_xs.append("));
+    }
+
+    @Test public void anElementReadBackFromALocalArrayIsStillReadOnly() throws Exception {
+        assertRefused("plans", "q.take", LOOP, LOOP + """
+
+                        Plan[] xs = new Plan[] {};
+                        xs += p;
+                        Plan q = xs[0];
+                        q.take = 0;""");
     }
 
     /** Adding to the per-call array is a write of the array. */

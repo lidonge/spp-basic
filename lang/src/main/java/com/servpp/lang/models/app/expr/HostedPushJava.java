@@ -1331,8 +1331,14 @@ public final class HostedPushJava {
                 && indexed.getReturnType() instanceof SppClass element && element.getField(array.member) != null)
             return readField(at(expression(indexed.source, scope), exactInt(indexed.condition, scope)), element.getField(array.member));
         if (array.indexedField && array.source instanceof ArrayExpression selected && !selected.index
-                && selected.getReturnType() instanceof SppClass element && element.getField(array.member) != null)
-            return chainedField(selected, element.getField(array.member), scope);
+                && selected.getReturnType() instanceof SppClass element && element.getField(array.member) != null) {
+            if (selected.indexedField || !("first".equals(selected.member) || "last".equals(selected.member)))
+                throw unsupported("field " + array.getExpr() + " requires first or last after a filter");
+            var field = element.getField(array.member);
+            if (field.getArrayDimension() != 0)
+                throw unsupported("array field " + array.getExpr() + " after " + selected.member);
+            return chainedField(selected, field, scope);
+        }
         if (array.member != null) {
             if (("first".equals(array.member) || "last".equals(array.member))
                     && array.source instanceof ArrayExpression filter && filter.member == null) {
@@ -4024,8 +4030,9 @@ public final class HostedPushJava {
      * a local that names an element), here or in a calculation the array or an element is passed to; null when the
      * code only reads. A local or loop variable of a participant type that is set anywhere in the code from an
      * expression that reads the array or an element is taken to name an element everywhere: in every branch, before
-     * and after the assignment, in every pass of a loop (conservative). Both maps go from a name to the per-call array
-     * it stands for; the aliases are collected to a fixed point first, then the writes are looked for.
+     * and after the assignment, in every pass of a loop (conservative). Only array parameters belong in arrays.
+     * A local array has its own storage, but it can hold the caller's elements, so track it in elements along with
+     * scalar aliases. Collect aliases to a fixed point before checking writes.
      */
     private static String elementWrite(List<IJavaStatement> statements, Map<String, String> arrays, Map<String, String> elements,
                                        Set<String> visited) {
@@ -4049,13 +4056,8 @@ public final class HostedPushJava {
                 case CalculationControl control -> {
                     String source = (control.kind == CalculationControl.Kind.LOCAL || control.kind == CalculationControl.Kind.EACH)
                             && control.local != null ? origin(control.condition, arrays, elements) : null;
-                    if (source != null) {
-                        String name = control.local.getName();
-                        if (control.kind == CalculationControl.Kind.LOCAL && control.local.getArrayDimension() != 0)
-                            added |= arrays.putIfAbsent(name, source) == null;
-                        else if (control.local.getType() instanceof SppClass type && participant(type))
-                            added |= elements.putIfAbsent(name, source) == null;
-                    }
+                    if (source != null && control.local.getType() instanceof SppClass type && participant(type))
+                        added |= elements.putIfAbsent(control.local.getName(), source) == null;
                     added |= aliases(control.children(), arrays, elements);
                 }
                 case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation
@@ -4063,8 +4065,8 @@ public final class HostedPushJava {
                         && local.root != null && local.root.getType() instanceof SppClass type && participant(type)
                         && !local.getValue().contains(".") -> {
                     String source = origin(operation.getRight(), arrays, elements);
-                    if (source != null)
-                        added |= (local.root.getArrayDimension() != 0 ? arrays : elements).putIfAbsent(local.getValue(), source) == null;
+                    if (source != null && !arrays.containsKey(local.getValue()))
+                        added |= elements.putIfAbsent(local.getValue(), source) == null;
                 }
                 default -> { }
             }
