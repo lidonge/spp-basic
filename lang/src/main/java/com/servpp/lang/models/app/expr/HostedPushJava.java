@@ -2248,7 +2248,8 @@ public final class HostedPushJava {
                     // row object of its own to carry the row guard of a scaled word
                     if (slotRow((SppClass) field.getParent()))
                         throw unsupported("quantum move " + name + " under concurrent entry: " + field.getName()
-                                + " is held in the static book's slot rows, which have no row-guarded wide form");
+                                + " is held in the static book's slot rows, which have no row-guarded wide form"
+                                + "; give the field the 64-bit storage (as long) in the APP, or bind the items without the static book");
                     wideForm.add(field);
                 }
                 if (move.entry()) {
