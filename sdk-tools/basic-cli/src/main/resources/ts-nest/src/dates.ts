@@ -39,11 +39,15 @@ function parse(value: unknown): Day {
   return { year, month, day };
 }
 
+/** A Date of a request: null stays empty; anything but a text YYYY-MM-DD of a real calendar day is SPP_DATE_INVALID. */
 export function inputDate(value: unknown): string | null {
   if (value == null) return null;
-  const result = iso(parse(value));
-  if (result !== value) throw new Rejection("INVALID_REQUEST");
-  return result;
+  const match = typeof value === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) throw new Rejection("SPP_DATE_INVALID");
+  const [year, month, day] = match.slice(1).map(Number);
+  if (month < 1 || month > 12 || day < 1 || day > monthLength(year, month))
+    throw new Rejection("SPP_DATE_INVALID");
+  return value as string;
 }
 
 export function readDateColumn(value: string): string {

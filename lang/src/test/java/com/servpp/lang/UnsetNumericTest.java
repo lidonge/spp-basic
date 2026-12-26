@@ -57,7 +57,7 @@ public class UnsetNumericTest {
         service.setNumericGeneration(true);
         String code = service.getJavaStatements().stream().map(s -> s.getJavaStatement())
                 .collect(java.util.stream.Collectors.joining("\n"));
-        assertTrue(code, code.contains("ExactNumbers.decimal($sppLocal_c.getLoad())") && code.contains("ExactNumbers.decimal(Pack.getPivot().getLoad())"));
+        assertTrue(code, code.contains("ExactNumbers.decimal($sppLocal_c.getLoad())") && code.contains("ExactNumbers.decimal(com.servpp.service.runtime.ParticipantPaths.required(Pack.getPivot()).getLoad())"));
         assertTrue(code, code.contains("ParticipantCollections.iterable("));
     }
 }

@@ -445,6 +445,15 @@ requests again where it used to stop at `500`; read the retry rules above.
   and the request has to be reconciled from its business result. A resend without
   the same caller and `X-SPP-Request-Serial` transfers again.
 
+#### Upgrade note: missing participants and request Dates
+
+A path through a single-valued participant that is not set used to fail with a Java NullPointerException (native: a
+scenario rejection with the exception text; Spring and TypeScript: a 500); it now rejects with `PARTICIPANT_MISSING`
+(400 unless the APP maps it). A Date in a request that is not the text `YYYY-MM-DD` of a real day now answers
+`SPP_DATE_INVALID` (it was `MALFORMED_REQUEST` on native and Spring, `INVALID_REQUEST` on TypeScript). Native and Spring
+no longer accept a number, an array, a timed or an offset Date as a request Date; TypeScript narrows the year to four
+digits. Known limitation: a computed Date beyond year 9999 prints as `+10000-01-01`, which a request cannot send back.
+
 #### Upgrade note: JSON failures inside a service
 
 On the envelope route (`POST /api/<service>`) of the native web server, a JSON
@@ -464,6 +473,8 @@ SPP_OUTCOME_UNKNOWN`.
 | Output directory already exists | Select a new destination. The CLI deliberately does not overwrite it. |
 | `AUTH_NOT_CONFIGURED` | The selected member build lacks production authorization configuration; use an official configured release, or the independent basic CLI for basic features. |
 | Maven cannot resolve `com.servpp` artifacts | Install the matching source reactor, and use the same Maven repository for the generated build. |
+| `PARTICIPANT_MISSING` | A path went through a single-valued participant that is not set (`a.b.c` with `b` empty), or through a local saved from `.first`/`.last` that matched nothing. Set the participant, or test `!= null` first. The last field of a path unset is no value, not a rejection. A quantum update does not go through this check: an empty link there fails as it always did. |
+| `SPP_DATE_INVALID` | A Date in the request is not the text `YYYY-MM-DD` of a real day (also from `Date(text)`). Send exactly four-digit year, two-digit month and day. |
 | `PARTICIPANT_NOT_IDENTIFIED` | Inspect APP identity/query mapping and whether the participant was actually loaded or inserted. Do not reuse an unrelated participant's identity. |
 | `PERSISTENCE_QUERY_IDENTITY_AMBIGUOUS` | Check that the declared lookup resolves one intended identity; list queries and multiple rows need appropriate bindings. |
 | `PERSISTENCE_VERSION_CONFLICT` | Reload current facts and re-evaluate the operation before retrying. |

@@ -1,0 +1,6 @@
+domain gaps;
+application gapsApp;
+test "A row with an owner is accepted" scenario open {
+    request { row = { code = "t1"; owner = { code = "o"; rank = 3 } } }
+    expect accepted;
+}

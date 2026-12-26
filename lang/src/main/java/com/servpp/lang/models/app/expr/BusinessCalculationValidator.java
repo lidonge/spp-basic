@@ -202,6 +202,9 @@ public final class BusinessCalculationValidator {
                 if (assignment.getLeft() instanceof CalculationReference element && element.filterReceiver != null)
                     error("A filter [...] reads the element; it cannot assign " + element.getValue() + ".");
                 Kind right = assignmentType(assignment.getRight(), assignment.getLeft() instanceof CalculationReference ref ? ref.field : null);
+                if (local && assignment.getLeft() instanceof CalculationReference localTarget
+                        && lookupLocal(localTarget.getValue()) instanceof SppLocalVar bound
+                        && endpointOfParticipant(assignment.getRight(), bound)) bound.setEndpointLocal(true);
                 if (migrationWarnings != null && assignment.getLeft() instanceof CalculationReference ref
                         && ref.root != null && operator.getAssocOperation() == null) {
                     var pending = projectionDefaults.get(ref.root);
@@ -448,6 +451,22 @@ public final class BusinessCalculationValidator {
         for (var scope : scopes) { if (scope.containsKey(root)) { return scope.get(root); } }
         return null;
     }
+    /**
+     * True when {@code value} ends in .first or .last (no projection, with or without a filter) and {@code local} is a
+     * single participant: the local then holds an element that may be absent, so a path through it is checked at its root.
+     */
+    private static boolean endpointOfParticipant(IExpression value, SppLocalVar local) {
+        if (local == null || local.getArrayDimension() != 0 || !(local.getType() instanceof SppClass)) return false;
+        String name = local.getType().getName();
+        if (Set.of("Date", "DateTime", "String", "char", "boolean").contains(name) || NumericBinding.isNumeric(name)) return false;
+        if (value instanceof ArrayExpression array) {
+            var chain = CollectionChain.of(array);
+            return chain != null && chain.projection == null && ("first".equals(chain.terminal) || "last".equals(chain.terminal));
+        }
+        return value instanceof CalculationReference ref && ref.projectionField == null
+                && ("first".equals(ref.collectionMember) || "last".equals(ref.collectionMember));
+    }
+
     private void declare(SppLocalVar local) {
         if (lookupLocal(local.getName()) != null || service.getLocalVar(local.getName()) != null) {
             error("Duplicate local variable " + local.getName());
@@ -580,6 +599,7 @@ public final class BusinessCalculationValidator {
                     }
                 }
                 declare(control.local);
+                if (endpointOfParticipant(control.condition, control.local)) control.local.setEndpointLocal(true);
                 if (service.isDeclaredQuantumService() && control.local.getArrayDimension() == 0
                         && (control.condition instanceof ParticipantConstruction
                             || control.condition instanceof ArrayExpression array && array.member != null

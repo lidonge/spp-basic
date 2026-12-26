@@ -459,7 +459,7 @@ final class SpringDomainEmitter {
 
                 """);
         java.append("import ").append(project.basePackage()).append(".BusinessException;\n\n");
-        for (String helper : List.of("SppMath", "SppDates", "SppDateTimes", "SppText", "SppCollections", "SppParticipants", "SppMembers", "UnitOfWork", "NumberService")) {
+        for (String helper : List.of("SppMath", "SppDates", "SppDateTimes", "SppText", "SppCollections", "SppPaths", "SppParticipants", "SppMembers", "UnitOfWork", "NumberService")) {
             if (uses(body, helper)) {
                 java.append("import ").append(project.basePackage()).append('.').append(helper).append(";\n");
                 project.domainUtility(helper, testService);
@@ -690,6 +690,7 @@ final class SpringDomainEmitter {
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
             line(java, 1, schema(field, !field.isNullableNumeric() && !field.isSystemResult()));
+            if (entry.getValue().contains("LocalDate")) dateHelpers();
             if (entry.getValue().startsWith("java.time.Instant") || entry.getValue().equals("java.util.List<java.time.Instant>")) {
                 // a DateTime: strict UTC text in (SPP_DATETIME_INVALID), canonical YYYY-MM-DDTHH:MM:SS.SSSZ out
                 project.domainUtility("SppDateTimes", false);
@@ -993,6 +994,18 @@ final class SpringDomainEmitter {
     }
 
     /** The DateTime helper (SppDateTimes) of the project: written only when some DateTime is used. */
+    /** The strict request-side Date reader of the project (SppDateJson, SppDateJsonWeb): written only when some Date is used. */
+    private void dateHelpers() {
+        try { project.domainUtility("SppDateJson", false); project.domainUtility("SppDateJsonWeb", false); }
+        catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+        dateModels = true;
+    }
+
+    /** The class whose rejection(...) names the Date or DateTime code behind an unreadable request. */
+    private String dateRejections() {
+        return project.basePackage() + (domain.usesDateTime() || instantModels ? ".SppDateTimes" : ".SppDateJson");
+    }
+
     private void instantHelper() {
         try { project.domainUtility("SppDateTimes", false); }
         catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
@@ -1937,6 +1950,7 @@ final class SpringDomainEmitter {
     private final Set<String> emittedJsonHandlers = new HashSet<>();
     /** Some model of this domain carries a DateTime, also one it plays from another domain (models come before routes). */
     private boolean instantModels;
+    private boolean dateModels;
     private static final String FRESH_SELECT = " flushCache=\"true\" useCache=\"false\"";
 
     private boolean rowCached(Table table) {
@@ -6594,12 +6608,12 @@ final class SpringDomainEmitter {
             line(java, 2, "return controller." + name + "(request" + (header == null ? "" : ", http, response")
                     + (localized ? ", language" : "") + ");");
             line(java, 1, "}");
-            if (domain.usesDateTime() || instantModels) {
+            if (domain.usesDateTime() || instantModels || dateModels) {
                 // an unreadable envelope body answers like the native envelope route: 400 {"error": code}, the DateTime
                 // rejection when a DateTime text is not a UTC instant
                 line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)");
                 line(java, 1, "public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> unreadable(Exception unreadable) {");
-                line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
+                line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
                 line(java, 2, "return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(\"error\", code == null ? \"MALFORMED_REQUEST\" : code));");
                 line(java, 1, "}");
             }
@@ -6789,10 +6803,10 @@ final class SpringDomainEmitter {
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({"
                 + "org.springframework.http.converter.HttpMessageNotReadableException.class, "
                 + "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})");
-        if (domain.usesDateTime() || instantModels) {
+        if (domain.usesDateTime() || instantModels || dateModels) {
             // a body that is unreadable only because a DateTime text is not a UTC instant rejects with that code
             line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest(Exception unreadable) {");
-            line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
+            line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
             line(java, 2, "return code == null ? " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\")");
             line(java, 3, ": " + project.basePackage() + ".RestProblems.rejection(" + project.basePackage() + ".RestProblems.status(code, 0), code);");
             line(java, 1, "}");
@@ -6951,11 +6965,17 @@ final class SpringDomainEmitter {
 
     /** A path or query DateTime arrives as text and is read with the strict rule; any other fact keeps its type. */
     private String parameterType(RestFact fact) throws CompilationException {
-        return "java.time.Instant".equals(fact.type()) ? "String" : fact.type();
+        return "java.time.Instant".equals(fact.type()) || dateType(fact.type()) ? "String" : fact.type();
     }
+
+    private static boolean dateType(String type) { return "java.time.LocalDate".equals(type) || "LocalDate".equals(type); }
 
     private String parameterValue(RestFact fact) throws CompilationException {
         String raw = "$" + fact.name();
+        if (dateType(fact.type())) {
+            dateHelpers();
+            return project.basePackage() + ".SppDateJson.parse(" + raw + ")";
+        }
         if (!"java.time.Instant".equals(fact.type())) return raw;
         instantHelper();
         return "(" + raw + " == null ? null : " + project.basePackage() + ".SppDateTimes.parse(" + raw + "))";
@@ -7107,6 +7127,11 @@ final class SpringDomainEmitter {
                 // a DateTime: the strict UTC text, whatever the source; anything else rejects with SPP_DATETIME_INVALID
                 instantHelper();
                 decoded = project.basePackage() + ".SppDateTimes.parse(" + (body ? value + ".isTextual() ? " + value
+                        + ".textValue() : " + value + ".toString()" : value) + ")";
+            } else if (dateType(fieldType)) {
+                // a Date: the strict YYYY-MM-DD text, whatever the source; anything else rejects with SPP_DATE_INVALID
+                dateHelpers();
+                decoded = project.basePackage() + ".SppDateJson.parse(" + (body ? value + ".isTextual() ? " + value
                         + ".textValue() : " + value + ".toString()" : value) + ")";
             } else if (body || !fieldType.equals("String")) {
                 decodesJson = true;

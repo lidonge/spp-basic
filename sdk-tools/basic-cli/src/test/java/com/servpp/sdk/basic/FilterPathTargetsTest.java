@@ -22,7 +22,7 @@ public class FilterPathTargetsTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     static final Path FIXTURE = Path.of("src/test/resources/filter-path").toAbsolutePath();
-    static final int SUITE_TESTS = 5;
+    static final int SUITE_TESTS = 7;
 
     private Path source() throws Exception {
         Path source = temporary.newFolder().toPath();
@@ -35,25 +35,16 @@ public class FilterPathTargetsTest {
         assertEquals(SUITE_TESTS, TakeValueCopyTest.runNativeSuite(temporary, source, source.resolve("timetable.spptest")));
     }
 
-    /** A lesson without a slot: the filter and the loop end the request with the same outcome. */
-    @Test public void nativeMissingMiddleParticipantEndsLikeTheLoop() throws Throwable {
+    /** A lesson without a slot: the filter and the loop both reject PARTICIPANT_MISSING (not the text of a JVM exception). */
+    @Test public void nativeMissingMiddleParticipantIsRejectedLikeTheLoop() throws Throwable {
         Path source = source();
         String head = "domain timetable;\napplication timetableApp;\n";
-        String request = "request { plan = { code = \"p9\"; lessons = [ { code = \"x\"; day = 1 } ] } }\n    expect accepted;\n";
-        var outcomes = new java.util.ArrayList<String>();
+        String request = "request { plan = { code = \"p9\"; lessons = [ { code = \"x\"; day = 1 } ] } }\n    expect rejected PARTICIPANT_MISSING;\n";
         for (String scenario : List.of("filterMissing", "loopMissing")) {
             Path suite = temporary.newFolder().toPath().resolve("missing.spptest");
             Files.writeString(suite, head + "test \"missing slot\" scenario " + scenario + " {\n    " + request + "}\n");
-            try {
-                TakeValueCopyTest.runNativeSuite(temporary, source, suite);
-                outcomes.add("accepted");
-            } catch (Throwable failure) {
-                outcomes.add(String.valueOf(failure.getMessage()).lines().filter(line -> line.trim().startsWith("actual:"))
-                        .findFirst().orElse(String.valueOf(failure.getMessage())));
-            }
+            assertEquals(1, TakeValueCopyTest.runNativeSuite(temporary, source, suite));
         }
-        assertTrue(outcomes.toString(), outcomes.get(1).contains("rejected"));
-        assertEquals(outcomes.get(1), outcomes.get(0));
     }
 
     @Test public void springFilterPathsReadLikeTheLoop() throws Exception {
@@ -67,12 +58,12 @@ public class FilterPathTargetsTest {
                 try { return Files.readString(file); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
             }).reduce("", String::concat);
         }
-        assertTrue(rules, rules.contains(".getSlot().getStart()"));
+        assertTrue(rules, rules.contains(".getSlot()).getStart()"));
         assertFalse(rules, rules.contains("getSlot.start") || rules.contains("getSlot.room"));
         // pathOnly/loopOnly and guardedPath/guardedLoop: the filter reads the path with the loop's expression, only the
         // element variable differs
         String spring = rules.replaceAll("\\s+", "").replaceAll("sppFilter\\d+|localM", "E");
-        assertEquals(4, occurrences(spring, "SppMath.decimal(E.getSlot().getStart()).compareTo(newBigDecimal(\"0\"))>0"));
+        assertEquals(4, occurrences(spring, "SppMath.decimal(SppPaths.required(E.getSlot()).getStart()).compareTo(newBigDecimal(\"0\"))>0"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             SpringTargetTest.verify(out);
             assertEquals(SUITE_TESTS, DateTimeTargetsTest.springSuiteTests(out, "timetable"));
@@ -90,9 +81,9 @@ public class FilterPathTargetsTest {
                 try { return Files.readString(file); } catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
             }).reduce("", String::concat);
         }
-        assertFalse(ts, ts.contains(".slot.start") || ts.contains(".slot.room"));
+        assertFalse(ts, ts.contains(".slot.start") || ts.contains(".slot.room") || ts.contains(".slot!.start"));
         String typed = ts.replaceAll("\\s+", "").replaceAll("\\$sppFilter_\\d+|\\$local_m!", "E");
-        assertEquals(4, occurrences(typed, "decimal(E.slot!.start).cmp(decimal(\"0\"))>0"));
+        assertEquals(4, occurrences(typed, "decimal(requireParticipant(E.slot).start).cmp(decimal(\"0\"))>0"));
         String database = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (database == null) return;
         String log = DateTimeTargetsTest.runTs(out, "suite-timetable", database, "UTC");

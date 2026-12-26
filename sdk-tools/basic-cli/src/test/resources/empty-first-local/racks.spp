@@ -1,0 +1,47 @@
+domain racks;
+// empty-first-local: a block-local variable of a participant type bound from a .first / .last that selected nothing,
+// then dereferenced (read or write). Cheat sheet: ".first (null when nothing matches)"; a field read through the null
+// local rejects PARTICIPANT_MISSING; test it with != null first. The chain form (....first.amount) is not here.
+const String MISSING = "9";
+Enum Rej { BAD }
+Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; }
+Role Line { long amount; String shelf; }
+Contract Batch { String id; }
+take Line as Shelf { String code = shelf; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+// a read through the local, with a match and without one
+atomic calculate readLocal(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; shelf.revs = b.amount + 1; }
+atomic calculate readLocalLast(Shelf) { Block b = shelf.blocks[blockNo == MISSING].last; shelf.revs = b.amount + 1; }
+atomic calculate readMatched(Shelf) { Block b = shelf.blocks[blockNo == "1"].first; shelf.revs = b.amount + 1; }
+// a read in a check, and a write through the local
+atomic check readCheck(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; require(b.amount == 0, Rej.BAD); }
+atomic calculate markChecked(Shelf) { shelf.revs = 11; }
+atomic calculate writeLocal(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; b.amount = 1; }
+atomic calculate writeMatched(Shelf) { Block b = shelf.blocks[blockNo == "1"].first; b.amount = 1; }
+// a local assigned later from an empty .first
+atomic calculate readAssigned(Shelf) { Block b = shelf.blocks[blockNo == "1"].first; b = shelf.blocks[blockNo == MISSING].first; shelf.revs = b.amount; }
+// unchanged: tests, a whole assignment, a whole comparison
+atomic calculate readGuarded(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; if (b != null) { shelf.revs = b.amount; } else { shelf.revs = 7; } }
+atomic calculate readEquals(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; if (b == null) { shelf.revs = 8; } else { shelf.revs = b.amount; } }
+atomic calculate readWhole(Shelf) { Block b = shelf.blocks[blockNo == MISSING].first; Block c = b; if (c == null) { shelf.revs = 9; } }
+// unchanged: the chain form reads no value, a loop element and a position out of range keep their codes
+atomic calculate readChain(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].first.amount; }
+atomic calculate readLoop(Shelf) { long total = 0; for (Block m : shelf.blocks) { total += m.amount; } shelf.revs = total; }
+atomic calculate readAt(Shelf) { shelf.revs = shelf.blocks[5].amount; }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
+Scenario localRead(Batch, Line, Shelf) { findShelf by line; transaction { readLocal; updateShelf; } }
+Scenario localLast(Batch, Line, Shelf) { findShelf by line; transaction { readLocalLast; updateShelf; } }
+Scenario matchedRead(Batch, Line, Shelf) { findShelf by line; transaction { readMatched; updateShelf; } }
+Scenario checkRead(Batch, Line, Shelf) { findShelf by line; transaction { readCheck; markChecked; updateShelf; } }
+Scenario localWrite(Batch, Line, Shelf) { findShelf by line; transaction { writeLocal; updateShelf; } }
+Scenario matchedWrite(Batch, Line, Shelf) { findShelf by line; transaction { writeMatched; updateShelf; } }
+Scenario assignedRead(Batch, Line, Shelf) { findShelf by line; transaction { readAssigned; updateShelf; } }
+Scenario guardedRead(Batch, Line, Shelf) { findShelf by line; transaction { readGuarded; updateShelf; } }
+Scenario equalsRead(Batch, Line, Shelf) { findShelf by line; transaction { readEquals; updateShelf; } }
+Scenario wholeRead(Batch, Line, Shelf) { findShelf by line; transaction { readWhole; updateShelf; } }
+Scenario chainRead(Batch, Line, Shelf) { findShelf by line; transaction { readChain; updateShelf; } }
+Scenario loopRead(Batch, Line, Shelf) { findShelf by line; transaction { readLoop; updateShelf; } }
+Scenario atRead(Batch, Line, Shelf) { findShelf by line; transaction { readAt; updateShelf; } }
+readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
