@@ -98,13 +98,32 @@ test "min and max skip missing numbers and keep a supplied zero" scenario extrem
     expect accepted;
     expect reply.shelf.opt == null;
     expect reply.shelf.qty == null;
-    request addBlock { batch = { id = "M7" }; line = { shelf = "M7" }; block = { blockNo = "77"; pos = 2; amount = 6; bonus = 0.00 } }
+    request addBlock { batch = { id = "M7" }; line = { shelf = "M7" }; block = { blockNo = "78"; pos = 2; amount = 7; bonus = 3.00 } }
+    expect accepted;
+    request extrema { batch = { id = "M7" }; line = { shelf = "M7" } }
+    expect accepted;
+    expect reply.shelf.opt == 3.00;
+    request addBlock { batch = { id = "M7" }; line = { shelf = "M7" }; block = { blockNo = "77"; pos = 3; amount = 6; bonus = 0.00 } }
     expect accepted;
     request extrema { batch = { id = "M7" }; line = { shelf = "M7" } }
     expect accepted;
     expect reply.shelf.opt == 0;
     expect reply.shelf.opt != null;
-    expect reply.shelf.qty == 0;
+    expect reply.shelf.qty == 3;
     expect reply.shelf.qty != null;
     expect reply.shelf.total == 5;
+}
+test "empty min into a local and first and last of an empty projection" scenario localRead {
+    request openShelf { batch = { id = "M8" }; shelf = { code = "M8"; opt = 4.00; money = 6.00; qty = 7 } }
+    expect accepted;
+    request localRead { batch = { id = "M8" }; line = { shelf = "M8" } }
+    expect accepted;
+    expect reply.shelf.opt == 0;
+    expect reply.shelf.opt != null;
+    request projected { batch = { id = "M8" }; line = { shelf = "M8" } }
+    expect accepted;
+    expect reply.shelf.opt == null;
+    expect reply.shelf.money == 0;
+    expect reply.shelf.money != null;
+    expect reply.shelf.qty == null;
 }

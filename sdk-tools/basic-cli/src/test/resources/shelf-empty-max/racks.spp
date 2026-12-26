@@ -23,6 +23,12 @@ atomic calculate readExtrema(Shelf) {
     shelf.priceOpt = shelf.blocks.price.min;
     shelf.money = shelf.blocks.bonus.max;
 }
+atomic calculate readLocal(Shelf) { decimal(15,2) x = shelf.blocks.bonus.min; shelf.opt = x; }
+atomic calculate readProjected(Shelf) {
+    shelf.opt = shelf.blocks.bonus.first;
+    shelf.money = shelf.blocks.bonus.first;
+    shelf.qty = shelf.blocks.bonus.last;
+}
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
 Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
 Scenario maxPlain(Batch, Line, Shelf) { findShelf by line; transaction { readMaxPlain; updateShelf; } }
@@ -30,4 +36,6 @@ Scenario maxFiltered(Batch, Line, Shelf) { findShelf by line; transaction { read
 Scenario minFiltered(Batch, Line, Shelf) { findShelf by line; transaction { readMinFiltered; updateShelf; } }
 Scenario maxOpt(Batch, Line, Shelf) { findShelf by line; transaction { readMaxOpt; updateShelf; } }
 Scenario extrema(Batch, Line, Shelf) { findShelf by line; transaction { readExtrema; updateShelf; } }
+Scenario localRead(Batch, Line, Shelf) { findShelf by line; transaction { readLocal; updateShelf; } }
+Scenario projected(Batch, Line, Shelf) { findShelf by line; transaction { readProjected; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
