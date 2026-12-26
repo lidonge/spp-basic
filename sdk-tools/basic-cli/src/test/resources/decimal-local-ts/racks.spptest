@@ -1,0 +1,16 @@
+domain racks;
+application racksApp;
+test "unassigned ordinary decimal local supplies zero to optional integers" scenario recordShelf {
+    request recordShelf { batch = { id = "1" }; shelf = { code = "1"; revs = 1; qtyOpt = 7; amountOpt = 8 } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == 0;
+    expect reply.shelf.qtyOpt != null;
+    expect reply.shelf.amountOpt == 0;
+    expect reply.shelf.amountOpt != null;
+}
+test "assigned decimal local supplies its value and the optional branch keeps null" scenario recordShelf {
+    request recordShelf { batch = { id = "2" }; shelf = { code = "2"; revs = 101; amountOpt = 8 } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == 2;
+    expect reply.shelf.amountOpt == null;
+}

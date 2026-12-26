@@ -13,7 +13,7 @@ import static org.junit.Assert.assertEquals;
  */
 public class EmptyFirstFieldTest {
     /** The cases of resources/empty-first-field/racks.spptest. */
-    static final int CASES = 31;
+    static final int CASES = 32;
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
@@ -31,14 +31,23 @@ public class EmptyFirstFieldTest {
     }
 
     @Test public void onTs() throws Exception {
-        var source = temporary.newFolder("empty-first-field").toPath();
-        try (var files = Files.list(fixture())) {
+        runTs(fixture(), CASES);
+    }
+
+    @Test public void optionalIntegersFromDecimalLocalOnTs() throws Exception {
+        runTs(fixture().resolveSibling("decimal-local-ts"), 2);
+    }
+
+    private void runTs(Path fixture, int cases) throws Exception {
+        String name = fixture.getFileName().toString();
+        var source = temporary.newFolder(name).toPath();
+        try (var files = Files.list(fixture)) {
             for (var file : (Iterable<Path>) files::iterator) Files.copy(file, source.resolve(file.getFileName()));
         }
-        var output = temporary.getRoot().toPath().resolve("empty-first-field-ts");
+        var output = temporary.getRoot().toPath().resolve(name + "-ts");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
                 "--out", output.toString(), "--environment", "develop"});
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
-        if (url != null) FailRestoreTsTargetTest.run(output, url, "empty-first-field", CASES);
+        if (url != null) FailRestoreTsTargetTest.run(output, url, name, cases);
     }
 }

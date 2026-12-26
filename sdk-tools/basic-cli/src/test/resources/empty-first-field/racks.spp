@@ -77,6 +77,10 @@ atomic calculate readOptsLast(Shelf) {
     shelf.qtyNon = shelf.blocks[blockNo == MISSING].last.qtyOpt;
     shelf.amountNon = shelf.blocks[blockNo == MISSING].last.amountOpt;
 }
+atomic calculate copyDecimals(Shelf, Block) {
+    shelf.qtyOpt = block.price;
+    shelf.amountOpt = shelf.money;
+}
 atomic calculate copyStored(Shelf, Block) { shelf.opt = block.bonus; shelf.qtyOpt = block.qtyOpt; shelf.amountOpt = block.amountOpt; }
 atomic calculate readPriceToOpt(Shelf) { shelf.opt = shelf.blocks[blockNo == MISSING].first.price; }
 atomic calculate readBonusArith(Shelf) { shelf.money = shelf.blocks[blockNo == MISSING].first.bonus + 1.00; }
@@ -110,6 +114,7 @@ Scenario priceToOpt(Batch, Line, Shelf) { findShelf by line; transaction { readP
 Scenario bonusArith(Batch, Line, Shelf) { findShelf by line; transaction { readBonusArith; updateShelf; } }
 Scenario bonusCompare(Batch, Line, Shelf) { findShelf by line; transaction { readBonusCompare; updateShelf; } }
 Scenario bonusCompound(Batch, Line, Shelf) { findShelf by line; transaction { readBonusCompound; updateShelf; } }
+Scenario decimalRead(Batch, Line, Block, Shelf) { findShelf by line; transaction { copyDecimals; updateShelf; } }
 Scenario copyStoredRead(Batch, Line, Block, Shelf) { findShelf by line; transaction { copyStored; updateShelf; } }
 Scenario storedNullRead(Batch, Line, Block, Shelf) { findShelf by line; transaction { storedNullTests; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

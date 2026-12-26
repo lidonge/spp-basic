@@ -241,6 +241,10 @@ test "R3 chain .first on int? long? into nullable fields is no value, into ordin
     expect accepted;
     request optsRead { batch = { id = "N3" }; line = { shelf = "N3" } }
     expect accepted;
+    expect reply.shelf.qtyNon == 0;
+    expect reply.shelf.qtyNon != null;
+    expect reply.shelf.amountNon == 0;
+    expect reply.shelf.amountNon != null;
     request showShelf { batch = { id = "N3" }; line = { shelf = "N3" } }
     expect accepted;
     expect reply.shelf.qtyOpt == null;
@@ -255,6 +259,10 @@ test "R3 chain .last on int? long? into nullable fields is no value, into ordina
     expect accepted;
     request optsLastRead { batch = { id = "N4" }; line = { shelf = "N4" } }
     expect accepted;
+    expect reply.shelf.qtyNon == 0;
+    expect reply.shelf.qtyNon != null;
+    expect reply.shelf.amountNon == 0;
+    expect reply.shelf.amountNon != null;
     request showShelf { batch = { id = "N4" }; line = { shelf = "N4" } }
     expect accepted;
     expect reply.shelf.qtyOpt == null;
@@ -267,6 +275,10 @@ test "R3 chain .first on an empty collection into int? long?" scenario optsRead 
     expect accepted;
     request optsRead { batch = { id = "N5" }; line = { shelf = "N5" } }
     expect accepted;
+    expect reply.shelf.qtyNon == 0;
+    expect reply.shelf.qtyNon != null;
+    expect reply.shelf.amountNon == 0;
+    expect reply.shelf.amountNon != null;
     request showShelf { batch = { id = "N5" }; line = { shelf = "N5" } }
     expect accepted;
     expect reply.shelf.qtyOpt == null;
@@ -401,4 +413,14 @@ test "R9 matched stored null in arithmetic and comparison reads 0" scenario bonu
     expect accepted;
     expect reply.shelf.money == 1.00;
     expect reply.shelf.revs == 3;
+}
+test "ordinary decimal fields copied to optional integers give a present zero" scenario decimalRead {
+    request openShelf { batch = { id = "N18" }; shelf = { code = "N18"; qtyOpt = 7; amountOpt = 8 } }
+    expect accepted;
+    request decimalRead { batch = { id = "N18" }; line = { shelf = "N18" }; block = { blockNo = "18"; pos = 1 } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == 0;
+    expect reply.shelf.qtyOpt != null;
+    expect reply.shelf.amountOpt == 0;
+    expect reply.shelf.amountOpt != null;
 }
