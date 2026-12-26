@@ -1,0 +1,14 @@
+domain b;
+Entity Pocket { String account; long size; }
+Role Payer { String account; quantum long size; }
+Contract Ask { String account; quantum long size; }
+take Ask as Payer { String account = account; }
+take Ask as Pocket { mapsame; }
+Scenario openLocal(Ask, Pocket) { transaction { insertPocket; } }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }
+Role Payee { String account; quantum long size; }
+Contract Pay { String account; String other; long amount; }
+take Pay as Payer { String account = account; }
+take Pay as Payee { String account = other; }
+quantum update xfer(Payer, Payee, Pay) { payer.size -> payee.size : pay.amount; }
+Scenario payOut(Payer, Payee, Pay) { findPayer by pay; findPayee by pay; transaction { xfer bounds { payer.size: [0, null]; payee.size: [0, null]; }; } }

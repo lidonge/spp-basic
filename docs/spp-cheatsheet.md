@@ -227,6 +227,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - Native, Spring and TypeScript bind same-named model, array and enum facts from the provider's wire representation to the consumer's types. An incompatible fact fails the cross-domain read.
 - A field-less role played from **another domain** does not inherit a collection (`Block[] blocks`) whose element type the consumer domain does not declare: the consumer model could not name it. Mapping such a collection in the play is `PLAY_COLLECTION_FIELD_UNSUPPORTED`, and a calculate reading it gets the same hint; reach it through a service of the owner domain. Other collections, and every collection of a same-domain play, are inherited as before.
 - A same-domain played role may use the built-in `update<Role>` (insert and delete stay refused): the mapped facts are written back to the player's own row in the same transaction, other player facts are kept. Errors: the play must map the player's primary key; a scenario may not also update or delete that player (two writes to one row). Mapped enums need codes. Spring and TypeScript support APP role plays within a local application.
+- A role played by an entity of **another domain** always reads (and transfers on) the declared provider's table; a same-named entity table of the consuming domain is never used in its place. A played participant collection is not supported and is rejected.
 
 ## 6. Service call rules (compiler-enforced)
 

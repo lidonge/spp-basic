@@ -1,0 +1,11 @@
+domain a;
+application twoApp;
+
+test "a played role reads the declared provider, not a same-named consumer table" scenario showPocket {
+    given Pocket "P" { account = "P"; size = 7 }
+    request b.openLocal { ask = { account = "P"; size = 99 }; pocket = { account = "P"; size = 99 } }
+    expect accepted;
+    request b.showPayer { ask = { account = "P"; size = 0 } }
+    expect accepted;
+    expect reply.payer.size == 7;
+}

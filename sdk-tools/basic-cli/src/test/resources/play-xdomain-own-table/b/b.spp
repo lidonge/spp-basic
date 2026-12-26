@@ -1,0 +1,8 @@
+domain b;
+Entity Pocket { String account; long size; }
+Role Payer { String account; long size; }
+Contract Ask { String account; long size; }
+take Ask as Payer { String account = account; }
+take Ask as Pocket { mapsame; }
+Scenario openLocal(Ask, Pocket) { transaction { insertPocket; } }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }

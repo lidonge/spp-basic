@@ -1,0 +1,6 @@
+domain a;
+Entity Pocket { String account; quantum long size; }
+Contract Open { String account; }
+take Open as Pocket { String account = account; }
+Scenario openPocket(Open, Pocket) { transaction { insertPocket; } }
+readonly Scenario showPocket(Open, Pocket) { findPocket by open; }
