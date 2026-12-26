@@ -197,7 +197,7 @@ generated negative test, by test kind, and which have none.
 ### 7.2 Collection participants and nested participants
 
 Unit tests can `given` a participant whose *fields* hold collections or other participants. A participant that is itself
-an array (`StockLine[] stockLines`) takes `given stockLines [ { .. }, { .. } ]` (the demos' `collections.spptest` and, for assertions on output participants, the petstore `spp-native/collection-results.spptest` run
+an array (`StockLine[] stockLines`) takes `given stockLines [ { .. }, { .. } ]` (the demos' `collections.spptest` and, for assertions on output participants, the petstore `collection-results.spptest` run
 the services this way); when this phase was written the grammar took only an object there, and the runner bound it to
 a list parameter only by default (empty list). So:
 

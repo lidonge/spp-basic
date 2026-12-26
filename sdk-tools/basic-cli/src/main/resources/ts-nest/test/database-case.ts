@@ -243,6 +243,24 @@ export class TestCase {
     return value;
   }
 
+  /** A field of a unit-test participant after the rule ran: names match ignoring case, `size` counts a collection. */
+  participant(value: unknown, path: string): unknown {
+    for (const part of path.replace(/\[(\d+)\]/g, ".$1").split(".")) {
+      if (value === null) return null; // a participant not set on the path reads as null
+      if (Array.isArray(value)) {
+        value = part === "size" ? value.length : value[Number(part)];
+      } else if (value !== null && typeof value === "object") {
+        const name = Object.keys(value).find(
+          (key) => key.toLowerCase() === part.toLowerCase(),
+        );
+        value = name === undefined ? undefined : (value as Record<string, unknown>)[name];
+      } else value = undefined;
+      if (value === undefined)
+        throw new Error("Missing participant field at " + path);
+    }
+    return value;
+  }
+
   async stored<T>(
     model: T,
     read: (db: Kysely<Database>, model: T) => Promise<boolean>,

@@ -47,10 +47,9 @@ public class UnitTechKeyTsTest {
         });
     }
 
-    /** ts-nest has no unit assertion on a participant field and no conditional transfer: existing limitations. */
-    @Test public void aFieldAssertionAndAConditionalTransferStayLimitationsOnTypeScript() {
-        var read = assertThrows(Exception.class, () -> UnitTechKeySpringTest.build(temporary, "ts-nest", List.of("reads-identity.spptest")));
-        assertTrue(read.toString(), read.toString().contains("test assertion on merchant.customerNumber"));
+    /** A field assertion on a participant builds on ts-nest; a conditional transfer is still a limitation. */
+    @Test public void aFieldAssertionBuildsAndAConditionalTransferStaysALimitationOnTypeScript() throws Exception {
+        UnitTechKeySpringTest.build(temporary, "ts-nest", List.of("reads-identity.spptest"));
         var conditional = assertThrows(Exception.class, () -> UnitTechKeySpringTest.build(temporary, "ts-nest", List.of("service-reads.spptest")));
         assertTrue(conditional.toString(), conditional.toString().contains("quantum statement CalculationControl in payUnnamed"));
     }

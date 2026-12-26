@@ -1,0 +1,30 @@
+domain stamps;
+application stampsDemo;
+
+unit test "A DateTime field of a participant is compared as text" for stampQuote {
+    given marks [ { code = "A" }, { code = "B" } ];
+    expect accepted;
+    expect quote.at == "2026-12-10T10:00:00.000Z";
+    expect quote.at != "2026-12-10T10:00:00.001Z";
+    expect quote.marks.size == 2;
+    expect quote.marks[1].at == "2026-12-10T10:00:00.000Z";
+    expect quote.marks[0].at == "2026-12-10T10:00:00.000Z";
+}
+
+unit test "A DateTime field of a nested participant is compared as text" for stampInner {
+    expect accepted;
+    expect quote.inner.when == "2026-12-10T10:00:00.000Z";
+}
+
+unit test "A path through a participant that is not set reads null" for stampQuote {
+    given marks [ { code = "A" } ];
+    expect accepted;
+    expect quote.inner.note == null;
+    expect quote.inner.when == null;
+}
+
+unit test "Different from its own text fails for a DateTime of a participant" for stampQuote {
+    given marks [ { code = "A" } ];
+    expect accepted;
+    expect quote.at != "2026-12-10T10:00:00.000Z";
+}

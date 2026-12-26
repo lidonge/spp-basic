@@ -1,10 +1,6 @@
 domain petshop;
 application petstore;
 
-// Unit tests that assert fields of an output participant (expect shopOrder.subtotal == 120, expect goodss.size == 1).
-// The TypeScript target does not support such assertions (build error TS_TARGET_UNSUPPORTED); the Spring target does.
-// This directory is not given to the Spring or TypeScript builds; the petstore pom compiles it as native tests only.
-
 unit test "Quoting an order prices every cart line from the selected goods" for quoteOrder {
     given buyer { address = "1 Main Street" };
     given cart { lines = [ { goods = { sku = "CAT-001" }; quantity = 2 }, { goods = { sku = "FOOD-001" }; quantity = 1 } ] };
