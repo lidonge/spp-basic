@@ -13,7 +13,7 @@ import static org.junit.Assert.assertTrue;
 public class TsNumericReadsEmitTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
-    @Test public void appliesZeroToArrayOperandsAndKeepsNullOnDecimalAssignment() throws Exception {
+    @Test public void appliesZeroToArrayOperandsAndOrdinaryDecimalLocals() throws Exception {
         Path source = temporary.newFolder("source").toPath();
         Files.writeString(source.resolve("reads.spp"), """
                 domain reads;
@@ -78,7 +78,7 @@ public class TsNumericReadsEmitTest {
         assertTrue(rules, rules.contains("decimal(collect.at(reply.values, decimal(\"0\")))"));
         assertTrue(rules, rules.contains("decimal(collect.atOf(rows, $local_index,"));
         assertTrue(rules, rules.contains("decimal(reply.period)"));
-        assertTrue(rules, rules.contains("assignDecimal((reply.useInput ? reply.input : decimal($local_count)),"));
+        assertTrue(rules, rules.contains("assignDecimal((reply.useInput ? decimal(reply.input) : decimal($local_count)),"));
         assertTrue(rules, rules.contains("reply.copied = assignDecimal($local_selected,"));
         assertTrue(rules, rules.contains("add(decimal($local_selected), decimal(\"2\"))"));
     }
