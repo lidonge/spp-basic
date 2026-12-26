@@ -148,6 +148,53 @@ public class HostedConcurrentEntryMovesTest {
         assertTrue(row, row.contains("case 17: { long v = field_improvement; return v == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : v >> 63; }"));
     }
 
+    @Test public void wideSumsUseTheLargerDisplayScaleWithoutDuplicatingTheOperands() throws Exception {
+        String fee = "decimal feeFromCash = fill.sellerFee - feeFromClaim;";
+        String nested = "feeFromClaim";
+        for (int i = 0; i < 6; i++) nested = "(" + nested + " * 1 + fill.sellerFee - feeFromClaim)";
+        String java = generate(edits(fee, """
+                decimal leftLarger = askNotional + fill.sellerFee;
+                decimal rightLarger = fill.sellerFee - askNotional;
+                decimal equalScales = fill.sellerFee + fill.buyerFee;
+                decimal nested = %s;
+                %s""".formatted(nested, fee)), edits(DEFAULT, ""));
+        assertFalse(java.contains("Math.max("));
+        assertFalse(java.contains("ArithmeticException | NullPointerException"));
+        for (String name : List.of("leftLarger", "rightLarger", "equalScales")) {
+            assertTrue(name, java.contains("long local_" + name + "_hi"));
+            assertFalse("literal scales fold at generation time", java.contains("local_" + name + "_scale"));
+        }
+        assertTrue(java.contains(" ? 14 : 24)"));
+        assertTrue(Pattern.compile("int (\\$scaleLeft\\d+) = 14;\\nint (\\$scaleRight\\d+) = local_feeFromClaim_scale;\\n"
+                + "HostedPushNumbers.checkLocalWide[^\\n]+\\nlocal_feeFromCash_scale = \\(\\1 >= \\2 \\? \\1 : \\2\\);").matcher(java).find());
+        int start = java.indexOf("BigDecimal local_nested =");
+        assertTrue(start >= 0);
+        String calculation = java.substring(start, java.indexOf("HostedPushNumbers.checkLocalWide", start));
+        assertEquals(12, count(calculation, "int $scaleLeft"));
+        assertEquals(12, count(calculation, "int $scaleRight"));
+        assertEquals(7, count(calculation, "local_feeFromClaim_scale"));
+        assertTrue("linear size per multiply/add/subtract", calculation.length() < 6 * 2000);
+    }
+
+    @Test public void decimalReadsDefaultOnlyNonNullableValues() throws Exception {
+        String condition = "incoming.release > 0 && incoming.side";
+        String java = generate(edits(condition, "0 < incoming.release && incoming.side",
+                "decimal(18,0) doneAt;", "decimal(18,0)? doneAt;",
+                "bid.doneAt == k + 1", "bid.doneAt != null && bid.doneAt == k + 1",
+                "item.side = OrderSide.BUY;", "if (request.budget == null) { item.side = OrderSide.BUY; }"),
+                edits(DEFAULT, ""));
+        String release = "HostedPushNumbers.zero(HostedPushNumbers.decimal(local_incoming.field_release_hi, "
+                + "local_incoming.field_release_lo, 14), 14)";
+        assertTrue(java.contains("(" + release + ").compareTo($decimal0)"));
+        assertTrue(java.contains("($decimal0).compareTo(" + release + ")"));
+        assertTrue(java.contains("!Objects.equals(HostedPushNumbers.decimal(local_bid.field_doneAt, 0), null)"));
+        assertTrue(java.contains("Objects.equals(HostedPushNumbers.decimal(parameter_request.field_budget_hi, "
+                + "parameter_request.field_budget_lo, 14), null)"));
+        assertTrue(java.contains("HostedPushNumbers.zero(HostedPushNumbers.decimal(local_fill.field_price, 10), 10)"));
+        assertTrue(row(java, "Row_QueueItem").contains("return HostedPushNumbers.decimal(this.field_release_hi, "
+                + "this.field_release_lo, 14);"));
+    }
+
     /** An integer quantum field moved at entry has no atomic form: the unit is refused, never left a plain write. */
     @Test public void anIntegerQuantumFieldMovedAtEntryIsRefused() {
         var refused = assertThrows(Exception.class, () -> generate(edits(BALANCE, "    quantum long balance;\n",

@@ -1196,7 +1196,7 @@ public final class HostedPushJava {
         String key = field.getArrayOrderKey();
         var keyField = key == null ? null : field((SppClass) field.getType(), key);
         String order = key == null ? "null" : wide(keyField) ? boxedWide(value, keyField)
-                : readField(value, keyField);
+                : fieldValue(value, keyField);
         if (keyField != null && integer(keyField) && domain.usesRingArray(field)) {
             String keyMember = value + "." + member(keyField);
             String arguments = array.owner + ", " + array.arrayField() + ", " + value + ", ";
@@ -1384,13 +1384,14 @@ public final class HostedPushJava {
 
     /**
      * xs[filter].first.f (or .last): the element by the selection's own lookup, then its field; no element reads as
-     * the local target does (A number 0, a boolean false, anything else null).
+     * the local target does (a non-nullable number 0, a boolean false, anything else null).
      */
     private String chainedField(ArrayExpression selected, SppField field, LinkedHashMap<String, SppLocalVar> scope) {
         String element = selection(selected, scope);
         String type = numeric(field.getType()) ? "BigDecimal" : "boolean".equals(field.getType().getName()) ? "boolean"
                 : javaType(field.getType());
-        String absent = numeric(field.getType()) ? "BigDecimal.ZERO" : "boolean".equals(field.getType().getName()) ? "false" : "null";
+        String absent = numeric(field.getType()) && defaultsToZero(field) ? "BigDecimal.ZERO"
+                : "boolean".equals(field.getType().getName()) ? "false" : "null";
         String method = "chain_" + temporary++;
         helpers.append("private static ").append(type).append(" ").append(method).append("(HostedPushInvocation call");
         helperParameters(scope);
@@ -1938,16 +1939,21 @@ public final class HostedPushJava {
     }
 
     private String readField(String owner, SppField field) {
+        String value = fieldValue(owner, field);
+        if (field.getArrayDimension() == 0 && numeric(field.getType()) && defaultsToZero(field))
+            return "HostedPushNumbers.zero(" + value + ", " + declaredScale(field) + ")";
+        return value;
+    }
+
+    /** Ordering keys retain absence even when an expression would read the field as zero. */
+    private String fieldValue(String owner, SppField field) {
         String member = owner + "." + member(field);
         if (field.getArrayDimension() == 1)
             return "HostedPushRow.elements(" + member + ")";
-        if (compact(field) || wide(field)) {
-            String value = "HostedPushNumbers.decimal(" + wideArguments(owner, field) + ", " + scale(field)
+        if (compact(field) || wide(field))
+            return "HostedPushNumbers.decimal(" + wideArguments(owner, field) + ", " + scale(field)
                     + presented(field) + ")";
-            return field.isQuantum() ? "HostedPushNumbers.zero(" + value + ", " + declaredScale(field) + ")" : value;
-        }
-        if (field.isQuantum() && integer(field)) return "HostedPushNumbers.zero(HostedPushNumbers.decimal(" + member + "), 0)";
-        if (field.isQuantum()) return "HostedPushNumbers.zero(" + member + ", " + scale(field) + ")";
+        if (field.isQuantum() && !integer(field)) return member;
         if ("boolean".equals(field.getType().getName())) return "HostedPushNumbers.flag(" + member + ")";
         if (numeric(field.getType())) return "HostedPushNumbers.decimal(" + member + ")";
         return member;
@@ -2634,7 +2640,10 @@ public final class HostedPushJava {
         if (variableScale) out.append(name).append("_scale = ").append(value.outputScale()).append(";\n");
         out.append(name).append("_hi = ").append(value.high).append("; ").append(name).append("_lo = ")
                 .append(value.low).append("; ").append(name).append(" = null;\n")
-                .append("} catch (ArithmeticException | NullPointerException $fallback) { ");
+                // A multi-catch introduces java/lang/RuntimeException in the handler's stack map.
+                .append("} catch (ArithmeticException $fallback) { ");
+        wideLocalFallback(out, name, fallback);
+        out.append("} catch (NullPointerException $fallback) { ");
         wideLocalFallback(out, name, fallback);
         out.append("}\n");
     }
@@ -3052,8 +3061,16 @@ public final class HostedPushJava {
         String low = wideLocal(out, left.low + (add ? " + " : " - ") + right.low);
         String high = wideLocal(out, "HostedPushNumbers." + (add ? "addHigh" : "subtractHigh")
                 + "(" + left.high + ", " + left.low + ", " + right.high + ", " + (add ? low : right.low) + ")");
-        return new WideTerm(high, low, common, left.preferredScale == null && right.preferredScale == null
-                ? null : "Math.max(" + left.outputScale() + ", " + right.outputScale() + ")");
+        String a = left.outputScale(), b = right.outputScale();
+        if (a.matches("[0-9]+") && b.matches("[0-9]+")) {
+            int preferred = Math.max(Integer.parseInt(a), Integer.parseInt(b));
+            return new WideTerm(high, low, common, preferred == common ? null : Integer.toString(preferred));
+        }
+        // The sum's words already have unique names. Evaluate each display scale once, even in nested sums.
+        String x = "$scaleLeft" + temporary, y = "$scaleRight" + temporary;
+        out.append("int ").append(x).append(" = ").append(a).append(";\n")
+                .append("int ").append(y).append(" = ").append(b).append(";\n");
+        return new WideTerm(high, low, common, "(" + x + " >= " + y + " ? " + x + " : " + y + ")");
     }
 
     private WideTerm wideProduct(StringBuilder out, WideTerm left, WideTerm right) {
@@ -3521,7 +3538,7 @@ public final class HostedPushJava {
     private String restoreAssignment(String owner, SppField field) {
         String member = member(field);
         String converted = restoreField(field);
-        return wide(field) ? owner + "set_" + member + "(" + converted + ");"
+        return wide(field) ? owner + "set_" + plainMember(field) + "(" + converted + ");"
                 : owner + member + " = " + converted + ";";
     }
 
