@@ -111,7 +111,8 @@ public class TakeValueCopyTest {
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (url == null) return;
         Path log = project.resolve("run.log");
-        for (var command : List.of(List.of("npm", "install", "--no-audit", "--no-fund"), List.of("npx", "vitest", "run"))) {
+        for (var command : List.of(List.of("npm", "install", "--no-audit", "--no-fund"),
+                TsGeneratedProject.typeCheck(project), List.of("npx", "vitest", "run"))) {
             var builder = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             builder.environment().put("DATABASE_URL", url);

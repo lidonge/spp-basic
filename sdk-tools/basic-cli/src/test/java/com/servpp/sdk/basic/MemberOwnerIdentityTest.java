@@ -401,7 +401,7 @@ public class MemberOwnerIdentityTest {
         if (url == null) return;
         Path log = project.resolve("verification.log");
         for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"),
-                List.of("npm", "run", "build"), List.of("npm", "test"))) {
+                TsGeneratedProject.typeCheck(project), List.of("npm", "test"))) {
             var builder = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             builder.environment().put("DATABASE_URL", url);
