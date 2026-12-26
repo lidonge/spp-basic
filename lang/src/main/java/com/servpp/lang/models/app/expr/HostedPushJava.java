@@ -2241,10 +2241,14 @@ public final class HostedPushJava {
                             + ", so it has no atomic form");
                 for (var field : List.of(move.debit(), move.credit())) {
                     if (wide(field) || stored(field) != null) continue;
-                    if (columnFields.contains(field) || slotRow((SppClass) field.getParent())
-                            && "WC".indexOf(slotFields.get(field).kind) < 0)
+                    if (columnFields.contains(field))
                         throw unsupported("quantum move " + name + " under concurrent entry: " + field.getName()
                                 + " has no wide form in its row layout");
+                    // the host reaches the items of the static book through a cursor over the ring slots: it has no
+                    // row object of its own to carry the row guard of a scaled word
+                    if (slotRow((SppClass) field.getParent()))
+                        throw unsupported("quantum move " + name + " under concurrent entry: " + field.getName()
+                                + " is held in the static book's slot rows, which have no row-guarded wide form");
                     wideForm.add(field);
                 }
                 if (move.entry()) {
@@ -5040,25 +5044,18 @@ public final class HostedPushJava {
                 out.append("case ").append(slot(field)).append(": s().").append(plainMember(field)).append(" = value; return;\n");
         }
         out.append("default: throw new IllegalArgumentException(); } }\n");
-        var wideCold = fields.stream().filter(field -> slotFields.get(field).kind == 'C' && wide(field)
-                || wideForm.contains(field)).toList();
+        var wideCold = fields.stream().filter(field -> slotFields.get(field).kind == 'C' && wide(field)).toList();
         if (!wideCold.isEmpty()) {
             out.append("public void restoreWide(int slot, long high, long low) { var t = s(); switch (slot) {\n");
             for (var field : wideCold)
-                if (wide(field))
-                    out.append("case ").append(slot(field)).append(": t.").append(plainMember(field)).append("_hi = high; t.")
-                            .append(plainMember(field)).append("_lo = low; return;\n");
-                else out.append("case ").append(slot(field)).append(": ").append(restoreWordWide(
-                        slotFields.get(field).kind == 'W' ? own(slotFields.get(field)) : "t." + plainMember(field)));
+                out.append("case ").append(slot(field)).append(": t.").append(plainMember(field)).append("_hi = high; t.")
+                        .append(plainMember(field)).append("_lo = low; return;\n");
             out.append("default: throw new IllegalArgumentException(); } }\n");
             for (boolean high : new boolean[]{true, false}) {
                 out.append("public long wide").append(high ? "High" : "Low").append("(int slot) { switch (slot) {\n");
                 for (var field : wideCold)
-                    if (wide(field))
-                        out.append("case ").append(slot(field)).append(": return s().").append(plainMember(field))
-                                .append(high ? "_hi" : "_lo").append(";\n");
-                    else out.append("case ").append(slot(field)).append(": ").append(wordWide(
-                            slotFields.get(field).kind == 'W' ? own(slotFields.get(field)) : "s()." + plainMember(field), high));
+                    out.append("case ").append(slot(field)).append(": return s().").append(plainMember(field))
+                            .append(high ? "_hi" : "_lo").append(";\n");
                 out.append("default: throw new IllegalArgumentException(); } }\n");
             }
         }

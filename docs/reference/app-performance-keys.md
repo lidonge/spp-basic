@@ -66,9 +66,9 @@ credit is applied when the command commits, and a rollback applies the inverse
 amount. The result is the same with or without `as long`; the declaration only
 replaces the guard by one CAS per side. A quantum move under concurrent entry
 that has no atomic form (an integer quantum field, two scales, or a decimal of
-more than 38 digits) is refused at generation with
-`PUSH_GROUP_CODEGEN_UNSUPPORTED`; without the push group the same S++ runs
-locally as before.
+more than 38 digits, or a field of the static book items without the
+declaration) is refused at generation with `PUSH_GROUP_CODEGEN_UNSUPPORTED`;
+without the push group the same S++ runs locally as before.
 
 ## Static book
 
