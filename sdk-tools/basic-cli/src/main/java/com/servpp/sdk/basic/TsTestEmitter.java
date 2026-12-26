@@ -628,11 +628,12 @@ final class TsTestEmitter {
                 + ", " + value(assertion.value(), true) + ")";
     }
 
-    /** Whether the participant path ends at one DateTime (a field of a nested participant or of a collection member too). */
+    /** Whether the participant path ends at one DateTime (a field of a nested participant, a collection member or an element of a DateTime[] field too). */
     private static boolean readsDateTime(SppLocalVar formal, String path) {
         Object type = formal.getType();
         int dimension = formal.getArrayDimension();
         boolean date = false;
+        boolean dateType = false;
         var parts = java.util.regex.Pattern.compile("[A-Za-z0-9_$]+").matcher(path);
         while (parts.find()) {
             String part = parts.group();
@@ -640,13 +641,16 @@ final class TsTestEmitter {
             if (dimension > 0) {
                 if (!Character.isDigit(part.charAt(0))) return false;
                 dimension--;
+                // an element of a DateTime[] field is a DateTime once every index is given
+                date = dimension == 0 && dateType;
             } else if (type instanceof SppClass model) {
                 var field = model.getSppFieldList().stream().filter(candidate -> candidate.getName().equalsIgnoreCase(part))
                         .findFirst().orElse(null);
                 if (field == null) return false;
                 type = field.getType();
                 dimension = field.getArrayDimension();
-                date = dimension == 0 && type != null && "DateTime".equals(field.getType().getName());
+                dateType = type != null && "DateTime".equals(field.getType().getName());
+                date = dimension == 0 && dateType;
             } else return false;
         }
         return date;

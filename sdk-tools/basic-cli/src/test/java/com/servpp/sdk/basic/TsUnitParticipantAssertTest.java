@@ -56,7 +56,7 @@ public class TsUnitParticipantAssertTest {
         assertTrue(suite, suite.contains("t.participant($p1, \"inner.when\")"));
         if (url == null) return;
         var results = UnitTechKeyTsTest.run(output, url);
-        assertEquals(results.toString(), 4, results.size());
+        assertEquals(results.toString(), 6, results.size());
         results.forEach((name, outcome) -> {
             boolean red = name.startsWith("Different from its own text");
             assertEquals(name + ": " + outcome, red ? "failed" : "passed", outcome.status());
