@@ -99,7 +99,7 @@ For `check` and `generate`:
 | `--environment NAME` | APP/PHY environment selection | `develop`, unless set by `spp.environment` |
 | `--profile NAME` | Physical source profile selection | No explicit selection |
 | `--strict` (basic CLI) | Treat conciseness warnings as compilation errors | Off |
-| `--timeout-seconds N` | Local execution deadline, 1–120 seconds | `120` |
+| `--timeout-seconds N` | Local execution deadline, 1–3600 seconds | `120` |
 
 An environment and a physical source profile are separate selectors. Make them
 explicit in CI when the project has several deployment targets. The execution

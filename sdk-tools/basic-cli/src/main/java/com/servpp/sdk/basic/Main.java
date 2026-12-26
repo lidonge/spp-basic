@@ -74,7 +74,7 @@ public final class Main {
                     + " | spp-basic check [--stage scenarios|model|flow|full] [--verbose] [--format json|text] [--source DIR]"
                     + " | spp-basic req --source DIR --lang zh|en --out FILE.md"
                     + " | <status|check|generate> [--format json|text] [--strict] [--allow-quantum-intercept] [--source DIR] [--output DIR]"
-                    + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");
+                    + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..3600]");
             return info;
         }
         if(Arrays.equals(arguments,new String[]{"--version"}))return version();
@@ -121,11 +121,7 @@ public final class Main {
         String groupId = options.getOrDefault("--group-id", basePackage);
         if (build && !groupId.matches("[A-Za-z0-9_]+(?:[.][A-Za-z0-9_-]+)*"))
             throw invalid("Choose a Maven group ID, such as com.example.");
-        long seconds;
-        try{seconds=Long.parseLong(options.getOrDefault("--timeout-seconds","120"));}
-        catch(NumberFormatException invalid){throw invalid("Timeout must be an integer from 1 to 120 seconds.");}
-        if(seconds<1 || seconds>120)throw invalid("Timeout must be an integer from 1 to 120 seconds.");
-        var compiler=new LocalCompiler(Duration.ofSeconds(seconds),staging -> LocalCompiler.startWorker(
+        var compiler=new LocalCompiler(timeoutLimit(options),staging -> LocalCompiler.startWorker(
                 BasicCompilerWorker.class, staging, build ? SpringJava.workerOptions() : java.util.List.of()));
         String format = options.getOrDefault("--format", "text");
         if (!Set.of("text","json").contains(format)) throw invalid("Choose text or json format.");
@@ -161,6 +157,15 @@ public final class Main {
                 basePackage, profile, environment, workerOptions);
         var report = new LinkedHashMap<>(fix ? SafeFix.apply(source.toRealPath(), options.get("--code"), check) : check.run());
         report.put("edition","basic");return report;
+    }
+
+    static Duration timeoutLimit(Map<String,String> options) throws CompilationException {
+        long seconds;
+        try{seconds=Long.parseLong(options.getOrDefault("--timeout-seconds",Long.toString(LocalCompiler.DEFAULT_EXECUTION_TIME.toSeconds())));}
+        catch(NumberFormatException invalid){throw invalid("Timeout must be an integer from 1 to 3600 seconds.");}
+        if(seconds<1 || seconds>LocalCompiler.MAX_EXECUTION_TIME.toSeconds())
+            throw invalid("Timeout must be an integer from 1 to 3600 seconds.");
+        return Duration.ofSeconds(seconds);
     }
     private static Map<String,Object> version(){return Map.of("version",RELEASE_VERSION,"edition","basic","authorizationRequired",false);}
     private static String releaseVersion() {

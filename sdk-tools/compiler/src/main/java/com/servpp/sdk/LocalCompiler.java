@@ -9,14 +9,15 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 public final class LocalCompiler {
-    public static final Duration MAX_EXECUTION_TIME=Duration.ofSeconds(120);
+    public static final Duration DEFAULT_EXECUTION_TIME=Duration.ofSeconds(120);
+    public static final Duration MAX_EXECUTION_TIME=Duration.ofSeconds(3600);
     private final Duration limit;
     private final WorkerLauncher launcher;
 
     @FunctionalInterface public interface WorkerLauncher { Process start(Path staging)throws IOException; }
     public LocalCompiler(Duration limit,WorkerLauncher launcher) {
         if(limit==null || limit.isNegative() || limit.isZero() || limit.compareTo(MAX_EXECUTION_TIME)>0)
-            throw new IllegalArgumentException("Execution limit must be positive and at most 120 seconds.");
+            throw new IllegalArgumentException("Execution limit must be positive and at most 3600 seconds.");
         this.limit=limit;this.launcher=Objects.requireNonNull(launcher);
     }
     public static Process startWorker(Class<?> workerClass,Path staging)throws IOException {
