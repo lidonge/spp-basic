@@ -1475,6 +1475,7 @@ public final class BusinessCalculationValidator {
         }
         taintedLocals.clear();
         taintedFacts.clear();
+        aliases.clear();
         filterElements.clear();
         deferredAmountReads.clear();
         int depth = scopes.size();
@@ -1485,6 +1486,7 @@ public final class BusinessCalculationValidator {
             while (scopes.size() > depth) scopes.pop();
             taintedLocals.clear();
             taintedFacts.clear();
+            aliases.clear();
             filterElements.clear();
         }
     }
@@ -1497,8 +1499,10 @@ public final class BusinessCalculationValidator {
     private final Map<SppLocalVar, Taint> taintedLocals = new IdentityHashMap<>();
     /** A fact path (ask.x, w.limit) this update assigned from a quantum read: a later read of it relays that value. */
     private final Map<String, Taint> taintedFacts = new HashMap<>();
+    /** Object paths a local may denote. Use declaration identity so sibling blocks can reuse a name. */
+    private final Map<SppLocalVar, Set<String>> aliases = new IdentityHashMap<>();
     /** Element types of the filters [...] being scanned: a bare name inside the brackets is an element field. */
-    private final Deque<SppClass> filterElements = new ArrayDeque<>();
+    private final Deque<Optional<SppClass>> filterElements = new ArrayDeque<>();
     /** Under the migration flag: amount diagnostics whose severity depends on the generator shape (decided after statements()). */
     private final List<String[]> deferredAmountReads = new ArrayList<>();
     private boolean silentScan;
@@ -1523,6 +1527,7 @@ public final class BusinessCalculationValidator {
                         && operation.getLeft() instanceof Reference target && !target.getValue().contains(".") -> {
                     SppLocalVar local = lookupLocal(target.getValue());
                     Taint taint = taintOf(operation.getRight());
+                    recordAlias(local, operation.getRight(), false);
                     if (local != null && taint != null && !taintedLocals.containsKey(local)) taintedLocals.put(local, taint);
                     else if (local != null && taint != null && taint.origin() == ReadOrigin.QUANTUM) taintedLocals.put(local, taint);
                 }
@@ -1530,9 +1535,10 @@ public final class BusinessCalculationValidator {
                         && operation.getLeft() instanceof Reference target -> {
                     // a fact written in the update relays the value it was given (ask.x = charge.due; ... : ask.x)
                     Taint taint = taintOf(operation.getRight());
-                    Taint previous = taintedFacts.get(target.getValue());
-                    if (taint != null && (previous == null || taint.origin() == ReadOrigin.QUANTUM))
-                        taintedFacts.put(target.getValue(), taint);
+                    if (taint != null) for (String path : canonical(target.getValue())) {
+                        if (taint.origin() == ReadOrigin.QUANTUM) taintedFacts.put(path, taint);
+                        else taintedFacts.putIfAbsent(path, taint);
+                    }
                 }
                 default -> { }
             }
@@ -1550,11 +1556,55 @@ public final class BusinessCalculationValidator {
         if (taint == null) taintedLocals.remove(local); else taintedLocals.put(local, taint);
     }
 
+    private Set<String> canonical(String path) {
+        int dot = path.indexOf('.');
+        var roots = aliases.get(lookupLocal(path));
+        if (roots == null) return Set.of(path);
+        if (dot < 0) return roots;
+        Set<String> paths = new LinkedHashSet<>();
+        for (String root : roots) paths.add(root + path.substring(dot));
+        return paths;
+    }
+
+    private void recordAlias(SppLocalVar local, IExpression value, boolean declaration) {
+        if (local == null || local.getArrayDimension() != 0 || !(local.getType() instanceof SppClass)) return;
+        Set<String> paths = BlankLiteral.unwrap(value) instanceof Reference ref ? canonical(ref.getValue()) : Set.of();
+        // An assignment in a branch or a loop may never run. Keep the incoming paths of outer locals too.
+        if (!declaration && (silentScan || scopes.peek().get(local.getName()) != local)) {
+            var possible = new LinkedHashSet<>(aliases.getOrDefault(local, Set.of(local.getName())));
+            possible.addAll(paths.isEmpty() ? Set.of(local.getName()) : paths);
+            paths = possible;
+        }
+        if (paths.isEmpty()) aliases.remove(local);
+        else aliases.put(local, paths);
+    }
+
+    /** Longest fact prefix, rendered with the spelling at the read site. */
+    private Taint factRead(String path) {
+        Taint moved = null;
+        for (String key : canonical(path)) {
+            String prefix = path;
+            for (int end = key.length(); end > 0; end = key.lastIndexOf('.', end - 1)) {
+                Taint taint = taintedFacts.get(key.substring(0, end));
+                if (taint != null) {
+                    var read = new Taint(taint.origin(), prefix + " (" + taint.source() + ")");
+                    if (read.origin() == ReadOrigin.QUANTUM) return read;
+                    moved = read;
+                    break;
+                }
+                int dot = prefix.lastIndexOf('.');
+                if (dot > 0) prefix = prefix.substring(0, dot);
+            }
+        }
+        return moved;
+    }
+
     private void scanQuantumControl(CalculationControl control) {
         String condition = "a " + control.kind.name().toLowerCase(Locale.ROOT) + " condition";
         switch (control.kind) {
             case BLOCK -> scanQuantumBlock(control.body);
             case LOCAL -> {
+                recordAlias(control.local, control.condition, true);
                 declareScanned(control.local, taintOf(control.condition));
                 scanQuantumReads(control.body);
             }
@@ -1601,7 +1651,7 @@ public final class BusinessCalculationValidator {
     }
 
     /**
-     * A transfer endpoint whose root is a local chosen by a quantum value (accounts[cash > 5].first, a .one with a
+     * A transfer endpoint whose owner is a local or a fact chosen by a quantum value (accounts[cash > 5].first, a .one with a
      * quantum filter term, an alias of such a local): the read decides which position moves, so it is the same stale
      * read as a quantum condition around the transfer (a for-each over the same filter is reported as a collection).
      */
@@ -1610,9 +1660,12 @@ public final class BusinessCalculationValidator {
         String head = endpoint.split("\\.")[0];
         SppLocalVar local = lookupLocal(head);
         Taint taint = local == null ? null : taintedLocals.get(local);
+        int dot = endpoint.lastIndexOf('.');
+        if (taint != null) taint = new Taint(taint.origin(), head + " (" + taint.source() + ")");
+        else if (dot > 0) taint = factRead(endpoint.substring(0, dot));
         if (taint == null) return;
         String what = "the choice of the endpoint " + endpoint + " of " + leg;
-        Set<String> reads = Set.of(head + " (" + taint.source() + ")");
+        Set<String> reads = Set.of(taint.source());
         if (taint.origin() == ReadOrigin.MOVED) amountReadsPosition(location, what, reads);
         else rule("QUANTUM_AMOUNT_READS_POSITION", location == null ? service.getFuncName() : location, untransferredRead(what, reads));
     }
@@ -1709,10 +1762,9 @@ public final class BusinessCalculationValidator {
             case ArrayExpression array -> {
                 collectQuantumReads(array.source, out);
                 if (array.condition != null) {
-                    SppClass element = elementOf(array.source);
-                    if (element != null) filterElements.push(element);
+                    filterElements.push(Optional.ofNullable(elementOf(array.source)));
                     try { collectQuantumReads(array.condition, out); }
-                    finally { if (element != null) filterElements.pop(); }
+                    finally { filterElements.pop(); }
                 }
             }
             case ParticipantConstruction construction -> construction.getElements().forEach(element -> collectQuantumReads(element, out));
@@ -1724,19 +1776,22 @@ public final class BusinessCalculationValidator {
     private void classifyRead(String path, Map<String, ReadOrigin> out) {
         if (movedPositions.contains(path)) { out.putIfAbsent(path, ReadOrigin.MOVED); return; }
         String head = path.split("\\.")[0];
-        for (SppClass element : filterElements) {
-            if (element.getField(head) != null) {
-                if (quantumElementPath(element, path)) out.put(path, ReadOrigin.QUANTUM);
+        for (var filter : filterElements) {
+            if (filter.isEmpty()) {
+                if (resolve(head) == null) {
+                    out.put(path + " (this check cannot type the filter element. Use a direct collection path or "
+                            + "assign the collection to a typed local before filtering)", ReadOrigin.QUANTUM);
+                    return;
+                }
+            } else if (filter.get().getField(head) != null) {
+                if (quantumElementPath(filter.get(), path)) out.put(path, ReadOrigin.QUANTUM);
                 return;
             }
         }
-        for (var fact : taintedFacts.entrySet()) {
-            if (path.equals(fact.getKey()) || path.startsWith(fact.getKey() + ".")) {
-                Taint taint = fact.getValue();
-                String read = path + " (" + taint.source() + ")";
-                if (taint.origin() == ReadOrigin.MOVED) out.putIfAbsent(read, ReadOrigin.MOVED); else out.put(read, ReadOrigin.QUANTUM);
-                return;
-            }
+        Taint fact = factRead(path);
+        if (fact != null) {
+            out.put(fact.source(), fact.origin());
+            return;
         }
         SppLocalVar local = lookupLocal(head);
         if (local != null && taintedLocals.containsKey(local)) {
@@ -1782,11 +1837,43 @@ public final class BusinessCalculationValidator {
         return false;
     }
 
-    /** The element type of a one-dimensional participant collection written as a path, or null. */
+    /** Read only declarations here. The ordinary checker has not yet distinguished an index from a filter. */
     private SppClass elementOf(IExpression collection) {
-        if (!(collection instanceof Reference reference)) return null;
-        SppLocalVar resolved = resolve(reference.getValue());
-        return resolved != null && resolved.getArrayDimension() == 1 && resolved.getType() instanceof SppClass element ? element : null;
+        return switch (BlankLiteral.unwrap(collection)) {
+            case CalculationFunction function when Set.of("copy", "append", ".reference").contains(function.getName())
+                    && !function.getArguments().isEmpty() -> elementOf(function.getArguments().getFirst());
+            case OperationExpression op when Set.of("+", "-").contains(op.getOperation().getOperator()) ->
+                    elementOf(op.getLeft() == null ? op.getRight() : op.getLeft());
+            case Reference ref -> {
+                SppLocalVar field = resolve(ref.getValue());
+                for (var filter : filterElements) {
+                    if (filter.isPresent() && filter.get().getField(ref.getValue()) != null) {
+                        field = filter.get().getField(ref.getValue());
+                        break;
+                    }
+                }
+                yield field != null && field.getArrayDimension() == 1 && field.getType() instanceof SppClass type ? type : null;
+            }
+            case ConditionalExpression choice -> {
+                // A null alternative contributes no rows and therefore no competing element type.
+                var yes = BlankLiteral.unwrap(choice.getWhenTrue());
+                var no = BlankLiteral.unwrap(choice.getWhenFalse());
+                if (yes instanceof Literal literal && "null".equals(literal.getValue())) yield elementOf(no);
+                if (no instanceof Literal literal && "null".equals(literal.getValue())) yield elementOf(yes);
+                SppClass first = elementOf(yes);
+                yield first == elementOf(no) ? first : null;
+            }
+            case ArrayExpression array -> {
+                SppClass owner = elementOf(array.source);
+                if (array.member == null || "first".equals(array.member) || "last".equals(array.member)) yield owner;
+                // A collection on a selected row, or a projection of a scalar participant field.
+                var field = owner == null ? null : owner.getField(array.member);
+                yield field != null && field.getType() instanceof SppClass type ? type : null;
+            }
+            case ParticipantConstruction construction when construction.isCollection()
+                    && construction.getReturnType() instanceof SppClass type -> type;
+            default -> null;
+        };
     }
 
     private void amountReadsPosition(String location, String what, Collection<String> reads) {

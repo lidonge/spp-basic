@@ -1,5 +1,6 @@
 package com.servpp.lang;
 
+import com.servpp.lang.models.DomainDeploymentValidator;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppProject;
 import java.nio.file.Files;
@@ -29,6 +30,9 @@ public class QuantumUntransferredReadTest {
             Role Hold { String id; decimal(15,2) amount; quantum decimal(15,2) reserved; }
             Role Slip { String id; decimal(15,2) total; Hold hold; }
             Role Order { String id; Account pay; quantum decimal(15,2) hold; }
+            Role Box { String id; Hold[] items; Hold item; }
+            const long MINIMUM = 1;
+            Enum Side { BUY, SELL }
             Role Copy { String id; decimal(15,2) amount; }
             take Hold as Copy { mapsame; }
             """;
@@ -135,6 +139,69 @@ public class QuantumUntransferredReadTest {
         rejects("slip.total = c.cash; if (slip.total >= 5) { a.cash -> b.cash : 5; }", "slip.total (c.cash)");
         rejects("decimal(15,2) x = c.cash; slip.total = x; a.cash -> b.cash : slip.total;", "slip.total (x (c.cash))");
         rejects("slip.total = c.cash; a.cash -> b.cash : 1; check(a.cash >= slip.total);", "slip.total (c.cash)");
+    }
+
+    @Test public void filterOnAChosenCollection() throws Exception {
+        rejects("Hold k = (slip.total > 0 ? holds : holds)[reserved > 0].first; k.reserved -> a.cash : 1;", "k (reserved)");
+        rejects("Account p = (slip.total > 0 ? accounts : accounts)[cash > 5].last; p.hold -> b.hold : 1;", "p (cash)");
+        rejects("for (Account x : (slip.total > 0 ? accounts : accounts)[cash > 5]) { x.hold -> b.hold : 1; }", "cash");
+        rejects("if ((slip.total > 0 ? holds : holds)[reserved > 0].exists) { a.cash -> b.cash : 1; }", "reserved");
+        accepts("Hold k = (slip.total > 0 ? holds : holds)[amount > 1].first; k.reserved -> a.cash : 1;");
+    }
+
+    @Test public void filterOnAFilteredCollection() throws Exception {
+        rejects("Hold k = holds[amount > 1][reserved > 0].first; k.reserved -> a.cash : 1;", "k (reserved)");
+        accepts("Hold k = holds[amount > 1][amount < 9].first; k.reserved -> a.cash : 1;");
+    }
+
+    @Test public void filtersOnSelectedFieldsAndConstructedCollections() throws Exception {
+        for (String source : List.of("boxes[id == slip.id].first.items", "boxes[id == slip.id].last.items",
+                "boxes[0].items", "new Hold[]{h}", "boxes[id == slip.id].item",
+                "(slip.total > 0 ? holds : null)", "holds.copy", "(holds - h)", "(holds + h)", "(-holds)")) {
+            String update = "quantum update work(Account a, Account b, Slip slip, Hold h, Box[] boxes, Hold[] holds) { if ("
+                    + source + "[%s > 0].exists) { a.cash -> b.cash : 1; } }";
+            var errors = compile(update.formatted("reserved"), null).validateBusinessCalculations();
+            assertTrue(source + " -> " + errors, errors.stream().anyMatch(e -> e.contains(CODE) && e.contains("reads reserved, a quantum value")));
+            var plain = compile(update.formatted("amount"), null).validateBusinessCalculations();
+            assertEquals(source, List.of(), plain);
+        }
+    }
+
+    @Test public void unknownFilterElementRequiresAnExplicitSource() throws Exception {
+        String filter = "if ((slip.total > 0 ? holds : accounts)[amount > 0].exists) { a.cash -> b.cash : 1; }";
+        var errors = diagnostics(filter);
+        assertEquals(errors.toString(), 1, errors.size());
+        String message = errors.getFirst();
+        assertTrue(message, message.contains("amount") && message.contains("cannot type") && message.contains("local"));
+        String known = "quantum update work(Account a, Account b, Slip slip, Hold[] holds, Account[] accounts, long n) { "
+                + "long threshold = 1; if ((slip.total > 0 ? holds : accounts)[n > threshold && slip.id != null "
+                + "&& MINIMUM > 0 && Side.BUY != Side.SELL && true].exists) { a.cash -> b.cash : 1; } }";
+        var all = compile(known, null).validateBusinessCalculations();
+        assertEquals(List.of(), all);
+    }
+
+    @Test public void endpointChosenThroughAFact() throws Exception {
+        rejects("slip.hold = holds[reserved > 0].first; slip.hold.reserved -> a.cash : 1;", "slip.hold (reserved)");
+        rejects("Slip s = slip; s.hold = holds[reserved > 0].first; a.cash -> slip.hold.reserved : 1;", "slip.hold (reserved)");
+        rejects("Slip s = slip; slip.hold = holds[reserved > 0].first; s.hold.reserved -> a.cash : 1;", "s.hold (reserved)");
+        accepts("slip.hold = holds[amount > 1].first; slip.hold.reserved -> a.cash : 1;");
+        accepts("slip.total = c.cash; slip.hold.reserved -> a.cash : 1;");
+    }
+
+    @Test public void aliasesRelayFactsInBothDirections() throws Exception {
+        rejects("Slip s = slip; s.total = c.cash; a.cash -> b.cash : slip.total;", "slip.total (c.cash)");
+        rejects("Slip s = slip; slip.total = c.cash; a.cash -> b.cash : s.total;", "s.total (c.cash)");
+        rejects("Slip s = slip; Slip t = s; t.total = c.cash; a.cash -> b.cash : slip.total;", "slip.total (c.cash)");
+        rejects("Hold k = h; k = slip.hold; k.amount = c.cash; a.cash -> b.cash : slip.hold.amount;", "slip.hold.amount (c.cash)");
+        accepts("Slip s = slip; s.total = 3; a.cash -> b.cash : slip.total;");
+        accepts("Hold k = h; k = slip.hold; k.amount = c.cash; a.cash -> b.cash : h.amount;");
+        accepts("if (slip.total > 0) { Hold k = h; k.amount = c.cash; } else { Hold k = slip.hold; a.cash -> b.cash : k.amount; }");
+    }
+
+    @Test public void aliasReassignedOnOnePathOrAroundALoop() throws Exception {
+        rejects("Hold k = h; if (slip.total > 0) { k = slip.hold; } k.amount = c.cash; a.cash -> b.cash : h.amount;", "h.amount (c.cash)");
+        rejects("Hold k = h; for (Account x : accounts) { k.amount = c.cash; k = slip.hold; } a.cash -> b.cash : slip.hold.amount;",
+                "slip.hold.amount (c.cash)");
     }
 
     @Test public void p6EndpointsPickedByPlainFactsOrWrittenFromParameters() throws Exception {
@@ -259,6 +326,22 @@ public class QuantumUntransferredReadTest {
                 assertEquals(body, List.of(), errors);
                 assertTrue(body, domain.migrationWarnings().stream().anyMatch(w -> w.contains(CODE)));
             }
+            for (String body : List.of(
+                    "Account p = accounts[cash > 5].first; p.hold -> b.hold : 1;",
+                    "Hold k = holds[reserved > 0].first; k.reserved -> a.cash : 1;",
+                    "Hold k = (slip.total > 0 ? holds : holds)[reserved > 0].first; k.reserved -> a.cash : 1;",
+                    "slip.hold = holds[reserved > 0].first; slip.hold.reserved -> a.cash : 1;")) {
+                var domain = compile("quantum update work" + ARGS + " { " + body + " }", null);
+                assertEquals(body, List.of(), domain.validateBusinessCalculations().stream().filter(e -> e.contains(CODE)).toList());
+                assertTrue(body, domain.migrationWarnings().stream().anyMatch(w -> w.contains(CODE) && w.contains("the choice of the endpoint")));
+            }
+            for (String body : List.of("Slip s = slip; s.total = c.cash; a.cash -> b.cash : slip.total;",
+                    "Slip s = slip; slip.total = c.cash; a.cash -> b.cash : s.total;")) {
+                var domain = compile("quantum update work" + ARGS + " { " + body + " }", null);
+                var errors = domain.validateBusinessCalculations().stream().filter(e -> e.contains(CODE)).toList();
+                assertEquals(body, List.of(), errors);
+                assertTrue(body, domain.migrationWarnings().stream().anyMatch(w -> w.contains(CODE) && w.contains("the amount of")));
+            }
             for (String body : List.of("a.cash -> b.cash : c.cash;", "a.cash -> b.cash : max(c.cash, 1);",
                     "for (Account x : accounts) { x.cash -> b.cash : x.hold; }")) {
                 var errors = compile("quantum update work" + ARGS + " { " + body + " }", null).validateBusinessCalculations()
@@ -284,6 +367,7 @@ public class QuantumUntransferredReadTest {
         var spp = Files.writeString(folder.resolve("qread.spp"), MODEL + source);
         var project = new SppProject();
         new SppCompiler(spp.toFile(), project).compile();
+        DomainDeploymentValidator.validateBusinessSources(project);
         if (app != null) new AppCompiler(Files.writeString(folder.resolve("qread.app"), "domain qread; " + app).toFile(), project).compile();
         return project.getSppDomainMap().get("qread");
     }

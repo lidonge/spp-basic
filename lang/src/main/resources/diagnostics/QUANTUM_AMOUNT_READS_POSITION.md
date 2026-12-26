@@ -61,6 +61,15 @@ which position moves from a value read before the transaction, like a for-each o
 decision in (a calculate the scenario runs first writes a fact), or, if the limit must hold at commit, make the position
 part of this update's transfers and state the limit as `bounds` on the call or as `check(...)` on that position.
 
+The same rule applies to filters on a collection chosen with `? :` or on the result of another filter.
+For example, `(primary ? holds : spare)[reserved > 0].first` chooses a row by its quantum field.
+If the checker cannot determine the element type and resolve a name in the filter, use a direct collection
+path or assign the collection to a typed local before filtering.
+
+A fact can also carry the choice of endpoint. Writing the selected row to `slip.hold` and transferring from
+`slip.hold.reserved` still uses that choice. A local alias refers to the same facts as the original object.
+After `Slip s = slip; s.total = charge.due;`, using `slip.total` as an amount reads the value of `charge.due`.
+
 `check(...)` runs after the transfers under the lock, so a check that reads the positions the update transfers is
 allowed (`check(wallet.cash >= 0)`); a check that reads a position the update does not transfer is this error too.
 

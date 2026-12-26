@@ -1,0 +1,22 @@
+domain relay;
+Entity Account { String code; quantum long free; Hold[] holds ordered by eventNo unique; Hold[] spare ordered by eventNo unique; }
+Role Hold { business("Reservation number") String eventNo; long expiresAt; long amount; quantum long reserved; }
+Role Slip { String eventNo; long total; Hold hold; }
+Contract Request { String code; String eventNo; long amount; boolean primary; }
+take Request as Account { String code = code; }
+quantum update place(Account, Request) {
+    Hold row = new Hold();
+    row.eventNo = request.eventNo;
+    account.holds += row;
+    account.spare += row;
+    account.free -> row.reserved : request.amount;
+}
+Scenario openHold(Account, Request) {
+    findAccount by request;
+    transaction { place bounds { account.free: [0, null]; }; }
+}
+quantum update release(Account, Request, Slip) {
+    Hold h = account.holds[expiresAt > 0][reserved > 0].first;
+    h.reserved -> account.free : request.amount;
+}
+Scenario seed(Account, Request) { transaction { insertAccount; } }

@@ -74,12 +74,61 @@ public class UntransferredQuantumReadTest {
             assertRefused("members release", target, outcome);
             assertTrue(target + ": " + outcome.output, outcome.output.contains("the choice of the endpoint h.reserved"));
         }
+        String previous = System.setProperty(FLAG, "warning");
+        try {
+            for (String target : TARGETS)
+                assertWarning(build(source, target, "testing"), "the choice of the endpoint h.reserved");
+        } finally {
+            if (previous == null) System.clearProperty(FLAG); else System.setProperty(FLAG, previous);
+        }
         // .one selects by field == value keys only: a quantum filter term there is PICK_KEY, never a quantum pick
         java.nio.file.Files.writeString(spp, text.replace(release, "quantum update release(Account, Request, Receipt) {\n"
                 + "    Hold h = account.holds[eventNo == request.eventNo && reserved > 0].one;"));
         Outcome one = build(source, "native", "testing");
         assertNotNull(one.output, one.failure);
         assertTrue(one.output, one.output.contains("[PICK_KEY]"));
+    }
+
+    private static final Path RELAYS = Path.of("src/test/resources/quantum-read-relays").toAbsolutePath();
+    private static final String[] TARGETS = {"spring-mybatis", "ts-nest", "native"};
+
+    @Test public void everyTargetChecksFiltersAndFactRelays() throws Exception {
+        var reads = Map.of("ternary-endpoint", "the choice of the endpoint h.reserved",
+                "nested-endpoint", "the choice of the endpoint h.reserved",
+                "fact-endpoint", "the choice of the endpoint Slip.hold.reserved",
+                "alias-fact", "Slip.total (g.reserved)");
+        for (String target : TARGETS) {
+            for (var form : reads.entrySet()) {
+                Outcome outcome = build(RELAYS.resolve(form.getKey()), target, "testing");
+                assertRefused(form.getKey(), target, outcome);
+                assertTrue(outcome.output, outcome.output.contains(form.getValue()));
+            }
+            for (String form : new String[]{"control", "plain-ternary"}) {
+                Outcome outcome = build(RELAYS.resolve(form), target, "testing");
+                assertNull(outcome.output, outcome.failure);
+                assertFalse(outcome.output, outcome.output.contains(CODE));
+            }
+        }
+    }
+
+    @Test public void migrationFlagPreservesRelayBuilds() throws Exception {
+        String previous = System.setProperty(FLAG, "warning");
+        try {
+            for (String target : TARGETS) {
+                for (String form : new String[]{"ternary-endpoint", "nested-endpoint", "fact-endpoint"})
+                    assertWarning(build(RELAYS.resolve(form), target, "testing"), "the choice of the endpoint");
+                // The member transfer has a generator plan, so this amount can be downgraded.
+                assertWarning(build(RELAYS.resolve("alias-fact"), target, "testing"), "Slip.total (g.reserved)");
+            }
+        } finally {
+            if (previous == null) System.clearProperty(FLAG); else System.setProperty(FLAG, previous);
+        }
+    }
+
+    private static void assertWarning(Outcome outcome, String read) {
+        assertNull(outcome.output, outcome.failure);
+        assertTrue(outcome.output, outcome.output.lines().anyMatch(line -> line.contains("SPP_MIGRATION_WARNING")
+                && line.contains(CODE) && line.contains(read)));
     }
 
     private static void assertRefused(String form, String target, Outcome outcome) {
