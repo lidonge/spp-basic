@@ -294,14 +294,18 @@ final class TsMembers {
                         .append("    enterMemberScope(trx, value, scope);\n");
             else
                 // A system-wide key: a new member must not take the key of a stored member another owner of this
-                // collection holds (both owners would share the row). One statement links and checks; a duplicate in
-                // one array keeps its write failure.
+                // collection holds (both owners would share the row). One statement links and checks; a duplicate
+                // (the order key) in one array is the business rejection MEMBER_WRITE_FAILED, as on native.
                 ts.append("    const $sort = value.").append(layout.order()).append("?.toString() ?? null;\n")
-                        .append("    const linked = isStoredMember(value)\n")
-                        .append("      ? await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) VALUES (${id}, ${key}, ${$sort})`.execute(trx)\n")
-                        .append("      : await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) SELECT ${id}, ${key}, ${$sort}\n")
-                        .append("          WHERE NOT EXISTS (SELECT 1 FROM ").append(links).append(" WHERE member_key = ${key} AND owner_key <> ${id})`.execute(trx);\n")
-                        .append("    if (linked.numAffectedRows === 0n) throw new Rejection('MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS');\n")
+                        .append("    try {\n")
+                        .append("      const linked = isStoredMember(value)\n")
+                        .append("        ? await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) VALUES (${id}, ${key}, ${$sort})`.execute(trx)\n")
+                        .append("        : await sql`INSERT INTO ").append(links).append(" (owner_key, member_key, sort_key) SELECT ${id}, ${key}, ${$sort}\n")
+                        .append("            WHERE NOT EXISTS (SELECT 1 FROM ").append(links).append(" WHERE member_key = ${key} AND owner_key <> ${id})`.execute(trx);\n")
+                        .append("      if (linked.numAffectedRows === 0n) throw new Rejection('MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS');\n")
+                        .append("    } catch (error) {\n")
+                        .append("      if ((error as { code?: unknown }).code === '23505') throw new Rejection('MEMBER_WRITE_FAILED');\n")
+                        .append("      throw error;\n    }\n")
                         .append("    rememberStoredMember(value);\n");
             ts
                     .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)

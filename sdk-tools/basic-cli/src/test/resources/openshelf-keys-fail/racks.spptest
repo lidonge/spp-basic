@@ -1,0 +1,9 @@
+domain racks;
+application racksApp;
+test "a fail block reads the bare code of a key that belongs to another owner" scenario openGuarded {
+    request openShelf { batch = { id = "B" }; shelf = { code = "J"; blocks = [{ blockNo = "71"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    request openGuarded { batch = { id = "B" }; shelf = { code = "K"; blocks = [{ blockNo = "71"; pos = 1; amount = 5 }] } }
+    expect accepted;
+    expect reply.batch.seen == "BARE";
+}
