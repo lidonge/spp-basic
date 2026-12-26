@@ -41,6 +41,12 @@ public class UnitQuantumTsTest {
                 export function pay(buyer: model.Buyer, merchant: model.Merchant, payment: model.Payment): Array<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }> {
                   const $moves: Array<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }> = [];
                   $moves.push({ source: "Buyer.wallet", sourceKey: String(buyer.membershipNumber), destination: "Merchant.cash", destinationKey: String(merchant.merchantCode), amount: decimal(payment.amount) });
+                  if ($moves[0].amount.lt(0)) throw new Rejection("QUANTUM_TRANSFER_INVALID_AMOUNT");
+                  if ($moves.length > 0) {
+                    const $owners = new Set<string>();
+                    checkOpening($owners, "Buyer.wallet", String(buyer.membershipNumber), buyer.wallet);
+                    checkOpening($owners, "Merchant.cash", String(merchant.merchantCode), merchant.cash);
+                  }
                   return $moves;
                 }
                 """));
@@ -73,18 +79,51 @@ public class UnitQuantumTsTest {
         Path out = UnitQuantumSpringTest.build(temporary, "ts-nest", "quantum-dispatch-wrong.spptest");
         String wrong = suite(out, "quantum-dispatch-wrong");
         assertTrue(wrong, wrong.contains("expect(plannedTransfer($moves, \"Buyer.wallet\", \"B-1\", \"Merchant.cash\", \"M-9\", decimal(\"10\"))"));
+        checkGenerated(out, "quantum-dispatch-wrong.spptest");
+    }
+
+    @Test public void balancesAndFixtureAssertionsMatchTheJournal() throws Exception {
+        String suite = "quantum-balances.spptest";
+        checkGenerated(UnitQuantumSpringTest.build(temporary, "ts-nest", suite), suite);
+    }
+
+    @Test public void fixtureAssertionsUseTheSamePlan() throws Exception {
+        String suite = "quantum-fixtures.spptest";
+        checkGenerated(UnitQuantumSpringTest.build(temporary, "ts-nest", suite), suite);
+    }
+
+    @Test public void openingBalancesRespectConservation() throws Exception {
+        String suite = "quantum-opening.spptest";
+        checkGenerated(UnitQuantumSpringTest.build(temporary, "ts-nest", suite), suite);
+    }
+
+    @Test public void memberBalancesUseTheMembersOwnKey() throws Exception {
+        String suite = "quantum-members.spptest";
+        checkGenerated(UnitQuantumSpringTest.build(temporary, "ts-nest", suite), suite);
+    }
+
+    @Test public void balancesWithoutCallers() throws Exception {
+        String suite = UnitQuantumNativeTest.BALANCES;
+        checkGenerated(UnitTechKeySpringTest.build(temporary, UnitQuantumNativeTest.withoutCallers(temporary),
+                java.util.List.of("shop"), "ts-nest", java.util.List.of(suite)), suite);
+    }
+
+    private static void checkGenerated(Path out, String suite) throws Exception {
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (url == null) return;
-        var results = run(out, "quantum-dispatch-wrong", url);
-        assertEquals(results.toString(), UnitQuantumNativeTest.WRONG, results.size());
-        results.forEach((name, outcome) -> assertEquals(name + ": " + outcome, "failed", outcome.status()));
+        var results = run(out, suite, url);
+        UnitQuantumNativeTest.checkCases(suite, results.keySet(), false);
+        results.forEach((name, outcome) -> {
+            assertEquals(name, outcome.message().isEmpty() ? "passed" : "failed", outcome.status());
+            UnitQuantumNativeTest.checkFailure(suite, name, outcome.message().isEmpty() ? null : outcome.message(), "ts");
+        });
     }
 
     /** A balance the update moves reads as after the update, as on native: the given value plus its movement. */
     @Test public void aMovedBalanceReadsAfterTheUpdate() throws Exception {
         Path out = UnitQuantumSpringTest.build(temporary, "ts-nest", "quantum-after.spptest");
         String after = suite(out, "quantum-after");
-        assertTrue(after, after.contains("$moves, \"Buyer.wallet\")"));
+        assertTrue(after, after.contains("$moves, \"Buyer.wallet\", t.participant($p0, \"membershipNumber\"))"));
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (url == null) return;
         var results = run(out, "quantum-after", url);

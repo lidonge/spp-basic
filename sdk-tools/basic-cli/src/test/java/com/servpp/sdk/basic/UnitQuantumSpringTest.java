@@ -41,7 +41,7 @@ public class UnitQuantumSpringTest {
         assertEquals(UnitQuantumNativeTest.DISPATCH, tests(out, "QuantumDispatch"));
         // One transfer keeps its single move.
         String pay = file(out, "PayUnitRules");
-        assertTrue(pay, pay.contains("static Move pay(Buyer buyer, Merchant merchant, Payment payment) { return new Move("));
+        assertTrue(pay, pay.contains("static Move pay(Buyer buyer, Merchant merchant, Payment payment) { BigDecimal amount ="));
         String split = file(out, "PaySplitUnitRules");
         assertTrue(split, split.contains("static List<Move> paySplit("));
         assertTrue(split, split.contains("if (sppAmount.signum() < 0) throw new BusinessException(\"QUANTUM_TRANSFER_INVALID_AMOUNT\");"));
@@ -58,20 +58,53 @@ public class UnitQuantumSpringTest {
 
     @Test public void aLegTheUpdateDidNotMoveFails() throws Exception {
         Path out = build(temporary, "spring-mybatis", "quantum-dispatch-wrong.spptest");
-        assertEquals(UnitQuantumNativeTest.WRONG, tests(out, "QuantumDispatchWrong"));
+        checkGenerated(out, "quantum-dispatch-wrong.spptest");
+    }
+
+    @Test public void balancesAndFixtureAssertionsMatchTheJournal() throws Exception {
+        String suite = "quantum-balances.spptest";
+        checkGenerated(UnitQuantumSpringTest.build(temporary, "spring-mybatis", suite), suite);
+    }
+
+    @Test public void fixtureAssertionsUseTheSamePlan() throws Exception {
+        String suite = "quantum-fixtures.spptest";
+        checkGenerated(UnitQuantumSpringTest.build(temporary, "spring-mybatis", suite), suite);
+    }
+
+    @Test public void openingBalancesRespectConservation() throws Exception {
+        String suite = "quantum-opening.spptest";
+        checkGenerated(UnitQuantumSpringTest.build(temporary, "spring-mybatis", suite), suite);
+    }
+
+    @Test public void memberBalancesUseTheMembersOwnKey() throws Exception {
+        String suite = "quantum-members.spptest";
+        checkGenerated(UnitQuantumSpringTest.build(temporary, "spring-mybatis", suite), suite);
+    }
+
+    @Test public void balancesWithoutCallers() throws Exception {
+        String suite = UnitQuantumNativeTest.BALANCES;
+        checkGenerated(UnitTechKeySpringTest.build(temporary, UnitQuantumNativeTest.withoutCallers(temporary),
+                List.of("shop"), "spring-mybatis", List.of(suite)), suite);
+    }
+
+    private static void checkGenerated(Path out, String suite) throws Exception {
         if (!Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) return;
         var results = UnitTechKeySpringTest.verify(out);
-        assertEquals(results.toString(), UnitQuantumNativeTest.WRONG, results.size());
+        UnitQuantumNativeTest.checkCases(suite, results.keySet(), true);
+        String prefix = SpringDomainEmitter.typeWords(suite.split("\\.")[0]);
         results.forEach((name, outcome) -> {
-            assertEquals(name + ": " + outcome, 1, outcome.failures());
-            assertEquals(name + ": " + outcome, 0, outcome.errors());
+            assertEquals(name, 1, outcome.tests());
+            assertEquals(name, 0, outcome.errors());
+            assertEquals(name, outcome.message().isEmpty() ? 0 : 1, outcome.failures());
+            UnitQuantumNativeTest.checkFailure(suite, name.substring(prefix.length(), name.length() - 4),
+                    outcome.failures() == 0 ? null : outcome.message(), "spring");
         });
     }
 
     @Test public void aMovedBalanceReadsAfterTheUpdate() throws Exception {
         Path out = build(temporary, "spring-mybatis", "quantum-after.spptest");
         String after = file(out, "QuantumAfterMovedBalancesReadAfterTheUpdateTest");
-        assertTrue(after, after.contains("unitAfter(unitValue(argument1, \"/cash\"), PaySplitUnitRules.net(moves, \"Merchant.cash\"))"));
+        assertTrue(after, after.contains("unitAfter(unitValue(argument1, \"/cash\"), PaySplitUnitRules.net(moves, \"Merchant.cash\", unitValue(argument1, \"/merchantCode\").asText()))"));
         assertTrue("a fact the update does not move reads as given", after.contains("compare(unitValue(argument1, \"/name\"),"));
         if (!Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) return;
         var results = UnitTechKeySpringTest.verify(out);

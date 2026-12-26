@@ -1,0 +1,59 @@
+domain shop;
+application quantumShop;
+fixture wrongLeg {
+    expect transfer Buyer "B".wallet -> Merchant "M".cash : 10;
+}
+fixture noJournal {
+    expect journal count 0;
+}
+fixture oneJournal {
+    expect journal count 1;
+}
+unit test "Inline wrong" for payShared {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect transfer Buyer "B".wallet -> Merchant "M".cash : 10;
+}
+unit test "Fixture wrong" for payShared {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    use wrongLeg;
+}
+unit test "Fixture count zero" for payShared {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    use noJournal;
+}
+unit test "Fixture count one" for payShared {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    use oneJournal;
+}
+
+fixture sharedPayment {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+}
+fixture sharedChecks {
+    use oneJournal;
+    expect buyer.WALLET == -12;
+}
+unit test "Nested fixtures" for payShared {
+    use sharedPayment;
+    expect accepted;
+    use sharedChecks;
+}

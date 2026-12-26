@@ -39,8 +39,7 @@ final class TsScenarios {
     private final List<SppScenario> scenarios;
     private final Map<SppService, String> rules = new LinkedHashMap<>();
     private final Set<SppService> plans = new HashSet<>();
-    // For each list plan: participant path to the attribute its legs move, for the balance a unit test reads after the update.
-    private final Map<SppService, Map<String, String>> planPositions = new HashMap<>();
+    private final Map<SppService, Map<String, SpringTestEmitter.UnitPosition>> planPositions = new HashMap<>();
     private final Set<SppService> loweringRules = new HashSet<>();
     private final Set<SppService> rulesWithCalls = new HashSet<>();
     private final Set<String> providerImports = new TreeSet<>();
@@ -1230,28 +1229,48 @@ final class TsScenarios {
         var ts = new StringBuilder("export function ").append(service.getFuncName()).append("(").append(signature(service))
                 .append("): Array<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }> {\n")
                 .append("  const $moves: Array<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }> = [];\n");
-        if (statements.size() == 1 && statements.getFirst() instanceof QuantumTransferStatement) {
-            lowerPlan(ts, "  ", service, new TsExpressions(service), statements);
+        var positions = new TreeMap<String, SpringTestEmitter.UnitPosition>(String.CASE_INSENSITIVE_ORDER);
+        if (statements.size() == 1 && statements.getFirst() instanceof QuantumTransferStatement transfer) {
+            ts.append("  $moves.push({ ");
+            positions.put(transfer.source().getValue(), endpoint(ts, service, transfer.source(), "source", Map.of()));
+            ts.append(", ");
+            positions.put(transfer.destination().getValue(), endpoint(ts, service, transfer.destination(), "destination", Map.of()));
+            ts.append(", amount: ").append(new TsExpressions(service).decimal(transfer.amount())).append(" });\n");
+            ts.append("  if ($moves[0].amount.lt(0)) throw new Rejection(\"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n");
         } else {
             var registered = new LinkedHashSet<String>();
-            var positions = new LinkedHashMap<String, String>();
             lowerPlan(ts, "  ", service, new TsExpressions(service), statements, Map.of(), registered, positions, true);
             plans.add(service);
-            // A balance that a loop member also moves, or that two paths move, is not one participant's.
-            var shared = new HashSet<String>();
-            var seen = new HashSet<String>();
-            positions.forEach((path, attribute) -> {
-                if (path.startsWith("[") || !seen.add(attribute)) shared.add(attribute);
-            });
-            positions.values().removeIf(shared::contains);
-            planPositions.put(service, positions);
             // Native journals every position of the update's legs once any leg moves, an untaken branch's at zero.
             if (!registered.isEmpty()) {
                 ts.append("  if ($moves.length > 0) {\n");
-                for (var leg : registered) ts.append("    $moves.push({ ").append(leg).append(", amount: decimal(0) });\n");
+                for (var leg : registered) ts.append("    ").append(leg).append("\n");
                 ts.append("  }\n");
             }
         }
+        ts.append("  if ($moves.length > 0) {\n");
+        ts.append("    const $owners = new Set<string>();\n");
+        for (var entry : positions.entrySet()) {
+            String path = entry.getKey();
+            int dot = path.lastIndexOf('.');
+            String participant = path.substring(0, dot);
+            String property = path.substring(dot + 1);
+            String[] parts = participant.split("\\.");
+            String receiver = variable(parts[0]);
+            if (parts.length == 2) receiver += "." + parts[1];
+            boolean collection = SpringTestEmitter.unitCollection(service, participant);
+            if (collection) {
+                ts.append("    for (const $member of ").append(receiver).append(" ?? []) {\n");
+                receiver = "$member";
+            }
+            var position = entry.getValue();
+            String key = unitRowKey(receiver, position.keys());
+            ts.append(collection ? "      " : "    ").append("checkOpening($owners, ").append(quote(position.attribute()))
+                    .append(", ").append(key).append(", ").append(receiver).append(".").append(property).append(");\n");
+            if (collection) ts.append("    }\n");
+        }
+        ts.append("  }\n");
+        planPositions.put(service, positions);
         rules.put(service, ts.append("  return $moves;\n}\n\n").toString());
     }
 
@@ -1260,30 +1279,8 @@ final class TsScenarios {
         return plans.contains(service);
     }
 
-    /** The attribute the list plan of {@code service} moves on participant path {@code path}, or null. */
-    String planPosition(SppService service, String path) {
-        return planPositions.getOrDefault(service, Map.of()).get(path);
-    }
-
-    private void lowerPlan(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
-                           List<IJavaStatement> statements) throws CompilationException {
-        for (var statement : statements) {
-            if (statement instanceof QuantumTransferStatement transfer) {
-                ts.append(indent).append("$moves.push({ ");
-                endpoint(ts, service, transfer.source(), "source");
-                ts.append(", ");
-                endpoint(ts, service, transfer.destination(), "destination");
-                ts.append(", amount: ").append(expressions.decimal(transfer.amount())).append(" });\n");
-            } else if (statement instanceof CalculationRule branch) {
-                ts.append(indent).append("if (").append(expressions.ruleCondition(branch.getCondition())).append(") {\n");
-                lowerPlan(ts, indent + "  ", service, expressions, branch.getWhenTrue());
-                if (!branch.getWhenFalse().isEmpty()) {
-                    ts.append(indent).append("} else {\n");
-                    lowerPlan(ts, indent + "  ", service, expressions, branch.getWhenFalse());
-                }
-                ts.append(indent).append("}\n");
-            } else throw unsupported("quantum statement " + statement.getClass().getSimpleName() + " in " + service.getFuncName());
-        }
+    Map<String, SpringTestEmitter.UnitPosition> unitPlan(SppService service) {
+        return planPositions.get(service);
     }
 
     /**
@@ -1294,24 +1291,23 @@ final class TsScenarios {
      */
     private void lowerPlan(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
                            List<IJavaStatement> statements, Map<String, SppClass> members, Set<String> registered,
-                           Map<String, String> positions, boolean top)
+                           Map<String, SpringTestEmitter.UnitPosition> positions, boolean top)
             throws CompilationException {
         for (int index = 0; index < statements.size(); index++) {
             var statement = statements.get(index);
             if (statement instanceof QuantumTransferStatement transfer) {
                 var leg = new StringBuilder();
-                String from = endpoint(leg, service, transfer.source(), "source", members);
+                var from = endpoint(leg, service, transfer.source(), "source", members);
                 leg.append(", ");
-                String to = endpoint(leg, service, transfer.destination(), "destination", members);
+                var to = endpoint(leg, service, transfer.destination(), "destination", members);
                 for (var side : List.of(Map.entry(transfer.source().getValue(), from), Map.entry(transfer.destination().getValue(), to)))
-                    positions.put(members.containsKey(side.getKey().split("\\.")[0]) ? "[" + side.getValue() + "]" : side.getKey(),
-                            side.getValue());
+                    positions.put(side.getKey(), side.getValue());
                 ts.append(indent).append("{\n")
                         .append(indent).append("  const $amount = ").append(expressions.decimal(transfer.amount())).append(";\n")
                         .append(indent).append("  if ($amount.lt(0)) throw new Rejection(\"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n")
                         .append(indent).append("  $moves.push({ ").append(leg).append(", amount: $amount });\n")
                         .append(indent).append("}\n");
-                if (members.isEmpty()) registered.add(leg.toString());
+                registered.add("$moves.push({ " + leg + ", amount: decimal(0) });");
             } else if (statement instanceof CalculationRule branch) {
                 ts.append(indent).append("if (").append(expressions.ruleCondition(branch.getCondition())).append(") {\n");
                 lowerPlan(ts, indent + "  ", service, expressions, branch.getWhenTrue(), members, registered, positions, false);
@@ -1328,24 +1324,26 @@ final class TsScenarios {
             } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH && top
                     && members.isEmpty() && index == statements.size() - 1 && loop.local.getType() instanceof SppClass model
                     && loop.condition instanceof Reference reference && loop.local.getType() == loop.condition.getReturnType()
-                    && parameters(service).stream().anyMatch(formal -> formal.getName().equals(reference.getValue())
-                            && formal.getArrayDimension() != 0)) {
+                    && SpringTestEmitter.unitCollection(service, reference.getValue())) {
                 String variable = "$local_" + SpringDomainEmitter.localName(loop.local.getName());
                 ts.append(indent).append("for (const ").append(variable).append(" of ").append(expressions.value(loop.condition))
                         .append(" ?? []) {\n");
+                var loopLegs = new LinkedHashSet<String>();
+                var loopPositions = new LinkedHashMap<String, SpringTestEmitter.UnitPosition>();
                 lowerPlan(ts, indent + "  ", service, expressions, loop.body, Map.of(loop.local.getName(), model),
-                        registered, positions, false);
+                        loopLegs, loopPositions, false);
                 ts.append(indent).append("}\n");
+                loopPositions.forEach((path, position) -> positions.put(path.startsWith(loop.local.getName() + ".")
+                        ? reference.getValue() + path.substring(path.indexOf('.')) : path, position));
+                registered.add("for (const " + variable + " of " + expressions.value(loop.condition) + " ?? []) { "
+                        + String.join(" ", loopLegs) + " }");
             } else throw unsupported("quantum statement " + statement.getClass().getSimpleName() + " in " + service.getFuncName());
         }
     }
 
-    private void endpoint(StringBuilder ts, SppService service, Reference reference, String side) throws CompilationException {
-        endpoint(ts, service, reference, side, Map.of());
-    }
-
     /** {@code members}: a loop variable over a collection participant, keyed as a member of that collection. */
-    private String endpoint(StringBuilder ts, SppService service, Reference reference, String side, Map<String, SppClass> members)
+    private SpringTestEmitter.UnitPosition endpoint(StringBuilder ts, SppService service, Reference reference, String side,
+                                                   Map<String, SppClass> members)
             throws CompilationException {
         String[] path = reference.getValue().split("\\.");
         var formal = path.length == 2 ? parameters(service).stream().filter(value -> value.getName().equals(path[0]))
@@ -1358,12 +1356,16 @@ final class TsScenarios {
         if (column == null || !column.field().isQuantum())
             throw unsupported("transfer endpoint " + reference.getValue() + " in " + service.getFuncName());
         // A composite key is named as the transfer journal names it (see compositeKey in settlement.ts).
-        var parts = new ArrayList<String>();
-        for (var part : table.keys()) parts.add(TsRepository.fact(receiver, part.property()));
-        String key = parts.size() == 1 ? "String(" + parts.getFirst() + ")" : "compositeKey([" + String.join(", ", parts) + "])";
+        var keys = table.keys().stream().map(SpringDomainEmitter.Column::property).toList();
+        String key = unitRowKey(receiver, keys);
         String attribute = table.model().getName() + "." + column.property();
         ts.append(side).append(": ").append(quote(attribute)).append(", ").append(side).append("Key: ").append(key);
-        return attribute;
+        return new SpringTestEmitter.UnitPosition(attribute, keys);
+    }
+
+    private static String unitRowKey(String receiver, List<String> keys) {
+        var parts = keys.stream().map(key -> TsRepository.fact(receiver, key)).toList();
+        return parts.size() == 1 ? "String(" + parts.getFirst() + ")" : "compositeKey([" + String.join(", ", parts) + "])";
     }
 
     private void registerRule(SppService rule) throws CompilationException {
@@ -1616,6 +1618,17 @@ final class TsScenarios {
     String rules() {
         String fakes = roles.providerFakes() ? "import { applyProviderFake } from '../../provider-fakes';\n" : "";
         String body = String.join("", rules.values());
+        if (!planPositions.isEmpty()) fakes += """
+                import { type Decimal as UnitDecimal } from './decimal';
+                function checkOpening(owners: Set<string>, attribute: string, key: string,
+                                      given: UnitDecimal | number | string | null | undefined) {
+                  const id = JSON.stringify([attribute, key]);
+                  if (owners.has(id)) throw new Error("ambiguous unit balance " + attribute + "[" + key + "]");
+                  owners.add(id);
+                  if (!decimal(given).isZero())
+                    throw new Error("quantum conservation violated at " + attribute + "[" + key + "]: opening value " + given);
+                }
+                """;
         if (body.contains("new CheckRejection(")) fakes += "import { CheckRejection } from './problem';\n";
         if (body.contains("compositeKey(")) fakes += "import { compositeKey } from './settlement';\n";
         return fakes + providerImports(ruleProviderImports) + expressionImports() + """

@@ -1,8 +1,7 @@
 domain shop;
 application quantumShop;
 
-// After the update a moved balance reads its given value plus its movement (native and Spring; TypeScript has no
-// unit assertion on a participant field).
+// A moved balance reads after the update on all three targets.
 
 unit test "Moved balances read after the update" for paySplit {
     given buyer { membershipNumber = "B-1" };

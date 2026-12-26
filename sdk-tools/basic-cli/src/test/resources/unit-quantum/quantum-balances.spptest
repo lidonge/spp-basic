@@ -1,0 +1,113 @@
+domain shop;
+application quantumShop;
+
+unit test "Mixed stale" for payMore {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given merchants [ { merchantCode = "N" } ];
+    given payment { amount = 3; fee = 2 };
+    expect accepted;
+    expect transfer Buyer "B".wallet -> Merchant "M".cash : 3;
+    expect merchant.cash == 0;
+}
+unit test "Mixed after" for payMore {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given merchants [ { merchantCode = "N" } ];
+    given payment { amount = 3; fee = 2 };
+    expect accepted;
+    expect merchant.cash == 3;
+}
+unit test "Back then" for payBack {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given payment { amount = 10; fee = 2; viaPartner = true };
+    expect accepted;
+    expect transfer Buyer "B".wallet -> Merchant "M".cash : 8;
+    expect buyer.wallet == -8;
+    expect merchant.cash == 8;
+}
+unit test "Back else" for payBack {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given payment { amount = 10; fee = 2; viaPartner = false };
+    expect accepted;
+    expect transfer Buyer "B".wallet -> Merchant "M".cash : 12;
+    expect buyer.wallet == -12;
+    expect merchant.cash == 12;
+}
+unit test "Skipped loop zero" for paySkip {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partners [ { partnerCode = "P" } ];
+    given payment { amount = 10; fee = 2; viaPartner = false };
+    expect accepted;
+    expect journal count 1;
+    expect transfer Buyer "B".points -> Partner "P".cash : 0;
+}
+
+unit test "Loop scalar" for payEach {
+    given buyer { membershipNumber = "B" };
+    given merchants [ { merchantCode = "M" }, { merchantCode = "N" } ];
+    given payment { amount = 3 };
+    expect accepted;
+    expect buyer.wallet == -6;
+}
+unit test "Double debit" for payShared {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect buyer.wallet == -12;
+    expect merchant.cash == 10;
+    expect partner.cash == 2;
+}
+unit test "Mixed case stale" for payShared {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect buyer.WALLET == 0;
+}
+unit test "Reverse negative" for paySplit {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect transfer Merchant "M".cash -> Buyer "B".wallet : -10;
+}
+unit test "Single stale" for pay {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given payment { amount = 10 };
+    expect accepted;
+    expect buyer.wallet == 0;
+}
+unit test "Rejected stale" for paySplit {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given partner { partnerCode = "P" };
+    given payment { amount = 10; fee = -2 };
+    expect rejected QUANTUM_TRANSFER_INVALID_AMOUNT;
+    expect buyer.wallet == 0;
+}
+
+unit test "Same row" for payMore {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M" };
+    given merchants [ { merchantCode = "M" }, { merchantCode = "N" } ];
+    given payment { amount = 3; fee = 2 };
+    expect accepted;
+    expect merchant.CASH == 5;
+}
+unit test "No selected legs" for payUnnamed {
+    given buyer { membershipNumber = "B" };
+    given merchant { merchantCode = "M"; name = "Acme" };
+    given payment { amount = 10 };
+    expect accepted;
+    expect journal count 0;
+    expect buyer.WALLET == 0;
+}

@@ -220,7 +220,13 @@ final class TsTestEmitter {
                     """.formatted(project.sourceImport(), project.sourceImport(), project.sourceImport(), project.sourceImport()));
             var common = suite.test().stream().map(test -> test.qualified().getText()).distinct().toList();
             QualifiedContext fixtureDefault = common.size() == 1 ? suite.test().getFirst().qualified() : null;
+            // Unit fixtures expand in the test's own participant and plan context. Only scenarios call fixture functions.
+            var used = new HashSet<String>();
+            for (var test : suite.test()) {
+                if (!"unit".equals(test.getStart().getText())) collectFixtures(test.statement(), used);
+            }
             for (var fixture : suite.fixture()) {
+                if (!used.contains(fixture.ID().getText())) continue;
                 ts.append("async function fixture_").append(fixture.ID().getText()).append("(t: TestCase) {\n");
                 emitSteps(ts, fixture.statement(), fixtureDefault);
                 ts.append("}\n\n");
@@ -278,25 +284,35 @@ final class TsTestEmitter {
                           return debit !== undefined && credit !== undefined && debit.eq(amount.negated()) && credit.eq(amount);
                         }
 
-                        // A balance after the update: the value the test gives plus the planned movement of its attribute.
-                        function plannedAfter(given: unknown, moves: Planned | undefined, attribute: string) {
-                          let value = decimal(given as string | number | Decimal | null);
-                          for (const move of moves ?? []) {
-                            if (move.destination === attribute) value = value.plus(move.amount);
-                            if (move.source === attribute) value = value.minus(move.amount);
-                          }
-                          return value;
+                        function plannedAfter(given: unknown, moves: Planned | undefined, attribute: string, key: unknown) {
+                          const value = decimal(given as string | number | Decimal | null);
+                          if (!moves?.length) return value;
+                          const net = plannedPosition(moves, attribute, String(key));
+                          if (net === undefined || key == null || !String(key).trim())
+                            throw new Error("Cannot determine unit balance ownership for " + attribute + "[" + key + "]");
+                          return value.plus(net);
                         }
 
                         """);
                 ts.replace(ts.indexOf("import { decimal } from '"), ts.indexOf("import { decimal } from '") + "import { decimal }".length(),
                         "import { decimal, type Decimal }");
             }
+            if (ts.indexOf("compositeKey(") >= 0)
+                imports.append("import { compositeKey, type KeyPart } from '").append(project.sourceImport()).append("settlement';\n");
             ts.insert(0, imports);
             project.write("test/suite-" + domain.getName() + "-" + (++index) + "-" + name.replaceAll("[^A-Za-z0-9_-]", "-") + ".test.ts",
                     ts.toString());
         }
         return count;
+    }
+
+    private void collectFixtures(List<StatementContext> steps, Set<String> used) {
+        for (var step : steps) {
+            if (step instanceof UseContext use && used.add(use.ID().getText())) {
+                var fixture = fixtures.get(use.ID().getText());
+                if (fixture != null) collectFixtures(fixture.statement(), used);
+            }
+        }
     }
 
     private void emitTest(StringBuilder ts, TestContext test, String name) throws CompilationException {
@@ -329,18 +345,8 @@ final class TsTestEmitter {
         } catch (IllegalArgumentException refused) {
             throw unsupported(refused.getMessage() + " in test " + test.STRING().getText() + at(test));
         }
-        // The rule reads the statements with their fixtures expanded (as native does); a fixture holding a transfer
-        // leg of a keyed participant is expanded into the test, so the leg is checked against this test's keys.
-        List<StatementContext> statements = test.statement();
-        List<StatementContext> ruleSteps = statements;
-        if (!technicalKeys.isEmpty()) {
-            ruleSteps = new ArrayList<>();
-            expand(statements, ruleSteps, new HashSet<>());
-            boolean keyedLegs = ruleSteps.stream().filter(TransferContext.class::isInstance).map(TransferContext.class::cast)
-                    .flatMap(transfer -> transfer.reference().stream())
-                    .anyMatch(leg -> technicalKeys.keyedType(leg.identifier().getText()));
-            if (keyedLegs && statements.stream().anyMatch(UseContext.class::isInstance)) statements = ruleSteps;
-        }
+        var statements = new ArrayList<StatementContext>();
+        expand(test.statement(), statements, new HashSet<>());
         var givenObjects = new HashMap<String, ObjectContext>();
         var given = new LinkedHashMap<String, String>();
         var givenArrays = new HashSet<String>();
@@ -368,7 +374,7 @@ final class TsTestEmitter {
         }
         if (!technicalKeys.isEmpty()) {
             try {
-                technicalKeys.map(service, ruleSteps, new SpringTestEmitter.UnitTestKeys.Target() {
+                technicalKeys.map(service, statements, new SpringTestEmitter.UnitTestKeys.Target() {
                     @Override public String identity(SpringTestEmitter.UnitTestKeys.Keyed keyed) {
                         SpringDomainEmitter.Table table;
                         try {
@@ -472,7 +478,7 @@ final class TsTestEmitter {
         }
         listPlan = scenarios.listPlan(service);
         unitService = service;
-        if (listPlan) {
+        if (scenarios.unitPlan(service) != null) {
             ts.append("  let $moves: ReturnType<typeof rules.").append(name).append("> | undefined;\n");
             invocation = "($moves = " + invocation + ")";
             plannedTransfers = true;
@@ -530,7 +536,7 @@ final class TsTestEmitter {
                         + (rejected.ID() == null ? "" : quote(rejected.ID().getText())) + ")";
                 case CompareContext assertion -> assertion(assertion);
                 case GivenContext given -> seed(given);
-                case JournalContext journal when listPlan -> "expect($moves !== undefined && $moves.length > 0 ? 1 : 0, "
+                case JournalContext journal when unitService != null && scenarios.unitPlan(unitService) != null -> "expect($moves !== undefined && $moves.length > 0 ? 1 : 0, "
                         + "\"journal count\").toBe(" + journal.NUMBER().getText() + ")";
                 case JournalContext journal -> "await t.journal(" + journal.NUMBER().getText() + ")";
                 case TransferContext transfer -> transfer(transfer);
@@ -635,6 +641,9 @@ final class TsTestEmitter {
         }
         // A test key no participant has fails when the test runs (as the native runner fails it).
         if (missing != null) return missing;
+        if (unitService != null && transfer.value().NUMBER() != null
+                && new java.math.BigDecimal(transfer.value().NUMBER().getText()).signum() < 0)
+            return "expect.fail(\"Invalid transfer amount\")";
         if (listPlan) return "expect(plannedTransfer($moves, " + String.join(", ", legs) + ", " + value(transfer.value(), true)
                 + "), " + quote(transfer.getText()) + " + \": \" + JSON.stringify($moves)).toBe(true)";
         return "await t.transfer(" + String.join(", ", legs) + ", " + value(transfer.value(), true) + ")";
@@ -669,8 +678,14 @@ final class TsTestEmitter {
             if (readsDateTime(formal, path))
                 actual = "((value) => value == null ? value : instantText(value as number))(" + actual + ")";
             // A balance the update moves reads as after the update, as on native: the given value plus its movement.
-            String moved = listPlan ? scenarios.planPosition(unitService, formal.getName() + "." + path) : null;
-            if (moved != null) actual = "plannedAfter(" + actual + ", $moves, " + quote(moved) + ")";
+            var position = SpringTestEmitter.UnitPosition.find(scenarios.unitPlan(unitService), formal, path);
+            if (position != null) {
+                String prefix = path.substring(0, path.lastIndexOf('.') + 1);
+                String keys = position.keys().stream().map(key -> "t.participant(" + variable + ", "
+                        + quote(prefix + key) + ")").collect(java.util.stream.Collectors.joining(", "));
+                String row = position.keys().size() == 1 ? keys : "compositeKey([" + keys + "] as KeyPart[])";
+                actual = "plannedAfter(" + actual + ", $moves, " + quote(position.attribute()) + ", " + row + ")";
+            }
         } else {
             var binding = testTable(subject);
             if (binding == null || binding.table().column(path) == null || reference.key() == null)

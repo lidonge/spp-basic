@@ -1,0 +1,20 @@
+domain shop;
+application quantumShop;
+unit test "Member after" for payBasket {
+    given buyer { membershipNumber = "B" };
+    given basket { code = "K"; items = [ { merchantCode = "M" }, { merchantCode = "N" } ] };
+    given merchant { merchantCode = "A" };
+    given payment { amount = 3; fee = 2 };
+    expect accepted;
+    expect merchant.cash == 2;
+    expect basket.items[0].cash == 3;
+    expect basket.items[1].CASH == 3;
+}
+unit test "Member stale" for payBasket {
+    given buyer { membershipNumber = "B" };
+    given basket { code = "K"; items = [ { merchantCode = "M" }, { merchantCode = "N" } ] };
+    given merchant { merchantCode = "A" };
+    given payment { amount = 3; fee = 2 };
+    expect accepted;
+    expect basket.items[0].cash == 0;
+}

@@ -1,7 +1,7 @@
 domain shop;
 
-// Unit tests of quantum updates whose body is more than one transfer: a guard, two branches, two legs, a guard that
-// reads a balance, a constraint. Every target dispatches to the named update, runs its body on the given
+// Unit tests of quantum updates whose body is more than one transfer: a guard, two branches, two legs, a loop, a
+// constraint. Every target dispatches to the named update, runs its body on the given
 // participants and checks the expectations against the legs it moved.
 
 Role Buyer { String membershipNumber; quantum decimal(19, 2) wallet; quantum decimal(19, 2) points; }
@@ -55,3 +55,38 @@ Scenario checkoutSplit(Buyer, Merchant, Partner, Payment) { transaction { paySpl
 Scenario checkoutShared(Buyer, Merchant, Partner, Payment) { transaction { payShared bounds { buyer.wallet: [null, null]; }; } }
 Scenario checkoutChecked(Buyer, Merchant, Payment) { transaction { payChecked bounds { buyer.wallet: [null, null]; }; } }
 Scenario checkoutEach(Buyer, Merchant[], Payment) { transaction { payEach bounds { buyer.wallet: [null, null]; }; } }
+
+quantum update payMore(Buyer, Merchant, Merchant[], Payment) {
+    buyer.wallet -> merchant.cash : payment.amount;
+    for (Merchant each : merchants) {
+        buyer.points -> each.cash : payment.fee;
+    }
+}
+quantum update payBack(Buyer, Merchant, Payment) {
+    { buyer.wallet -> merchant.cash : payment.amount; }
+    if (payment.viaPartner) {
+        merchant.cash -> buyer.wallet : payment.fee;
+    } else {
+        buyer.wallet -> merchant.cash : payment.fee;
+    }
+}
+quantum update paySkip(Buyer, Merchant, Partner[], Payment) {
+    buyer.wallet -> merchant.cash : payment.amount;
+    for (Partner each : partners) {
+        if (payment.viaPartner) {
+            buyer.points -> each.cash : payment.fee;
+        }
+    }
+}
+
+Scenario checkoutMore(Buyer, Merchant, Merchant[], Payment) { transaction { payMore bounds { buyer.wallet: [null, null]; buyer.points: [null, null]; }; } }
+Scenario checkoutBack(Buyer, Merchant, Payment) { transaction { payBack bounds { buyer.wallet: [null, null]; merchant.cash: [null, null]; }; } }
+Scenario checkoutSkip(Buyer, Merchant, Partner[], Payment) { transaction { paySkip bounds { buyer.wallet: [null, null]; buyer.points: [null, null]; }; } }
+
+Role Basket { String code; Merchant[] items ordered by merchantCode unique; }
+quantum update payBasket(Buyer, Basket, Merchant, Payment) {
+    buyer.points -> merchant.cash : payment.fee;
+    for (Merchant each : basket.items) {
+        buyer.wallet -> each.cash : payment.amount;
+    }
+}
