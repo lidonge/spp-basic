@@ -72,6 +72,7 @@ public class UnitTechKeyTsTest {
         }
         Path log = project.resolve("run.log");
         var commands = List.of(List.of("npm", "install", "--no-audit", "--no-fund"),
+                List.of("./node_modules/.bin/tsc", "--noEmit", "--rootDir", "."),
                 List.of("npx", "vitest", "run", "--reporter=default", "--reporter=json", "--outputFile.json=vitest-results.json"));
         for (int index = 0; index < commands.size(); index++) {
             var builder = new ProcessBuilder(commands.get(index)).directory(project.toFile()).redirectErrorStream(true)
@@ -79,7 +80,7 @@ public class UnitTechKeyTsTest {
             builder.environment().put("DATABASE_URL", url);
             var process = builder.start();
             assertTrue("timed out: " + commands.get(index), process.waitFor(5, TimeUnit.MINUTES));
-            if (index == 0) assertEquals(Files.readString(log), 0, process.exitValue());
+            if (index < 2) assertEquals(Files.readString(log), 0, process.exitValue());
         }
         Files.readString(log).lines().filter(line -> line.contains("Tests") && (line.contains("passed") || line.contains("failed")))
                 .forEach(line -> System.out.println("[unit-techkey ts-nest on PostgreSQL] " + line.replaceAll("\u001B\\[[0-9;]*m", "").strip()));

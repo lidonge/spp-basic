@@ -225,7 +225,16 @@ public class DateTimeTargetsTest {
               await admin.end();
               if (process.env.SPP_DROP) return;
               const url = new URL(base); url.pathname = "/" + name;
-              const { openDatabase } = require("./dist/bootstrap");
+              const ts = require("typescript"), fs = require("fs");
+              require.extensions[".ts"] = (module, filename) => {
+                const source = fs.readFileSync(filename, "utf8");
+                const output = ts.transpileModule(source, { compilerOptions: {
+                  target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
+                  experimentalDecorators: true, emitDecoratorMetadata: true, esModuleInterop: true
+                }}).outputText;
+                module._compile(output, filename);
+              };
+              const { openDatabase } = require("./src/bootstrap");
               const { sql } = require("kysely");
               const db = openDatabase(url.toString(), "spp_probe");
               const time = await sql`SHOW TimeZone`.execute(db), path = await sql`SHOW search_path`.execute(db);
@@ -311,7 +320,7 @@ public class DateTimeTargetsTest {
         String base = database;
         try {
         for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"),
-                List.of("npm", "run", "build"), List.of("npm", "test", "--", suite))) {
+                List.of("./node_modules/.bin/tsc", "--noEmit", "--rootDir", "."), List.of("npm", "test", "--", suite))) {
             if (pgZone != null && !zoned && command.get(1).equals("test")) {
                 database = zonedDatabase(output, database, name, pgZone, false, log);
                 zoned = true;

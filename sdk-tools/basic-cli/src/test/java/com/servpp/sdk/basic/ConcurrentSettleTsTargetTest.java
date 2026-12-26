@@ -58,7 +58,7 @@ public class ConcurrentSettleTsTargetTest {
         if (database == null) return;
         Path log = output.resolve("run.log");
         for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"),
-                List.of("npm", "run", "build"), List.of("npm", "test", "--", suite))) {
+                List.of("./node_modules/.bin/tsc", "--noEmit", "--rootDir", "."), List.of("npm", "test", "--", suite))) {
             var builder = new ProcessBuilder(command).directory(output.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             builder.environment().put("DATABASE_URL", database);
