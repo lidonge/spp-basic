@@ -140,7 +140,7 @@ class QuantumReadCacheSpringTest {
         }
     }
 
-    /** Audit gate P18 (P-7): a cached read never serves or stores a quantum column; the other columns are cached. */
+    /** A cached read never serves or stores a quantum column. The other columns are cached. */
     @Test void aCachedReadNeverServesAQuantumColumnButStillServesTheOthers() {
         open("never");
         assertEquals("original", readSink("never").getLabel());          // fills the cache

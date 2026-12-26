@@ -216,7 +216,7 @@ public class PhyEnvironmentInheritanceTest {
         assertEquals(expected, generate());
     }
 
-    /** Audit gate P23: two PHY resources of one key must not both be accepted silently. */
+    /** Two PHY resources with the same key must not both be accepted silently. */
 
     @Test public void twoResourcesWithTheSameKeyInOneEnvironmentAreRejected() throws Exception {
         start("first");
@@ -225,7 +225,7 @@ public class PhyEnvironmentInheritanceTest {
         assertTrue(error, error.contains("adapter data is declared multiple times"));
     }
 
-    /** Audit gate P23: the same key in two parents is rejected for a resource key too, not only for the backend. */
+    /** Two parents cannot declare the same resource key or the same backend key. */
     @Test public void twoParentsDefiningTheSameRepositoryKeyAreRejected() throws Exception {
         start("first");
         String repository = items("jdbc:h2:mem:b");

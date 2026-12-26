@@ -91,11 +91,11 @@ public final class LegacySpelling {
                 found.add(new Finding(t.getLine(), t.getCharPositionInLine() + 1,
                         word + "(i, ...): indexed APP targets are retired. Name the signature parameter: repository <result> where (column == param.field), "
                                 + "persist <param> <operation> keys (columns), snapshot(param.field), number(param.field, \"P\"), compareVersion(param.field).",
-                        "Run migrate-app-syntax of the pre-consolidation build (a369-v3) on the sources first.", false));
+                        "First run migrate-app-syntax from the pre-consolidation build on the sources.", false));
             } else if (open && word.equals("persist") && (i == 0 || !tokens.get(i - 1).getText().equals("."))) {
                 found.add(new Finding(t.getLine(), t.getCharPositionInLine() + 1,
                         "persist(operation, target): write persist <param> <operation> keys (columns).",
-                        "Run migrate-app-syntax of the pre-consolidation build (a369-v3) on the sources first.", false));
+                        "First run migrate-app-syntax from the pre-consolidation build on the sources.", false));
             }
         }
         return found;
