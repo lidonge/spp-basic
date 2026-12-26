@@ -53,6 +53,30 @@ public class HostedLanguageGapsTest {
         return text.replace(from, to);
     }
 
+    private String hostedBonus(String assignment) throws Exception {
+        String start = "atomic calculate closeItem(Account, Queue, Input) {";
+        return hosted("long due; quantum long held;\u0000long size; }\u0000" + start,
+                "long due; decimal(15,2)? bonus; quantum long held;\u0000long size; decimal(15,2)? opt; }\u0000"
+                        + start + "\n    " + assignment);
+    }
+
+    @Test public void optionalSelectionCannotSilentlyBecomeZeroInAPushGroup() throws Exception {
+        for (String source : List.of("account.items[code == input.code].first.bonus",
+                "input.size > 0 ? 1.00 : account.items[code == input.code].last.bonus")) {
+            try {
+                hostedBonus("input.opt = " + source + ";");
+                org.junit.Assert.fail("expected a push group diagnostic for " + source);
+            } catch (IllegalArgumentException e) {
+                assertTrue(e.toString(), e.getMessage().contains("PUSH_GROUP_CODEGEN_UNSUPPORTED")
+                        && e.getMessage().contains("bonus") && e.getMessage().contains("opt"));
+            }
+        }
+    }
+
+    @Test public void ordinarySelectionDestinationStillWorksInAPushGroup() throws Exception {
+        assertTrue(hostedBonus("input.size = account.items[code == input.code].first.bonus;").contains("chain_"));
+    }
+
     @Test public void aFilterPathInAPushGroupMemberIsADiagnostic() throws Exception {
         Throwable failure = null;
         try {

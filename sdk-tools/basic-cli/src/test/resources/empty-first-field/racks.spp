@@ -89,6 +89,35 @@ atomic calculate storedNullTests(Shelf, Block) {
     if (block.bonus == null) { shelf.revs = 1; } else { shelf.revs = 2; }
     if (block.bonus != null) { shelf.small = 1; } else { shelf.small = 2; }
 }
+atomic calculate localNumbers(Shelf, Block) {
+    decimal(15,2) x = block.bonus;
+    shelf.opt = x;
+    x = shelf.revs > 0 ? block.bonus : 2.00;
+    shelf.money = x;
+    int n = block.qtyOpt;
+    shelf.qtyOpt = n;
+    long m = block.amountOpt;
+    shelf.amountOpt = m;
+}
+atomic calculate chooseBonus(Shelf) {
+    shelf.opt = shelf.revs > 0 ? shelf.blocks[blockNo == MISSING].first.bonus : 1.00;
+    shelf.money = shelf.revs > 0 ? shelf.blocks[blockNo == MISSING].last.bonus : 2.00;
+    shelf.qtyOpt = shelf.revs > 0 ? shelf.blocks.bonus.min : 3;
+    shelf.amountOpt = shelf.revs > 0 ? shelf.blocks[pos > 0].bonus.max : 4;
+}
+atomic calculate nestedChoice(Shelf, Block) {
+    shelf.qtyOpt = shelf.revs > 0 ? (block.pos > 0 ? block.qtyOpt : 2) : 3;
+    shelf.amountOpt = shelf.revs > 0 ? 4 : (block.pos > 0 ? 5 : block.amountOpt);
+    shelf.opt = shelf.revs > 0 ? (block.pos > 0 ? block.bonus : 6.00) : 7.00;
+}
+atomic calculate chooseCount(Shelf) {
+    shelf.qtyOpt = shelf.revs > 0 ? shelf.blocks[pos > 0].first.qtyOpt : 1;
+    shelf.amountOpt = shelf.revs > 0 ? 2 : shelf.blocks[pos > 0].last.amountOpt;
+}
+atomic calculate readPosition(Shelf) {
+    shelf.opt = shelf.blocks[0].bonus;
+    shelf.money = shelf.blocks[0].bonus;
+}
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
 Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
 Scenario chainRead(Batch, Line, Shelf) { findShelf by line; transaction { readChain; updateShelf; } }
@@ -116,4 +145,9 @@ Scenario bonusCompound(Batch, Line, Shelf) { findShelf by line; transaction { re
 Scenario decimalRead(Batch, Line, Block, Shelf) { findShelf by line; transaction { copyDecimals; updateShelf; } }
 Scenario copyStoredRead(Batch, Line, Block, Shelf) { findShelf by line; transaction { copyStored; updateShelf; } }
 Scenario storedNullRead(Batch, Line, Block, Shelf) { findShelf by line; transaction { storedNullTests; updateShelf; } }
+Scenario localView(Batch, Line, Block, Shelf) { findShelf by line; transaction { localNumbers; updateShelf; } }
+Scenario bonusView(Batch, Line, Shelf) { findShelf by line; transaction { chooseBonus; updateShelf; } }
+Scenario nestedView(Batch, Line, Block, Shelf) { findShelf by line; transaction { nestedChoice; updateShelf; } }
+Scenario countView(Batch, Line, Shelf) { findShelf by line; transaction { chooseCount; updateShelf; } }
+Scenario positionView(Batch, Line, Shelf) { findShelf by line; transaction { readPosition; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }

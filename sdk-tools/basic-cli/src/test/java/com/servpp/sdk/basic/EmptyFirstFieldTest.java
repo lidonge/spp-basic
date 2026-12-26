@@ -13,7 +13,7 @@ import static org.junit.Assert.assertEquals;
  */
 public class EmptyFirstFieldTest {
     /** The cases of resources/empty-first-field/racks.spptest. */
-    static final int CASES = 32;
+    static final int CASES = 41;
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
@@ -23,10 +23,19 @@ public class EmptyFirstFieldTest {
         assertEquals(CASES, FailRestoreNativeTest.runNativeSuite(temporary, fixture(), fixture().resolve("racks.spptest")));
     }
 
-    @Test public void onSpring() throws Exception {
+    @Test public void decimalLocalOnNative() throws Throwable {
+        Path local = fixture().resolveSibling("decimal-local");
+        assertEquals(2, FailRestoreNativeTest.runNativeSuite(temporary, local, local.resolve("racks.spptest")));
+    }
+
+    @Test public void onSpring() throws Exception { runSpring(fixture()); }
+
+    @Test public void decimalLocalOnSpring() throws Exception { runSpring(fixture().resolveSibling("decimal-local")); }
+
+    private void runSpring(Path fixture) throws Exception {
         Path out = temporary.newFolder().toPath().resolve("spring");
-        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", fixture().toString(),
-                "--tests", fixture().toString(), "--environment", "develop", "--out", out.toString()});
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", fixture.toString(),
+                "--tests", fixture.toString(), "--environment", "develop", "--out", out.toString()});
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(out);
     }
 
@@ -35,7 +44,7 @@ public class EmptyFirstFieldTest {
     }
 
     @Test public void optionalIntegersFromDecimalLocalOnTs() throws Exception {
-        runTs(fixture().resolveSibling("decimal-local-ts"), 2);
+        runTs(fixture().resolveSibling("decimal-local"), 2);
     }
 
     private void runTs(Path fixture, int cases) throws Exception {

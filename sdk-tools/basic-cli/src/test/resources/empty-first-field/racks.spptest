@@ -424,3 +424,93 @@ test "ordinary decimal fields copied to optional integers give a present zero" s
     expect reply.shelf.amountOpt == 0;
     expect reply.shelf.amountOpt != null;
 }
+test "ordinary locals turn stored null into present zero" scenario localView {
+    request openShelf { batch = { id = "V0" }; shelf = { code = "V0"; revs = 1; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request localView { batch = { id = "V0" }; line = { shelf = "V0" }; block = { blockNo = "2"; pos = 1 } }
+    expect accepted;
+    expect reply.shelf.opt == 0;
+    expect reply.shelf.opt != null;
+    expect reply.shelf.money == 0;
+    expect reply.shelf.money != null;
+    expect reply.shelf.qtyOpt == 0;
+    expect reply.shelf.qtyOpt != null;
+    expect reply.shelf.amountOpt == 0;
+    expect reply.shelf.amountOpt != null;
+}
+test "ordinary locals keep supplied numbers" scenario localView {
+    request openShelf { batch = { id = "V1" }; shelf = { code = "V1"; revs = 1; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request localView { batch = { id = "V1" }; line = { shelf = "V1" }; block = { blockNo = "2"; pos = 1; bonus = 1.50; qtyOpt = 2; amountOpt = 3 } }
+    expect accepted;
+    expect reply.shelf.opt == 1.50;
+    expect reply.shelf.money == 1.50;
+    expect reply.shelf.qtyOpt == 2;
+    expect reply.shelf.amountOpt == 3;
+}
+test "empty selection in a conditional keeps only optional results empty" scenario bonusView {
+    request openShelf { batch = { id = "V2" }; shelf = { code = "V2"; revs = 1; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request bonusView { batch = { id = "V2" }; line = { shelf = "V2" } }
+    expect accepted;
+    expect reply.shelf.opt == null;
+    expect reply.shelf.money == 0;
+    expect reply.shelf.money != null;
+    expect reply.shelf.qtyOpt == null;
+    expect reply.shelf.amountOpt == null;
+}
+test "conditional selects the supplied numbers" scenario bonusView {
+    request openShelf { batch = { id = "V3" }; shelf = { code = "V3"; revs = 0; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request bonusView { batch = { id = "V3" }; line = { shelf = "V3" } }
+    expect accepted;
+    expect reply.shelf.opt == 1;
+    expect reply.shelf.money == 2;
+    expect reply.shelf.qtyOpt == 3;
+    expect reply.shelf.amountOpt == 4;
+}
+test "nested true arm keeps an absent integer and decimal" scenario nestedView {
+    request openShelf { batch = { id = "V4" }; shelf = { code = "V4"; revs = 1; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request nestedView { batch = { id = "V4" }; line = { shelf = "V4" }; block = { blockNo = "2"; pos = 1 } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == null;
+    expect reply.shelf.amountOpt == 4;
+    expect reply.shelf.opt == null;
+}
+test "nested false arm keeps an absent long" scenario nestedView {
+    request openShelf { batch = { id = "V5" }; shelf = { code = "V5"; revs = 0; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request nestedView { batch = { id = "V5" }; line = { shelf = "V5" }; block = { blockNo = "2"; pos = 0 } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == 3;
+    expect reply.shelf.amountOpt == null;
+    expect reply.shelf.opt == 7;
+}
+test "optional integer from an empty first beside a literal" scenario countView {
+    request openShelf { batch = { id = "V6" }; shelf = { code = "V6"; revs = 1; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request countView { batch = { id = "V6" }; line = { shelf = "V6" } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == null;
+    expect reply.shelf.amountOpt == 2;
+}
+test "optional long from an empty last beside a literal" scenario countView {
+    request openShelf { batch = { id = "V7" }; shelf = { code = "V7"; revs = 0; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request countView { batch = { id = "V7" }; line = { shelf = "V7" } }
+    expect accepted;
+    expect reply.shelf.qtyOpt == 1;
+    expect reply.shelf.amountOpt == null;
+}
+test "read a stored null from an existing position" scenario positionView {
+    request openShelf { batch = { id = "V8" }; shelf = { code = "V8"; revs = 1; money = 8.00; opt = 9.00; qtyOpt = 6; amountOpt = 7 } }
+    expect accepted;
+    request addBlock { batch = { id = "V8" }; line = { shelf = "V8" }; block = { blockNo = "V8"; pos = 1 } }
+    expect accepted;
+    request positionView { batch = { id = "V8" }; line = { shelf = "V8" } }
+    expect accepted;
+    expect reply.shelf.opt == null;
+    expect reply.shelf.money == 0;
+    expect reply.shelf.money != null;
+}

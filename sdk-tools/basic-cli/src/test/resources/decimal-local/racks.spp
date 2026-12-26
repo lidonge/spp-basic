@@ -1,9 +1,10 @@
 domain racks;
-Entity Shelf { String code; long revs; int? qtyOpt; long? amountOpt; decimal(15,2)? bonus; }
+Entity Shelf { String code; long revs; int? qtyOpt; long? amountOpt; decimal(15,2)? bonus; decimal(15,2)? result; }
 Contract Batch { String id; }
 atomic calculate copyLocal(Shelf) {
     decimal(15,2) x;
     if (shelf.revs > 100) { x = 2.00; }
+    shelf.result = x;
     shelf.qtyOpt = x;
     shelf.amountOpt = shelf.revs > 100 ? shelf.bonus : x;
 }
