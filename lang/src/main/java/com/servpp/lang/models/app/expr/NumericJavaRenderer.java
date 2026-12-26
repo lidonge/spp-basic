@@ -322,7 +322,12 @@ public final class NumericJavaRenderer {
     }
     private String declaration(CalculationControl control) {
         String result = localType(control.local) + " $sppLocal_" + control.local.getName();
-        if (control.condition == null) { return result; }
+        if (control.condition == null) {
+            if (control.local.getArrayDimension() == 0 && control.local.getNumericAdapter() == null
+                    && NumericBinding.isNumeric(control.local.getType().getName()))
+                return result + " = " + assignmentValue("java.math.BigDecimal.ZERO", null, control.local);
+            return result;
+        }
         CalculationReference target = new CalculationReference(); target.setValue(control.local.getName());
         target.local = true; target.field = control.local; target.root = control.local; target.setReturnType(control.local.getType());
         AssignExpression assignment = new AssignExpression(); AssignOperation operator = new AssignOperation();
@@ -740,19 +745,18 @@ public final class NumericJavaRenderer {
                 if (reference.getValue().contains(".") && "short".equals(target.getJavaType())) {
                     converted = "(int) (" + converted + ")";
                 }
-                if (!compoundAssignment && target instanceof SppField dest && dest.isNullableNumeric()
-                        && BlankLiteral.unwrap(right) instanceof Reference source
-                        && resolve(source) instanceof SppField fact && fact.isNullableNumeric())
-                    converted = source.getExpr() + " == null ? null : " + converted;
-                // a chain read of a nullable number, copied to a nullable field: no match stays no value. The chain is
-                // evaluated once (the instanceof pattern binds it); arithmetic and comparisons keep reading 0 through decimal().
-                if (!compoundAssignment && adapter == null && target instanceof SppField dest && dest.isNullableNumeric()
-                        && CollectionChain.nullableNumericRead(BlankLiteral.unwrap(right)) != null) {
-                    var read = BlankLiteral.unwrap(right);
-                    String raw = read instanceof ArrayExpression array ? arraySelection(array) : read.getExpr();
-                    String kept = assignmentValue(NUMBERS + ".decimal($sppChainValue)", null, target);
-                    if (reference.getValue().contains(".") && "short".equals(target.getJavaType())) kept = "(int) (" + kept + ")";
-                    converted = "(" + raw + ") instanceof Number $sppChainValue ? " + kept + " : null";
+                if (!compoundAssignment && target instanceof SppField dest && dest.isNullableNumeric()) {
+                    if (adapter == null) {
+                        String raw = nullableCopy(right);
+                        if (raw != null) {
+                            String kept = assignmentValue(NUMBERS + ".decimal($sppChainValue)", null, target);
+                            if ("short".equals(target.getJavaType())) kept = "(int) (" + kept + ")";
+                            converted = "(" + raw + ") instanceof Number $sppChainValue ? " + kept + " : null";
+                        }
+                    } else if (BlankLiteral.unwrap(right) instanceof Reference source
+                            && resolve(source) instanceof SppField fact && fact.isNullableNumeric()) {
+                        converted = source.getExpr() + " == null ? null : " + converted;
+                    }
                 }
                 return reference.getValue().contains(".")
                         ? setter(reference) + "(" + converted + ")"
@@ -1034,6 +1038,28 @@ public final class NumericJavaRenderer {
         return decimal(expression);
     }
 
+    /**
+     * Return a raw optional read, or null when ordinary decimal evaluation suffices. A conditional
+     * evaluates just its selected arm. Give both arms reference types so Java cannot unbox a missing
+     * Integer or Long before the caller tests the result and applies the destination scale.
+     */
+    private String nullableCopy(IExpression expression) {
+        var read = BlankLiteral.unwrap(expression);
+        if (read instanceof ConditionalExpression choice) {
+            String yes = nullableCopy(choice.getWhenTrue());
+            String no = nullableCopy(choice.getWhenFalse());
+            if (yes == null && no == null) return null;
+            return "(" + condition(choice.getCondition()) + " ? "
+                    + (yes == null ? operand(choice.getWhenTrue()) : "(Number) (" + yes + ")") + " : "
+                    + (no == null ? operand(choice.getWhenFalse()) : "(Number) (" + no + ")") + ")";
+        }
+        if (CollectionChain.nullableNumericRead(read) != null)
+            return read instanceof ArrayExpression array ? arraySelection(array) : read.getExpr();
+        if (read instanceof Reference source && resolve(source) instanceof SppField fact && fact.isNullableNumeric())
+            return source.getExpr();
+        return null;
+    }
+
     private String decimal(IExpression expression) {
         if (!numeric(expression)) { throw new IllegalArgumentException("PHY numeric operand must be a number."); }
         if (expression instanceof ArrayExpression array) {
@@ -1047,6 +1073,7 @@ public final class NumericJavaRenderer {
             String snap = snapshot(reference, NUMBERS + ".decimal(" + value + ")");
             if (snap != null) return "(" + snap + ")";
             String decimal = "java.math.BigDecimal".equals(field.getJavaType())
+                    && !(field instanceof SppField fact && fact.isNullableNumeric())
                     ? "(" + value + ")" : NUMBERS + ".decimal(" + value + ")";
             return decimal;
         }

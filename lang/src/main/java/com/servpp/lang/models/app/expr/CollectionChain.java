@@ -73,7 +73,7 @@ public final class CollectionChain {
         if (expression instanceof ArrayExpression array) {
             var chain = of(array);
             if (chain == null || chain.projection == null || chain.base == null
-                    || !("first".equals(chain.terminal) || "last".equals(chain.terminal)
+                    || !("at".equals(chain.terminal) || "first".equals(chain.terminal) || "last".equals(chain.terminal)
                     || "min".equals(chain.terminal) || "max".equals(chain.terminal))) return null;
             return chain.base.getReturnType() instanceof SppClass element ? optionalField(element, chain.projection) : null;
         }

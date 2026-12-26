@@ -595,7 +595,7 @@ final class TsExpressions {
         if (initializer == null) {
             if (field.getArrayDimension() != 0) return "[]";
             return switch (field.getType().getName()) {
-                case "int", "long" -> "decimal(0)";
+                case "int", "long", "decimal", "BigDecimal" -> "decimal(0)";
                 case "boolean" -> "false";
                 default -> "null";
             };
@@ -712,7 +712,7 @@ final class TsExpressions {
                     + " : " + decimalAssignmentValue(choice.getWhenFalse(), target) + ")";
         // A required decimal field or local can still be null in the model. Normalize it before integer rounding,
         // including on the ordinary branch of a conditional whose other branch can keep null.
-        if (keepsNull(target) && mayBeNull(base)) return value(base);
+        if (mayBeNull(base)) return keepsNull(target) ? value(base) : decimal(base);
         // An unfiltered selection looks like a decimal reference, but an empty ordinary number reads as zero.
         if (base instanceof CalculationReference ref && ref.projectionField != null && ref.collectionMember != null
                 && Set.of("min", "max", "first", "last").contains(ref.collectionMember))

@@ -189,7 +189,11 @@ final class SpringExpressions {
     }
 
     String assignedValue(SppParameter field, IExpression right) throws CompilationException {
-        if (right == null) return "null";
+        if (right == null) {
+            if (field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !(field instanceof SppField))
+                return convertNumber(field, "BigDecimal.ZERO");
+            return "null";
+        }
         if (unparenthesized(right) instanceof BlankLiteral) {
             return standaloneBlank(BlankPolicy.writeJava(service.getDeclaringDomain(),
                     field instanceof SppLocalVar target ? target : null, null));
@@ -202,11 +206,11 @@ final class SpringExpressions {
             return projection(projection, value(right), "new " + identifier(target.getName()) + "()");
         }
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
-        boolean preservesNull = !(field instanceof SppField fact) || fact.isNullableNumeric();
+        boolean preservesNull = field instanceof SppField fact && fact.isNullableNumeric();
         var expression = unparenthesized(right);
         if (number && preservesNull && expression instanceof ConditionalExpression choice && passesNull(choice)) {
-            return "(" + condition(choice.getCondition()) + " ? " + assignedValue(field, choice.getWhenTrue())
-                    + " : " + assignedValue(field, choice.getWhenFalse()) + ")";
+            return "(" + condition(choice.getCondition()) + " ? " + assignedBranch(field, choice.getWhenTrue())
+                    + " : " + assignedBranch(field, choice.getWhenFalse()) + ")";
         }
         // a chain read of a nullable number copied to a nullable field: no match stays no value. The chain is
         // evaluated once (the instanceof pattern binds it); arithmetic and comparisons still read 0 through decimal().
@@ -233,6 +237,17 @@ final class SpringExpressions {
                 && CollectionChain.nullableNumericRead(source) == null)
             return value(source) + " == null ? null : " + converted;
         return converted;
+    }
+
+    // A primitive arm makes Java unbox the other arm, even when a nested conditional returned null.
+    private String assignedBranch(SppParameter field, IExpression arm) throws CompilationException {
+        String result = assignedValue(field, arm);
+        if (passesNull(arm)) return result;
+        return switch (field.getType().getName()) {
+            case "int" -> "Integer.valueOf(" + result + ")";
+            case "long" -> "Long.valueOf(" + result + ")";
+            default -> result;
+        };
     }
 
     private boolean passesNull(IExpression expression) throws CompilationException {
@@ -595,7 +610,7 @@ final class SpringExpressions {
                 // The collection helper still rejects an out-of-range position.
                 var chain = CollectionChain.of(array);
                 boolean selected = chain != null && chain.projection != null && chain.terminal != null
-                        && Set.of("first", "last", "min", "max").contains(chain.terminal);
+                        && Set.of("at", "first", "last", "min", "max").contains(chain.terminal);
                 String chainType = array.getReturnType().getName();
                 // the cast fixes the type argument of a generic helper (at, atOf, firstOf) that the call cannot infer
                 if ((selected || chain != null && chain.index != null) && numeric(chainType))
