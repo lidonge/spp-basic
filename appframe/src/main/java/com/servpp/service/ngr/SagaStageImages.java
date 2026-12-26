@@ -1,6 +1,8 @@
 package com.servpp.service.ngr;
 
 import com.servpp.service.repository.ObjectRepository;
+import com.servpp.service.repository.RepositoryParticipantSnapshots;
+import com.servpp.service.repository.RepositoryParticipantSnapshots.Row;
 import com.servpp.service.repository.WriteImage;
 
 import java.sql.Connection;
@@ -11,6 +13,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 
 /**
@@ -37,6 +40,9 @@ public final class SagaStageImages {
     private static final ThreadLocal<SagaStageImages> CURRENT = new ThreadLocal<>();
 
     private final Map<String, WriteImage> images = new LinkedHashMap<>();
+    /** A repository image can have several writers; member and link images use their view invalidation instead. */
+    private record Reads(Row row, Set<Object> writers) { }
+    private final Map<WriteImage, Reads> reads = new IdentityHashMap<>();
     private Runnable restoreCalculation;
     private final List<String> uncompensable = new ArrayList<>();
     private final Map<Connection, List<WriteImage>> pendingAfter = new IdentityHashMap<>();
@@ -106,7 +112,7 @@ public final class SagaStageImages {
     /** Runs {@code body} with {@code images} recording the writes of this thread (null: none). */
     static void run(SagaStageImages images, Runnable body) {
         SagaStageImages previous = CURRENT.get();
-        if (images != null) images.baselines = com.servpp.service.repository.RepositoryParticipantSnapshots.checkpoint();
+        if (images != null) images.baselines = RepositoryParticipantSnapshots.checkpoint();
         set(images);
         try { body.run(); } finally { set(previous); }
     }
@@ -126,9 +132,15 @@ public final class SagaStageImages {
         if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) return;
         Connection connection = repository == null ? null : repository.transactionConnection().orElse(null);
         String key = System.identityHashCode(connection) + "|" + objectType + ":" + objectId;
-        if (images.containsKey(key)) return;
-        WriteImage image = connection == null ? null : repository.writeImage(objectType, objectId, value);
-        keep(tx, connection, key, objectType + ":" + objectId, image);
+        if (!images.containsKey(key)) {
+            WriteImage image = connection == null ? null : repository.writeImage(objectType, objectId, value);
+            keep(tx, connection, key, objectType + ":" + objectId, image);
+            if (image == null) return;
+            reads.put(image, new Reads(new Row(repository, objectType, objectId),
+                    Collections.newSetFromMap(new IdentityHashMap<>())));
+        }
+        Reads participants = reads.get(images.get(key));
+        if (participants != null && value != null) participants.writers().add(value);
     }
 
     private synchronized void recordMember(LocalTx tx, Object view, String rows, String label,
@@ -178,20 +190,14 @@ public final class SagaStageImages {
     /** Whether the stage recorded writes to put back. */
     synchronized boolean isEmpty() { return images.isEmpty(); }
 
-    /**
-     * Puts back the rows the committed stage wrote: newest object first, one LocalTx per data source (newest data source
-     * first). Fails with COMMITTED_STAGE_COMPENSATION_REQUIRED when a write had no image, with
-     * {@code <mode>_COMPENSATION_CONFLICT} when a row changed after the stage committed; a failure rolls that LocalTx back.
-     */
     /** Whether the stage skipped the row images of an irreversible service's writes. */
     synchronized boolean irreversibleWrites() { return irreversibleWrites; }
 
     /**
-     * Puts the stage's rows back. {@code restoreReads}: also put back the read revisions of the participants from when
-     * the stage began. The caller passes false for a block with irreversible writes: their rows stay, and a whole-table
-     * restore of any stage would drop the revisions the participants read from them.
+     * Put back the stage's rows, newest first. Only after each data source commits can its participants use the
+     * revisions from before the stage. An irreversible write has no image and keeps its own baseline.
      */
-    synchronized void compensate(boolean restoreReads) {
+    synchronized void compensate() {
         if (restoreCalculation != null) restoreCalculation.run();
         // The stage committed, so its rollback restores never ran: member views read again from the rows.
         for (Runnable invalidate : invalidations.values()) invalidate.run();
@@ -208,6 +214,7 @@ public final class SagaStageImages {
                 try {
                     for (WriteImage image : newestFirst) image.restore(tx.connection(), mode);
                     tx.commit();
+                    restoreReads(newestFirst);
                 } catch (SQLException | RuntimeException | Error failure) {
                     tx.fail(failure);
                     throw failure;
@@ -216,8 +223,17 @@ public final class SagaStageImages {
                 throw new IllegalStateException("SAGA_COMPENSATION_FAILED", failure);
             }
         }
-        // The rows carry their revisions from before the stage again: so do the participants read before it (as a
-        // LOCAL rollback restores them), else the next update of the same row is a version conflict.
-        if (restoreReads && baselines != null) com.servpp.service.repository.RepositoryParticipantSnapshots.restore(baselines);
+    }
+
+    private void restoreReads(List<WriteImage> restored) {
+        Set<Row> compensated = new java.util.HashSet<>();
+        Set<Object> written = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (WriteImage image : restored) {
+            Reads participants = reads.get(image);
+            if (participants == null) continue;
+            compensated.add(participants.row());
+            written.addAll(participants.writers());
+        }
+        RepositoryParticipantSnapshots.restoreRows(baselines, compensated, written);
     }
 }

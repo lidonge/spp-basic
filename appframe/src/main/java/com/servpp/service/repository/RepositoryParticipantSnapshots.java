@@ -316,6 +316,91 @@ public final class RepositoryParticipantSnapshots {
         synchronized (current) { return new IdentityHashMap<>(current); }
     }
 
+    /** A write image identifies a repository row even when the write used a connection-bound view. */
+    public record Row(ObjectRepository repository, String type, String id) {
+        public Row {
+            if (repository instanceof JdbcObjectRepository jdbc) repository = jdbc.root();
+        }
+    }
+
+    /**
+     * Only compensated rows regain their old revisions. Include aliases carrying the same revision and participants
+     * first loaded in the stage. A role can carry several rows, including one advanced by an independent call.
+     */
+    public static void restoreRows(Map<Object, Object> before, Set<Row> rows, Set<Object> written) {
+        if (rows.isEmpty()) return;
+        var current = CURRENT.get();
+        synchronized (current) {
+            var participants = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
+            participants.addAll(before.keySet());
+            participants.addAll(current.keySet());
+            for (Object participant : participants) {
+                Object prior = before.get(participant), live = current.get(participant);
+                if (prior == live) continue;
+                var old = revisions(prior);
+                var retained = new java.util.HashMap<>(revisions(live));
+                boolean affected = written.contains(participant);
+                for (Revision revision : revisions(live).values()) {
+                    if (matches(rows, revision)) {
+                        retained.remove(revision.objectType() + ":" + revision.objectId());
+                        affected = true;
+                    }
+                }
+                for (var entry : old.entrySet()) {
+                    if (matches(rows, entry.getValue())) {
+                        retained.putIfAbsent(entry.getKey(), entry.getValue());
+                        affected = true;
+                    }
+                }
+                if (affected) restoreParticipant(participant, prior, live, retained);
+            }
+        }
+    }
+
+    private static boolean matches(Set<Row> rows, Revision revision) {
+        return rows.contains(new Row(revision.repository(), revision.objectType(), revision.objectId()));
+    }
+
+    /** A shared transaction rolls back its joined stages in reverse order. Keep later independent changes. */
+    public static void restoreChanges(Map<Object, Object> before, Map<Object, Object> after) {
+        var current = CURRENT.get();
+        synchronized (current) {
+            var participants = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
+            participants.addAll(before.keySet());
+            participants.addAll(after.keySet());
+            for (Object participant : participants) {
+                Object prior = before.get(participant), end = after.get(participant), live = current.get(participant);
+                if (prior == end) continue;
+                if (live == end) {
+                    if (prior == null) remove(participant); else put(participant, prior);
+                    continue;
+                }
+                var old = revisions(prior);
+                var changed = revisions(end);
+                var retained = new java.util.HashMap<>(revisions(live));
+                var keys = new java.util.HashSet<>(old.keySet());
+                keys.addAll(changed.keySet());
+                for (String key : keys) {
+                    if (retained.get(key) != changed.get(key)) continue;
+                    if (old.containsKey(key)) retained.put(key, old.get(key)); else retained.remove(key);
+                }
+                if (!retained.equals(revisions(live))) restoreParticipant(participant, prior, live, retained);
+            }
+        }
+    }
+
+    private static Map<String, Revision> revisions(Object baseline) {
+        return baseline instanceof Baseline data ? data.revisions() : Map.of();
+    }
+
+    private static void restoreParticipant(Object participant, Object prior, Object live, Map<String, Revision> retained) {
+        if (retained.equals(revisions(prior))) {
+            if (prior == null) remove(participant); else put(participant, prior);
+        } else if (live instanceof Baseline data) {
+            put(participant, new Baseline(data.facts(), data.platform(), Map.copyOf(retained)));
+        }
+    }
+
     public static void restore(Map<Object, Object> checkpoint) {
         var current = CURRENT.get();
         synchronized (current) {

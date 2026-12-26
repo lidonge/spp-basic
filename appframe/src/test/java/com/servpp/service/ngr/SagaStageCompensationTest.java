@@ -46,8 +46,11 @@ public class SagaStageCompensationTest {
     }
 
     /** A remote atomic APP marks {@code irreversible}. */
-    private static final class Irreversible extends Update implements com.servpp.service.runtime.ScopeMetadataProvider {
-        Irreversible(String name) { super(name); }
+    private static final class Irreversible implements Service, com.servpp.service.runtime.ScopeMetadataProvider {
+        private final String name;
+        Irreversible(String name) { this.name = name; }
+        public String getName() { return name; }
+        public Object execute(Object... arguments) { return null; }
         public boolean isLocalScope() { return false; }
         public String getInputHeaderName() { return null; }
         public String getOutputHeaderName() { return null; }
@@ -93,11 +96,11 @@ public class SagaStageCompensationTest {
     private record Writes(LocalTx tx, Service service, ObjectRepository repository) { }
 
     /** The emitted body of a stage: its own LocalTx on the data source, the update's writes on its connection. */
-    private LocalBlocks.Stage stage(Update update, Consumer<Writes> body) {
+    private LocalBlocks.Stage stage(Service update, Consumer<Writes> body) {
         return stage(TransactionMode.SAGA, update, body);
     }
 
-    private LocalBlocks.Stage stage(TransactionMode mode, Update update, Consumer<Writes> body) {
+    private LocalBlocks.Stage stage(TransactionMode mode, Service update, Consumer<Writes> body) {
         return new LocalBlocks.Stage(mode, new Service[]{update}, () -> {
             try (LocalTx tx = LocalTx.begin(dataSource)) {
                 try {
@@ -240,29 +243,102 @@ public class SagaStageCompensationTest {
         assertEquals("BEFORE", RepositoryParticipantSnapshots.requireRevision(participant, repository, "Item", "A"));
     }
 
-    /**
-     * The rows an irreversible service wrote stay after the block fails, and so does the revision a participant read
-     * from them, for the business fail path to write the same row: no stage of such a block puts the read revisions
-     * back, not even an earlier stage that is compensated.
-     */
     @Test
-    public void aBlockWithAnIrreversibleWriteKeepsTheReadRevisions() throws Exception {
+    public void irreversibleUpdateWithoutAnImageCallKeepsItsRevision() throws Exception {
         var vendor = new Irreversible("submitVendor");
-        Map<String, Object> participant = item("X", 1);
-        var failure = assertThrows(IllegalStateException.class, () -> sagas(
-                stage(SAVE, w -> write(w, "insert", "Y", 1)),
-                new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{vendor}, () -> {
-                    try (LocalTx tx = LocalTx.begin(dataSource)) {
-                        write(new Writes(tx, vendor, repository.on(tx.connection())), "insert", "X", 1);
-                        RepositoryParticipantSnapshots.advanced(participant, repository, "Item", "X", "AFTER-IRREVERSIBLE");
-                        tx.commit();
-                    } catch (SQLException sql) { throw new IllegalStateException(sql); }
+        var participant = item("X", 1);
+        checkMixedRows(participant, stage(vendor, w -> externalWrite(participant)), failing("LATER"));
+    }
+
+    @Test
+    public void irreversibleImageCallWithoutAnUpdateDeclarationKeepsItsRevision() throws Exception {
+        var participant = item("X", 1);
+        checkMixedRows(participant, stage(SAVE, w -> {
+            write(new Writes(w.tx, new Irreversible("submitVendor"), w.repository), "insert", "X", 1);
+            advance(participant, "X", "AFTER-IRREVERSIBLE");
+        }), failing("LATER"));
+    }
+
+    @Test
+    public void sharedLocalRollbackKeepsTheIndependentIrreversibleRevision() throws Exception {
+        var participant = item("X", 1);
+        class Local extends Update implements com.servpp.service.repository.RepositoryWriteRuleProvider {
+            Local() { super("local"); }
+            public Object getRepositoryTransactionResource() { return dataSource; }
+            public java.util.Set<String> repositoryFootprint(Object[] args) { return java.util.Set.of(); }
+            public void configureRepositoryWrites(java.util.function.Supplier<ObjectRepository> repository) { }
+        };
+        var local = new Local();
+        checkMixedRows(participant,
+                stage(TransactionMode.LOCAL, local, w -> {
+                    write(w, "insert", "W", 1);
+                    advance(participant, "W", "JOINED");
                 }),
-                failing("LATER")));
+                stage(new Irreversible("submitVendor"), w -> externalWrite(participant)),
+                stage(TransactionMode.LOCAL, local, w -> {
+                    write(w, "insert", "Z", 1);
+                    advance(participant, "Z", "LOCAL");
+                    throw new IllegalStateException("LATER");
+                }));
+        for (String id : List.of("W", "Z")) {
+            assertEquals(null, payload(id));
+            assertThrows(IllegalStateException.class, () -> RepositoryParticipantSnapshots.requireRevision(participant, repository, "Item", id));
+        }
+    }
+
+    private void checkMixedRows(Object participant, LocalBlocks.Stage... stages) throws Exception {
+        var block = new ArrayList<LocalBlocks.Stage>();
+        block.add(stage(SAVE, w -> {
+            write(w, "insert", "Y", 1);
+            advance(participant, "Y", "REVERSIBLE");
+        }));
+        block.addAll(List.of(stages));
+        var failure = assertThrows(IllegalStateException.class, () -> sagas(block.toArray(LocalBlocks.Stage[]::new)));
         assertEquals("LATER", failure.getMessage());
         assertEquals("the earlier reversible stage is compensated", null, payload("Y"));
         assertTrue("the irreversible write stays", payload("X") != null);
         assertEquals("AFTER-IRREVERSIBLE", RepositoryParticipantSnapshots.requireRevision(participant, repository, "Item", "X"));
+        assertThrows(IllegalStateException.class, () -> RepositoryParticipantSnapshots.requireRevision(participant, repository, "Item", "Y"));
+        assertSame(TransactionOutcomes.Outcome.ROLLED_BACK, TransactionOutcomes.outcome(failure));
+    }
+
+    private void advance(Object participant, String id, String token) {
+        RepositoryParticipantSnapshots.advanced(participant, repository, "Item", id, token);
+    }
+
+    private void externalWrite(Object participant) {
+        try (var connection = dataSource.getConnection()) {
+            connection.setAutoCommit(true);
+            repository.on(connection).insert("Item", "X", item("X", 1));
+            advance(participant, "X", "AFTER-IRREVERSIBLE");
+        } catch (SQLException sql) { throw new IllegalStateException(sql); }
+    }
+
+    @Test
+    public void failureAfterAnUnobservedExternalCommitRequiresRecovery() throws Exception {
+        checkUnobservedCommit(false);
+    }
+
+    @Test
+    public void aSkippedImageAlsoFlagsAnUnobservedCommitInTheFailingStage() throws Exception {
+        checkUnobservedCommit(true);
+    }
+
+    private void checkUnobservedCommit(boolean imageOnly) throws Exception {
+        var participant = item("X", 1);
+        var vendor = new Irreversible("submitVendor");
+        var failure = assertThrows(IllegalStateException.class, () -> sagas(
+                stage(SAVE, w -> write(w, "insert", "Y", 1)),
+                stage(imageOnly ? SAVE : vendor, w -> {
+                    if (imageOnly) SagaStageImages.beforeWrite(w.tx, vendor, w.repository, "Item", "X", participant);
+                    externalWrite(participant);
+                    throw new IllegalStateException("LATER");
+                })));
+        assertEquals("LATER", failure.getMessage());
+        assertEquals(null, payload("Y"));
+        assertTrue(payload("X") != null);
+        assertSame(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertEquals("IRREVERSIBLE_STAGE_OUTCOME_UNKNOWN", failure.getSuppressed()[0].getMessage());
     }
 
     @Test

@@ -80,20 +80,35 @@ public class MemberWriteBackSagaTest {
         app.ok("addBlock", "{\"line\":{\"shelf\":\"K1\"},\"block\":{\"blockNo\":\"12\",\"pos\":2,\"amount\":6}}");
         app.ok("openTicket", "{\"ticket\":{\"code\":\"TK\",\"qty\":1}}");
         assertTrue("members keyed per owner", app.rows("select * from SPP_BLOCK").getFirst().startsWith("spp-composite:"));
-        List<String> members = app.rows("select * from SPP_BLOCK"), links = app.rows("select * from SPP_SHELVES_BLOCKS"),
-                owner = app.rows("select CODE, REVS from SHELVES where CODE = 'K1'");
+        var before = app.scopedRows();
+        assertEquals(List.of("K1|0|2"), app.rows("select CODE, REVS, spp_version from SHELVES"));
 
         assertCleanRollback(app.call("bumpThenFail", "{\"line\":{\"shelf\":\"K1\",\"no\":\"11\"},\"ticket\":{\"code\":\"TK\",\"qty\":2}}"), "PERSISTENCE_ALREADY_EXISTS");
-        assertEquals("write-back put back", members, app.rows("select * from SPP_BLOCK"));
-        assertEquals(owner, app.rows("select CODE, REVS from SHELVES where CODE = 'K1'"));
+        assertEquals("write-back", before, app.scopedRows());
 
         assertCleanRollback(app.call("addThenFail", "{\"line\":{\"shelf\":\"K1\"},\"block\":{\"blockNo\":\"13\",\"pos\":3,\"amount\":7},\"ticket\":{\"code\":\"TK\",\"qty\":2}}"), "PERSISTENCE_ALREADY_EXISTS");
-        assertEquals("+= removed again", members, app.rows("select * from SPP_BLOCK"));
-        assertEquals(links, app.rows("select * from SPP_SHELVES_BLOCKS"));
+        assertEquals("+=", before, app.scopedRows());
 
         assertCleanRollback(app.call("dropThenFail", "{\"line\":{\"shelf\":\"K1\",\"no\":\"12\"},\"ticket\":{\"code\":\"TK\",\"qty\":2}}"), "PERSISTENCE_ALREADY_EXISTS");
-        assertEquals("-= put back", members, app.rows("select * from SPP_BLOCK"));
-        assertEquals("link rows with their ordinals", links, app.rows("select * from SPP_SHELVES_BLOCKS"));
+        assertEquals("-=", before, app.scopedRows());
+    }
+
+    @Test public void compensatedShelfCanBeUpdatedWithoutRereadingIt() throws Exception {
+        retryAfterIrreversibleTicket(false);
+    }
+
+    @Test public void compensatedShelfRejectsAStaleWriteAfterAConcurrentUpdate() throws Exception {
+        retryAfterIrreversibleTicket(true);
+    }
+
+    private void retryAfterIrreversibleTicket(boolean concurrentWriter) throws Exception {
+        try (App app = App.boot(temporary, "member-saga-scoped", "racks")) {
+            app.ok("openShelf", "{\"shelf\":{\"code\":\"K1\"}}");
+            app.ok("addBlock", "{\"line\":{\"shelf\":\"K1\"},\"block\":{\"blockNo\":\"11\",\"pos\":1,\"amount\":5}}");
+            app.ok("addBlock", "{\"line\":{\"shelf\":\"K1\"},\"block\":{\"blockNo\":\"12\",\"pos\":2,\"amount\":6}}");
+            app.ok("openTicket", "{\"ticket\":{\"code\":\"TK\",\"qty\":1}}");
+            app.retryShelf(concurrentWriter);
+        }
     }
 
     /** T1, T2 and the fail block / second transaction after a compensated stage (spptest, native). */
@@ -423,6 +438,12 @@ public class MemberWriteBackSagaTest {
             }
         }
 
+        /** All columns, including the owner's spp_version and the link ordinals. */
+        List<List<String>> scopedRows() throws Exception {
+            return List.of(rows("select * from SHELVES"), rows("select * from SPP_BLOCK"),
+                    rows("select * from SPP_SHELVES_BLOCKS"));
+        }
+
         /** Every row of {@code sql}, columns joined, in key order of the query. */
         List<String> rows(String sql) throws Exception {
             List<String> result = new ArrayList<>();
@@ -469,6 +490,68 @@ public class MemberWriteBackSagaTest {
                 }));
                 return failure.get();
             } finally { Thread.currentThread().setContextClassLoader(previous); }
+        }
+
+        /** Keep the original participant through compensation and the next generated update. */
+        void retryShelf(boolean concurrentWriter) throws Exception {
+            var services = runtime.application().services();
+            Service find = services.get(domain + ".findShelf"), update = services.get(domain + ".updateShelf");
+            Object shelf = model("Shelf", "{\"code\":\"K1\"}");
+            Service vendor = new TicketUpdate();
+            var previous = Thread.currentThread().getContextClassLoader();
+            Thread.currentThread().setContextClassLoader(loader);
+            try {
+                com.servpp.service.repository.ReadIdentityCache.execute(() -> GeneratedServiceEntry.inTestScenario(() -> {
+                    try {
+                        checkRetry(shelf, find, update, vendor, concurrentWriter);
+                    } catch (Exception failure) { throw new IllegalStateException(failure); }
+                    return null;
+                }));
+            } finally { Thread.currentThread().setContextClassLoader(previous); }
+        }
+
+        private void checkRetry(Object shelf, Service find, Service update, Service vendor, boolean concurrentWriter) throws Exception {
+            invoke(find, "findShelf", shelf);
+            var before = scopedRows();
+            assertEquals(List.of("K1|0|2"), rows("select CODE, REVS, spp_version from SHELVES"));
+            Runnable write = () -> updateStage(update, shelf);
+            var failure = assertThrows(IllegalStateException.class, () -> LocalBlocks.staged(
+                    TransactionPropagation.REQUIRED, new Object[]{shelf},
+                    new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{update}, write),
+                    new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{vendor}, () -> vendor.execute()),
+                    new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{update}, () -> {
+                        throw new IllegalStateException("LATER");
+                    })));
+            assertCleanRollback(failure, "LATER");
+            assertEquals(before, scopedRows());
+            assertEquals(List.of("TK|2|1"), rows("select CODE, QTY, spp_version from TICKETS"));
+            shelf.getClass().getMethod("setRevs", Long.class).invoke(shelf, 1L);
+            if (concurrentWriter) {
+                execute("update SHELVES set REVS = 50, spp_version = spp_version + 1 where CODE = 'K1'");
+                var stale = assertThrows(RuntimeException.class, () -> LocalBlocks.staged(
+                        TransactionPropagation.REQUIRED, new Object[]{shelf},
+                        new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{update}, write)));
+                assertTrue(chain(stale), chain(stale).contains("PERSISTENCE_VERSION_CONFLICT"));
+                assertEquals(List.of("K1|50|3"), rows("select CODE, REVS, spp_version from SHELVES"));
+            } else {
+                LocalBlocks.staged(TransactionPropagation.REQUIRED, new Object[]{shelf},
+                        new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{update}, write));
+                assertEquals(List.of("K1|1|3"), rows("select CODE, REVS, spp_version from SHELVES"));
+            }
+        }
+
+        private final class TicketUpdate implements Service, com.servpp.service.runtime.ScopeMetadataProvider {
+            public String getName() { return "submitVendor"; }
+            public boolean isLocalScope() { return false; }
+            public String getInputHeaderName() { return null; }
+            public String getOutputHeaderName() { return null; }
+            public boolean isIrreversibleExternal() { return true; }
+            public Object execute(Object... arguments) {
+                try {
+                    App.this.execute("update TICKETS set QTY = 2, spp_version = spp_version + 1 where CODE = 'TK'");
+                    return null;
+                } catch (Exception failure) { throw new IllegalStateException(failure); }
+            }
         }
 
         private Object model(String type, String json) throws Exception {
