@@ -62,9 +62,19 @@ public class UnitTechKeyNativeTest {
     }
 
     private int runNativeSuite(String suiteName) throws Throwable {
-        Path suite = fixture().resolve(suiteName);
+        var outcomes = runNative(temporary, fixture(), suiteName);
+        for (var failure : outcomes.values()) if (failure != null) throw failure;
+        return outcomes.size();
+    }
+
+    /**
+     * Generates the native project of {@code fixture}, compiles the suite against it and runs every test of the suite:
+     * display name to failure (null when the test passed), in the order the tests ran.
+     */
+    static java.util.Map<String, Throwable> runNative(TemporaryFolder temporary, Path fixture, String suiteName) throws Throwable {
+        Path suite = fixture.resolve(suiteName);
         var output = temporary.newFolder().toPath().resolve("generated");
-        Main.run(new String[]{"generate", "--source", fixture().toString(), "--output", output.toString(),
+        Main.run(new String[]{"generate", "--source", fixture.toString(), "--output", output.toString(),
                 "--environment", "testing"});
         var generated = SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
         var testJava = temporary.newFolder().toPath().resolve(generated.className() + ".java");
@@ -90,19 +100,26 @@ public class UnitTechKeyNativeTest {
             thread.setContextClassLoader(loader);
             var testClass = loader.loadClass(SppTestCompiler.PACKAGE + "." + generated.className());
             var nativeTest = loader.loadClass("org.junit.jupiter.api.Test").asSubclass(java.lang.annotation.Annotation.class);
+            var displayName = loader.loadClass("org.junit.jupiter.api.DisplayName").asSubclass(java.lang.annotation.Annotation.class);
             var test = testClass.getConstructor().newInstance();
-            int executed = 0;
-            for (var method : testClass.getDeclaredMethods()) {
+            var outcomes = new java.util.LinkedHashMap<String, Throwable>();
+            var methods = new ArrayList<>(List.of(testClass.getDeclaredMethods()));
+            methods.sort(java.util.Comparator.comparing(java.lang.reflect.Method::getName));
+            for (var method : methods) {
                 if (!method.isAnnotationPresent(nativeTest)) continue;
                 method.setAccessible(true);
+                var annotation = method.getAnnotation(displayName);
+                String name = annotation == null ? method.getName()
+                        : (String) displayName.getMethod("value").invoke(annotation);
+                Throwable failure = null;
                 try {
                     method.invoke(test);
-                } catch (InvocationTargetException failure) {
-                    throw failure.getCause();
+                } catch (InvocationTargetException thrown) {
+                    failure = thrown.getCause();
                 }
-                executed++;
+                outcomes.put(outcomes.containsKey(name) ? name + " #" + method.getName() : name, failure);
             }
-            return executed;
+            return outcomes;
         } finally {
             thread.setContextClassLoader(previous);
         }

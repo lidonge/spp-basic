@@ -47,11 +47,24 @@ public class UnitTechKeyTsTest {
         });
     }
 
-    /** A field assertion on a participant builds on ts-nest; a conditional transfer is still a limitation. */
-    @Test public void aFieldAssertionBuildsAndAConditionalTransferStaysALimitationOnTypeScript() throws Exception {
+    /** A field assertion on a participant builds on ts-nest. */
+    @Test public void aFieldAssertionBuildsOnTypeScript() throws Exception {
         UnitTechKeySpringTest.build(temporary, "ts-nest", List.of("reads-identity.spptest"));
-        var conditional = assertThrows(Exception.class, () -> UnitTechKeySpringTest.build(temporary, "ts-nest", List.of("service-reads.spptest")));
-        assertTrue(conditional.toString(), conditional.toString().contains("quantum statement CalculationControl in payUnnamed"));
+    }
+
+    /** A conditional transfer dispatches to its plan: the guard reads the identity field as the test gives it. */
+    @Test public void aConditionalTransferRunsOnTypeScript() throws Exception {
+        Path out = UnitTechKeySpringTest.build(temporary, "ts-nest", List.of("service-reads.spptest"));
+        String rules = Files.readString(out.resolve("src/domains/shop/rules.ts"));
+        assertTrue(rules, rules.contains("export function payUnnamed("));
+        assertTrue(rules, rules.contains("if ($amount.lt(0)) throw new Rejection(\"QUANTUM_TRANSFER_INVALID_AMOUNT\");"));
+        String reads = suite(out, "service-reads");
+        assertTrue(reads, reads.contains("expect(plannedTransfer($moves, \"Buyer.wallet\", \"B-100\", \"Merchant.cash\", \"\", decimal(\"4\"))"));
+        String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (url == null) return;
+        var results = run(out, url);
+        assertEquals(results.toString(), 2, results.size());
+        results.forEach((name, outcome) -> assertEquals(name + ": " + outcome, "passed", outcome.status()));
     }
 
     private static String suite(Path out, String name) throws Exception {

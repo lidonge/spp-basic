@@ -1,0 +1,57 @@
+domain shop;
+
+// Unit tests of quantum updates whose body is more than one transfer: a guard, two branches, two legs, a guard that
+// reads a balance, a constraint. Every target dispatches to the named update, runs its body on the given
+// participants and checks the expectations against the legs it moved.
+
+Role Buyer { String membershipNumber; quantum decimal(19, 2) wallet; quantum decimal(19, 2) points; }
+Role Merchant { String merchantCode; String name; quantum decimal(19, 2) cash; }
+Role Partner { String partnerCode; quantum decimal(19, 2) cash; }
+Contract Payment { decimal(19, 2) amount; decimal(19, 2) fee; boolean viaPartner; }
+
+quantum update pay(Buyer, Merchant, Payment) {
+    buyer.wallet -> merchant.cash : payment.amount;
+}
+
+quantum update payUnnamed(Buyer, Merchant, Payment) {
+    if (merchant.name == BLANK) {
+        buyer.wallet -> merchant.cash : payment.amount;
+    }
+}
+
+quantum update payEither(Buyer, Merchant, Partner, Payment) {
+    if (payment.viaPartner) {
+        buyer.wallet -> partner.cash : payment.amount;
+    } else {
+        buyer.wallet -> merchant.cash : payment.amount;
+    }
+}
+
+quantum update paySplit(Buyer, Merchant, Partner, Payment) {
+    buyer.wallet -> merchant.cash : payment.amount;
+    buyer.points -> partner.cash : payment.fee;
+}
+
+quantum update payShared(Buyer, Merchant, Partner, Payment) {
+    buyer.wallet -> merchant.cash : payment.amount;
+    buyer.wallet -> partner.cash : payment.fee;
+}
+
+quantum update payChecked(Buyer, Merchant, Payment) {
+    buyer.wallet -> merchant.cash : payment.amount;
+    check(buyer.wallet >= 0);
+}
+
+quantum update payEach(Buyer, Merchant[], Payment) {
+    for (Merchant each : merchants) {
+        buyer.wallet -> each.cash : payment.amount;
+    }
+}
+
+Scenario checkout(Buyer, Merchant, Payment) { transaction { pay bounds { buyer.wallet: [null, null]; }; } }
+Scenario checkoutUnnamed(Buyer, Merchant, Payment) { transaction { payUnnamed bounds { buyer.wallet: [null, null]; }; } }
+Scenario checkoutEither(Buyer, Merchant, Partner, Payment) { transaction { payEither bounds { buyer.wallet: [null, null]; }; } }
+Scenario checkoutSplit(Buyer, Merchant, Partner, Payment) { transaction { paySplit bounds { buyer.wallet: [null, null]; buyer.points: [null, null]; }; } }
+Scenario checkoutShared(Buyer, Merchant, Partner, Payment) { transaction { payShared bounds { buyer.wallet: [null, null]; }; } }
+Scenario checkoutChecked(Buyer, Merchant, Payment) { transaction { payChecked bounds { buyer.wallet: [null, null]; }; } }
+Scenario checkoutEach(Buyer, Merchant[], Payment) { transaction { payEach bounds { buyer.wallet: [null, null]; }; } }

@@ -1,0 +1,28 @@
+domain shop;
+application quantumShop;
+
+// After the update a moved balance reads its given value plus its movement (native and Spring; TypeScript has no
+// unit assertion on a participant field).
+
+unit test "Moved balances read after the update" for paySplit {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 10; fee = 2 };
+    expect accepted;
+    expect buyer.wallet == -10;
+    expect buyer.points == -2;
+    expect merchant.cash == 10;
+    expect partner.cash == 2;
+    expect merchant.name == "";
+}
+
+unit test "A balance of an untaken branch is unchanged" for payEither {
+    given buyer { membershipNumber = "B-1" };
+    given merchant { merchantCode = "M-1" };
+    given partner { partnerCode = "P-1" };
+    given payment { amount = 6; viaPartner = true };
+    expect accepted;
+    expect partner.cash == 6;
+    expect merchant.cash == 0;
+}

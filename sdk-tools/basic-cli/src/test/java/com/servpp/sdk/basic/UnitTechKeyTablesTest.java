@@ -65,7 +65,7 @@ public class UnitTechKeyTablesTest {
 
     /**
      * A service that reads the identity field of a keyed participant sees it as on native (unset): the test key is not
-     * written into it. Spring and TypeScript have no unit dispatch for such a service yet, so this is checked here.
+     * written into it. The key model is checked here; the suite itself runs on Spring and TypeScript too.
      */
     @Test public void theTestKeyIsNotWrittenIntoAnIdentityFieldTheServiceReads() throws Exception {
         var project = compile(UnitTechKeyNativeTest.fixture(), "testing");
