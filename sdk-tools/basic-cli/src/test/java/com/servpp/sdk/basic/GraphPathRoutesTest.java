@@ -2,6 +2,14 @@ package com.servpp.sdk.basic;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.lang.general.IConstance.CompilationUnitType;
+import com.servpp.lang.models.SppClass;
+import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppField;
+import com.servpp.lang.models.SppLocalVar;
+import com.servpp.lang.models.SppScenario;
+import com.servpp.lang.models.app.InterfaceDeclarations;
+import com.servpp.sdk.CompilationException;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -14,6 +22,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -212,6 +221,40 @@ public class GraphPathRoutesTest {
             assertNotEquals(run.output(), 0, run.exit());
             assertTrue(run.output(), run.output().contains("APP REST path placeholder {memberMemberNo} on readBin is ambiguous"));
         }
+    }
+
+    private static String bindingFailure(SppClass basket, String key, String placeholder) {
+        var scenario = new SppScenario("ReadBasket");
+        scenario.setFuncName("readBasket");
+        scenario.setReadonly(true);
+        scenario.getServiceBody().addLocalVar(new SppLocalVar(basket, "basket"));
+        var routes = new ResourceRoutes(new SppDomain("keys"), name -> List.of(key),
+                new ResourceRoutes.Paths(), (call, participant, field) -> ResourceRoutes.FieldUse.UNUSED);
+        var operation = new InterfaceDeclarations.Operation("GET", "baskets/{" + placeholder + "}", List.of(), List.of());
+        return assertThrows(CompilationException.class, () -> routes.derive(scenario, operation)).getMessage();
+    }
+
+    @Test public void aSkippedPerformerCannotSupplyAnExplicitPathVariable() {
+        var member = new SppClass("Member", CompilationUnitType.entity);
+        member.addField(new SppField(new SppClass("String"), "memberNo"));
+        var performer = new SppField(member, "member");
+        performer.setSyntheticRolePerformer(true);
+        var basket = new SppClass("Basket", CompilationUnitType.role);
+        basket.addField(performer);
+        String message = bindingFailure(basket, "member.memberNo", "memberMemberNo");
+        assertTrue(message, message.contains("APP REST path placeholder {memberMemberNo} on readBasket"));
+        assertTrue(message, message.contains("no path binding for key member.memberNo"));
+    }
+
+    @Test public void aRenamedPathFactReportsTheOriginalPlaceholderAndKey() {
+        var basket = new SppClass("Basket", CompilationUnitType.role);
+        basket.addField(new SppField(new SppClass("String"), "id"));
+        // Exercise the internal invariant directly. Normal APP validation rejects duplicate names earlier.
+        basket.getSppFieldList().add(new SppField(new SppClass("long"), "id"));
+        String message = bindingFailure(basket, "id", "id");
+        assertTrue(message, message.contains("APP REST path placeholder {id} on readBasket"));
+        assertTrue(message, message.contains("internal binding error for key id"));
+        assertTrue(message, message.contains("expected {id}, generated {basketId}"));
     }
 
     @Test public void aCreatedRootKeepsItsCollectionPost() throws Exception {
