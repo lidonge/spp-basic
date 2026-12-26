@@ -84,6 +84,7 @@ public class CheckRollbackSemanticsTest {
             var runtime = GeneratedApp.boot(source, mapper);
             runtime.install("ledgers");
             try (var c = source.getConnection(); var s = c.createStatement()) { s.executeUpdate("INSERT INTO MARKERS (markerCode) VALUES ('M1')"); }
+            GeneratedDatabaseFixture.firstRow();
             String variant = args[0];
             String scenario = switch (variant) { case "noArgs" -> "recordNoArgs"; case "direct" -> "recordDirect"; case "if" -> "recordIf"; case "nested" -> "recordNested";
                 case "nestedBreak" -> "recordNestedBreak"; case "outside" -> "recordOutside";

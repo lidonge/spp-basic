@@ -346,6 +346,7 @@ public class PickRuntimeTest {
                             if (method.getName().equals("setRank")) method.invoke(row, rank[0]);
                         rank[0]++;
                         repository.insert("Slot", id(owner, kind), row);
+                        GeneratedDatabaseFixture.firstRow();
                     }
                 } catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
             }));

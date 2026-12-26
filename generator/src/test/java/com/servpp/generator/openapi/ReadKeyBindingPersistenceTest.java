@@ -94,6 +94,7 @@ public class ReadKeyBindingPersistenceTest {
                 assertEquals(2, statement.executeUpdate("""
                         INSERT INTO ITEMS (code, edition, title) VALUES ('A', 3, 'selected'), ('B', 4, 'original')
                         """));
+                GeneratedDatabaseFixture.firstRow();
                 assertEquals(2, statement.executeUpdate("INSERT INTO SELECTIONS (wanted) VALUES ('A'), ('B')"));
                 assertEquals(2, statement.executeUpdate("INSERT INTO RELEASES (edition) VALUES (3), (4)"));
             }

@@ -61,6 +61,7 @@ public class OpexV011LocalGraphTest {
         public static void main(String[] args) throws Exception {
             var fixture = new Fixture();
             fixture.seed("maker|BTC", "4");
+            GeneratedDatabaseFixture.firstRow();
             fixture.seed("taker|USDT", "1000");
             BigDecimal total = fixture.total();
             fixture.order("submitSell", "maker", "a1", 1, "1", "100", "BTC", "USDT");

@@ -14,10 +14,20 @@ import java.util.*;
 public final class Driver {
     private Driver() { }
 
-    public static Map<String, Object> run(String url, String scenario, long cash, long amount) {
+    public static Map<String, Object> run(String url, String scenario, long cash, long amount) throws java.sql.SQLException {
+        // Keep the file database open between short-lived connections. Closing the last one
+        // compacts and syncs the store. Still close it between independent scenarios.
+        var source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
+        try (var keepOpen = source.getConnection()) {
+            return runScenario(source, url, scenario, cash, amount);
+        }
+    }
+
+    private static Map<String, Object> runScenario(DriverManagerJdbcDataSource source, String url,
+                                                    String scenario, long cash, long amount) {
         var mapper = new ObjectMapper().findAndRegisterModules();
         GeneratedApp.reset();
-        var app = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null), mapper);
+        var app = GeneratedApp.boot(source, mapper);
         app.install("purseApp");
         String prefix = scenario + (++runs) + "-";
         var openWallet = new OpenWalletRequest();

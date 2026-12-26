@@ -118,6 +118,7 @@ public class MixedStageRecoveryTest {
             var ledger = new JdbcQuantumJournalStore(new DriverManagerJdbcDataSource("org.h2.Driver", LEDGER, null, null),
                     "moves", "positions");
             ledger.seedCurrentValue("$state", "Stock.available", "A", BigDecimal.TEN);
+            GeneratedDatabaseFixture.firstRow();
             ledger.seedCurrentValue("$state", "Stock.reserved", "A", BigDecimal.ZERO);
             var type = Class.forName("generated.shop.model.PlaceRequest");
             var cases = new java.util.ArrayList<>(List.of("reserve", "addEntry", "confirm", "addTicket"));
