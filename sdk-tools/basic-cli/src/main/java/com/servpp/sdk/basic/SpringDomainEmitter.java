@@ -4544,10 +4544,12 @@ final class SpringDomainEmitter {
         }
         if (!writable.equals("true") || !Set.of("insert", "update", "delete").contains(operation))
             throw unsupported("write without a source transaction in " + callee.getFuncName());
+        String edits = "update".equals(operation) && callee.isImplicitParticipantCrud()
+                ? emitResidentEdits(java, table.model(), argument) : null;
         if ("update".equals(operation) && table.ordinary().isEmpty()) {
             // An owner whose only stored facts beside its key are member collections: its update writes back the
             // changed members and issues no owner UPDATE (native accepts the same S++, S13).
-            if (table.relationships() != null || table.performer() != null || !writesBackMembers(table.model()))
+            if (table.relationships() != null || table.performer() != null || edits == null && !writesBackMembers(table.model()))
                 throw unsupported("update with no ordinary fields in " + callee.getFuncName());
             emitMemberWriteBack(java, table.model(), argument);
             return;
@@ -4562,6 +4564,18 @@ final class SpringDomainEmitter {
             emitOptimisticCheck(check, table, argument, key);
             java.append(check.toString().indent(4));
             line(java, 2, "}");
+        }
+        // Only an actual book edit can replace the ordinary update. Keep the normal path for a plain
+        // update (including its revision check), and for a change to both kinds of storage.
+        boolean guard = edits != null && table.relationships() == null;
+        if (guard) {
+            String before = "$ownerBefore" + queryOrdinal++;
+            var changed = new ArrayList<String>();
+            for (var column : table.keys())
+                changed.add("!Objects.equals(" + getter(before, column) + ", " + getter(argument, column) + ")");
+            changed.addAll(ordinaryChanged(table, before, argument));
+            line(java, 2, "if (!" + edits + " || !($work.resolvedBaseline(" + argument + ") instanceof "
+                    + table.model().getName() + " " + before + ") || " + String.join(" || ", changed) + ") {");
         }
         if ("update".equals(operation)) {
             // The locked revision check also compares every ordinary field against the query baseline.
@@ -4611,6 +4625,7 @@ final class SpringDomainEmitter {
                 writtenExit(java, 2, this, table, key);
                 if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
                 rememberWritten(java, 2, mapper, argument, key);
+                if (guard) line(java, 2, "}");
                 emitMemberWriteBack(java, table.model(), argument);
             }
         }
@@ -5143,6 +5158,36 @@ final class SpringDomainEmitter {
                 + " return $image; }";
     }
 
+    /** Stage every loaded resident edit now, including edits in a second collection of the same owner.
+     * The book compares its immutable read image with the scenario copy using only ordinary facts.
+     * A position ordinal belongs to the placement and cannot change through an ordinary update. */
+    private String emitResidentEdits(StringBuilder java, SppClass owner, String argument) {
+        if (!project.residentBoundCollections(domain)) return null;
+        String edits = null;
+        for (var field : owner.getSppFieldList()) {
+            var layout = field.memberStorage();
+            if (layout == null || domain.boundCollection(field) == null) continue;
+            var member = tables.get(layout.element().getName());
+            if (member == null) continue;
+            if (edits == null) {
+                edits = "$bookEdited" + queryOrdinal++;
+                line(java, 2, "boolean " + edits + " = false;");
+            }
+            line(java, 2, edits + " |= SppMembers.writeBackResident(" + getter(argument, field.getName())
+                    + ", ($original, $edited) -> {");
+            for (var column : member.columns()) {
+                if (!column.field().isQuantum()) continue;
+                String ordinal = ".getSppQ" + upper(column.property()) + "()";
+                rejectPersistenceIf(java, 3, "!Objects.equals($original" + ordinal + ", $edited" + ordinal + ")",
+                        "PERSISTENCE_VERSION_CONFLICT");
+            }
+            var changed = ordinaryChanged(member, "$original", "$edited");
+            line(java, 3, "return " + (changed.isEmpty() ? "false" : String.join(" || ", changed)) + ";");
+            line(java, 2, "});");
+        }
+        return edits;
+    }
+
     /** The member table of a stored collection field whose changed members the owner's update writes back, else null. */
     private Table writtenBackMembers(SppField field) {
         var layout = field.memberStorage();
@@ -5162,8 +5207,7 @@ final class SpringDomainEmitter {
      * stored collections is written (book ch.15: the update saves the complete facts). Per member: the baseline
      * comparison over the ordinary columns (none changed: no statement), the optimistic check of an ordinary update
      * against that baseline, the update of the ordinary columns and revision (quantum columns are never in it), the
-     * read-cache write exit by key and the written baseline. A member table without ordinary columns, and a
-     * resident bound collection, have no write-back.
+     * read-cache write exit by key and the written baseline. Resident collections use the book instead of this SQL path.
      */
     private void emitMemberWriteBack(StringBuilder java, SppClass owner, String argument) throws CompilationException {
         for (var field : owner.getSppFieldList()) {
