@@ -77,6 +77,96 @@ public class NgrCompletenessGapsTest {
         assertTrue(inherited, inherited.contains("List<@Valid Block> blocks"));
     }
 
+    @Test public void memberChangedAfterAppendIsStoredNative() throws Throwable {
+        assertEquals(10, runNativeSuite(fixture("member-loop-update"), fixture("member-loop-update").resolve("nb.spptest")));
+    }
+
+    @Test public void memberChangedAfterAppendIsStoredSpring() throws Exception {
+        spring("member-loop-update", "", "mlu-spring");
+    }
+
+    /** A collection kept in the owner row gives the same result as a member table for bump; saveBook. */
+    @Test public void memberChangedBeforeOwnerUpdateIsLayoutNeutral() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture("member-loop-embedded"), fixture("member-loop-embedded").resolve("nb.spptest")));
+        spring("member-loop-embedded", "", "mle-spring");
+    }
+
+    /** An owner inserted in the call: members it holds or appends are stored, later changes by its update (native). */
+    @Test public void createdOwnerStoresItsMembersNative() throws Throwable {
+        assertEquals(5, runNativeSuite(fixture("member-loop-created"), fixture("member-loop-created").resolve("nb.spptest")));
+    }
+
+    @Test public void createdOwnerStoresItsMembersSpring() throws Exception {
+        spring("member-loop-created", "", "mlc-spring");
+    }
+
+    /** No implicit save at commit: without an owner update only the append itself is stored (native; Spring refuses these transactions). */
+    @Test public void withoutOwnerUpdateOnlyTheAppendIsStoredNative() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-loop-nowrite"), fixture("member-loop-nowrite").resolve("nb.spptest")));
+        var error = assertThrows(CompilationException.class, () -> Main.run(new String[]{"build", "--target", "spring-mybatis",
+                "--source", fixture("member-loop-nowrite").toString(), "--out", temporary.getRoot().toPath().resolve("nowrite-spring").toString(),
+                "--environment", "testing"}));
+        assertTrue(error.getMessage(), error.getMessage().contains("spring-mybatis does not support transaction mode"));
+    }
+
+    /** A member copy changed and moved under a second owner is stored once, by the owner update (native and Spring). */
+    @Test public void movedMemberCopyIsStoredOnceUnderBothOwners() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture("member-move"), fixture("member-move").resolve("nb.spptest")));
+        spring("member-move", "", "mm-spring");
+    }
+
+    /** One stored member reached from two owners; a new object with a stored key never overwrites the stored row. */
+    @Test public void sharedMemberKeyNative() throws Throwable {
+        assertEquals(4, runNativeSuite(fixture("member-share"), fixture("member-share").resolve("native/nb.spptest")));
+    }
+
+    @Test public void sharedMemberKeySpring() throws Exception {
+        spring("member-share", "spring", "ms-spring");
+    }
+
+    /**
+     * ts-nest refuses the local member objects of the suites above (TS_TARGET_UNSUPPORTED): the same cases in member
+     * literals, on all three targets. TS runs on PostgreSQL when SPP_TS_TEST_DATABASE_URL is set.
+     */
+    @Test public void storedMembersInLiteralsOnEveryTarget() throws Throwable {
+        assertEquals(7, runNativeSuite(fixture("member-ts"), fixture("member-ts").resolve("native/nb.spptest")));
+        spring("member-ts", "shared", "mt-spring");
+        ts("member-ts", "shared", 7);
+    }
+
+    /** The same member forms with a system-wide key (APP role key): a stored key under another owner is refused, under another collection kept. */
+    @Test public void systemWideKeyStoredMembersOnEveryTarget() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-ts-global"), fixture("member-ts-global").resolve("native/nb.spptest")));
+        spring("member-ts-global", "shared", "mtg-spring");
+        ts("member-ts-global", "shared", 2);
+    }
+
+    /** A system-wide key whose member row has only the key column: the generated store and the refusal still work on every target. */
+    @Test public void systemWideKeyKeyOnlyMembersOnEveryTarget() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture("member-ts-keyonly"), fixture("member-ts-keyonly").resolve("nb.spptest")));
+        spring("member-ts-keyonly", "", "mtk-spring");
+        ts("member-ts-keyonly", "", 2);
+    }
+
+    private void ts(String name, String tests, int passed) throws Exception {
+        var source = temporary.newFolder(name + "-ts").toPath();
+        for (String file : List.of("nb.spp", "nb.app", "nb.phy")) Files.copy(fixture(name).resolve(file), source.resolve(file));
+        Files.copy(fixture(name).resolve(tests.isEmpty() ? "nb.spptest" : tests + "/nb.spptest"), source.resolve("nb.spptest"));
+        var output = temporary.getRoot().toPath().resolve(name + "-ts-out");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--out", output.toString(),
+                "--environment", "testing"});
+        String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (url != null) FailRestoreTsTargetTest.run(output, url, name, passed);
+    }
+
+    private void spring(String name, String tests, String out) throws Exception {
+        var output = temporary.getRoot().toPath().resolve(out);
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", fixture(name).toString(),
+                "--tests", (tests.isEmpty() ? fixture(name) : fixture(name).resolve(tests)).toString(), "--out", output.toString(),
+                "--environment", "testing"});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void storedMembersAndBoundsNative() throws Throwable {
         assertEquals(6, runNativeSuite(fixture("members"), fixture("members").resolve("book.spptest")));
     }

@@ -1,0 +1,17 @@
+domain nb;
+application nbApp;
+test "a member copy changed and moved to a second collection and a second owner is stored once" scenario park {
+    given Book "A" { account = "A" }
+    given Bin "C" { code = "C" }
+    request seed { ask = { account = "A"; code = "C"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "A"; code = "C"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request showBook { ask = { account = "A" } }
+    expect reply.book.blocks.size == 0;
+    expect reply.book.parked.size == 1;
+    expect reply.book.parked[0].amount == 6;
+    request showBin { ask = { code = "C" } }
+    expect reply.bin.kept.size == 1;
+    expect reply.bin.kept[0].amount == 6;
+}

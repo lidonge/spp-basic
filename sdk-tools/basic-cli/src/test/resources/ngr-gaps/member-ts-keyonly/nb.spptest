@@ -1,0 +1,24 @@
+domain nb;
+application nbApp;
+test "key-only member: another owner of the same collection is refused" scenario seed {
+    given Book "G" { account = "G" }
+    given Book "H" { account = "H" }
+    request { ask = { account = "G" }; block = { blockNo = "8" } }
+    expect accepted;
+    request { ask = { account = "H" }; block = { blockNo = "8" } }
+    expect rejected;
+    request showBook { ask = { account = "G" } }
+    expect reply.book.blocks.size == 1;
+    request showBook { ask = { account = "H" } }
+    expect reply.book.blocks.size == 0;
+}
+test "key-only member: another collection keeps the stored row" scenario seedBin {
+    given Book "D" { account = "D" }
+    given Bin "E" { code = "E" }
+    request seed { ask = { account = "D"; code = "E" }; block = { blockNo = "4" } }
+    expect accepted;
+    request { ask = { account = "D"; code = "E" }; block = { blockNo = "4" } }
+    expect accepted;
+    request showBin { ask = { code = "E" } }
+    expect reply.bin.kept.size == 1;
+}

@@ -1,0 +1,23 @@
+domain nb;
+application nbApp;
+test "existing member: bump without an owner write is not stored" scenario bumpOnly {
+    given Book "F" { account = "F" }
+    request seed { ask = { account = "F"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "F"; blockNo = "1"; amount = 0 } }
+    expect accepted;
+    request showBook { ask = { account = "F" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 5;
+}
+test "without an owner update the appended member is stored as appended; no change is stored at commit" scenario attachBump {
+    given Book "G" { account = "G" }
+    request seed { ask = { account = "G"; blockNo = "1"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "G"; blockNo = "2"; amount = 7 } }
+    expect accepted;
+    request showBook { ask = { account = "G" } }
+    expect reply.book.blocks.size == 2;
+    expect reply.book.blocks[0].amount == 5;
+    expect reply.book.blocks[1].amount == 7;
+}

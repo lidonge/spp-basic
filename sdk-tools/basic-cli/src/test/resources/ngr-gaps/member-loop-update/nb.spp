@@ -1,0 +1,49 @@
+domain nb;
+Entity Book { String account; business("Edit count") long version; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Contract Ask { String account; String blockNo; long amount; }
+Enum Rej { STOP }
+take Ask as Book { String account = account; }
+atomic calculate makeBook(Book, Ask) { book.account = ask.account; }
+atomic calculate attachAndBump(Book, Ask) {
+    Block b = new Block();
+    b.blockNo = ask.blockNo;
+    b.amount = ask.amount;
+    book.blocks += b;
+    for (Block m : book.blocks) { m.amount += 100; }
+}
+atomic calculate attach(Book, Ask) {
+    Block b = new Block();
+    b.blockNo = ask.blockNo;
+    b.amount = ask.amount;
+    book.blocks += b;
+}
+atomic calculate bump(Book) {
+    for (Block m : book.blocks) { m.amount += 100; }
+}
+atomic update saveBook(Book);
+Scenario oneCalc(Ask, Book) { makeBook; transaction { insertBook; attachAndBump; } }
+Scenario twoCalcs(Ask, Book) { makeBook; transaction { insertBook; attach; bump; } }
+readonly Scenario showBook(Ask, Book) { findBook by ask; }
+Scenario oneFound(Ask, Book) { findBook by ask; transaction { attachAndBump; saveBook; } }
+Scenario twoFound(Ask, Book) { findBook by ask; transaction { attach; bump; saveBook; } }
+Scenario seed(Ask, Book) { findBook by ask; transaction { attach; saveBook; } }
+Scenario bumpSave(Ask, Book) { findBook by ask; transaction { bump; saveBook; } }
+Scenario bumpOutside(Ask, Book) { findBook by ask; bump; transaction { saveBook; } }
+atomic calculate attachThree(Book, Ask) {
+    Block c = new Block(); c.blockNo = "3"; c.amount = ask.amount; book.blocks += c;
+    Block a = new Block(); a.blockNo = "1"; a.amount = ask.amount; book.blocks += a;
+    Block b = new Block(); b.blockNo = "2"; b.amount = ask.amount; book.blocks += b;
+}
+atomic calculate detach(Book, Ask) {
+    Block hit = book.blocks[blockNo == ask.blockNo].first;
+    if (hit != null) { book.blocks -= hit; }
+}
+atomic check refuse(Ask) { require(ask.amount < 1000, Rej.STOP); }
+Scenario three(Ask, Book) { findBook by ask; transaction { attachThree; bump; saveBook; } }
+Scenario appendRemove(Ask, Book) { findBook by ask; transaction { attach; detach; saveBook; } }
+Scenario appendBumpRemove(Ask, Book) { findBook by ask; transaction { attach; bump; detach; saveBook; } }
+Scenario bumpRemove(Ask, Book) { findBook by ask; transaction { bump; detach; saveBook; } }
+Scenario attachRefused(Ask, Book) { findBook by ask; transaction { attach; bump; refuse; saveBook; } }
+Scenario twoBlocks(Ask, Book) { findBook by ask; transaction { bump; saveBook; } transaction { bump; saveBook; } }
+

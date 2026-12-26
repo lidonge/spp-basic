@@ -1,0 +1,20 @@
+domain nb;
+// One stored member reached from two owners' collections (member table keyed by blockNo alone).
+Entity Book { String account; business("Edit count") long version; Block[] blocks ordered by blockNo unique; }
+Entity Bin { String code; business("Edit count") long version; Block[] kept ordered by blockNo unique; }
+Role Block { String blockNo; long amount; String[] marks; }
+Contract Ask { String account; String code; String blockNo; long amount; }
+take Ask as Book { String account = account; }
+take Ask as Bin { String code = code; }
+atomic calculate attach(Book, Ask) { Block b = new Block(); b.blockNo = ask.blockNo; b.amount = ask.amount; book.blocks += b; }
+atomic calculate attachBin(Bin, Ask) { Block b = new Block(); b.blockNo = ask.blockNo; b.amount = ask.amount; bin.kept += b; }
+atomic calculate mark(Book) { for (Block m : book.blocks) { m.marks += "x"; } }
+atomic calculate share(Book, Bin, Ask) { Block h = book.blocks[blockNo == ask.blockNo].first; if (h != null) { h.amount += 1; bin.kept += h; } }
+atomic update saveBook(Book);
+atomic update saveBin(Bin);
+Scenario seed(Ask, Book) { findBook by ask; transaction { attach; saveBook; } }
+Scenario seedBin(Ask, Bin) { findBin by ask; transaction { attachBin; saveBin; } }
+Scenario markSave(Ask, Book) { findBook by ask; transaction { mark; saveBook; } }
+Scenario shareSave(Ask, Book, Bin) { findBook by ask; findBin by ask; transaction { share; saveBin; } }
+readonly Scenario showBook(Ask, Book) { findBook by ask; }
+readonly Scenario showBin(Ask, Bin) { findBin by ask; }

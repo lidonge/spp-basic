@@ -1,0 +1,12 @@
+domain nb;
+Entity Book { String account; business("Edit count") long version; Block[] blocks ordered by blockNo unique; }
+Role Block { String blockNo; long amount; }
+Contract Ask { String account; String blockNo; long amount; }
+take Ask as Book { String account = account; }
+atomic calculate bump(Book) {
+    for (Block m : book.blocks) { m.amount += 100; }
+}
+atomic update saveBook(Book);
+Scenario create(Ask, Book) { transaction { insertBook; } }
+readonly Scenario showBook(Ask, Book) { findBook by ask; }
+Scenario bumpSave(Ask, Book) { findBook by ask; transaction { bump; saveBook; } }

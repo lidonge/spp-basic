@@ -1,0 +1,29 @@
+domain nb;
+application nbApp;
+test "a new member with a key stored under another owner of the same collection is refused and the stored row is kept" scenario seed {
+    given Book "G" { account = "G" }
+    given Book "H" { account = "H" }
+    request { ask = { account = "G" }; block = { blockNo = "8"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "H" }; block = { blockNo = "8"; amount = 9 } }
+    expect rejected;
+    request showBook { ask = { account = "G" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 5;
+    request showBook { ask = { account = "H" } }
+    expect reply.book.blocks.size == 0;
+}
+test "a new member of another collection with a stored key keeps the stored row" scenario seedBin {
+    given Book "D" { account = "D" }
+    given Bin "E" { code = "E" }
+    request seed { ask = { account = "D"; code = "E" }; block = { blockNo = "4"; amount = 5 } }
+    expect accepted;
+    request { ask = { account = "D"; code = "E" }; block = { blockNo = "4"; amount = 9 } }
+    expect accepted;
+    request showBook { ask = { account = "D" } }
+    expect reply.book.blocks.size == 1;
+    expect reply.book.blocks[0].amount == 5;
+    request showBin { ask = { code = "E" } }
+    expect reply.bin.kept.size == 1;
+    expect reply.bin.kept[0].amount == 5;
+}

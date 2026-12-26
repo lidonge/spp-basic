@@ -4428,7 +4428,7 @@ final class SpringDomainEmitter {
             line(java, 2, "}");
             if (members) {
                 line(java, 2, "if (" + inserted + ") {");
-                emitMemberInserts(java, 3, table.model(), argument, key);
+                emitMemberInserts(java, 3, table.model(), argument, key, "$work");
                 line(java, 2, "}");
             }
             return;
@@ -4554,7 +4554,10 @@ final class SpringDomainEmitter {
             insertedExit(java, 2, table, key);
             if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
             if (table.hasRevision() && recordInsertRevision) rememberWritten(java, 2, mapper, argument, key);
-            if (table.keys().size() == 1) emitMemberInserts(java, 2, table.model(), argument, key);
+            // The insert-only form records no baseline and has no unit of work (its signature stays without one): its
+            // views keep no baselines either.
+            if (table.keys().size() == 1)
+                emitMemberInserts(java, 2, table.model(), argument, key, table.hasRevision() && recordInsertRevision ? "$work" : "null");
         } else {
             rejectPersistenceIf(java, 2, mapper + "." + operation + "("
                     + ("delete".equals(operation) ? key : argument) + ") != 1", "PERSISTENCE_NOT_FOUND");
@@ -4957,6 +4960,12 @@ final class SpringDomainEmitter {
     /** The stored view of one member collection of the owner whose key is {@code key}: {@code new SppMembers<>(...)}. */
     private String membersView(SppField field, MemberStorage layout, Table member, com.servpp.lang.models.app.RuleBlock.CollectionBinding binding,
                                String key) {
+        return membersView(field, layout, member, binding, key, "$work");
+    }
+
+    /** As above; {@code work} is the unit of work of the store method, {@code null} for one that has none. */
+    private String membersView(SppField field, MemberStorage layout, Table member, com.servpp.lang.models.app.RuleBlock.CollectionBinding binding,
+                               String key, String work) {
         String mapper = member.variable();
         var links = Stream.concat(tables.values().stream().flatMap(t -> t.model().getSppFieldList().stream())
                 .map(SppField::memberStorage), MemberStorage.played(domain).stream()).filter(other -> other != null && other.element() == layout.element())
@@ -5007,13 +5016,13 @@ final class SpringDomainEmitter {
                 line(fields, 2, "return $shape;");
                 line(fields, 1, "}");
             }
-            return "new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", $work)";
+            return "new SppMembers<" + member.model().getName() + ">($jdbc, " + shape + "(), " + key + ", " + work + ")";
         }
         return "new SppMembers<" + member.model().getName() + ">($jdbc, " + quote(layout.links())
                 + ", " + key + ", java.util.List.of(" + links + "), $m -> " + getter("$m", memberKey)
                 + ", $m -> " + getter("$m", layout.order()) + ", $id -> " + mapper + ".findById(" + id + "), "
                 + "$m -> " + insert + ", $m -> " + delete + ", "
-                + materialize + ", " + memberImage(member) + ", $work" + placed + ")";
+                + materialize + ", " + memberImage(member) + ", " + work + placed + ")";
     }
 
     /**
@@ -5022,7 +5031,7 @@ final class SpringDomainEmitter {
      * baseline; none is numbered, as {@code number(...)} is only accepted on a {@code +=} service); the owner's collection becomes the stored view, as after a read. A resident bound collection
      * holds its members in this process and has no member SQL: unchanged.
      */
-    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key) {
+    private void emitMemberInserts(StringBuilder java, int depth, SppClass owner, String argument, String key, String work) {
         if (!insertsMembers(owner)) return;
         for (var field : owner.getSppFieldList()) {
             var layout = field.memberStorage();
@@ -5031,7 +5040,7 @@ final class SpringDomainEmitter {
             var binding = domain.boundCollection(field);
             if (member == null || binding != null && project.residentBoundCollections(domain)) continue;
             line(java, depth, "if (" + key + " != null) " + argument + ".set" + upper(field.getName()) + "(SppMembers.insertSupplied("
-                    + getter(argument, field.getName()) + ", " + membersView(field, layout, member, binding, key) + "));");
+                    + getter(argument, field.getName()) + ", " + membersView(field, layout, member, binding, key, work) + "));");
         }
     }
 
