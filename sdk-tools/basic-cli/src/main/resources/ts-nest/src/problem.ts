@@ -67,7 +67,9 @@ export class ProblemFilter implements ExceptionFilter {
   catch(error: Rejection, host: ArgumentsHost) {
     if (unknownOutcome(error, host)) return;
     const { code } = error;
-    const status = this.statuses[code] ?? this.defaultStatus(code);
+    // A decoding failure precedes business rejection mapping, including an APP fallback.
+    const status =
+      code === "MALFORMED_REQUEST" ? 400 : (this.statuses[code] ?? this.defaultStatus(code));
     host
       .switchToHttp()
       .getResponse<Response>()
@@ -94,12 +96,6 @@ export class ProblemFilter implements ExceptionFilter {
       code === "REQUEST_RECOVERY_REQUIRED"
     )
       return 409;
-    if (
-      code.startsWith("INVALID_") ||
-      code.endsWith("_REQUIRED") ||
-      code === "MALFORMED_REQUEST"
-    )
-      return 400;
     return 400;
   }
 }

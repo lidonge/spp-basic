@@ -1,5 +1,13 @@
 domain box;
 application boxApp;
+test "a numeric position with no value reads zero without changing the array" scenario echo {
+    request echo { box = { code = "position"; sizes = [1, null]; counts = [2, null]; amounts = [3.50, null] } }
+    expect accepted;
+    expect reply.box.total == 0;
+    expect reply.box.sizes[1] == null;
+    expect reply.box.counts[1] == null;
+    expect reply.box.amounts[1] == null;
+}
 test "names: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
     request echo { box = { code = "e0"; names = ["x", null, "y"] } }
     expect accepted;
@@ -40,6 +48,7 @@ test "days: a null element survives the request and the reply of a scenario that
     expect accepted;
     expect reply.box.days.size == 3;
     expect reply.box.days[1] == null;
+    expect reply.box.days[2] == "2026-03-04";
 }
 test "kinds: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
     request echo { box = { code = "e6"; kinds = ["A", null, "B"] } }

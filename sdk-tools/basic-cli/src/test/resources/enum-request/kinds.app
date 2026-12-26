@@ -5,8 +5,8 @@ tables contracts {
         primarykey(Item.code);
     }
 }
-scope { local { bump; addItem; } }
+scope { local { bump; addItem; increment; inspect; } }
 @parameter(path="classify", method="POST")
-@payload(request="item.kind=body.kind, item.loose=body.loose, item.count=body.count", response="count=item.count")
+@payload(request="item.kind=body.kind, item.loose=body.loose, item.count=body.count, item.lines=body.lines", response="count=item.count")
 { classify; }
-web { expose classify; expose plain; }
+web { expose classify; expose plain; expose inspect; }

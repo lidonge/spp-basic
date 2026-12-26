@@ -75,6 +75,12 @@ final class PayloadEmit {
                     : "new com.fasterxml.jackson.core.type.TypeReference<java.util.List<" + type + ">>() {}";
             String node = body ? value : "json.getNodeFactory().textNode(" + value + ")";
             String decoded = "json.readValue(" + node + ".traverse(json), " + parameter + ")";
+            // A mapped field is decoded directly, outside the model's Jackson setter.
+            if (body && field.isParticipantCollection()) {
+                out.append("        if (").append(value).append(" != null && ").append(value).append(".isArray()) ")
+                        .append("for (var item : ").append(value).append(") if (item.isNull()) ")
+                        .append("throw new java.io.IOException(\"Null participant element\");\n");
+            }
             if (parameter.equals("String.class")) decoded = body ? value + ".isTextual() ? " + value + ".textValue() : " + decoded : value;
             out.append("        if (").append(value).append(" != null")
                     .append(body ? " && !" + value + ".isMissingNode() && !" + value + ".isNull()" : "")

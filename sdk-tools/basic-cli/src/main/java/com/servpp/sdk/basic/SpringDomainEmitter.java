@@ -686,6 +686,7 @@ final class SpringDomainEmitter {
             var field = entry.getKey();
             String property = javaName(field.getName());
             String initial = fieldDefault(field, entry.getValue());
+            if (field.isParticipantCollection()) participantArrays = true;
             if (field.defaultsToZero()) {
                 line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
             }
@@ -1937,6 +1938,7 @@ final class SpringDomainEmitter {
     private final Set<String> emittedJsonHandlers = new HashSet<>();
     /** Some model of this domain carries a DateTime, also one it plays from another domain (models come before routes). */
     private boolean instantModels;
+    private boolean participantArrays;
     private static final String FRESH_SELECT = " flushCache=\"true\" useCache=\"false\"";
 
     private boolean rowCached(Table table) {
@@ -6594,13 +6596,15 @@ final class SpringDomainEmitter {
             line(java, 2, "return controller." + name + "(request" + (header == null ? "" : ", http, response")
                     + (localized ? ", language" : "") + ");");
             line(java, 1, "}");
-            if (domain.usesDateTime() || instantModels) {
-                // an unreadable envelope body answers like the native envelope route: 400 {"error": code}, the DateTime
-                // rejection when a DateTime text is not a UTC instant
+            boolean instants = domain.usesDateTime() || instantModels;
+            if (instants || participantArrays || scenario.getServiceBody().getSppLocalVarList().stream()
+                    .anyMatch(SppParameter::isParticipantCollection)) {
+                // Keep the envelope error shape for a rejected participant element or invalid DateTime.
                 line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)");
                 line(java, 1, "public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> unreadable(Exception unreadable) {");
-                line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
-                line(java, 2, "return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(\"error\", code == null ? \"MALFORMED_REQUEST\" : code));");
+                if (instants) line(java, 2, "String code = " + project.basePackage() + ".SppDateTimes.rejection(unreadable);");
+                String code = instants ? "code == null ? \"MALFORMED_REQUEST\" : code" : "\"MALFORMED_REQUEST\"";
+                line(java, 2, "return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(\"error\", " + code + "));");
                 line(java, 1, "}");
             }
             line(java, 0, "}");
@@ -6860,8 +6864,17 @@ final class SpringDomainEmitter {
     private static String schema(SppField field, boolean required) {
         String annotation = "io.swagger.v3.oas.annotations.media.Schema";
         String text = field == null ? null : field.apiDescription();
-        return "@" + annotation + "(requiredMode = " + annotation + ".RequiredMode."
-                + (required ? "REQUIRED" : "NOT_REQUIRED") + (text == null ? "" : ", description = " + quote(text)) + ") ";
+        String property = "@" + annotation + "(requiredMode = " + annotation + ".RequiredMode."
+                + (required ? "REQUIRED" : "NOT_REQUIRED") + (text == null ? "" : ", description = " + quote(text)) + ")";
+        if (field == null || field.getArrayDimension() == 0) return property + " ";
+        if (field.isParticipantCollection()) return participantItems(field) + property + " ";
+        return "@io.swagger.v3.oas.annotations.media.ArraySchema(arraySchema = " + property
+                + ", schema = @" + annotation + "(nullable = true)) ";
+    }
+
+    private static String participantItems(SppParameter parameter) {
+        return parameter.isParticipantCollection()
+                ? "@com.fasterxml.jackson.annotation.JsonSetter(contentNulls = com.fasterxml.jackson.annotation.Nulls.FAIL) " : "";
     }
 
     // Emit context-specific record shapes so the same model can have different required facts per route.
@@ -6891,7 +6904,8 @@ final class SpringDomainEmitter {
                 type = requestType(java, name + upper(role), group.getKey(),
                         facts.getFirst().sourcePath(), requiredInputs, excluded, records, new HashSet<>());
             }
-            components.add(schema(null, !request || facts.stream().anyMatch(RestFact::required)) + instantJson(type) + type + " " + role);
+            String items = request && facts.getFirst().field() == null ? participantItems(group.getKey()) : "";
+            components.add(items + schema(null, !request || facts.stream().anyMatch(RestFact::required)) + instantJson(type) + type + " " + role);
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
         return name;
@@ -7111,7 +7125,14 @@ final class SpringDomainEmitter {
             } else if (body || !fieldType.equals("String")) {
                 decodesJson = true;
                 String node = body ? value : "json.getNodeFactory().textNode(" + value + ")";
-                decoded = "json.readValue(" + node + ".traverse(json), " + fieldType + ".class)";
+                String targetType = type.isParticipantCollection()
+                        ? "new com.fasterxml.jackson.core.type.TypeReference<" + fieldType + ">() {}" : fieldType + ".class";
+                decoded = "json.readValue(" + node + ".traverse(json), " + targetType + ")";
+                if (type.isParticipantCollection()) {
+                    line(java, 4, "var " + value + "Items = " + decoded + ";");
+                    line(java, 4, "if (" + value + "Items.contains(null)) throw new java.io.IOException(\"Null participant element\");");
+                    decoded = value + "Items";
+                }
                 if (body) decoded = switch (fieldType) {
                     case "String" -> value + ".isTextual() ? " + value + ".textValue() : " + decoded;
                     case "Boolean" -> value + ".isBoolean() ? Boolean.valueOf(" + value + ".booleanValue()) : " + decoded;
@@ -7289,7 +7310,7 @@ final class SpringDomainEmitter {
 
     private static String wireSignature(List<? extends SppParameter> parameters) throws CompilationException {
         var parts = new ArrayList<String>();
-        for (var p : parameters) parts.add(javaType(p) + " " + identifier(p.getParticipantWireName()));
+        for (var p : parameters) parts.add(participantItems(p) + javaType(p) + " " + identifier(p.getParticipantWireName()));
         return String.join(", ", parts);
     }
 

@@ -9,8 +9,14 @@ Contract Box short box {
     boolean[] flags;
     Date[] days;
     Kind[] kinds;
+    decimal(12,2) total;
 }
 Scenario keep(Box) { transaction { insertBox; } }
 readonly Scenario readBox(Box) { findBox; }
-atomic calculate touch(Box) { box.code = box.code; }
+atomic calculate touch(Box) {
+    box.code = box.code;
+    if (box.sizes.length > 1 && box.counts.length > 1 && box.amounts.length > 1) {
+        box.total = box.sizes[1] + box.counts[1] + box.amounts[1];
+    }
+}
 readonly Scenario echo(Box) { touch(box); }

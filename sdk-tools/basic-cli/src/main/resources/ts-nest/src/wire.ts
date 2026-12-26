@@ -57,7 +57,10 @@ export function inputList<T>(
 ): Array<T | null> {
   if (value == null) return [];
   if (!Array.isArray(value)) throw new Rejection("INVALID_REQUEST");
-  const items = value.map((item) => decode(item));
+  const items = value.map((item) => {
+    if (!keepNull && item === null) throw new Rejection("MALFORMED_REQUEST");
+    return decode(item);
+  });
   return keepNull ? items : items.filter((item) => item !== null);
 }
 

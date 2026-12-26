@@ -1,7 +1,9 @@
 domain kinds;
 Enum Kind { A: "a", B: "b" }
 Enum Loose { ONE: "one", REST: other }
+Role Line short line { int n; }
 Contract Item short item {
+    Line[] lines;
     String code;
     Kind kind;
     Loose loose;
@@ -11,3 +13,5 @@ atomic calculate bump(Item) { item.count += 1; }
 readonly Scenario classify(Item) { bump(item); }
 Scenario addItem(Item) { transaction { insertItem; } }
 readonly Scenario plain(Item) { bump(item); }
+atomic calculate increment(Line[]) { for (Line l : lines) { l.n += 1; } }
+readonly Scenario inspect(Line[]) { increment(lines); }
