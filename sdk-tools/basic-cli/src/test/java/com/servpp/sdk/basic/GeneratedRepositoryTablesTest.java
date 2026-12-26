@@ -194,10 +194,11 @@ public class GeneratedRepositoryTablesTest {
     /** The metadata lookup is limited to the current schema: another schema's EVIDENCE / FACTS must not count. */
     private void otherSchemaScenario() throws Exception {
         var subject = tables.stream().filter(table -> table.name().equals("EVIDENCE") || table.name().equals("FACTS")).toList();
-        sql("create schema other_schema");
+        String otherSchema = "other_schema_" + UUID.randomUUID().toString().replace("-", "");
         try {
-            sql("create table other_schema.\"EVIDENCE\" (code varchar(50) primary key, spp_version bigint default 0 not null)");
-            sql("create view other_schema.\"FACTS\" as select code, spp_version from other_schema.\"EVIDENCE\"");
+            sql("create schema " + otherSchema);
+            sql("create table " + otherSchema + ".\"EVIDENCE\" (code varchar(50) primary key, spp_version bigint default 0 not null)");
+            sql("create view " + otherSchema + ".\"FACTS\" as select code, spp_version from " + otherSchema + ".\"EVIDENCE\"");
             sql("drop table \"EVIDENCE\"");
             sql("drop table \"FACTS\"");
             sql("create table \"EVIDENCE\" (code varchar(50) primary key)");   // old table: no version column
@@ -215,7 +216,7 @@ public class GeneratedRepositoryTablesTest {
                 assertTrue("the index of FACTS is created", found);
             }
         } finally {
-            sql("drop schema other_schema cascade");
+            sql("drop schema if exists " + otherSchema + " cascade");
         }
     }
 
