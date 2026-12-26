@@ -684,7 +684,7 @@ final class TsExpressions {
             };
             return "divideRounded(" + decimal(divide.getLeft()) + ", " + decimal(divide.getRight()) + ", " + scale + ", " + mode + ")";
         }
-        return decimalType(field) || keepsNull(field) ? decimalAssignmentValue(base, keepsNull(field)) : decimal(right);
+        return decimalType(field) || keepsNull(field) ? decimalAssignmentValue(base, field) : decimal(right);
     }
 
     /** An optional number field (int?, long?, decimal?): a copy of "no value" stays no value. */
@@ -703,18 +703,18 @@ final class TsExpressions {
                 && field(reference) instanceof SppField fact && fact.isNullableNumeric();
     }
 
-    private String decimalAssignmentValue(IExpression expression, boolean nullableTarget) throws CompilationException {
+    private String decimalAssignmentValue(IExpression expression, SppLocalVar target) throws CompilationException {
         var base = unparenthesized(expression);
         if (base instanceof CalculationFunction function && function.useQualifiedReference)
-            return decimalAssignmentValue(function.substitute(), nullableTarget);
+            return decimalAssignmentValue(function.substitute(), target);
         if (base instanceof ConditionalExpression choice)
-            return "(" + ruleCondition(choice.getCondition()) + " ? " + decimalAssignmentValue(choice.getWhenTrue(), nullableTarget)
-                    + " : " + decimalAssignmentValue(choice.getWhenFalse(), nullableTarget) + ")";
-        if (base instanceof Reference reference && !prefabParameters.contains(reference.getValue())
-                && (decimalType(field(reference)) || nullableTarget && mayBeNull(reference))
-                || base instanceof Literal literal && "null".equals(literal.getValue())
-                // a first/last chain read of an optional number into an optional field: no match stays no value
-                || nullableTarget && base instanceof ArrayExpression && CollectionChain.nullableNumericRead(base) != null)
+            return "(" + ruleCondition(choice.getCondition()) + " ? " + decimalAssignmentValue(choice.getWhenTrue(), target)
+                    + " : " + decimalAssignmentValue(choice.getWhenFalse(), target) + ")";
+        // A required decimal field or local can still be null in the model. Normalize it before integer rounding,
+        // including on the ordinary branch of a conditional whose other branch can keep null.
+        if (keepsNull(target) && mayBeNull(base)) return value(base);
+        if (decimalType(target) && (base instanceof Reference reference && !prefabParameters.contains(reference.getValue())
+                && decimalType(field(reference)) || base instanceof Literal literal && "null".equals(literal.getValue())))
             return value(base);
         return decimal(base);
     }
