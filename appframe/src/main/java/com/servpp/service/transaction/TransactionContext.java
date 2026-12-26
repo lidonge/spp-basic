@@ -74,6 +74,15 @@ public class TransactionContext {
                                        String globalSerialNumber,
                                        List<String> quantumResourceIds,
                                        QuantumJournalStore quantumJournalStore) {
+        return reversal(id, globalSerialNumber, quantumResourceIds, quantumJournalStore, null);
+    }
+
+    /** A reversal context rebuilt from a committed payload; {@code settleKey} (if any) is the key its original settled under. */
+    static TransactionContext reversal(String id,
+                                       String globalSerialNumber,
+                                       List<String> quantumResourceIds,
+                                       QuantumJournalStore quantumJournalStore,
+                                       String settleKey) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("Quantum reversal transaction id must not be blank");
         }
@@ -95,6 +104,7 @@ public class TransactionContext {
                 resourceModes,
                 quantumJournalStore == null ? new InMemoryQuantumJournalStore() : quantumJournalStore);
         rebuilt.requestTimeMicros = 0; // the first-issue time of a rebuilt reversal is not stored: send none
+        if (settleKey != null && !settleKey.isBlank()) rebuilt.settleKey = settleKey;
         return rebuilt;
     }
 
@@ -131,6 +141,55 @@ public class TransactionContext {
 
     public String getTraceId() {
         return globalSerialNumber == null || globalSerialNumber.isBlank() ? id : globalSerialNumber;
+    }
+
+    /** The settlement key of this context once drawn (or restored for a rebuilt reversal); null before. */
+    private String settleKey;
+
+    /**
+     * The request key this context settles under at a settlement service of {@code namespace}, and its reversal names:
+     * drawn at the first settlement command built for the context (a context that never settles takes no number), then
+     * the same for every resend and for the reversal. Derived from the trace only: without a serial the context id;
+     * with one, {@link #settleKey(String, String)} of the serial and the occurrence marker
+     * ({@link BusinessTraceContext#nextOccurrence}) of this settlement in the request attempt, so the first context
+     * that settles keeps the bare serial and a repeated attempt derives the same keys in the same order. For the
+     * settlement adapters of the runtime; {@link #getTraceId()} keeps its meaning.
+     */
+    public synchronized String getSettleKey(String namespace) {
+        if (settleKey == null) {
+            if (globalSerialNumber == null || globalSerialNumber.isBlank()) settleKey = id;
+            else {
+                // A marker of another request's scope would number this one: none outside its own scope.
+                String marker = BusinessTraceContext.currentGlobalSerialNumber().filter(globalSerialNumber::equals).isPresent()
+                        ? BusinessTraceContext.nextOccurrence("settle:" + (namespace == null ? "" : namespace)) : null;
+                settleKey = settleKey(globalSerialNumber, marker);
+            }
+        }
+        return settleKey;
+    }
+
+    /** The settlement key if one was drawn or restored, else null; never draws. */
+    synchronized String drawnSettleKey() {
+        return settleKey;
+    }
+
+    /**
+     * The key of {@code serial} at occurrence {@code marker}: the serial itself when the marker is the first one of the
+     * request ("#0") or absent and the serial holds neither '#' nor '\'; otherwise the serial with '#' and '\' escaped
+     * by '\', then '#', then the marker. The first unescaped '#' ends the serial, so different (serial, marker) pairs
+     * never give one key, and no escaped key equals a bare one (a bare key holds no '#').
+     */
+    static String settleKey(String serial, String marker) {
+        boolean plain = serial.indexOf('#') < 0 && serial.indexOf('\\') < 0;
+        boolean first = marker == null || marker.equals("#0");
+        if (first && plain) return serial;
+        StringBuilder key = new StringBuilder(serial.length() + 8);
+        for (int i = 0; i < serial.length(); i++) {
+            char c = serial.charAt(i);
+            if (c == '#' || c == '\\') key.append('\\');
+            key.append(c);
+        }
+        return key.append('#').append(first ? "#0" : marker).toString();
     }
 
     @SuppressWarnings("unchecked")

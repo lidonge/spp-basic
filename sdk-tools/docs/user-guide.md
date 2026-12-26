@@ -463,6 +463,24 @@ retries automatically on `503` no longer retries it. A quantum service command
 that was sent and whose result is not known still answers `503
 SPP_OUTCOME_UNKNOWN`.
 
+#### Upgrade note: settlement keys
+
+A request that settles in more than one transaction context (several roots, a
+NESTED block, roots in parallel branches, roots of a nested entry with another
+serial) now settles each context under a key of its own; before, every one of
+them used the request serial and the second settlement was taken for a replay of
+the first. Keys change for the second and later settling contexts of a request
+at one namespace, for a root that settles inside a parallel branch (even when it
+is the only one), and for every settlement of a serial that contains `#` or `\`.
+All other keys stay as they were. Settlement keys of 120 to 128 characters,
+which used to settle but could not be reversed, are now rejected with
+`SETTLEMENT_KEY_TOO_LONG`.
+
+Before upgrading, let in-flight retries of requests of the changed shapes
+finish: a retry across the upgrade books again under the new key and the runtime
+cannot detect it. The details, the shapes, and the limits of the keys are in
+[settlement keys: upgrade note](../../docs/settlement-keys-upgrade.md).
+
 ## Troubleshooting
 
 | Symptom | What to check |

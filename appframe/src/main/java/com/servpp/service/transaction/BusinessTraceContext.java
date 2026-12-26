@@ -8,9 +8,17 @@ import java.util.function.Supplier;
 public final class BusinessTraceContext {
     /**
      * One request attempt: the root {@link #execute} of a serial, or an entry with another serial nested in it
-     * ({@code outer}, entered at {@code outerPath} of it). Nested entries of the same serial and bound branches share it.
+     * ({@code outer}, entered at {@code outerPath} of it). Nested entries of the same serial and bound branches share it,
+     * and so do later entries of the same other serial from the same outer position ({@code inner}), which count on.
+     * {@code prefix} qualifies every marker of the scope: empty, or an entry marker and "@" (see
+     * {@link #execute(String, String, Supplier)}).
      */
-    private record Scope(String serial, Scope outer, String outerPath, ConcurrentHashMap<String, AtomicInteger> counters) { }
+    private record Scope(String serial, Scope outer, String outerPath, String prefix,
+                         ConcurrentHashMap<String, AtomicInteger> counters, ConcurrentHashMap<String, Scope> inner) {
+        Scope(String serial, Scope outer, String outerPath, String prefix) {
+            this(serial, outer, outerPath, prefix, new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+        }
+    }
 
     /** Where a thread runs in a scope: {@code path} names the bound branch ("" the root, "1", "1.0", ...). */
     private record Position(Scope scope, String path) { }
@@ -28,14 +36,15 @@ public final class BusinessTraceContext {
     /**
      * A deterministic occurrence marker of {@code identity} in the current root scope: the bound-branch path plus the
      * number of earlier occurrences of {@code identity} on that path ("#0", "#1", "1#0", "1.0#2", ...). Branches are
-     * numbered in bind order, so the markers of a repeated attempt are the same whatever the scheduling. Null without
-     * a scope.
+     * numbered in bind order, so the markers of a repeated attempt are the same whatever the scheduling. A scope
+     * entered under an entry marker other than "#0" prefixes it and "@" ("#1@#0"); the local part never holds "@".
+     * Null without a scope.
      */
     public static String nextOccurrence(String identity) {
         Position position = CURRENT.get();
         if (position == null) return null;
         int n = position.scope().counters().computeIfAbsent(position.path() + "#" + identity, key -> new AtomicInteger()).getAndIncrement();
-        return position.path() + "#" + n;
+        return position.scope().prefix() + position.path() + "#" + n;
     }
 
     /**
@@ -51,8 +60,18 @@ public final class BusinessTraceContext {
     }
 
     public static <T> T execute(String globalSerialNumber, Supplier<T> action) {
+        return execute(globalSerialNumber, null, action);
+    }
+
+    /**
+     * As {@link #execute(String, Supplier)}, for a scope entered on behalf of a caller elsewhere (an inbound domain
+     * call): {@code entry} is the caller's occurrence marker of this entry. A new scope entered under a marker other
+     * than "#0" prefixes its markers with it, so two entries of one request never number alike; without a marker, or
+     * under "#0", the scope numbers exactly as before. An enclosing scope of the same serial ignores it.
+     */
+    public static <T> T execute(String globalSerialNumber, String entry, Supplier<T> action) {
         Position previous = CURRENT.get();
-        Position next = globalSerialNumber == null || globalSerialNumber.isBlank() ? null : enter(previous, globalSerialNumber);
+        Position next = globalSerialNumber == null || globalSerialNumber.isBlank() ? null : enter(previous, globalSerialNumber, entry);
         set(next);
         try {
             return action.get();
@@ -61,15 +80,23 @@ public final class BusinessTraceContext {
         }
     }
 
-    /** The nearest enclosing scope of {@code serial} (at the position it was left at), else a new one. */
-    private static Position enter(Position previous, String serial) {
-        if (previous == null) return new Position(new Scope(serial, null, "", new ConcurrentHashMap<>()), "");
+    /**
+     * The nearest enclosing scope of {@code serial} (at the position it was left at), else the scope of {@code serial}
+     * entered before from the same position (its count goes on), else a new one.
+     */
+    private static Position enter(Position previous, String serial, String entry) {
+        String prefix = entry == null || entry.isBlank() || entry.equals("#0") ? null : entry + "@";
+        if (previous == null) return new Position(new Scope(serial, null, "", prefix == null ? "" : prefix), "");
         String path = previous.path();
         for (Scope scope = previous.scope(); scope != null; scope = scope.outer()) {
             if (scope.serial().equals(serial)) return new Position(scope, path);
             path = path.isEmpty() ? scope.outerPath() : scope.outerPath() + ">" + path;
         }
-        return new Position(new Scope(serial, previous.scope(), previous.path(), new ConcurrentHashMap<>()), "");
+        Scope outer = previous.scope();
+        String own = prefix == null ? outer.prefix() : prefix;
+        Scope inner = outer.inner().computeIfAbsent(previous.path() + ">" + own + ">" + serial,
+                key -> new Scope(serial, outer, previous.path(), own));
+        return new Position(inner, "");
     }
 
     private static void run(Position position, Runnable action) {
