@@ -283,11 +283,20 @@ final class ResourceRoutes {
                 // A key field the loop skips (a synthetic performer) keeps the name it always had.
                 path = path.replace("{" + placeholderMark(index) + "}", "{" + (fact == null ? pathVariable(key) : fact.name()) + "}");
             }
-        } else if (overriddenKeys != null) {
-            // An APP path is used as written: each path fact keeps the placeholder name the APP wrote.
-            for (var fact : pathFacts)
-                if (!overriddenKeys.contains(fact.name()))
-                    throw unsupported("APP REST path on " + scenarioName + " cannot bind {" + fact.name() + "}");
+        } else if (overriddenKeys != null && !overriddenKeys.isEmpty()) {
+            // Check the declared keys after naming. A skipped field has no fact to visit in pathFacts.
+            for (String key : primary.keys()) {
+                String name = pathVariable(key);
+                if (!overriddenKeys.contains(name)) continue;
+                var fact = keyFacts.get(key);
+                if (fact == null)
+                    throw unsupported("APP REST path placeholder {" + name + "} on " + scenarioName
+                            + " has no path binding for key " + key + ". Use an exposed key or declare @payload request mappings");
+                if (!name.equals(fact.name()))
+                    throw unsupported("APP REST path placeholder {" + name + "} on " + scenarioName
+                            + " has an internal binding error for key " + key
+                            + " during naming (expected {" + name + "}, generated {" + fact.name() + "})");
+            }
         }
         var original = new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response, requiredInputs,
                 Set.copyOf(pathSources), null);
