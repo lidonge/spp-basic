@@ -3,7 +3,7 @@
 Status: MVP (phase 1) plus phase 2 (section 7) on branch `feat/sdk-testgen2`, based on `ngr/main` (not merged; spp-basic main is frozen until 2026-12-14 07:00 Chicago).
 Decision: direction decided 2026-12-02; test syntax E1–E6.
 
-## 1. What C18 asks for
+## 1. Test generation requirements
 
 - The SDK generates tests **by rule, not by AI**, in four kinds: unit (all branches and boundaries), functional
   (normal path and every rejection code, automatic fakes, conservation assertion), interface (against the
@@ -48,7 +48,7 @@ left out), each mutant is one textual edit in its own copy `WORK/mutants/Mnnn`.
 |---|---|---|---|
 | **Unit: rule boundary** (`boundary`) | each `require(cond, Code)` of an `atomic check` | derived from the rule; then confirmed against the current build | works |
 | **Unit: conservation** (`conservation`) | each straight-line `quantum update` (`a.x -> b.y : amount`) | derived from the transfers (every read sees the start positions); the runner asserts conservation on every run (E4) | works for scalar participants |
-| **Unit: calculation** (`calculation`) | each `atomic calculate` over scalar participants; outputs = assigned participant fields | recorded from the current build (C18) | works; must be confirmed by the developer |
+| **Unit: calculation** (`calculation`) | each `atomic calculate` over scalar participants; outputs = assigned participant fields | recorded from the current build | works; must be confirmed by the developer |
 | Functional (scenario, every rejection code) | scenario call graph + checks it reaches | needs stored-entity seeding and generated fakes | **gap** (section 6) |
 | Interface (OpenAPI) | generated OpenAPI | automatic | **gap**: `.spptest` has no `interface test` yet (E2) |
 | Integration (deployments) | APP deployments | automatic (same result everywhere) | **gap**: `.spptest` has no `integration test ... deploy (...)` yet (E2) |
@@ -80,7 +80,7 @@ collection are reported as not generated.
 Two input profiles per calculate (A: small distinct positive values and the first enum member; B: zero, blank and
 the last member). A first run uses probe tests (`expect rejected SPP_TESTGEN_PROBE`, `expect x == "spp-testgen-probe"`)
 whose failure message carries the actual outcome and values; the final suite asserts them. These are the current
-behaviour, marked `[recorded]`, and must be confirmed (C18).
+behaviour, marked `[recorded]`, and must be confirmed by the developer.
 
 ### 3.4 Self-validation
 
@@ -163,7 +163,7 @@ Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
    (native, Spring, TypeScript); the generator still has to emit it.
 4. **Participant identity** (`cart.buyer == buyer`): needs the key fields from APP to build equal/unequal pairs.
 5. **Survivor triage**: equivalent mutants are not detected automatically; survivors are listed for review.
-6. **Billing by content hash** (C18) and a `spp testgen` subcommand in `basic-cli` once main reopens.
+6. **Billing by content hash** and a `spp testgen` subcommand in `basic-cli` once main reopens.
 
 ## 7. Phase 2: functional tests per rejection code, collections, the services phase 1 skipped
 

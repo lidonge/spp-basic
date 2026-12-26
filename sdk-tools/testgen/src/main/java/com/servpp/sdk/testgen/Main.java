@@ -16,7 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * spp-testgen: rule-based test generation and mutation analysis for one S++ domain (C18 MVP).
+ * spp-testgen: rule-based test generation and mutation analysis for one S++ domain.
  *
  * <pre>
  * spp-testgen list     --source DIR --domain D                      model summary, generable tests, mutants

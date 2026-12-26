@@ -89,7 +89,13 @@ CLIJAR=<cli jar> scripts/perf/compiled-scenarios/run.sh <generated dir> billpay 
 scripts/perf/compiled-scenarios/fin.sh
 ```
 
-Paths in the scripts follow the measurement host layout; adjust them to your checkout.
+The scripts use `PERFCS_HOME` for benchmark data. It defaults to `target/perfcs` under the repository root,
+regardless of the working directory. Set `M2` to the absolute path of your local Maven repository in the
+environment or in `$PERFCS_HOME/perfcs-env.sh`. Put request templates in `$PERFCS_HOME/bench/templates/`
+and look for logs in `$PERFCS_HOME/bench/results/`.
+
+For the full matrix, place `base.jar` and `opt5.jar` in `$PERFCS_HOME/jars/`. Run `build.sh` for both
+`generated-pg-base` and `generated-pg-fin` under `$PERFCS_HOME/cd-pg/.pilot-scratch/` before running `fin.sh`.
 
 Profiles:
 

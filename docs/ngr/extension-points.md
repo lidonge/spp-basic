@@ -1,9 +1,9 @@
 # NGR extension points (C0 contract)
 
 Status: C0, 2026-12-12. Owner: NGR core owner/integrator.
-If this file and the NGR plan differ, the plan wins; tell the integrator so this file is fixed.
+The generator design takes precedence if this document disagrees with it. Report discrepancies to the maintainer.
 
-Rule (owner, 12-12): every behaviour is emitted by the generator from S++ + APP/PHY. No fallback path, no switch,
+The generator must emit all behaviour from S++ and APP/PHY. No fallback path, no switch,
 no Proxy / Method.invoke / Field.get|set, no runtime reading of `META-INF/spp/*.properties` to decide behaviour,
 no per-request participant/plan construction from metadata.
 
