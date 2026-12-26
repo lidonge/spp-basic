@@ -79,7 +79,7 @@ public final class CollectionChain {
         }
         // An unfiltered projection such as shelf.blocks.bonus.min is a single reference.
         if (expression instanceof CalculationReference ref && ref.projectionField != null && ref.root != null
-                && ("min".equals(ref.collectionMember) || "max".equals(ref.collectionMember))) {
+                && ref.collectionMember != null && java.util.Set.of("min", "max", "first", "last").contains(ref.collectionMember)) {
             String path = of(ref).basePath;
             int dot = path.indexOf('.');
             var type = ref.root.getType();

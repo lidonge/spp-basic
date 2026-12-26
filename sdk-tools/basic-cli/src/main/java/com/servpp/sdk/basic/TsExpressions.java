@@ -713,8 +713,9 @@ final class TsExpressions {
         // A required decimal field or local can still be null in the model. Normalize it before integer rounding,
         // including on the ordinary branch of a conditional whose other branch can keep null.
         if (keepsNull(target) && mayBeNull(base)) return value(base);
-        // An unfiltered extremum looks like a decimal reference, but an empty ordinary number reads as zero.
-        if (base instanceof CalculationReference ref && ("min".equals(ref.collectionMember) || "max".equals(ref.collectionMember)))
+        // An unfiltered selection looks like a decimal reference, but an empty ordinary number reads as zero.
+        if (base instanceof CalculationReference ref && ref.projectionField != null && ref.collectionMember != null
+                && Set.of("min", "max", "first", "last").contains(ref.collectionMember))
             return decimal(base);
         if (decimalType(target)) {
             if (base instanceof Literal literal && "null".equals(literal.getValue())) return value(base);

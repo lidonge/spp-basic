@@ -229,7 +229,8 @@ final class SpringExpressions {
             result = "SppText.integral(" + result + ")";
         if (!number) return result;
         String converted = convertNumber(field, result);
-        if (preservesNull && expression instanceof Reference source && passesNull(source))
+        if (preservesNull && expression instanceof Reference source && passesNull(source)
+                && CollectionChain.nullableNumericRead(source) == null)
             return value(source) + " == null ? null : " + converted;
         return converted;
     }
