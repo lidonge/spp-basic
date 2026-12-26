@@ -106,6 +106,19 @@ public class CollectionBindingTest {
         assertTrue(bound.contains("staticLadder()"));
     }
 
+    @Test public void staticBookRestoresAWideColdBudget() throws Exception {
+        Path source = tuned(true);
+        Path app = source.resolve("opexv11.app");
+        String narrow = "MarketAccount.cash, QueueItem.budget, QueueItem.left";
+        String text = Files.readString(app);
+        assertTrue(text.contains(narrow));
+        Files.writeString(app, text.replace(narrow, "MarketAccount.cash, QueueItem.left"));
+
+        String unit = hosted(source, temporary.newFolder().toPath());
+        assertTrue(unit.contains("staticLadder()"));
+        assertTrue(unit.contains("t.set_field_budget(HostedPushNumbers.wideValue(value, 32, 14));"));
+    }
+
     @Test public void hostedBookKeysAreRejectedWithOrWithoutBindings() throws Exception {
         for (boolean bindings : new boolean[]{true, false}) {
             Path source = tuned(bindings);
