@@ -120,6 +120,7 @@ public final class LocalDomainServices {
     private static <T> T projectRoleFacts(Object source, Class<T> type, Map<String, String> fields) {
         var values = new LinkedHashMap<String, Object>();
         fields.forEach((target, field) -> values.put(target, read(source, field)));
+        com.servpp.service.ngr.ModelFacts.requireAcyclic(values);
         return MAPPER.convertValue(values, type);
     }
 
@@ -227,6 +228,7 @@ public final class LocalDomainServices {
             Object value = com.servpp.service.repository.ObjectPropertyAccess.read(participant, roleField);
             values.put(providerField, PlayCodeTable.encodeField(play.codeTables(), roleField, value));
         });
+        com.servpp.service.ngr.ModelFacts.requireAcyclic(values);
         Object performer = MAPPER.convertValue(values, play.performer());
         String[] fields = play.fields().values().toArray(String[]::new);
         Runnable query = () -> com.servpp.service.repository.TransactionQueryReads.project(new Object[]{participant}, new Object[]{performer},
@@ -330,7 +332,9 @@ public final class LocalDomainServices {
         for (int index = 0; index < participants.length; index++) {
             if (participants[index] == null) throw new IllegalArgumentException("LOCAL_SERVICE_PARTICIPANT_REQUIRED");
             var type = MAPPER.getTypeFactory().constructType(types[index]);
-            Object fresh = MAPPER.convertValue(select(participants[index], facts[index]), type);
+            Object selected = select(participants[index], facts[index]);
+            com.servpp.service.ngr.ModelFacts.requireAcyclic(selected);
+            Object fresh = MAPPER.convertValue(selected, type);
             projectMetadata(participants[index], fresh);
             var views = PROJECTIONS.get().computeIfAbsent(participants[index], ignored -> new java.util.concurrent.ConcurrentHashMap<>());
             Object previous = views.get(types[index].getTypeName());
@@ -418,7 +422,9 @@ public final class LocalDomainServices {
                 Object targetItem = byIdentity.get(key);
                 if (targetItem == null) {
                     if (existingOnly) continue;
-                    targetItem = MAPPER.convertValue(select(item, facts), element);
+                    Object selected = select(item, facts);
+                    com.servpp.service.ngr.ModelFacts.requireAcyclic(selected);
+                    targetItem = MAPPER.convertValue(selected, element);
                 }
                 copyFacts(targetItem, item, element, facts, identity, false, query);
                 hydrated.add(targetItem);

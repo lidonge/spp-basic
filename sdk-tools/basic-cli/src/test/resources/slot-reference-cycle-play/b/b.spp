@@ -1,0 +1,9 @@
+domain b;
+Entity Tag { String name; Tag peer; }
+Role Payer { String account; Tag tag; }
+Contract Ask { String account; }
+take Ask as Payer { String account = account; }
+// A fact of the played role that refers to itself: the facts cannot be handed to the domain that owns the player.
+atomic calculate knot(Payer) { payer.tag.peer = payer.tag; }
+readonly Scenario showPayer(Ask, Payer) { findPayer by ask; }
+readonly Scenario knotPayer(Ask, Payer) { findPayer by ask; knot; findPayer by ask; }

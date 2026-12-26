@@ -131,7 +131,8 @@ public class GeneratorUtil {
                 }
 
                 deployedServices.put(sppDomain.getName(), openApi(sppDomain, sppGeneralHandler.getAntlrFile(), yamlOutputDirectory,
-                        javaOutputDirectory, basePackage, ddlGenerator, physicalProfile, physicalSourceFileNames, multipleDomains, catalogs));
+                        javaOutputDirectory, basePackage, ddlGenerator, physicalProfile, physicalSourceFileNames, multipleDomains, catalogs,
+                        OpenApiGenerator.referenceCycles(project.getSppDomainMap().values())));
             } catch (URISyntaxException | IOException e) {
                 throw new MojoExecutionException("Failed to generate S++ artifacts for domain "
                         + sppDomain.getName() + " from " + sppGeneralHandler.getAntlrFile() + ".", e);
@@ -612,7 +613,8 @@ public class GeneratorUtil {
                                 File javaGenRoot, String basePackage,
                                 DDLGenerator ddlGenerator, String physicalProfile,
                                 List<String> physicalSourceFileNames, boolean multipleDomains,
-                                java.util.Map<String, com.servpp.service.runtime.AppDdlCatalog> catalogs) throws IOException, URISyntaxException {
+                                java.util.Map<String, com.servpp.service.runtime.AppDdlCatalog> catalogs,
+                                boolean referenceCycles) throws IOException, URISyntaxException {
         String domainName = sppDomain.getName();
         File domainPath = new File(new File(javaGenRoot, basePackage.replaceAll("\\.",File.separator)), domainName);
         if (!domainPath.exists())
@@ -648,7 +650,8 @@ public class GeneratorUtil {
         java.nio.file.Files.createDirectories(http);
         java.nio.file.Files.writeString(http.resolve(outFile.getName()), Yaml.pretty().writeValueAsString(openAPI));
         openApiGenerator.createJavaSpringMustache(yamlOutPath, sppDomain.getProject() == null ? sppDomain.usesDateTime()
-                : sppDomain.getProject().getSppDomainMap().values().stream().anyMatch(SppDomain::usesDateTime));
+                : sppDomain.getProject().getSppDomainMap().values().stream().anyMatch(SppDomain::usesDateTime),
+                referenceCycles);
         openApiGenerator.createServicesProperties(javaGenRoot);
         openApiGenerator.createCatalogClasses(sppDomain, javaGenRoot, basePackage);
         openApiGenerator.createPrefabArtifacts(sppDomain, javaGenRoot, basePackage);

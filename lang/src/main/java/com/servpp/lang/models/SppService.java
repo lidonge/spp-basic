@@ -599,6 +599,13 @@ public class SppService extends SppClass{
     }
     public boolean usesQuantumParticipantGraph() { return quantumParticipantGraph; }
 
+    /**
+     * The body assigns a whole participant to a participant fact ({@code p.f = v}), which makes {@code p.f} refer to
+     * {@code v}. Set by the calculation validator; a native optimistic retry of a step that reaches such a body puts
+     * every slot back to the object it referred to before the attempt.
+     */
+    public boolean assignsParticipantFact;
+
     public String getQuantumConservationImports() {
         return QuantumEmit.getQuantumConservationImports(this);
     }

@@ -1,0 +1,49 @@
+package com.servpp.generated.loop;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generated.Application;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+/**
+ * On Spring: the transaction committed the mark, then the facts formed a cycle; the reply is written with the cycle
+ * cut (200) and the mark stays. Storing a participant whose snapshot facts refer back to it fails inside the
+ * transaction with PARTICIPANT_REFERENCE_CYCLE (500) and stores nothing.
+ */
+@SpringBootTest(classes = {Application.class},
+        properties = {"spp.web-startup.enabled=false", "spp.web.envelope-enabled=true"})
+@AutoConfigureMockMvc
+class LoopCycleSpringTest {
+    @Autowired MockMvc http;
+    @Autowired JdbcTemplate jdbc;
+    private final ObjectMapper json = new ObjectMapper();
+
+    private MvcResult post(String path, String request) throws Exception {
+        return http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path).contentType("application/json").content(request)).andReturn();
+    }
+
+    @Test void cutAfterCommit() throws Exception {
+        var response = post("/api/loop.markThenLink",
+                "{\"mark\":{\"code\":\"m1\"},\"pair\":{\"a\":{\"code\":\"a\"},\"b\":{\"code\":\"b\"}}}");
+        assertEquals(200, response.getResponse().getStatus(), response.getResponse().getContentAsString());
+        assertEquals(json.readTree("{\"code\":\"a\",\"peer\":{\"code\":\"b\"}}"),
+                json.readTree(response.getResponse().getContentAsString()).at("/participants/pair/a"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM \"MARK\" WHERE \"CODE\" = 'm1'", Integer.class));
+    }
+
+    @Test void notStoredWithACycle() throws Exception {
+        var response = post("/api/loop.saveLinked",
+                "{\"book\":{\"code\":\"k9\",\"lines\":[{\"code\":\"l1\"},{\"code\":\"l2\"}]},\"pair\":{\"other\":{\"code\":\"k0\"}}}");
+        assertEquals(500, response.getResponse().getStatus(), response.getResponse().getContentAsString());
+        assertEquals("PARTICIPANT_REFERENCE_CYCLE",
+                json.readTree(response.getResponse().getContentAsString()).path("error").asText());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM \"BOOK\" WHERE \"CODE\" = 'k9'", Integer.class));
+    }
+}

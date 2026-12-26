@@ -1,0 +1,16 @@
+domain hop;
+Entity Node { String code; Node peer; }
+Contract Pair short pair { Node a; Node b; String order; String text; }
+// Two new facts that refer to each other; every route below writes the reply with the cycle cut where it closes.
+atomic calculate twoWay(Pair) {
+    pair.a = new Node();
+    pair.a.code = "a";
+    pair.b = new Node();
+    pair.b.code = "b";
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+    pair.order = pair.a.code + pair.b.code;
+}
+readonly Scenario plain(Pair) { twoWay; }
+readonly Scenario shown(Pair) { twoWay; }
+readonly Scenario linked(Pair) { twoWay; }

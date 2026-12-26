@@ -269,6 +269,7 @@ final class TsNestEmitter {
         if (TsRequests.needed(domain) && domain.usesDateTime()) requestsWithInstants();
         else if (TsRequests.needed(domain)) copy("src/requests.ts");
         if (TsTrace.enabled(domain)) copy("src/trace.ts");
+        if (referenceCycles(domain)) copy("src/cycles.ts");
         if (namespaced() && repository.members().present())
             write("src/member-transactions.ts", "export * from '../../member-transactions';\n");
         if (namespaced() && domain.usesDateTime()) write("src/datetimes.ts", "export * from '../../datetimes';\n");
@@ -288,6 +289,14 @@ final class TsNestEmitter {
         write("src/controller.ts", controller.emit(api));
         write("src/envelope-controller.ts", controller.envelope(false, "./"));
         return controller;
+    }
+
+    /**
+     * Whether a model of the domain lies on a reference cycle of its participant facts: replies then cut such cycles
+     * and storage refuses them (src/cycles.ts); a domain without one is emitted as before.
+     */
+    static boolean referenceCycles(SppDomain domain) {
+        return com.servpp.generator.openapi.OpenApiGenerator.referenceCycles(List.of(domain));
     }
 
     private static void validate(SppDomain domain, TargetEmitExtension extension) throws CompilationException {

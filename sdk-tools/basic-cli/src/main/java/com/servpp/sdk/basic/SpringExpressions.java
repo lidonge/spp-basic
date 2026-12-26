@@ -149,7 +149,9 @@ final class SpringExpressions {
             if (!target.getValue().contains(".")) return "SppCollections.hydrate(" + existing + ", SppCollections.iterable(" + result + "));";
             return path(target, true) + "(SppCollections.assign(" + existing + ", " + result + "));";
         }
-        if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass model && model.getType() != null)
+        // A whole participant assigned to a participant fact (p.f = v) is a reference: the fact points at the result and
+        // the object it referred to before is left as it was. A bare parameter keeps its own object and takes the facts.
+        if (!target.getValue().contains(".") && field.getArrayDimension() == 0 && field.getType() instanceof SppClass model && model.getType() != null)
             return path(target, true) + "(SppParticipants.assign(" + path(target, false) + ", " + result + ", $work.identities()));";
         return path(target, true) + "(" + result + ");";
     }

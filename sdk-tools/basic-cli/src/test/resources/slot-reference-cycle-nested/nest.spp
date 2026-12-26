@@ -1,0 +1,20 @@
+domain nest;
+Entity Node { String code; Node peer; }
+Contract Pair short pair { Node a; Node b; String order; }
+// A fact two levels down that is its own owner: the key is left out of a reply that projects it.
+atomic calculate selfNode(Pair) {
+    pair.a = new Node();
+    pair.a.code = "a";
+    pair.a.peer = pair.a;
+}
+// A fact two levels down that refers back to its owner: written without that fact.
+atomic calculate twoNodes(Pair) {
+    pair.a = new Node();
+    pair.a.code = "a";
+    pair.b = new Node();
+    pair.b.code = "b";
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+}
+readonly Scenario n1(Pair) { selfNode; }
+readonly Scenario n2(Pair) { twoNodes; }

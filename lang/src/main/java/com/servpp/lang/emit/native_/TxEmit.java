@@ -15,6 +15,7 @@ import com.servpp.lang.models.app.expr.Reference;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -248,7 +249,15 @@ public final class TxEmit {
         String transaction = "com.servpp.service.transaction.";
         indent(self, java, depth).append("{\n");
         var restore = new StringBuilder();
-        for (var participant : self.serviceBody.getSppLocalVarList()) {
+        var participants = self.serviceBody.getSppLocalVarList();
+        if (!participants.isEmpty() && assignsParticipantFacts(self, step, new HashSet<>())) {
+            // A step that assigns a participant fact moves pointers: put every slot, list and nested object back to the
+            // object it referred to before the attempt, then restore the facts and their metadata into those objects.
+            indent(self, java, depth + 4).append("final Runnable $pointers = com.servpp.service.ngr.ArgumentRestore.capture(")
+                    .append(participants.stream().map(SppLocalVar::getName).collect(Collectors.joining(", "))).append(");\n");
+            indent(self, restore, depth + 12).append("$pointers.run();\n");
+        }
+        for (var participant : participants) {
             String name = participant.getName(), image = "$before_" + name;
             indent(self, java, depth + 4).append("final var ").append(image).append(" = ")
                     .append(runtime).append("ParticipantCopies.copy(").append(name).append(");\n");
@@ -288,6 +297,38 @@ public final class TxEmit {
         indent(self, java, depth + 8).append("}\n");
         indent(self, java, depth + 4).append("}\n");
         indent(self, java, depth).append("}\n");
+    }
+
+    /**
+     * True when a statement of {@code statements}, through any call, guard, branch or nested block and any calculate a
+     * reached calculate calls, assigns a whole participant to a participant fact.
+     */
+    static boolean assignsParticipantFacts(SppService self, List<IServiceBodyStatement> statements, Set<SppService> visited) {
+        if (statements == null) return false;
+        for (var statement : statements) {
+            boolean found = switch (statement) {
+                case SppServiceCall call -> assignsParticipantFacts(call.getCallee(), visited)
+                        || call.getCallee() != null && assignsParticipantFacts(call.getCallee().getLocalServiceProvider(), visited)
+                        || assignsParticipantFacts(self, call.getGuardStatements(), visited);
+                case ConditionalBlock branch -> assignsParticipantFacts(self, branch.getThenStatements(), visited)
+                        || assignsParticipantFacts(self, branch.getElseStatements(), visited);
+                case TryBlock attempt -> assignsParticipantFacts(self, attempt.getTryStatements(), visited)
+                        || assignsParticipantFacts(self, attempt.getCatchStatements(), visited);
+                case TransactionBlock nested -> assignsParticipantFacts(self, nested.getTransactionCallList(), visited);
+                case ExecuteBlock group -> assignsParticipantFacts(self, group.getExecuteCallList(), visited);
+                default -> false;
+            };
+            if (found) return true;
+        }
+        return false;
+    }
+
+    private static boolean assignsParticipantFacts(SppService service, Set<SppService> visited) {
+        if (service == null || !visited.add(service)) return false;
+        if (service.assignsParticipantFact) return true;
+        for (var callee : AppWiringEmit.calculationCalls(service).values())
+            if (assignsParticipantFacts(callee, visited)) return true;
+        return false;
     }
 
     public static void appendTransparentBody(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {

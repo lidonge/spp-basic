@@ -650,7 +650,10 @@ public final class NumericJavaRenderer {
             }
             if (function.getName().equals("sameFacts")) { return factsComparison(function); }
             if (function.getName().equals("copy")) {
-                return "com.servpp.service.runtime.ParticipantCopies.copy(" + expression(function.getArguments().get(0)) + ")";
+                IExpression copied = function.getArguments().get(0);
+                // One identity map per copy wherever the value can hold one participant twice, as Spring and ts-nest.
+                return "com.servpp.service.runtime.ParticipantCopies." + (copiesShared(copied) ? "copyShared(" : "copy(")
+                        + expression(copied) + ")";
             }
             if (TEXT_VALUES.contains(function.getName())) return textValue(function);
             if (DATE_VALUES.contains(function.getName())) return dateValue(function);
@@ -775,15 +778,14 @@ public final class NumericJavaRenderer {
                     String componentType=arrayType.substring(0,arrayType.length()-2);
                     value=com.servpp.lang.models.SppParameter.typedArray(value, componentType);
                 }
+                // A whole participant assigned to a participant fact is a reference: the fact points at the right side and
+                // the object it referred to before is left as it was (a take projects into a new object, an empty right
+                // side leaves the fact empty). A reference to a stored member keeps the selected row's identity.
                 if (!service.isDeclaredQuantumService() && right instanceof Reference && reference.getValue().contains(".") && resolve(reference) != null && resolve(reference).getArrayDimension() == 0
-                        && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null) {
-                    if (take == null && right.getReturnType() == left.getReturnType()
-                            && com.servpp.lang.models.MemberStorage.isStoredMember(service.getDeclaringDomain(), left.getReturnType())) {
-                        // A reference to a stored member must keep the selected row's identity.
-                        value = expression(right);
-                    } else value = take == null ? "com.servpp.service.runtime.ParticipantFacts.assign(" + expression(left) + ", " + value + ")"
-                            : take.javaMapper() + ".projectInto(" + expression(right) + ", " + expression(left) + ")";
-                }
+                        && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null
+                        && take == null && right.getReturnType() == left.getReturnType()
+                        && com.servpp.lang.models.MemberStorage.isStoredMember(service.getDeclaringDomain(), left.getReturnType()))
+                    value = expression(right);
                 if (operation.getOperation() instanceof IAssignOperation assignment
                         && assignment.getAssocOperation() != null && !assignment.getAssocOperation().isBlank()) {
                     value = "(" + expression(left) + " " + assignment.getAssocOperation() + " " + value + ")";
@@ -1382,6 +1384,22 @@ public final class NumericJavaRenderer {
         return value instanceof Reference reference && (reference.getValue().contains(".") || entranceCollection(reference))
                 && resolve(reference) != null && resolve(reference).getArrayDimension() == 1;
     }
+    /**
+     * Whether the value a {@code .copy} copies can refer to one participant twice: a collection, or a participant with
+     * participant facts. Leaf participants keep the plain copy.
+     */
+    private boolean copiesShared(IExpression value) {
+        if (value instanceof Reference reference) {
+            SppLocalVar target = resolve(reference);
+            if (target != null) {
+                if (target.getArrayDimension() > 0) return true;
+                if (target.getType() instanceof SppClass type) return type.holdsParticipants();
+            }
+        }
+        if (modelCollection(value) || rootArray(value)) return true;
+        return !(value.getReturnType() instanceof SppClass type) || type.holdsParticipants();
+    }
+
     private boolean rootArray(IExpression value) {
         if (value instanceof ParticipantConstruction construction) { return construction.isCollection(); }
         if (value instanceof CalculationFunction function && function.getName().equals("copy")) {

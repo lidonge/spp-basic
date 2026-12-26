@@ -21,7 +21,7 @@ public class ParticipantAssignmentIdentityTest {
         if(identity!=null)RepositoryParticipantSnapshots.attachIdentity(value,"Account",identity);
         return value;
     }
-    @Test public void anExplicitAssignmentChangesTheReferencedIdentityAndKeepsTheTargetInstance(){
+    @Test public void aRestoreOrBindingMergeChangesTheReferencedIdentityAndKeepsTheTargetInstance(){
         ParticipantIdentity.execute(()->{
             var previous=account("previous@example.test","previous");var next=account("next@example.test","next");
             assertSame(previous,ParticipantFacts.assign(previous,next));

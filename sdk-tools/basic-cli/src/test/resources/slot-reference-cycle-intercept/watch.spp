@@ -1,0 +1,19 @@
+domain watch;
+Entity Node { String code; Node peer; }
+Entity Mark { String code; }
+Contract Pair short pair { Node a; Node b; Node[] spare; }
+// An intercepted calculation leaves its facts referring to each other; the technical service sees them cut.
+atomic calculate link(Pair) {
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+}
+// Control: the same calculation without a cycle.
+atomic calculate point(Pair) {
+    pair.a.peer = pair.b;
+}
+// Breaks the cycle again before the reply.
+atomic calculate unlink(Pair) {
+    pair.b.peer = pair.spare[code == "none"].first;
+}
+Scenario watched(Mark, Pair) { transaction { insertMark; link; } unlink; }
+Scenario pointed(Mark, Pair) { transaction { insertMark; point; } }

@@ -1,0 +1,26 @@
+domain loop;
+Entity Node { String code; Node peer; }
+Entity Mark { String code; }
+Entity Book { String code; Line[] lines; }
+Role Line { String code; Book book; }
+Contract Pair short pair { Node a; Node b; Book other; }
+// The facts refer to each other only after the transaction committed the mark; the reply cuts the cycle.
+atomic calculate link(Pair) {
+    pair.a.peer = pair.b;
+    pair.b.peer = pair.a;
+}
+// Storing: the lines of the book to be stored refer back to the book.
+atomic calculate backToOwner(Book) {
+    for (Line line : book.lines) {
+        line.book = book;
+    }
+}
+// Control: the lines refer to another book; no cycle.
+atomic calculate toOther(Book, Pair) {
+    for (Line line : book.lines) {
+        line.book = pair.other;
+    }
+}
+Scenario markThenLink(Mark, Pair) { transaction { insertMark; } link; }
+Scenario saveLinked(Book, Pair) { backToOwner; transaction { insertBook; } }
+Scenario savePointed(Book, Pair) { toOther; transaction { insertBook; } }
