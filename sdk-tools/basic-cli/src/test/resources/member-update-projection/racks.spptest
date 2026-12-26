@@ -1,0 +1,18 @@
+domain racks;
+application racksApp;
+test "a member changed through a role projected by an explicit persist update is stored" scenario bumpStored {
+    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+    expect accepted;
+    request addBlock { batch = { id = "B" }; pick = { shelf = "S" }; block = { blockNo = "2"; pos = 2; amount = 7 } }
+    expect accepted;
+    request bumpStored { batch = { id = "B" }; line = { amount = 0; shelf = "S" } }
+    expect accepted;
+    request showShelf { batch = { id = "B" }; pick = { shelf = "S" } }
+    expect accepted;
+    expect reply.shelf.revs == 1;
+    expect reply.shelf.blocks.size == 2;
+    expect reply.shelf.blocks[0].amount == 105;
+    expect reply.shelf.blocks[1].amount == 7;
+}

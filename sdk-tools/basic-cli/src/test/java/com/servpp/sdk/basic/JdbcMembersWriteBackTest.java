@@ -425,4 +425,92 @@ public class JdbcMembersWriteBackTest {
         assertTrue("no stale mirror row after the write-back", !mirrored("1"));
         assertTrue(!mirrored("2"));
     }
+
+    // ----- Two connections: a repository updater of a snapshot member that read the member,
+    // and with it the mirror token, before an owner write-back committed must be refused, on two connections.
+
+    /** The snapshot member table, also served by the repository for the member's own reads and updates. */
+    private void snapshotTableWithRepositoryUpdates() throws Throwable {
+        snapshotTable();
+        // The repository update writes mirror rows itself: the snapshot store needs a JSON serializer here.
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        repository = new JdbcObjectRepository(new JdbcObjectSnapshotStore(ds, value -> {
+            try { return mapper.writeValueAsString(value); }
+            catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException(failure); }
+        }), mapper);
+        repository.useTables(List.of(blockTable)).useAppDdlCatalog(com.servpp.service.runtime.AppDdlCatalog.empty());
+    }
+
+    /** The member as the repository reads it for its own update (the read records the revision token). */
+    private Object repositoryRead(String number) {
+        Class<?> type = blockTable.create().getClass();
+        return repository.find(blockTable.businessType(), number, type).orElseThrow();
+    }
+
+    /** A repository update of a member read before, in a LOCAL transaction of its own (its own connection). */
+    private void repositoryBump(Object read, String number, long delta) {
+        inTransaction(none -> {
+            add(read, delta);
+            repository.update(blockTable.businessType(), number, read);
+        });
+    }
+
+    private void writeBackBump(String number, long delta) {
+        inTransaction(none -> {
+            var shelf = owner("A");
+            add(shelf.findByKey(number), delta);
+            JdbcMembers.writeBack(shelf);
+        });
+    }
+
+    private static void assertConflict(Throwable refused) {
+        StringBuilder chain = new StringBuilder();
+        for (Throwable cause = refused; cause != null; cause = cause.getCause()) chain.append(cause).append(" | ");
+        assertTrue(chain.toString(), chain.toString().contains("PERSISTENCE_VERSION_CONFLICT"));
+    }
+
+    /** The updater read the mirror token r; the write-back deleted that mirror row and committed; r is refused. */
+    @Test public void aRepositoryUpdaterHoldingAStaleMirrorTokenIsAConflict() throws Throwable {
+        snapshotTableWithRepositoryUpdates();
+        seed("1");
+        repositoryBump(repositoryRead("1"), "1", 1);
+        assertTrue("the repository update left a mirror row", mirrored("1"));
+        Object stale = repositoryRead("1");
+        writeBackBump("1", 100);
+        assertTrue(!mirrored("1"));
+        assertConflict(assertThrows(RuntimeException.class, () -> repositoryBump(stale, "1", 1)));
+        assertEquals("the write-back stands", 106, row("1")[0]);
+    }
+
+    /** The updater read the member without a mirror row (first writer); the write-back changed the row; refused. */
+    @Test public void aFirstWriterThatReadBeforeAWriteBackIsAConflict() throws Throwable {
+        snapshotTableWithRepositoryUpdates();
+        seed("1");
+        Object stale = repositoryRead("1");
+        writeBackBump("1", 100);
+        assertConflict(assertThrows(RuntimeException.class, () -> repositoryBump(stale, "1", 1)));
+        assertEquals("the write-back stands", 105, row("1")[0]);
+        assertTrue("no mirror row of the refused update", !mirrored("1"));
+    }
+
+    /** The reverse order: the repository update commits after the write-back read its baseline; the write-back is refused. */
+    @Test public void aWriteBackAfterACommittedRepositoryUpdateIsAConflict() throws Throwable {
+        snapshotTableWithRepositoryUpdates();
+        seed("1");
+        repositoryBump(repositoryRead("1"), "1", 1);
+        Throwable[] failure = new Throwable[1];
+        var refused = assertThrows(RuntimeException.class, () -> inTransaction(none -> {
+            var shelf = owner("A");
+            add(shelf.findByKey("1"), 100);
+            var other = new Thread(() -> {
+                try { repositoryBump(repositoryRead("1"), "1", 1); } catch (Throwable t) { failure[0] = t; }
+            });
+            other.start();
+            try { other.join(); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            JdbcMembers.writeBack(shelf);
+        }));
+        assertEquals("the repository update commits", null, failure[0]);
+        assertConflict(refused);
+        assertEquals("the repository update stands", 7, row("1")[0]);
+    }
 }
