@@ -1,8 +1,8 @@
 domain racks;
-// .max of an empty collection and of an empty selection currently reads 0 (a long field and a decimal(15,2)? field), with and without a match. The nullable case is pinned as it is today, not as the rule.
+// Empty extrema keep no value only when both the projected number and the destination are optional.
 const String MISSING = "9";
-Entity Shelf { String code; long revs; decimal(15,2)? opt; Block[] blocks ordered by pos unique; }
-Role Block { String blockNo; long pos; long amount; decimal(15,2)? bonus; }
+Entity Shelf { String code; long revs; decimal(15,2)? opt; int? qty; long? total; decimal(15,2)? priceOpt; decimal(15,2) money; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; long amount; decimal(15,2) price; decimal(15,2)? bonus; }
 Role Line { long amount; String shelf; }
 Contract Batch { String id; }
 take Line as Shelf { String code = shelf; }
@@ -10,11 +10,24 @@ atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
 atomic calculate readMaxPlain(Shelf) { shelf.revs = shelf.blocks.amount.max; }
 atomic calculate readMaxFiltered(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].amount.max; }
 atomic calculate readMinFiltered(Shelf) { shelf.revs = shelf.blocks[blockNo == MISSING].amount.min; }
-atomic calculate readMaxOpt(Shelf) { shelf.opt = shelf.blocks[blockNo == MISSING].bonus.max; }
+atomic calculate readMaxOpt(Shelf) {
+    shelf.opt = shelf.blocks[blockNo == MISSING].bonus.max;
+    shelf.qty = shelf.blocks[blockNo == MISSING].bonus.min;
+    shelf.total = shelf.blocks[blockNo == MISSING].amount.max;
+    shelf.revs = shelf.blocks[blockNo == MISSING].bonus.min;
+}
+atomic calculate readExtrema(Shelf) {
+    shelf.opt = shelf.blocks.bonus.min;
+    shelf.qty = shelf.blocks.bonus.max;
+    shelf.total = shelf.blocks.amount.min;
+    shelf.priceOpt = shelf.blocks.price.min;
+    shelf.money = shelf.blocks.bonus.max;
+}
 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
 Scenario addBlock(Batch, Line, Block, Shelf) { findShelf by line; transaction { putBlock; updateShelf; } }
 Scenario maxPlain(Batch, Line, Shelf) { findShelf by line; transaction { readMaxPlain; updateShelf; } }
 Scenario maxFiltered(Batch, Line, Shelf) { findShelf by line; transaction { readMaxFiltered; updateShelf; } }
 Scenario minFiltered(Batch, Line, Shelf) { findShelf by line; transaction { readMinFiltered; updateShelf; } }
 Scenario maxOpt(Batch, Line, Shelf) { findShelf by line; transaction { readMaxOpt; updateShelf; } }
+Scenario extrema(Batch, Line, Shelf) { findShelf by line; transaction { readExtrema; updateShelf; } }
 readonly Scenario showShelf(Batch, Line, Shelf) { findShelf by line; }
