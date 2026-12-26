@@ -238,6 +238,20 @@ public final class PushGroupProjection {
         }
 
         private void add(String path, SppLocalVar field, String keyOf, String keyOwner) {
+            var entry = entry(path, field, keyOf, keyOwner);
+            // An array of values crosses the wire whole: every field of its element, by the same rule, in name order.
+            // Never refused here: a shape the push wire cannot carry is refused by the unit generator and the loaders.
+            if (field.getArrayDimension() == 1 && keyOf == null && field.getType() instanceof SppClass element) {
+                var elements = new TreeMap<String, Map<String, Object>>();
+                for (var member : element.getSppFieldList())
+                    if (!member.isSyntheticRolePerformer())
+                        elements.put(member.getName(), entry(member.getName(), member, null, null));
+                entry.put("elements", List.copyOf(elements.values()));
+            }
+            inputs.putIfAbsent(path, entry);
+        }
+
+        private static Map<String, Object> entry(String path, SppLocalVar field, String keyOf, String keyOwner) {
             var entry = new LinkedHashMap<String, Object>();
             entry.put("path", path);
             entry.put("type", field.getType().getName());
@@ -258,7 +272,7 @@ public final class PushGroupProjection {
             if (field.getType() instanceof SppEnum enumeration)
                 entry.put("members", enumeration.getItems().stream().map(SppEnumItem::getWireValue)
                         .filter(java.util.Objects::nonNull).toList());
-            inputs.putIfAbsent(path, entry);
+            return entry;
         }
     }
 
