@@ -1,5 +1,17 @@
 domain racks;
 application racksApp;
+test "A unique lookup with no match and no owner key keeps the supplied blocks" scenario lookupShelf {
+    request { shelf = { code = null; blocks = [{ blockNo = "R"; pos = 1; amount = 7 }] } }
+    expect accepted;
+    expect reply.shelf.blocks.size == 1;
+    expect reply.shelf.blocks[0].amount == 7;
+}
+test "A batch read keeps the supplied blocks for a null owner key" scenario lookupShelves {
+    request { shelves = [{ code = null; blocks = [{ blockNo = "R"; pos = 1; amount = 7 }] }] }
+    expect accepted;
+    expect reply.shelves[0].blocks.size == 1;
+    expect reply.shelves[0].blocks[0].amount == 7;
+}
 test "members a request supplies inside the owner are stored with it" scenario openShelf {
     request openShelf { batch = { id = "B" }; shelf = { code = "S"; blocks = [{ blockNo = "1"; pos = 1; amount = 5 }, { blockNo = "2"; pos = 2; amount = 6 }] } }
     expect accepted;

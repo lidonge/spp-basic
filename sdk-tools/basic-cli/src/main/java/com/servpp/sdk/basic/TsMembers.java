@@ -205,7 +205,7 @@ final class TsMembers {
             ts.append("export async function ").append(load(layout))
                     .append("(db: Kysely<repository.Database>, owner: model.").append(owner).append(") {\n")
                     .append("  const id = owner.").append(layout.ownerKey()).append(";\n")
-                    .append("  if (id == null) { owner.").append(field).append(" = []; return; }\n")
+                    .append("  if (id == null) return;\n")
                     .append(scoped ? "  const scope = memberScope(" + linksName + ", String(id));\n" : "")
                     .append("  const { rows } = await sql<").append(rows).append(">`\n")
                     .append("    SELECT m.*").append(repository.sharedMemberRevision(member))
