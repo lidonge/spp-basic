@@ -5686,7 +5686,8 @@ public final class HostedPushJava {
         } finally {
             loops.pop();
         }
-        if (probe.length() < EXTRACT_THRESHOLD) return probe.toString();
+        // the move marks are not generated text: a body is measured without them, as it was before they existed
+        if (MOVE_MARK.matcher(probe).replaceAll("").length() < EXTRACT_THRESHOLD) return probe.toString();
         var assigned = new java.util.HashSet<SppLocalVar>();
         collectLocalAssignments(control.body, assigned);
         var mutated = new ArrayList<String>();
