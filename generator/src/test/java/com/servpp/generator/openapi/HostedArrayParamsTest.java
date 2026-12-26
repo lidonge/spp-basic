@@ -346,7 +346,7 @@ public class HostedArrayParamsTest {
     @Test public void anElementWithAQuantumFieldIsRefused() throws Exception {
         assertRefused(new String[] {"Plan.cost", "quantum field"}, List.of("attribute Cap.left;", "attribute Cap.left; attribute Plan.cost;"),
                 PLAN, PLAN.replace("decimal(15,2) cost", "quantum decimal(15,2) cost"),
-                "account.free -> account.used : p.cost;", "account.free -> account.used : 1;");
+                LOOP, "if (p.take > 0) { account.free -> account.used : 1; }");
     }
 
     /** An element with a DateTime fact has no push wire form (the existing DateTime refusal). */
