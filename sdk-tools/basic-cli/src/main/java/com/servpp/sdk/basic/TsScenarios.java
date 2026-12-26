@@ -38,6 +38,9 @@ final class TsScenarios {
     private final TsRoles roles;
     private final List<SppScenario> scenarios;
     private final Map<SppService, String> rules = new LinkedHashMap<>();
+    private final Set<SppService> plans = new HashSet<>();
+    // For each list plan: participant path to the attribute its legs move, for the balance a unit test reads after the update.
+    private final Map<SppService, Map<String, String>> planPositions = new HashMap<>();
     private final Set<SppService> loweringRules = new HashSet<>();
     private final Set<SppService> rulesWithCalls = new HashSet<>();
     private final Set<String> providerImports = new TreeSet<>();
@@ -1227,8 +1230,39 @@ final class TsScenarios {
         var ts = new StringBuilder("export function ").append(service.getFuncName()).append("(").append(signature(service))
                 .append("): Array<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }> {\n")
                 .append("  const $moves: Array<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }> = [];\n");
-        lowerPlan(ts, "  ", service, new TsExpressions(service), statements);
+        if (statements.size() == 1 && statements.getFirst() instanceof QuantumTransferStatement) {
+            lowerPlan(ts, "  ", service, new TsExpressions(service), statements);
+        } else {
+            var registered = new LinkedHashSet<String>();
+            var positions = new LinkedHashMap<String, String>();
+            lowerPlan(ts, "  ", service, new TsExpressions(service), statements, Map.of(), registered, positions, true);
+            plans.add(service);
+            // A balance that a loop member also moves, or that two paths move, is not one participant's.
+            var shared = new HashSet<String>();
+            var seen = new HashSet<String>();
+            positions.forEach((path, attribute) -> {
+                if (path.startsWith("[") || !seen.add(attribute)) shared.add(attribute);
+            });
+            positions.values().removeIf(shared::contains);
+            planPositions.put(service, positions);
+            // Native journals every position of the update's legs once any leg moves, an untaken branch's at zero.
+            if (!registered.isEmpty()) {
+                ts.append("  if ($moves.length > 0) {\n");
+                for (var leg : registered) ts.append("    $moves.push({ ").append(leg).append(", amount: decimal(0) });\n");
+                ts.append("  }\n");
+            }
+        }
         rules.put(service, ts.append("  return $moves;\n}\n\n").toString());
+    }
+
+    /** True when the unit plan of {@code service} is a body other than one transfer (its legs are matched net per position). */
+    boolean listPlan(SppService service) {
+        return plans.contains(service);
+    }
+
+    /** The attribute the list plan of {@code service} moves on participant path {@code path}, or null. */
+    String planPosition(SppService service, String path) {
+        return planPositions.getOrDefault(service, Map.of()).get(path);
     }
 
     private void lowerPlan(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
@@ -1252,21 +1286,84 @@ final class TsScenarios {
         }
     }
 
+    /**
+     * The plan of a body other than one transfer, over the statements the settlement lowers: transfers, if/else, blocks
+     * and a trailing each over a collection participant. A negative amount rejects the update (a missing one is zero),
+     * as on native. {@code members}: loop variable to its collection participant; {@code registered}: the legs on
+     * scalar participants.
+     */
+    private void lowerPlan(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
+                           List<IJavaStatement> statements, Map<String, SppClass> members, Set<String> registered,
+                           Map<String, String> positions, boolean top)
+            throws CompilationException {
+        for (int index = 0; index < statements.size(); index++) {
+            var statement = statements.get(index);
+            if (statement instanceof QuantumTransferStatement transfer) {
+                var leg = new StringBuilder();
+                String from = endpoint(leg, service, transfer.source(), "source", members);
+                leg.append(", ");
+                String to = endpoint(leg, service, transfer.destination(), "destination", members);
+                for (var side : List.of(Map.entry(transfer.source().getValue(), from), Map.entry(transfer.destination().getValue(), to)))
+                    positions.put(members.containsKey(side.getKey().split("\\.")[0]) ? "[" + side.getValue() + "]" : side.getKey(),
+                            side.getValue());
+                ts.append(indent).append("{\n")
+                        .append(indent).append("  const $amount = ").append(expressions.decimal(transfer.amount())).append(";\n")
+                        .append(indent).append("  if ($amount.lt(0)) throw new Rejection(\"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n")
+                        .append(indent).append("  $moves.push({ ").append(leg).append(", amount: $amount });\n")
+                        .append(indent).append("}\n");
+                if (members.isEmpty()) registered.add(leg.toString());
+            } else if (statement instanceof CalculationRule branch) {
+                ts.append(indent).append("if (").append(expressions.ruleCondition(branch.getCondition())).append(") {\n");
+                lowerPlan(ts, indent + "  ", service, expressions, branch.getWhenTrue(), members, registered, positions, false);
+                if (!branch.getWhenFalse().isEmpty()) {
+                    ts.append(indent).append("} else {\n");
+                    lowerPlan(ts, indent + "  ", service, expressions, branch.getWhenFalse(), members, registered, positions, false);
+                }
+                ts.append(indent).append("}\n");
+            } else if (statement instanceof CalculationControl block && block.kind == CalculationControl.Kind.BLOCK
+                    && block.appendTarget == null) {
+                lowerPlan(ts, indent, service, expressions, block.body, members, registered, positions, false);
+            } else if (statement instanceof CalculationControl empty && empty.kind == CalculationControl.Kind.EMPTY) {
+                continue;
+            } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH && top
+                    && members.isEmpty() && index == statements.size() - 1 && loop.local.getType() instanceof SppClass model
+                    && loop.condition instanceof Reference reference && loop.local.getType() == loop.condition.getReturnType()
+                    && parameters(service).stream().anyMatch(formal -> formal.getName().equals(reference.getValue())
+                            && formal.getArrayDimension() != 0)) {
+                String variable = "$local_" + SpringDomainEmitter.localName(loop.local.getName());
+                ts.append(indent).append("for (const ").append(variable).append(" of ").append(expressions.value(loop.condition))
+                        .append(" ?? []) {\n");
+                lowerPlan(ts, indent + "  ", service, expressions, loop.body, Map.of(loop.local.getName(), model),
+                        registered, positions, false);
+                ts.append(indent).append("}\n");
+            } else throw unsupported("quantum statement " + statement.getClass().getSimpleName() + " in " + service.getFuncName());
+        }
+    }
+
     private void endpoint(StringBuilder ts, SppService service, Reference reference, String side) throws CompilationException {
+        endpoint(ts, service, reference, side, Map.of());
+    }
+
+    /** {@code members}: a loop variable over a collection participant, keyed as a member of that collection. */
+    private String endpoint(StringBuilder ts, SppService service, Reference reference, String side, Map<String, SppClass> members)
+            throws CompilationException {
         String[] path = reference.getValue().split("\\.");
         var formal = path.length == 2 ? parameters(service).stream().filter(value -> value.getName().equals(path[0]))
                 .findFirst().orElse(null) : null;
+        var member = path.length == 2 ? members.get(path[0]) : null;
         var table = formal != null && formal.getArrayDimension() == 0 && formal.getType() instanceof SppClass model
-                ? repository.playerTable(model) : null;
+                ? repository.playerTable(model) : member != null ? repository.playerTable(member) : null;
+        String receiver = member != null ? "$local_" + SpringDomainEmitter.localName(path[0]) : variable(path[0]);
         var column = table == null ? null : table.column(path[1]);
         if (column == null || !column.field().isQuantum())
             throw unsupported("transfer endpoint " + reference.getValue() + " in " + service.getFuncName());
         // A composite key is named as the transfer journal names it (see compositeKey in settlement.ts).
         var parts = new ArrayList<String>();
-        for (var part : table.keys()) parts.add(TsRepository.fact(variable(path[0]), part.property()));
+        for (var part : table.keys()) parts.add(TsRepository.fact(receiver, part.property()));
         String key = parts.size() == 1 ? "String(" + parts.getFirst() + ")" : "compositeKey([" + String.join(", ", parts) + "])";
-        ts.append(side).append(": ").append(quote(table.model().getName() + "." + column.property())).append(", ")
-                .append(side).append("Key: ").append(key);
+        String attribute = table.model().getName() + "." + column.property();
+        ts.append(side).append(": ").append(quote(attribute)).append(", ").append(side).append("Key: ").append(key);
+        return attribute;
     }
 
     private void registerRule(SppService rule) throws CompilationException {

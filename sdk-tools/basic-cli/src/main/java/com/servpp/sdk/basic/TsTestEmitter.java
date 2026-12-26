@@ -36,6 +36,11 @@ final class TsTestEmitter {
     private Map<String, String> unitParticipants;
     /** The formal parameters behind {@link #unitParticipants}, to know the type of the field an assertion reads. */
     private Map<String, SppLocalVar> unitFormals;
+    // The unit test being emitted dispatches to a plan of more than one transfer; a suite with such a test checks
+    // expected transfers against the planned legs net per position, as native journals them.
+    private boolean listPlan;
+    private SppService unitService;
+    private boolean plannedTransfers;
 
     TsTestEmitter(SppDomain domain, TsRepository repository, TsScenarios scenarios, boolean multiple) {
         this.domain = domain;
@@ -203,6 +208,7 @@ final class TsTestEmitter {
             fixtures = new HashMap<>();
             for (var fixture : suite.fixture()) fixtures.put(fixture.ID().getText(), fixture);
             externalImports.clear();
+            plannedTransfers = false;
             var ts = new StringBuilder("""
                     import { test } from 'vitest';
                     import { databaseCase, type TestCase } from './database-case';
@@ -249,6 +255,43 @@ final class TsTestEmitter {
             }
             if (domain.usesDateTime())
                 imports.append("import { instantText } from '").append(project.sourceImport()).append("datetimes';\n");
+            if (plannedTransfers) {
+                ts.replace(0, "import { test } from 'vitest';".length(), "import { expect, test } from 'vitest';");
+                int body = ts.indexOf("\n\n") + 2;
+                ts.insert(body, """
+                        type Planned = ReadonlyArray<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }>;
+
+                        // The net movement of one position over the planned legs; undefined when no leg names it.
+                        function plannedPosition(moves: Planned, attribute: string, key: string) {
+                          let net: Decimal | undefined;
+                          for (const move of moves) {
+                            if (move.destination === attribute && move.destinationKey === key) net = (net ?? decimal(0)).plus(move.amount);
+                            if (move.source === attribute && move.sourceKey === key) net = (net ?? decimal(0)).minus(move.amount);
+                          }
+                          return net;
+                        }
+
+                        function plannedTransfer(moves: Planned | undefined, source: string, sourceKey: string,
+                                                 destination: string, destinationKey: string, amount: Decimal) {
+                          const debit = moves && plannedPosition(moves, source, sourceKey);
+                          const credit = moves && plannedPosition(moves, destination, destinationKey);
+                          return debit !== undefined && credit !== undefined && debit.eq(amount.negated()) && credit.eq(amount);
+                        }
+
+                        // A balance after the update: the value the test gives plus the planned movement of its attribute.
+                        function plannedAfter(given: unknown, moves: Planned | undefined, attribute: string) {
+                          let value = decimal(given as string | number | Decimal | null);
+                          for (const move of moves ?? []) {
+                            if (move.destination === attribute) value = value.plus(move.amount);
+                            if (move.source === attribute) value = value.minus(move.amount);
+                          }
+                          return value;
+                        }
+
+                        """);
+                ts.replace(ts.indexOf("import { decimal } from '"), ts.indexOf("import { decimal } from '") + "import { decimal }".length(),
+                        "import { decimal, type Decimal }");
+            }
             ts.insert(0, imports);
             project.write("test/suite-" + domain.getName() + "-" + (++index) + "-" + name.replaceAll("[^A-Za-z0-9_-]", "-") + ".test.ts",
                     ts.toString());
@@ -427,6 +470,13 @@ final class TsTestEmitter {
             scenarios.registerUnit(service);
             invocation = "rules." + name + "(" + String.join(", ", args) + ")";
         }
+        listPlan = scenarios.listPlan(service);
+        unitService = service;
+        if (listPlan) {
+            ts.append("  let $moves: ReturnType<typeof rules.").append(name).append("> | undefined;\n");
+            invocation = "($moves = " + invocation + ")";
+            plannedTransfers = true;
+        }
         ts.append("  await t.unit(async () => { return ").append(invocation).append("; });\n");
         unitKeys = technicalKeys;
         unitParticipants = participantVariables;
@@ -437,6 +487,8 @@ final class TsTestEmitter {
             unitKeys = null;
             unitParticipants = null;
             unitFormals = null;
+            listPlan = false;
+            unitService = null;
         }
         if (!participantVariables.isEmpty()) ts.append("  }\n");
     }
@@ -478,6 +530,8 @@ final class TsTestEmitter {
                         + (rejected.ID() == null ? "" : quote(rejected.ID().getText())) + ")";
                 case CompareContext assertion -> assertion(assertion);
                 case GivenContext given -> seed(given);
+                case JournalContext journal when listPlan -> "expect($moves !== undefined && $moves.length > 0 ? 1 : 0, "
+                        + "\"journal count\").toBe(" + journal.NUMBER().getText() + ")";
                 case JournalContext journal -> "await t.journal(" + journal.NUMBER().getText() + ")";
                 case TransferContext transfer -> transfer(transfer);
                 default -> throw unsupported("test statement " + step.getStart().getText()
@@ -581,6 +635,8 @@ final class TsTestEmitter {
         }
         // A test key no participant has fails when the test runs (as the native runner fails it).
         if (missing != null) return missing;
+        if (listPlan) return "expect(plannedTransfer($moves, " + String.join(", ", legs) + ", " + value(transfer.value(), true)
+                + "), " + quote(transfer.getText()) + " + \": \" + JSON.stringify($moves)).toBe(true)";
         return "await t.transfer(" + String.join(", ", legs) + ", " + value(transfer.value(), true) + ")";
     }
 
@@ -609,8 +665,12 @@ final class TsTestEmitter {
             if (variable == null) throw unsupported("unknown unit participant " + subject);
             actual = "t.participant(" + variable + ", " + quote(path) + ")";
             // a DateTime is compared in its text form, as the native and Spring targets compare it (the model holds epoch milliseconds)
-            if (readsDateTime(unitFormals.get(subject.toLowerCase(Locale.ROOT)), path))
+            var formal = unitFormals.get(subject.toLowerCase(Locale.ROOT));
+            if (readsDateTime(formal, path))
                 actual = "((value) => value == null ? value : instantText(value as number))(" + actual + ")";
+            // A balance the update moves reads as after the update, as on native: the given value plus its movement.
+            String moved = listPlan ? scenarios.planPosition(unitService, formal.getName() + "." + path) : null;
+            if (moved != null) actual = "plannedAfter(" + actual + ", $moves, " + quote(moved) + ")";
         } else {
             var binding = testTable(subject);
             if (binding == null || binding.table().column(path) == null || reference.key() == null)
