@@ -17,7 +17,7 @@ import static org.junit.Assert.fail;
  */
 public class OpenShelfBlocksTest {
     /** Fixture name and the number of cases of its racks.spptest. */
-    static final String[][] SUITES = {{"openshelf-blocks", "6"}, {"openshelf-after", "3"}, {"openshelf-snapshot", "4"}, {"openshelf-persist", "3"}, {"openshelf-composite", "1"}};
+    static final String[][] SUITES = {{"openshelf-blocks", "8"}, {"openshelf-after", "3"}, {"openshelf-snapshot", "4"}, {"openshelf-persist", "3"}, {"openshelf-composite", "1"}};
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
