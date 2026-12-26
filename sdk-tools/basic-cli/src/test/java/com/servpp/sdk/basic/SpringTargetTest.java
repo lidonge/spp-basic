@@ -436,7 +436,7 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
-    @Test public void preservesNullableNumericBranchesInLocalAssignments() throws Exception {
+    @Test public void convertsMissingNumericBranchesToZeroInOrdinaryLocals() throws Exception {
         Path source = temporary.newFolder("nullable-choice").toPath();
         Files.writeString(source.resolve("limits.spp"), """
                 domain limits;
@@ -460,11 +460,12 @@ public class SpringTargetTest {
         Files.writeString(source.resolve("limits.spptest"), """
                 domain limits;
                 application limitsApp;
-                test "A missing ceiling stays null through the local decimal" scenario preview {
+                test "A missing ceiling becomes zero in the ordinary decimal local" scenario preview {
                     request { quote = { capped = false } }
                     expect accepted;
-                    expect reply.quote.chosen == null;
-                    expect reply.quote.applied == 1;
+                    expect reply.quote.chosen == 0;
+                    expect reply.quote.chosen != null;
+                    expect reply.quote.applied == 0;
                     request { quote = { capped = false; ceiling = 0 } }
                     expect accepted;
                     expect reply.quote.chosen == 0;
@@ -479,7 +480,8 @@ public class SpringTargetTest {
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString()});
         String rules = Files.readString(output.resolve("src/main/java/com/servpp/generated/limits/BusinessRules.java"));
-        assertTrue(rules.contains("quote.getCeiling() == null"));
+        assertTrue(rules, rules.contains("SppMath.decimal(quote.getCeiling())"));
+        assertFalse(rules, rules.contains("quote.getCeiling() == null"));
         String quote = Files.readString(output.resolve("src/main/java/com/servpp/generated/limits/Quote.java"));
         assertTrue(quote.contains("RequiredMode.NOT_REQUIRED"));
         assertTrue(quote.contains("RequiredMode.REQUIRED"));
