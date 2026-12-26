@@ -518,8 +518,9 @@ public final class JdbcMembers<T> extends AbstractList<T> {
      * of such a key, which an earlier version may have stored, still goes through. Not trimmed: spaces are a key.
      */
     private String memberKey(T value, boolean add) {
-        Object id = Objects.requireNonNull(key.apply(value), "MEMBER_KEY_REQUIRED");
-        if (add && id instanceof CharSequence text && text.isEmpty()) throw new IllegalStateException("MEMBER_KEY_REQUIRED");
+        Object id = key.apply(value);
+        if (id == null || (add && id instanceof CharSequence text && text.isEmpty()))
+            throw new MemberRejection("MEMBER_KEY_REQUIRED", null);
         return id.toString();
     }
 
@@ -573,6 +574,9 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 // member key, so the array already holds it. A system-wide key keeps the write failure of a duplicate.
                 if (add && scope != null && duplicate.getSQLState() != null && duplicate.getSQLState().startsWith("23"))
                     throw notUnique(id);
+                // Only a duplicate link or order key is a rejection. Other SQL failures keep their cause.
+                if (add && scope == null && "23505".equals(duplicate.getSQLState()))
+                    throw new MemberRejection("MEMBER_WRITE_FAILED", null);
                 throw duplicate;
             }
             if (!add) {
@@ -667,7 +671,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         boolean zero = ((Predicate<T>) freed.removable()).test(old);
         if (zero && store != null && !attributes.isEmpty())
             for (var value : store.findCurrentValues(attributes, rowId).values()) zero &= value == null || value.signum() == 0;
-        if (!zero) throw new IllegalStateException("QUANTUM_REMOVE_NONZERO");
+        if (!zero) throw new MemberRejection("QUANTUM_REMOVE_NONZERO", null);
         return deleteUnreferenced(connection, id, old, false);
     }
 
@@ -680,8 +684,8 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         } catch (SQLException failure) { throw new IllegalStateException("MEMBER_READ_FAILED", failure); }
     }
 
-    private IllegalStateException notUnique(String id) {
-        return new IllegalStateException("MEMBER_KEY_NOT_UNIQUE: " + links + " of owner " + owner + " already has a "
+    private MemberRejection notUnique(String id) {
+        return new MemberRejection("MEMBER_KEY_NOT_UNIQUE", links + " of owner " + owner + " already has a "
                 + table.businessType() + " with key " + id);
     }
 

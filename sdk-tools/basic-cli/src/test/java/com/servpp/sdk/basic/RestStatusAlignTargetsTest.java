@@ -122,6 +122,7 @@ public class RestStatusAlignTargetsTest {
                 var noKey = post(client, port, "/limits/place", "{\"mode\":\"plain\"}");
                 System.out.println("MATRIX|native|rest|no-key|" + noKey.statusCode() + "|" + noKey.body());
                 assertEquals(noKey.body(), NATIVE_NON_BUSINESS, noKey.statusCode());
+                assertEquals(JSON.createObjectNode().put("error", "INTERNAL_ERROR"), JSON.readTree(noKey.body()));
                 var arith = post(client, port, "/limits/place", "{\"code\":\"a1\",\"mode\":\"arith\",\"divisor\":0}");
                 System.out.println("MATRIX|native|rest|arith|" + arith.statusCode() + "|" + arith.body());
                 assertEquals(arith.body(), NATIVE_NON_BUSINESS, arith.statusCode());

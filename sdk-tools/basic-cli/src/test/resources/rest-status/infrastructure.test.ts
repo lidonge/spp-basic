@@ -4,7 +4,7 @@ import { sql } from "kysely";
 import { afterEach, expect, test, vi } from "vitest";
 import { createApp, databaseUrl, openDatabase } from "./src/bootstrap";
 import { classifyFailure, outcomeUnknown } from "./src/infrastructure";
-import { Rejection } from "./src/problem";
+import { CheckRejection, Rejection } from "./src/problem";
 import { databaseCase } from "./test/database-case";
 
 // Infrastructure failures and unknown outcomes answer 503, as on the native target. failure-vectors.json holds what
@@ -120,9 +120,8 @@ async function expectKind(address: string, kind: string, build: () => unknown) {
     if (kind === "UNKNOWN") assertUnavailable(reply, path, failure, "SPP_OUTCOME_UNKNOWN");
     else if (kind === "INFRA") assertUnavailable(reply, path, failure, "SPP_INFRA_UNAVAILABLE");
     else {
-      // Nest's own answer, unchanged until the status of an unclassified failure is decided
       expect(reply.status, `${path} ${reply.text}`).toBe(500);
-      expect(JSON.parse(reply.text)).toEqual({ statusCode: 500, message: "Internal server error" });
+      expect(JSON.parse(reply.text)).toEqual({ error: "INTERNAL_ERROR" });
       expect(reply.retryAfter).toBeNull();
     }
   }
@@ -202,6 +201,45 @@ test("business rejections and http exceptions keep their own answers", async () 
   });
 });
 
+test("documented rejections keep their codes and internal errors stay in the log", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  await probeApp(async (address) => {
+    for (const path of ["/probe", "/api/probe"]) {
+      for (const code of ["PERSISTENCE_VERSION_CONFLICT", "PERSISTENCE_NOT_FOUND",
+        "LOCAL_COLLECTION_IDENTITY_DUPLICATE", "MEMBER_KEY_CHANGED", "MEMBER_OWNER_TOO_LONG",
+        "PARTICIPANT_APPEND_REQUIRES_VALUES", "PERSISTENCE_MISSING_KEY", "PERSISTENCE_MISSING_TARGET",
+        "PERSISTENCE_VERSION_REQUIRED", "QUERY_PARTICIPANT_INSTANCE_REQUIRED", "QUERY_PARTICIPANT_OWNER_REQUIRED",
+        "REPOSITORY_SCALAR_QUERY_AMBIGUOUS", "REQUEST_SERIAL_NUMBER_REQUIRED",
+        "QUANTUM_TRANSFER_INVALID_AMOUNT", "QUANTUM_AMOUNT_ARITHMETIC", "LIMIT_EXCEEDED"]) {
+        thrown = new Rejection(code);
+        const reply = await post(address, path);
+        expect(reply.status, reply.text).toBe(400);
+        expect(JSON.parse(reply.text).code).toBe(code);
+      }
+      for (const code of ["LOCAL_PROVIDER_COLLECTION_IDENTITY_DUPLICATE", "MEMBER_SHARED_WITHOUT_GLOBAL_KEY",
+        "MEMBER_TRANSACTION_REQUIRED", "PERSISTENCE_READ_REVISION_REQUIRED"]) {
+        thrown = new Rejection(code);
+        const failure = await post(address, path);
+        expect(failure.status, failure.text).toBe(500);
+        expect(JSON.parse(failure.text)).toEqual({ error: "INTERNAL_ERROR" });
+        thrown = outcomeUnknown(new Rejection(code));
+        assertUnavailable(await post(address, path), path, thrown, "SPP_OUTCOME_UNKNOWN");
+        thrown = new CheckRejection(code);
+        expect((await post(address, path)).status).toBe(400);
+      }
+      thrown = new Error("SPP_REQUEST_ALREADY_COMPLETED: private receipt");
+      const completed = await post(address, path);
+      expect(completed.status, completed.text).toBe(400);
+      expect(JSON.parse(completed.text)).toEqual({ error: "SPP_REQUEST_ALREADY_COMPLETED" });
+      thrown = new Error("SPP_REQUEST_ALREADY_COMPLETED_OTHER: private receipt");
+      const internal = await post(address, path);
+      expect(internal.status).toBe(500);
+      expect(JSON.parse(internal.text)).toEqual({ error: "INTERNAL_ERROR" });
+      expect(log.mock.calls.flat()).toContain(thrown);
+    }
+  });
+});
+
 test("one warn line per answered request", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   await probeApp(async (address) => {
@@ -223,6 +261,9 @@ async function faultTriggers(db: Parameters<Parameters<typeof databaseCase>[0]>[
   await sql.raw(`
     CREATE FUNCTION spp_test_fault() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
+      IF NEW."MODE" = 'internal' THEN
+        RAISE EXCEPTION 'private database detail';
+      END IF;
       IF NEW."MODE" IN ('commitfail', 'statementfail') THEN
         RAISE EXCEPTION 'I/O error talking to db.internal' USING ERRCODE = '08006';
       END IF;
@@ -231,7 +272,7 @@ async function faultTriggers(db: Parameters<Parameters<typeof databaseCase>[0]>[
     CREATE CONSTRAINT TRIGGER spp_test_commit_fault AFTER INSERT ON "ROWS" DEFERRABLE INITIALLY DEFERRED
       FOR EACH ROW WHEN (NEW."MODE" = 'commitfail') EXECUTE FUNCTION spp_test_fault();
     CREATE TRIGGER spp_test_statement_fault AFTER INSERT ON "ROWS"
-      FOR EACH ROW WHEN (NEW."MODE" = 'statementfail') EXECUTE FUNCTION spp_test_fault();
+      FOR EACH ROW WHEN (NEW."MODE" IN ('statementfail', 'internal')) EXECUTE FUNCTION spp_test_fault();
   `).execute(db);
 }
 
@@ -247,6 +288,10 @@ test("a commit PostgreSQL failed is an unknown outcome; the same failure in a st
         expect(commit.text).not.toContain("db.internal");
         const statement = await post(t.address, path, row("statementfail"));
         assertUnavailable(statement, path, coded("x", "08006"), "SPP_INFRA_UNAVAILABLE", "08006");
+        const internal = await post(t.address, path, row("internal"));
+        expect(internal.status).toBe(500);
+        expect(JSON.parse(internal.text)).toEqual({ error: "INTERNAL_ERROR" });
+        expect(internal.retryAfter).toBeNull();
         const plain = await post(t.address, path, row("plain"));
         expect(plain.status, plain.text).toBeLessThan(300);
       }
@@ -257,4 +302,18 @@ test("a commit PostgreSQL failed is an unknown outcome; the same failure in a st
     false,
     "limits",
   );
+});
+
+test("generated envelope rejections keep their code", async () => {
+  const cases: Array<[string, unknown, string]> = JSON.parse(
+    readFileSync(new URL("./envelope-requests.json", import.meta.url), "utf8"),
+  );
+  await databaseCase(async (t) => {
+    for (const [path, request, code] of cases) {
+      const reply = await post(t.address, path, JSON.stringify(request));
+      console.log(`MATRIX|ts|${path}|${code}|${reply.status}|${reply.text}`);
+      expect(reply.status, reply.text).toBe(400);
+      expect(JSON.parse(reply.text).error).toBe(code);
+    }
+  }, false, "limits");
 });

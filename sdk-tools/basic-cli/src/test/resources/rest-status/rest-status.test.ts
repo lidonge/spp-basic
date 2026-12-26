@@ -76,6 +76,7 @@ test("a failure that is not a business rejection is a 500", async () => {
       const reply = await post(t.address, "/rows", JSON.stringify({ row: { code: "a\u0000b", mode: "plain" } }));
       console.log(`MATRIX|ts|derived|nul-key|${reply.status}|${reply.text}`);
       expect(reply.status, reply.text).toBe(500);
+      expect(JSON.parse(reply.text)).toEqual({ error: "INTERNAL_ERROR" });
     },
     false,
     "limits",

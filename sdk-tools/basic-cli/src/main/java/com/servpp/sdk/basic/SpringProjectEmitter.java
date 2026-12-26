@@ -946,6 +946,11 @@ final class SpringProjectEmitter {
                         this.messages = messages;
                     }
 
+                    @ExceptionHandler(ArithmeticException.class)
+                    public ResponseEntity<Map<String, Object>> amountError() {
+                        return ResponseEntity.badRequest().body(Map.of("error", "QUANTUM_AMOUNT_ARITHMETIC"));
+                    }
+
                     @ExceptionHandler(BusinessException.class)
                     public ResponseEntity<Map<String, Object>> businessError(BusinessException failure) {
                         String code = failure.getMessage();
@@ -1021,6 +1026,12 @@ final class SpringProjectEmitter {
             if ("SourceTransactions".equals(name) && invocationReadCache)
                 body = body.replaceAll("(?m)^( +)block\\.run\\(\\);$",
                         "$1SppInvocationReadCache.trackTransaction();\n$1block.run();");
+            if ("InfrastructureFailures".equals(name) && referenceCycles()) {
+                // Let the existing advice handle a stored cycle, including one wrapped by MyBatis.
+                body = body.replace("            String code = rejectionCode(failure);",
+                        "            if (org.springframework.core.NestedExceptionUtils.getMostSpecificCause(failure) instanceof SppReferenceCycles.Refused) return null;\n"
+                        + "            String code = rejectionCode(failure);");
+            }
             if ("JsonColumnHandler".equals(name) && referenceCycles()) {
                 // A stored participant is a tree: one that refers back to itself is refused inside the transaction.
                 body = body.replace("            statement.setString(index, JSON.writeValueAsString(value));",

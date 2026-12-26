@@ -389,12 +389,40 @@ error on the server, and the same request will not succeed by being retried. A c
 to another domain that was executed there but whose result cannot be used locally
 answers the same `500`. The attempt may already have taken effect (a reply is written after the transaction
 committed); if the caller does send it again, it uses the same request key.
-Other request failures answer `400`. With the S++ Enterprise DTM
+Unclassified service failures also answer `500 INTERNAL_ERROR`. With the S++ Enterprise DTM
 coordinator, a retry of a request whose earlier attempt already completed answers
-`400` with an error that starts with `SPP_REQUEST_ALREADY_COMPLETED`: the first
+`400` with the code `SPP_REQUEST_ALREADY_COMPLETED`: the first
 attempt took effect and nothing runs again, so look up its business receipt
 instead of submitting a new request. See
 [scenario duplicate submission protection](builtin-technical-services.md#scenario-duplicate-submission-protection).
+
+#### Upgrade note: unclassified service failures now answer 500
+
+The native envelope route (`POST /api/<service>`) used to return `400` with the
+exception message for an unclassified failure. Native, Spring and TypeScript now
+return `500` with exactly `{"error":"INTERNAL_ERROR"}` on both envelope and REST
+resource routes. The server logs the exception. Clients should stop parsing
+exception text or expecting a problem document for these failures. There is no
+`Retry-After` header. Check the business result before resending a request.
+
+Business rejections still carry their code. The default is `400` for an already
+completed request, invalid amounts, calculation rejections, optimistic version
+conflicts (`PERSISTENCE_VERSION_CONFLICT`) and missing records
+(`PERSISTENCE_NOT_FOUND`). This last code now takes precedence over the
+`_NOT_FOUND` name rule on Spring derived routes and TypeScript REST routes.
+[Explicit REST status mappings and fallbacks](../../docs/app-interface-adapters.md)
+still apply. Malformed requests remain `400`. The two `503` codes below keep
+their existing meanings. The native envelope now uses the exception class
+name for `503` details so driver messages stay out of the response.
+
+A missing or empty stored member key (`MEMBER_KEY_REQUIRED`), a duplicate
+owner-scoped key (`MEMBER_KEY_NOT_UNIQUE`) and removal of a member with a
+nonzero quantum value (`QUANTUM_REMOVE_NONZERO`) default to `400`. A duplicate
+link or order key in an array with system-wide member keys still returns
+`MEMBER_WRITE_FAILED`. An unexpected database write failure returns a server
+error. Missing transaction or read-revision state, a provider returning
+duplicate identities and sharing a member without a global key are internal
+failures and return `500 INTERNAL_ERROR`.
 
 #### Upgrade note: infrastructure failures and unknown outcomes answer 503 on every target
 
@@ -409,7 +437,7 @@ REST resource route it is `application/problem+json` with `code`, `detail` and
 requests again where it used to stop at `500`; read the retry rules above.
 
 - Native REST routes: an infrastructure failure or an unknown outcome used to
-  answer `500 INTERNAL_ERROR`; it now answers `503`. Other failures still answer
+  answer `500 INTERNAL_ERROR`; it now answers `503`. Unclassified failures answer
   `500`.
 - Native, both routes: an `Error` raised while a request is handled (a class that
   failed to initialise, an assertion) used to leave the request without an

@@ -73,7 +73,7 @@ public final class HttpRouteServer implements AutoCloseable {
                 internalError(exchange, error, () -> {
                     if (unknownOutcome(error))
                         unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, error);
-                    else problem(exchange, 500, "INTERNAL_ERROR");
+                    else json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
                 });
             }
         });
@@ -129,39 +129,33 @@ public final class HttpRouteServer implements AutoCloseable {
             if (!checked.passed()) response.put("error", checked.code());
             json(exchange, checked.passed() ? 200 : 400, response);
         } catch (Exception failure) {
-            if (referenceCycle(failure)) {
+            var verdict = FailureClassification.verdict(failure);
+            if (verdict.kind() != FailureClassification.Kind.OUTCOME_UNKNOWN && referenceCycle(failure)) {
                 json(exchange, 500, Map.of("error", com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE));
                 return;
             }
-            Throwable cause = failure;
-            while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
-            String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
-            switch (FailureClassification.classify(failure)) {
+            switch (verdict.kind()) {
                 case OUTCOME_UNKNOWN -> outcomeUnknown(exchange, failure);
                 case INFRA_UNAVAILABLE -> {
                     exchange.getResponseHeaders().set("Retry-After", "1");
-                    json(exchange, 503, Map.of("error", FailureClassification.INFRA_UNAVAILABLE, "detail", detail, "retry", "same-request-key"));
+                    json(exchange, 503, Map.of("error", FailureClassification.INFRA_UNAVAILABLE,
+                            "detail", rootType(failure), "retry", "same-request-key"));
                 }
-                case INTERNAL_FAILURE -> {
-                    // The reason stays in the server log: the reply carries no detail and no retry advice.
-                    LOG.log(System.Logger.Level.ERROR, "Web service " + name + " failed with an internal error", failure);
-                    json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
-                }
-                default -> json(exchange, 400, Map.of("error", detail));
+                case REQUEST_FAILED -> json(exchange, 400, Map.of("error", verdict.rejectionCode()));
+                case INTERNAL_FAILURE -> internalFailure(exchange, failure);
             }
         }
     }
 
-    /**
-     * 503 SPP_OUTCOME_UNKNOWN on the envelope route: the same keys and headers for an Exception and for an Error. The
-     * detail of an Exception is its root message; an Error's message is never sent, only the class of its root cause.
-     */
+    private void internalFailure(HttpExchange exchange, Throwable failure) throws IOException {
+        LOG.log(System.Logger.Level.ERROR, "Web request " + exchange.getRequestURI().getPath() + " failed with an internal error", failure);
+        json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
+    }
+
     private void outcomeUnknown(HttpExchange exchange, Throwable failure) throws IOException {
-        Throwable cause = failure;
-        while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
-        String detail = failure instanceof Error || cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
         exchange.getResponseHeaders().set("Retry-After", "1");
-        json(exchange, 503, Map.of("error", FailureClassification.OUTCOME_UNKNOWN, "detail", detail, "retry", "same-request-key"));
+        json(exchange, 503, Map.of("error", FailureClassification.OUTCOME_UNKNOWN,
+                "detail", rootType(failure), "retry", "same-request-key"));
     }
 
     /** Whether the transaction layer recorded this Error's outcome as unknown; a classification that itself fails says no. */
@@ -193,11 +187,6 @@ public final class HttpRouteServer implements AutoCloseable {
         }
     }
 
-    private static ParticipantRejection participantMissing(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause())
-            if (cause instanceof ParticipantRejection rejection) return rejection;
-        return null;
-    }
     private Object invoke(HttpExchange exchange, Route route, Object request, String requestedLocale) {
         String serial = exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial");
         if (serial == null || serial.isBlank()) serial = UUID.randomUUID().toString();
@@ -239,6 +228,9 @@ public final class HttpRouteServer implements AutoCloseable {
                 if (instant != null) { problem(exchange, operation.catalog().statusOf(instant.code()), instant.code()); return true; }
                 problem(exchange, 400, "MALFORMED_REQUEST");
                 return true;
+            } catch (RuntimeException failure) {
+                payloadFailure(exchange, operation, failure);
+                return true;
             }
             String language = exchange.getRequestHeaders().getFirst("Accept-Language");
             byte[] reply;
@@ -250,29 +242,8 @@ public final class HttpRouteServer implements AutoCloseable {
                     return true;
                 }
                 reply = payloadMapper.writeValueAsBytes(operation.reply() == null ? request : operation.reply().project(request, language));
-            } catch (com.fasterxml.jackson.core.JsonProcessingException unwritable) {
-                // a data or programming error on the server: the reason stays in the log, the same request will not
-                // succeed by being sent again
-                LOG.log(System.Logger.Level.ERROR, "Web request " + requestPath + " reply could not be written", unwritable);
-                problem(exchange, 500, referenceCycle(unwritable) ? com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE : "INTERNAL_ERROR");
-                return true;
-            } catch (RuntimeException failure) {
-                switch (FailureClassification.classify(failure)) {
-                    case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
-                    case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
-                    case REQUEST_FAILED -> {
-                        if (referenceCycle(failure)) {
-                            problem(exchange, 500, com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE);
-                            break;
-                        }
-                        // a path through an unset participant is a rejection of the request, and only that
-                        var missing = participantMissing(failure);
-                        if (missing != null) problem(exchange, operation.catalog().statusOf(missing.code()), missing.code());
-                        else problem(exchange, 500, "INTERNAL_ERROR");
-                    }
-                    default -> problem(exchange, 500, referenceCycle(failure)
-                            ? com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE : "INTERNAL_ERROR");
-                }
+            } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException failure) {
+                payloadFailure(exchange, operation, failure);
                 return true;
             }
             writeJson(exchange, 200, "application/json; charset=utf-8", reply);
@@ -280,6 +251,20 @@ public final class HttpRouteServer implements AutoCloseable {
         }
         if (knownPath) problem(exchange, 405, "METHOD_NOT_ALLOWED");
         return knownPath;
+    }
+
+    private void payloadFailure(HttpExchange exchange, HttpPayloadRoute operation, Exception failure) throws IOException {
+        var verdict = FailureClassification.verdict(failure);
+        switch (verdict.kind()) {
+            case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
+            case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
+            case REQUEST_FAILED, INTERNAL_FAILURE -> {
+                if (referenceCycle(failure)) problem(exchange, 500, com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE);
+                else if (verdict.kind() == FailureClassification.Kind.REQUEST_FAILED)
+                    problem(exchange, operation.catalog().statusOf(verdict.rejectionCode()), verdict.rejectionCode());
+                else internalFailure(exchange, failure);
+            }
+        }
     }
 
     private static Map<String, String> query(HttpExchange exchange) {
@@ -311,19 +296,23 @@ public final class HttpRouteServer implements AutoCloseable {
      * message names hosts, URLs and SQL text, and stays out of the reply.
      */
     private void unavailable(HttpExchange exchange, String code, Throwable failure) throws IOException {
-        Throwable root = failure;
-        var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
-        while (seen.add(root) && root.getCause() != null && !seen.contains(root.getCause())) root = root.getCause();
         var body = mapper.createObjectNode();
         body.put("type", "about:blank");
         body.put("title", "Service unavailable");
         body.put("status", 503);
-        body.put("detail", root.getClass().getSimpleName());
+        body.put("detail", rootType(failure));
         body.put("instance", exchange.getRequestURI().getPath());
         body.put("code", code);
         body.put("retry", "same-request-key");
         exchange.getResponseHeaders().set("Retry-After", "1");
         writeJson(exchange, 503, "application/problem+json", mapper.writeValueAsBytes(body));
+    }
+
+    private static String rootType(Throwable failure) {
+        Throwable root = failure;
+        var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+        while (seen.add(root) && root.getCause() != null && !seen.contains(root.getCause())) root = root.getCause();
+        return root.getClass().getSimpleName();
     }
 
     private String browserCaller(HttpExchange exchange) {

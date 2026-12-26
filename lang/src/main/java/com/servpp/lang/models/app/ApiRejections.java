@@ -28,6 +28,7 @@ public final class ApiRejections {
 
     /** Keep aligned with RestProblems and the Nest ProblemFilter for dynamic rejections. */
     private static int defaultStatus(String code) {
+        if (code.equals("PERSISTENCE_NOT_FOUND")) return 400;
         if (code.equals("PARTICIPANT_NOT_IDENTIFIED") || code.endsWith("_NOT_FOUND")) return 404;
         if (code.endsWith("_ALREADY_EXISTS") || code.endsWith("_REUSED") || code.contains("STALE")
                 || code.equals("REQUEST_IN_PROGRESS") || code.equals("REQUEST_RECOVERY_REQUIRED")) return 409;

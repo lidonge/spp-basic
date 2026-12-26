@@ -23,7 +23,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * Infrastructure failures and unknown outcomes answer 503 on native, Spring and TypeScript. The failures the targets
  * share are built once here; what the native target answers for each is measured by running FailureClassification
- * (UNKNOWN, INFRA, or NONE for a failure it leaves to the request status), never written by hand. The Spring cells
+ * (UNKNOWN, INFRA, or NONE for a failure without either retry signal), never written by hand. The Spring cells
  * (InfrastructureFailuresSpringTest) read the serialized failures and the native verdicts and run with
  * -Dspp.spring.verifyGeneratedProjects=true; the TypeScript cells (infrastructure.test.ts) build the same failures in
  * the shape a Node driver throws them (a network error code, a PostgreSQL SQLSTATE) and run when
@@ -88,6 +88,25 @@ public class FailureStatusAlignTargetsTest {
     private Path source() throws Exception {
         Path source = temporary.newFolder().toPath();
         for (String name : List.of("limits.spp", "limits.spptest", "limits.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
+        // Store request members through the owner's built-in insert, as in the stored-collection suites.
+        Files.writeString(source.resolve("limits.spp"), """
+
+                Contract Batch { String id; }
+                Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
+                Role Block { String blockNo; long pos; }
+                atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+                Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+                Scenario addBlock(Batch, Shelf, Block) { transaction { putBlock; updateShelf; } }
+                """, java.nio.file.StandardOpenOption.APPEND);
+        Path app = source.resolve("limits.app");
+        Files.writeString(app, Files.readString(app)
+                .replace("tables contracts", """
+                        transactions { default at resource limitsResource; }
+                        tables entities { table SHELVES(Shelf) { primarykey(Shelf.code); } }
+                        tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }
+                        tables contracts""")
+                .replace("open; place;", "open; place; openShelf; addBlock;")
+                .replace("expose open;", "expose open; expose openShelf;"));
         return source;
     }
 
@@ -103,6 +122,44 @@ public class FailureStatusAlignTargetsTest {
                 """.formatted(datasource, driver));
     }
 
+    /** The generated envelope routes receive the same JSON on all three targets. */
+    private static final String REQUESTS = """
+            [
+              ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"A","blocks":[{"pos":1}]}}, "MEMBER_KEY_REQUIRED"],
+              ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"B","blocks":[{"blockNo":"","pos":1}]}}, "MEMBER_KEY_REQUIRED"],
+              ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"C","blocks":[{"blockNo":"1","pos":1},{"blockNo":"2","pos":1}]}}, "MEMBER_WRITE_FAILED"],
+              ["/api/limits.open", {"row":{"code":"a1","mode":"arith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"]
+            ]
+            """;
+
+    @Test public void nativeEnvelopeFailures() throws Exception {
+        Path source = source();
+        String url = "jdbc:h2:mem:limitsHttp;DB_CLOSE_DELAY=-1";
+        phy(source, url, "org.h2.Driver");
+        var database = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
+        NativeHttpApp.run(temporary, source, "limits.spptest", "com.servpp.generated.LimitsAppApplication", database,
+                (client, port, loader) -> {
+            var json = new ObjectMapper();
+            for (var cell : json.readTree(REQUESTS)) {
+                String path = cell.get(0).asText();
+                String code = cell.get(2).asText();
+                var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + path))
+                        .header("Content-Type", "application/json")
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString(cell.get(1).toString())).build();
+                var reply = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+                System.out.println("MATRIX|native|" + path + "|" + code + "|" + reply.statusCode() + "|" + reply.body());
+                // Native integer division raises a plain ArithmeticException, outside the amount evaluator.
+                if (code.equals("QUANTUM_AMOUNT_ARITHMETIC")) {
+                    assertEquals(reply.body(), 500, reply.statusCode());
+                    assertEquals(json.createObjectNode().put("error", "INTERNAL_ERROR"), json.readTree(reply.body()));
+                } else {
+                    assertEquals(reply.body(), 400, reply.statusCode());
+                    assertEquals(reply.body(), code, json.readTree(reply.body()).path("error").asText());
+                }
+            }
+        });
+    }
+
     @Test public void springAnswersTheSharedFailuresAsNative() throws Exception {
         Path source = source();
         phy(source, "jdbc:h2:mem:limits;DB_CLOSE_DELAY=-1", "org.h2.Driver");
@@ -112,6 +169,7 @@ public class FailureStatusAlignTargetsTest {
         assertTrue("the resolver is emitted", Files.exists(out.resolve("src/main/java/com/servpp/generated/InfrastructureFailures.java")));
         var failures = sharedFailures();
         Path resources = Files.createDirectories(out.resolve("src/test/resources"));
+        Files.writeString(resources.resolve("envelope-requests.json"), REQUESTS);
         try (var stream = new ObjectOutputStream(Files.newOutputStream(resources.resolve("failure-vectors.ser")))) {
             stream.writeObject(failures);
         }
@@ -134,9 +192,12 @@ public class FailureStatusAlignTargetsTest {
         String bootstrap = Files.readString(out.resolve("src/bootstrap.ts"));
         assertTrue(bootstrap, bootstrap.contains("new InfrastructureFilter(app.getHttpAdapter())"));
         assertTrue(bootstrap, bootstrap.contains("dialect: confirmingOutcomes(new PostgresDialect("));
+        Files.writeString(out.resolve("envelope-requests.json"), REQUESTS);
         Files.writeString(out.resolve("failure-vectors.json"), new ObjectMapper().writeValueAsString(nativeVerdicts(sharedFailures())));
         Files.copy(FIXTURE.resolve("infrastructure.test.ts"), out.resolve("infrastructure.test.ts"));
         ConcurrentSettleTsTargetTest.runPostgres(out, "infrastructure", false);
+        if (System.getenv("SPP_TS_TEST_DATABASE_URL") != null)
+            System.out.println("HTTP failure responses verified on PostgreSQL");
     }
 
     /**

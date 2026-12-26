@@ -112,17 +112,36 @@ export function confirmingOutcomes(dialect: Dialect): Dialect {
   });
 }
 
-/**
- * Answers what classifyFailure recognises and hands everything else to Nest's own handling unchanged. A business
- * rejection keeps its own filter (registered after this one, so asked first) and an HttpException keeps its status.
- */
+/** The rejection filters run first. Preserve Nest's client errors and keep internal diagnostics in the log. */
 @Catch()
 export class InfrastructureFilter extends BaseExceptionFilter {
   catch(failure: unknown, host: ArgumentsHost) {
-    const verdict = host.getType() === "http" ? classifyFailure(failure) : undefined;
-    if (!verdict) return super.catch(failure, host);
-    answerUnavailable(verdict, host);
+    if (host.getType() !== "http") return super.catch(failure, host);
+    const verdict = classifyFailure(failure);
+    if (verdict) return answerUnavailable(verdict, host);
+    if (failure instanceof HttpException && failure.getStatus() < 500) return super.catch(failure, host);
+
+    const response = host.switchToHttp().getResponse<Response>();
+    if (failure instanceof Error && !(failure instanceof HttpException)) {
+      const code = failure.message.split(":", 1)[0];
+      switch (code) {
+        case "SPP_REQUEST_ALREADY_COMPLETED":
+        case "PERSISTENCE_VERSION_CONFLICT":
+        case "PERSISTENCE_NOT_FOUND":
+        case "QUANTUM_TRANSFER_INVALID_AMOUNT":
+        case "QUANTUM_AMOUNT_ARITHMETIC":
+        case "QUANTUM_AMOUNT_SCALE":
+          response.status(400).json({ error: code });
+          return;
+      }
+    }
+    answerInternal(failure, host);
   }
+}
+
+export function answerInternal(failure: unknown, host: ArgumentsHost): void {
+  console.error("Request failed with an internal error", failure);
+  host.switchToHttp().getResponse<Response>().status(500).json({ error: "INTERNAL_ERROR" });
 }
 
 /**

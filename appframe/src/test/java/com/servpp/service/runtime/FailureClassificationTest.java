@@ -35,9 +35,9 @@ public class FailureClassificationTest {
         assertEquals(Kind.INFRA_UNAVAILABLE, FailureClassification.classify(failure));
     }
 
-    @Test public void otherFailuresKeepTheirRequestStatus() {
-        assertEquals(Kind.REQUEST_FAILED, FailureClassification.classify(new IllegalArgumentException("MALFORMED")));
-        assertEquals(Kind.REQUEST_FAILED, FailureClassification.classify(
+    @Test public void unclassifiedFailuresAreInternal() {
+        assertEquals(Kind.INTERNAL_FAILURE, FailureClassification.classify(new IllegalArgumentException("MALFORMED")));
+        assertEquals(Kind.INTERNAL_FAILURE, FailureClassification.classify(
                 new RuntimeException(new SQLException("duplicate key", "23505"))));
     }
 

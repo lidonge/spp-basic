@@ -109,7 +109,8 @@ Scenarios with collection participants
   by member name also applies to every wire code of that member (the member name itself is its wire code when the
   member declares none); a key written as a wire code wins over one derived from a member name. Two members that
   share a wire code must not declare different statuses by name (compile error); declare the wire code itself.
-  Codes without an entry take `fallback`, or 400 when there is none. Technical failures are always 500.
+  Codes without an entry take `fallback`, or 400 when there is none. Unclassified failures answer 500 with `{"error":"INTERNAL_ERROR"}`.
+  Infrastructure failures and unknown outcomes [answer 503](../sdk-tools/docs/user-guide.md#status-codes-and-client-retries).
 * The native YAML lists `application/problem+json` responses by status. Each
   description and `x-spp-codes` list gives the possible wire codes found in
   reachable checks, including local providers, branches and nested blocks.
@@ -120,8 +121,9 @@ Scenarios with collection participants
 * Without an entry and without `fallback`, a code that matches none of the name rules below answers 400 on native, on
   Spring (APP routes and derived routes) and on Nest. Spring and Nest derived routes and every Nest REST route first
   apply the name rules of their [resource status defaults](design/emit-spring-mybatis.md#phase-1i-resource-http-endpoints):
-  `PARTICIPANT_NOT_IDENTIFIED` and `*_NOT_FOUND` 404; `*_ALREADY_EXISTS`, `*_REUSED`, a code containing `STALE`,
-  `REQUEST_IN_PROGRESS` and `REQUEST_RECOVERY_REQUIRED` 409; `INVALID_*`, `*_REQUIRED` and `MALFORMED_REQUEST` 400.
+  `PERSISTENCE_NOT_FOUND` defaults to 400. `PARTICIPANT_NOT_IDENTIFIED` and other `*_NOT_FOUND` codes default to 404.
+  `*_ALREADY_EXISTS`, `*_REUSED`, a code containing `STALE`, `REQUEST_IN_PROGRESS` and `REQUEST_RECOVERY_REQUIRED`
+  default to 409. `INVALID_*`, `*_REQUIRED` and `MALFORMED_REQUEST` default to 400.
   Native and Spring routes with explicit request projections follow the native status table and answer 400 for those
   codes too. Spring derived routes and Nest take a declared status only when it is 4xx.
 
@@ -245,9 +247,9 @@ the code in the APP (`@rejectionStatus(CODE="422") { }`, or `fallback="422"` for
 to 400. Declared 4xx statuses and `fallback` are unchanged. A status or `fallback` declared outside 4xx is not used by the Spring
 derived routes and by TypeScript (they answer the default), so such a code also moves from 422 to 400 there.
 
-The name rules are unchanged: a code ending in `_NOT_FOUND` (and `PARTICIPANT_NOT_IDENTIFIED`) answers 404,
-`_ALREADY_EXISTS`, `_REUSED`, a code containing `STALE`, `REQUEST_IN_PROGRESS` and `REQUEST_RECOVERY_REQUIRED` answer
+A code ending in `_NOT_FOUND` (and `PARTICIPANT_NOT_IDENTIFIED`) answers 404, except that
+`PERSISTENCE_NOT_FOUND` now defaults to 400. Codes ending in
+`_ALREADY_EXISTS` or `_REUSED`, a code containing `STALE`, `REQUEST_IN_PROGRESS` and `REQUEST_RECOVERY_REQUIRED` answer
 409, `INVALID_*`, `*_REQUIRED` and `MALFORMED_REQUEST` answer 400. A code that matches a name rule and has no declared
 status still differs by target: the Spring derived routes and the TypeScript routes answer 404 or 409, native and the
-Spring routes declared in the APP answer 400. Failures that are not business rejections (an unreadable request, 500)
-are unchanged. OpenAPI documents now list these codes under 400 instead of 422.
+Spring routes declared in the APP answer 400. OpenAPI documents now list unmapped rejections under 400 instead of 422.

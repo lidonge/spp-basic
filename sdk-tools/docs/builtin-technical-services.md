@@ -241,8 +241,9 @@ inside the service (for example stored data that cannot be read, or a reply that
 `"error": "INTERNAL_ERROR"` and no `Retry-After`: it is a data or programming error on the server, and the same
 request will not succeed by being retried. A call to another domain that was executed there but whose result cannot
 be used locally answers the same `500`. The attempt may already have taken effect (a reply is written after the
-transaction committed); if the caller does send it again, it uses the same request key. Other request failures stay
-`400`.
+transaction committed); if the caller does send it again, it uses the same request key. Unclassified failures also answer
+`500` with `{"error":"INTERNAL_ERROR"}`. The server logs the exception. See the
+[upgrade note](user-guide.md#upgrade-note-unclassified-service-failures-now-answer-500).
 
 Record-level value interceptors (`intercept Entity { insert: service -> field; }`, serial numbers and context
 identifiers) are described in the [user guide](user-guide.md#technical-values-serial-numbers-context-identifiers-and-interceptors).

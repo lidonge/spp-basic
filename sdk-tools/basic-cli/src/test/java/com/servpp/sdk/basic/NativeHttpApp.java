@@ -25,6 +25,12 @@ final class NativeHttpApp {
     private NativeHttpApp() { }
 
     static Path run(TemporaryFolder temporary, Path source, String spptest, String applicationClass, Body body) throws Exception {
+        return run(temporary, source, spptest, applicationClass, null, body);
+    }
+
+    /** A stored collection and its owner must join the same JDBC transaction on one DataSource instance. */
+    static Path run(TemporaryFolder temporary, Path source, String spptest, String applicationClass,
+                    javax.sql.DataSource database, Body body) throws Exception {
         Path output = temporary.newFolder().toPath().resolve("native");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(), "--environment", "testing"});
         Path classes = temporary.newFolder().toPath();
@@ -64,7 +70,10 @@ final class NativeHttpApp {
                 if (method.getName().equals("createRuntime") && method.getParameterCount() == 0) create = method;
                 if (method.getName().equals("local") && method.getParameterCount() == 1) local = method;
             }
-            Object host = create == null ? null : create.invoke(null);
+            Object host = database != null
+                    ? new com.servpp.service.test.GeneratedApp(com.servpp.service.runtime.LocalResources.forLocalTests(
+                            database, new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()))
+                    : create == null ? null : create.invoke(null);
             Object instance;
             if (host == null) instance = application.getConstructor().newInstance();
             else {

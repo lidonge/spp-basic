@@ -111,18 +111,12 @@ class RestStatusSpringTest {
     /** A failure that is not a business rejection is not touched by the status table. */
     @Test
     void aNonBusinessFailureIsNotARejection() throws Exception {
-        int status;
-        String body;
-        try {
-            var reply = send("/rows", "{\"row\":{\"mode\":\"plain\"}}");
-            status = reply.getStatus();
-            body = reply.getContentAsString();
-        } catch (jakarta.servlet.ServletException failure) {
-            status = 500;
-            body = "ServletException " + failure.getCause();
-        }
+        var reply = send("/rows", "{\"row\":{\"mode\":\"plain\"}}");
+        int status = reply.getStatus();
+        String body = reply.getContentAsString();
         MATRIX.append("MATRIX|spring|derived|no-key|" + status + "|" + body + "\n");
         java.nio.file.Files.writeString(java.nio.file.Path.of("target/rest-status-matrix.txt"), MATRIX.toString());
         assertEquals(500, status, body);
+        assertEquals(json.createObjectNode().put("error", "INTERNAL_ERROR"), json.readTree(body));
     }
 }

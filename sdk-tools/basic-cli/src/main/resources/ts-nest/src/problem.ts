@@ -1,6 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter } from "@nestjs/common";
 import type { Response } from "express";
-import { answerUnavailable, classifyFailure, OUTCOME_UNKNOWN } from "./infrastructure";
+import { answerInternal, answerUnavailable, classifyFailure, OUTCOME_UNKNOWN } from "./infrastructure";
 
 type FailureDetails = Partial<{
   phase: string;
@@ -53,13 +53,27 @@ export async function withEnvelopeParticipants<T>(
 
 /**
  * A rejection raised after the work may have been applied (the transaction outcome is unknown) is not a business
- * answer: 503 SPP_OUTCOME_UNKNOWN with Retry-After, like any other unknown outcome.
+ * answer: 503 SPP_OUTCOME_UNKNOWN with Retry-After, like any other unknown outcome. Check this before
+ * separating runtime invariants from the rejections carried by the same transaction machinery.
  */
-function unknownOutcome(error: Rejection, host: ArgumentsHost): boolean {
+function answerFailure(error: Rejection, host: ArgumentsHost): boolean {
   const verdict = classifyFailure(error);
-  if (verdict?.code !== OUTCOME_UNKNOWN) return false;
-  answerUnavailable(verdict, host);
-  return true;
+  if (verdict?.code === OUTCOME_UNKNOWN) {
+    answerUnavailable(verdict, host);
+    return true;
+  }
+  const original = error instanceof EnvelopeRejection ? error.cause : error;
+  if (original instanceof CheckRejection) return false;
+  switch (error.code) {
+    case "LOCAL_PROVIDER_COLLECTION_IDENTITY_DUPLICATE":
+    case "MEMBER_SHARED_WITHOUT_GLOBAL_KEY":
+    case "MEMBER_TRANSACTION_REQUIRED":
+    case "PERSISTENCE_READ_REVISION_REQUIRED":
+      answerInternal(original, host);
+      return true;
+    default:
+      return false;
+  }
 }
 
 @Catch(Rejection)
@@ -70,7 +84,7 @@ export class ProblemFilter implements ExceptionFilter {
   ) {}
 
   catch(error: Rejection, host: ArgumentsHost) {
-    if (unknownOutcome(error, host)) return;
+    if (answerFailure(error, host)) return;
     const { code } = error;
     // A decoding failure precedes business rejection mapping, including an APP fallback.
     const status =
@@ -91,6 +105,7 @@ export class ProblemFilter implements ExceptionFilter {
 
   private defaultStatus(code: string): number {
     if (this.fallback) return this.fallback;
+    if (code === "PERSISTENCE_NOT_FOUND") return 400;
     if (code === "PARTICIPANT_NOT_IDENTIFIED" || code.endsWith("_NOT_FOUND"))
       return 404;
     if (
@@ -108,7 +123,7 @@ export class ProblemFilter implements ExceptionFilter {
 @Catch(Rejection)
 export class EnvelopeFilter implements ExceptionFilter {
   catch(error: Rejection, host: ArgumentsHost) {
-    if (unknownOutcome(error, host)) return;
+    if (answerFailure(error, host)) return;
     const body = error instanceof EnvelopeRejection
       ? {
           error: error.code,

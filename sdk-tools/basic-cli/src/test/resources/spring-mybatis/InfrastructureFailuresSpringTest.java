@@ -209,32 +209,21 @@ class InfrastructureFailuresSpringTest {
         return body;
     }
 
-    /** Nothing here answered it: the very same failure goes on to the container. */
-    private void assertPassedOn(String path, Throwable failure) throws Exception {
-        var answer = probe(path, failure);
-        assertNull(answer.response(), () -> path + " " + failure + " answered " + answer.response().getStatus());
-        assertSame(failure, answer.passedOn(), path);
-    }
-
-    private static boolean circular(Throwable failure) {
-        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Throwable at = failure; at != null; at = at.getCause()) if (!seen.add(at)) return true;
-        return false;
+    private void assertInternal(String path, Throwable failure) throws Exception {
+        var response = probe(path, failure).response();
+        assertTrue(response != null, () -> "Unhandled failure on " + path + ": " + failure);
+        assertEquals(500, response.getStatus(), path);
+        assertNull(response.getHeader("Retry-After"));
+        assertEquals(Map.of("error", "INTERNAL_ERROR"), json.readValue(response.getContentAsString(), Map.class));
     }
 
     private void expect(String kind, Throwable failure) throws Exception {
-        if (kind.equals("NONE") && circular(failure)) {
-            // Spring's own @ExceptionHandler lookup recurses through the causes and never ends on a circular chain,
-            // with or without this resolver: only the resolver itself is checked here.
-            assertNull(InfrastructureFailures.classify(failure));
-            return;
-        }
         // "/rapid/probe" is a REST route whose path contains "api": only a leading /api/ selects the envelope
         for (String path : List.of("/probe", "/api/probe", "/rapid/probe")) {
             switch (kind) {
                 case "UNKNOWN" -> assertUnavailable(path, failure, "SPP_OUTCOME_UNKNOWN");
                 case "INFRA" -> assertUnavailable(path, failure, "SPP_INFRA_UNAVAILABLE");
-                case "NONE" -> assertPassedOn(path, failure);
+                case "NONE" -> assertInternal(path, failure);
                 default -> throw new AssertionError(kind);
             }
         }
@@ -293,7 +282,7 @@ class InfrastructureFailuresSpringTest {
 
     /** Version conflicts, lock failures and constraint violations are not unavailability. */
     @Test
-    void otherSpringDataFailuresAreNotAnswered() throws Exception {
+    void otherSpringDataFailuresAreInternal() throws Exception {
         expect("NONE", new org.springframework.dao.CannotAcquireLockException("lock"));
         expect("NONE", new org.springframework.dao.OptimisticLockingFailureException("version"));
         expect("NONE", new org.springframework.dao.TransientDataAccessResourceException("transient"));
@@ -314,10 +303,46 @@ class InfrastructureFailuresSpringTest {
         }
     }
 
+    @Test
+    void documentedRejectionsKeepTheirCodes() throws Exception {
+        assertEquals(400, com.servpp.generated.RestProblems.status("PERSISTENCE_NOT_FOUND", 0));
+        assertEquals(410, com.servpp.generated.RestProblems.status("PERSISTENCE_NOT_FOUND", 410));
+        for (String path : List.of("/probe", "/api/probe")) {
+            for (String code : List.of("PERSISTENCE_VERSION_CONFLICT", "PERSISTENCE_NOT_FOUND",
+                    "LOCAL_COLLECTION_IDENTITY_DUPLICATE", "MEMBER_KEY_CHANGED", "MEMBER_OWNER_TOO_LONG",
+                    "PARTICIPANT_APPEND_REQUIRES_VALUES", "PERSISTENCE_MISSING_KEY", "PERSISTENCE_MISSING_TARGET",
+                    "PERSISTENCE_VERSION_REQUIRED", "QUERY_PARTICIPANT_INSTANCE_REQUIRED", "QUERY_PARTICIPANT_OWNER_REQUIRED",
+                    "REPOSITORY_SCALAR_QUERY_AMBIGUOUS", "REQUEST_SERIAL_NUMBER_REQUIRED",
+                    "QUANTUM_TRANSFER_INVALID_AMOUNT", "QUANTUM_AMOUNT_ARITHMETIC", "LIMIT_EXCEEDED")) {
+                var response = probe(path, new BusinessException(code)).response();
+                assertEquals(400, response.getStatus());
+                assertEquals(code, json.readTree(response.getContentAsString()).path("error").asText());
+            }
+            for (String code : List.of("LOCAL_PROVIDER_COLLECTION_IDENTITY_DUPLICATE", "MEMBER_SHARED_WITHOUT_GLOBAL_KEY",
+                    "MEMBER_TRANSACTION_REQUIRED", "PERSISTENCE_READ_REVISION_REQUIRED")) {
+                assertInternal(path, new BusinessException(code));
+                assertEquals(400, probe(path, BusinessException.checkRejection(code)).response().getStatus());
+            }
+            for (String code : List.of("LOCAL_COLLECTION_IDENTITY_DUPLICATE", "PARTICIPANT_APPEND_REQUIRES_VALUES")) {
+                var response = probe(path, new IllegalStateException(code + ": private detail")).response();
+                assertEquals(400, response.getStatus());
+                assertEquals(Map.of("error", code), json.readValue(response.getContentAsString(), Map.class));
+            }
+            var completed = probe(path, new IllegalStateException("SPP_REQUEST_ALREADY_COMPLETED: private receipt")).response();
+            assertTrue(completed != null);
+            assertEquals(400, completed.getStatus());
+            assertEquals(Map.of("error", "SPP_REQUEST_ALREADY_COMPLETED"), json.readValue(completed.getContentAsString(), Map.class));
+            assertInternal(path, new IllegalStateException("SPP_REQUEST_ALREADY_COMPLETED_OTHER: private receipt"));
+            assertInternal(path, new org.springframework.http.converter.HttpMessageNotWritableException("private data"));
+        }
+    }
+
     /** Spring MVC's own request failures keep their handlers, also with an IOException cause. */
     @Test
     void springMvcRequestFailuresAreNotAnswered() throws Exception {
-        expect("NONE", new ArithmeticException("/ by zero"));
+        var arithmetic = probe("/probe", new ArithmeticException("/ by zero")).response();
+        assertEquals(400, arithmetic.getStatus());
+        assertEquals("QUANTUM_AMOUNT_ARITHMETIC", json.readTree(arithmetic.getContentAsString()).path("error").asText());
         // Spring answers these itself; whatever it answers, it is never the 503 of this resolver.
         for (String path : List.of("/probe", "/api/probe")) {
             for (Throwable failure : List.<Throwable>of(new jakarta.servlet.ServletException("x", new IOException("broken pipe")),
@@ -379,8 +404,10 @@ class InfrastructureFailuresSpringTest {
             assertTrue(event.getFormattedMessage().contains("java.sql.SQLException"), event.getFormattedMessage());
             assertFalse(event.getFormattedMessage().contains("db.internal"), event.getFormattedMessage());
             assertNull(event.getThrowableProxy());
-            assertPassedOn("/probe", new IllegalStateException("SOME_CODE"));
-            assertEquals(1, appender.list.size(), "nothing logged for a failure it does not answer");
+            assertInternal("/probe", new IllegalStateException("SOME_CODE"));
+            assertEquals(2, appender.list.size());
+            assertEquals(Level.ERROR, appender.list.get(1).getLevel());
+            assertEquals("SOME_CODE", appender.list.get(1).getThrowableProxy().getMessage());
         } finally {
             logger.detachAppender(appender);
         }
@@ -390,6 +417,18 @@ class InfrastructureFailuresSpringTest {
 
     private MockHttpServletResponse send(String path, String body) throws Exception {
         return http.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse();
+    }
+
+    @Test
+    void generatedEnvelopeRejectionsKeepTheirCode() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/envelope-requests.json")) {
+            for (var cell : json.readTree(stream)) {
+                var reply = send(cell.get(0).asText(), cell.get(1).toString());
+                String body = reply.getContentAsString();
+                assertEquals(400, reply.getStatus(), body);
+                assertEquals(cell.get(2).asText(), json.readTree(body).path("error").asText(), body);
+            }
+        }
     }
 
     private String row(String mode) {

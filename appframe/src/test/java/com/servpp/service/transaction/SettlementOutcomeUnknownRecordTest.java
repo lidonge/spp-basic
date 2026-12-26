@@ -231,7 +231,7 @@ public class SettlementOutcomeUnknownRecordTest {
         var failure = reverse(service(NEVER, answering(Operation.REVERSE, Outcome.NOT_RECEIVED), QUERY_FAILS));
         assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
         assertFalse(failure.getMessage(), failure.getMessage().contains("QUANTUM_SETTLEMENT_NOT_RECEIVED"));
-        assertEquals(FailureClassification.Kind.REQUEST_FAILED, FailureClassification.classify(failure));
+        assertEquals(FailureClassification.Kind.INTERNAL_FAILURE, FailureClassification.classify(failure));
     }
 
     // K-B3: a definitive business refusal of the settle command is a rollback.

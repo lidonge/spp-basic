@@ -28,8 +28,7 @@ import org.springframework.web.util.UrlPathHelper;
  *     {@code SQLException}, or an SQLState of class 08, 53, 57 or 40), or, when no {@code SQLException} is in the
  *     chain at all, one of Spring's own connection and timeout failures
  *     ({@code DataAccessResourceFailureException}, {@code CannotCreateTransactionException},
- *     {@code QueryTimeoutException}). Other Spring data failures (a version conflict, a lock failure without such an
- *     SQLState, a constraint violation) are not answered here.</li>
+ *     {@code QueryTimeoutException}). Other driver failures are internal errors.</li>
  * </ul>
  * The unknown outcome wins when both are in the chain. The chain is followed through the causes; a circular chain
  * ends.
@@ -40,10 +39,8 @@ import org.springframework.web.util.UrlPathHelper;
  * the earlier attempt, any other resend may run again. {@code detail} is the simple class name of the root cause,
  * never a message (a driver message names hosts, URLs and SQL text).
  *
- * <p>A resolver that returns {@code null} for anything else: a business rejection, an arithmetic rejection and
- * Spring MVC's own request failures (an unreadable body, a type mismatch, a servlet or error-response exception) keep
- * their handlers and statuses, whatever their causes; any other failure goes on unchanged. Its order is just below
- * the highest, so a resolver an edition registers at the highest order is asked first.
+ * <p>Business and arithmetic rejections and MVC request errors keep their handlers. Unclassified failures are
+ * logged and answered with a fixed JSON error. An edition resolver at the highest order is asked first.
  */
 @Component
 public class InfrastructureFailures implements HandlerExceptionResolver, Ordered {
@@ -65,8 +62,15 @@ public class InfrastructureFailures implements HandlerExceptionResolver, Ordered
     public ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response, Object handler,
                                          Exception failure) {
         if (passedOn(failure)) return null;
-        Verdict verdict = classify(failure);
-        if (verdict == null) return null;
+        // Servlet and converter failures describe the HTTP exchange, not an unreachable data store.
+        Verdict verdict = failure instanceof jakarta.servlet.ServletException
+                || failure instanceof org.springframework.http.converter.HttpMessageConversionException ? null : classify(failure);
+        if (verdict == null) {
+            String code = rejectionCode(failure);
+            if (code == null) LOG.error("Request failed with an internal error", failure);
+            return write(response, code == null ? 500 : 400, "application/json",
+                    java.util.Map.of("error", code == null ? "INTERNAL_ERROR" : code));
+        }
         // The container no longer logs the failure (it is answered here): one line, no message, for reconciliation.
         LOG.warn("Request answered 503 {} ({})", verdict.code(), verdict.evidence().getClass().getName());
         var body = new LinkedHashMap<String, Object>();
@@ -83,11 +87,16 @@ public class InfrastructureFailures implements HandlerExceptionResolver, Ordered
             body.put("code", verdict.code());
         }
         body.put("retry", "same-request-key");
+        return write(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                envelope ? "application/json" : "application/problem+json", body);
+    }
+
+    private static ModelAndView write(HttpServletResponse response, int status, String contentType, Object body) {
         try {
             byte[] bytes = JSON.writeValueAsBytes(body);
-            response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-            response.setHeader("Retry-After", "1");
-            response.setContentType(envelope ? "application/json" : "application/problem+json");
+            response.setStatus(status);
+            if (status == 503) response.setHeader("Retry-After", "1");
+            response.setContentType(contentType);
             response.setCharacterEncoding("UTF-8");
             response.getOutputStream().write(bytes);
             response.flushBuffer();
@@ -97,12 +106,34 @@ public class InfrastructureFailures implements HandlerExceptionResolver, Ordered
         return new ModelAndView();
     }
 
+    /** Plain adapter failures carry a stable code before any diagnostic text. */
+    private static String rejectionCode(Exception failure) {
+        if (!(failure instanceof RuntimeException) || failure.getMessage() == null) return null;
+        String message = failure.getMessage();
+        int colon = message.indexOf(':');
+        String code = colon < 0 ? message : message.substring(0, colon);
+        return switch (code) {
+            case "SPP_REQUEST_ALREADY_COMPLETED", "PERSISTENCE_VERSION_CONFLICT", "PERSISTENCE_NOT_FOUND",
+                 "LOCAL_COLLECTION_IDENTITY_DUPLICATE", "PARTICIPANT_APPEND_REQUIRES_VALUES",
+                 "QUANTUM_TRANSFER_INVALID_AMOUNT", "QUANTUM_AMOUNT_ARITHMETIC", "QUANTUM_AMOUNT_SCALE" -> code;
+            default -> null;
+        };
+    }
+
     /** Failures that keep their own handlers whatever their causes. */
     private static boolean passedOn(Exception failure) {
-        return failure instanceof BusinessException || failure instanceof ArithmeticException
-                || failure instanceof jakarta.servlet.ServletException
-                || failure instanceof org.springframework.web.ErrorResponse
-                || failure instanceof org.springframework.http.converter.HttpMessageConversionException
+        // Some runtime invariants travel through the same transaction machinery as business rejections.
+        if (failure instanceof BusinessException rejected) {
+            if (rejected.isCheckRejection()) return true;
+            return switch (String.valueOf(rejected.getMessage())) {
+                case "LOCAL_PROVIDER_COLLECTION_IDENTITY_DUPLICATE", "MEMBER_SHARED_WITHOUT_GLOBAL_KEY",
+                    "MEMBER_TRANSACTION_REQUIRED", "PERSISTENCE_READ_REVISION_REQUIRED" -> false;
+                default -> true;
+            };
+        }
+        return failure instanceof ArithmeticException
+                || failure instanceof org.springframework.web.ErrorResponse response && response.getStatusCode().is4xxClientError()
+                || failure instanceof org.springframework.http.converter.HttpMessageNotReadableException
                 || failure instanceof org.springframework.beans.TypeMismatchException
                 || failure instanceof org.springframework.web.context.request.async.AsyncRequestNotUsableException;
     }

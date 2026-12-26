@@ -26,8 +26,8 @@ import org.junit.Test;
 
 /**
  * A request body the server cannot decode is the caller's mistake (400). Inside the service, a transport or store
- * failure stays 503, a JSON processing failure is a server-side data or programming error (500), any other failure
- * keeps the envelope's 400.
+ * failure stays 503, a JSON processing failure is a server-side data or programming error (500), unclassified failures
+ * are also server errors.
  */
 public class HttpRouteServerRequestDecodingTest {
     /** Shaped like the generated closed enum: unknown code throws from the Jackson creator. */
@@ -250,16 +250,61 @@ public class HttpRouteServerRequestDecodingTest {
         assertEquals("the service ran once", 1, serviceCalls);
     }
 
-    /** Control: any other failure inside the service keeps the envelope's request status, 400 with its message. */
-    @Test public void anyOtherFailureInsideTheServiceAnswers400WithItsCode() throws Exception {
-        serviceFailure = new IllegalStateException("SOME_CODE");
-        var response = post("{\"kind\":\"a\"}");
-        assertEquals(response.body(), 400, response.statusCode());
-        assertNull(response.headers().firstValue("Retry-After").orElse(null));
-        JsonNode json = new ObjectMapper().readTree(response.body());
-        assertEquals("SOME_CODE", json.get("error").asText());
-        assertEquals(response.body(), 1, json.size());
-        assertEquals(1, serviceCalls);
+    @Test public void unclassifiedFailuresDoNotExposeTheirMessages() throws Exception {
+        for (String path : new String[] { "/api/probe", "/probe" }) {
+            for (RuntimeException failure : new RuntimeException[] {
+                    new IllegalArgumentException("private input"),
+                    new IllegalStateException("MEMBER_WRITE_FAILED", new java.sql.SQLException("private sql", "42000")),
+                    new IllegalStateException("LOCAL_PROVIDER_COLLECTION_IDENTITY_DUPLICATE"),
+                    new IllegalStateException("MEMBER_SHARED_WITHOUT_GLOBAL_KEY: private detail"),
+                    new IllegalStateException("MEMBER_TRANSACTION_REQUIRED"),
+                    new IllegalStateException("PERSISTENCE_READ_REVISION_REQUIRED"),
+                    new IllegalStateException("PERSISTENCE_NOT_FOUND_EXTRA: private input"),
+                    new IllegalStateException("PERSISTENCE_INSERT_FAILED", new java.sql.SQLException("private sql", "23505")) }) {
+                serviceFailure = failure;
+                assertInternalError(path, send(path));
+            }
+        }
+    }
+
+    @Test public void thrownRejectionsKeepOnlyTheirCodeOnBothRoutes() throws Exception {
+        for (String code : java.util.List.of("SPP_REQUEST_ALREADY_COMPLETED", "PERSISTENCE_VERSION_CONFLICT",
+                "PERSISTENCE_NOT_FOUND", "PERSISTENCE_ALREADY_EXISTS", "PERSISTENCE_QUERY_IDENTITY_AMBIGUOUS",
+                "MEMBER_KEY_REQUIRED", "MEMBER_KEY_NOT_UNIQUE", "QUANTUM_REMOVE_NONZERO",
+                "LOCAL_COLLECTION_IDENTITY_DUPLICATE", "MEMBER_KEY_CHANGED", "MEMBER_OWNER_TOO_LONG",
+                "PARTICIPANT_APPEND_REQUIRES_VALUES", "PERSISTENCE_MISSING_KEY", "PERSISTENCE_MISSING_TARGET",
+                "PERSISTENCE_VERSION_REQUIRED", "QUERY_PARTICIPANT_INSTANCE_REQUIRED", "QUERY_PARTICIPANT_OWNER_REQUIRED",
+                "REPOSITORY_SCALAR_QUERY_AMBIGUOUS", "REQUEST_SERIAL_NUMBER_REQUIRED",
+                "QUANTUM_PLAY_AMBIGUOUS", "QUANTUM_PLAY_POSITION_NOT_FOUND", "QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED",
+                "PICK_MATCH_MISSING", "PICK_MATCH_AMBIGUOUS", "QUANTUM_MATCH_MISSING", "QUANTUM_MATCH_AMBIGUOUS")) {
+            assertRejection(code, new IllegalStateException(code + ": private detail"));
+        }
+        assertRejection("PERSISTENCE_VERSION_CONFLICT", new IllegalStateException("PERSISTENCE_VERSION_CONFLICT"));
+        assertRejection("PERSISTENCE_ALREADY_EXISTS", new IllegalStateException("PERSISTENCE_ALREADY_EXISTS",
+                new java.sql.SQLException("private sql", "23505")));
+        assertRejection("QUANTUM_AMOUNT_SCALE", new com.servpp.service.transaction.QuantumAmountRejection(
+                "QUANTUM_AMOUNT_SCALE", "private detail"));
+        assertRejection("QUANTUM_TRANSFER_INVALID_AMOUNT", new com.servpp.amount.AmountException(
+                "QUANTUM_TRANSFER_INVALID_AMOUNT", "private detail"));
+        for (String code : java.util.List.of("MEMBER_KEY_NOT_UNIQUE_ACROSS_OWNERS", "MEMBER_KEY_REQUIRED",
+                "MEMBER_KEY_NOT_UNIQUE", "QUANTUM_REMOVE_NONZERO", "MEMBER_WRITE_FAILED")) {
+            assertRejection(code, new com.servpp.service.repository.MemberRejection(code, "private detail"));
+        }
+        assertRejection("LIMIT_EXCEEDED", new com.servpp.calc.CalcRejection("LIMIT_EXCEEDED"));
+        assertRejection("SERIAL_EXHAUSTED", new com.servpp.service.transaction.BusinessTransactionRejection(
+                "SERIAL_EXHAUSTED", new IllegalStateException("private detail")));
+    }
+
+    private void assertRejection(String code, RuntimeException failure) throws Exception {
+        serviceFailure = new RuntimeException("wrapper", failure);
+        for (String path : new String[] { "/api/probe", "/probe" }) {
+            var response = send(path);
+            assertEquals(response.body(), 400, response.statusCode());
+            assertNull(response.headers().firstValue("Retry-After").orElse(null));
+            JsonNode body = new ObjectMapper().readTree(response.body());
+            assertEquals(response.body(), code, body.path(path.startsWith("/api/") ? "error" : "code").asText());
+            assertFalse(response.body(), response.body().contains("private"));
+        }
     }
 
     private HttpResponse<String> rest(String body) throws Exception {
@@ -348,9 +393,23 @@ public class HttpRouteServerRequestDecodingTest {
         var unusable = new IllegalStateException("REMOTE_DOMAIN_RESULT_UNUSABLE: x", new ParticipantRejection());
         assertInternalNotRetryable(unusable);
         serviceCalls = 0;
-        var rest = rest("{\"kind\":\"a\"}");
-        assertEquals(rest.body(), 500, rest.statusCode());
-        assertEquals("INTERNAL_ERROR", new ObjectMapper().readTree(rest.body()).get("code").asText());
+        assertInternalError("/probe", send("/probe"));
+    }
+
+    @Test public void aStoredCycleKeepsItsCodeUnlessTheOutcomeIsUnknown() throws Exception {
+        String code = com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE;
+        var cycle = new IllegalStateException(code);
+        serviceFailure = new RuntimeException("wrapper", cycle);
+        for (String path : new String[] { "/api/probe", "/probe" }) {
+            var response = send(path);
+            assertEquals(response.body(), 500, response.statusCode());
+            assertEquals(code, new ObjectMapper().readTree(response.body()).path(path.startsWith("/api/") ? "error" : "code").asText());
+        }
+        com.servpp.service.transaction.TransactionOutcomes.record(cycle, com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
+        serviceCalls = 0;
+        assertOutcomeUnknown(serviceFailure);
+        serviceCalls = 0;
+        assertRestUnavailable(serviceFailure, "SPP_OUTCOME_UNKNOWN");
     }
 
     /**
@@ -368,7 +427,7 @@ public class HttpRouteServerRequestDecodingTest {
                 assertEquals(path + " " + response.body(), 500, response.statusCode());
                 assertNull(response.headers().firstValue("Retry-After").orElse(null));
                 JsonNode body = new ObjectMapper().readTree(response.body());
-                assertEquals(response.body(), "INTERNAL_ERROR", body.get(path.startsWith("/api/") ? "error" : "code").asText());
+                assertEquals(response.body(), "INTERNAL_ERROR", body.path("error").asText());
                 assertFalse(response.body(), response.body().contains("secret") || response.body().contains("db.internal"));
             }
         }
@@ -434,7 +493,8 @@ public class HttpRouteServerRequestDecodingTest {
         assertEquals(path + " " + response.body(), 500, response.statusCode());
         assertNull(response.headers().firstValue("Retry-After").orElse(null));
         JsonNode body = new ObjectMapper().readTree(response.body());
-        assertEquals(response.body(), "INTERNAL_ERROR", body.get(path.startsWith("/api/") ? "error" : "code").asText());
+        assertEquals(response.body(), "INTERNAL_ERROR", body.path("error").asText());
+        assertEquals(response.body(), 1, body.size());
         assertFalse(response.body(), response.body().contains("secret") || response.body().contains("db.internal"));
     }
 
@@ -458,7 +518,13 @@ public class HttpRouteServerRequestDecodingTest {
         for (String path : new String[] { "/bound", "/written" }) assertInternalError(path, send(path));
     }
 
-    /** Until the status of an unclassified failure is decided, the REST route keeps its 500 for everything else. */
+    @Test public void aBugInThePayloadBinderIsAnInternalFailure() throws Exception {
+        var catalog = new com.servpp.service.interfaces.InterfaceCatalog(java.util.List.of(), Map.of(), null);
+        server.registerPayload(new HttpPayloadRoute("POST", "/binding", null, catalog,
+                (json, path, query, body) -> { throw new IllegalStateException("private binding failure"); }, null));
+        assertInternalError("/binding", send("/binding"));
+    }
+
     @Test public void theRestRouteKeeps500ForAnyOtherFailure() throws Exception {
         for (RuntimeException failure : new RuntimeException[] { new IllegalStateException("SOME_CODE"),
                 new IllegalStateException("x", new java.sql.SQLException("duplicate key", "23505")),
@@ -468,8 +534,8 @@ public class HttpRouteServerRequestDecodingTest {
             assertEquals(response.body(), 500, response.statusCode());
             assertNull(response.headers().firstValue("Retry-After").orElse(null));
             JsonNode body = new ObjectMapper().readTree(response.body());
-            assertEquals(response.body(), "INTERNAL_ERROR", body.get("code").asText());
-            assertFalse(response.body(), body.has("retry"));
+            assertEquals(response.body(), "INTERNAL_ERROR", body.path("error").asText());
+            assertEquals(1, body.size());
         }
     }
 
