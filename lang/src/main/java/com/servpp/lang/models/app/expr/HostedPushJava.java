@@ -4114,14 +4114,33 @@ public final class HostedPushJava {
                                 + spelled + " ...); a pushed array is read-only, nothing comes back to the caller" + KEEP_OUT
                                 + "build a local array instead";
                     }
-                    yield receiver != null && elements.containsKey(receiver) && path.length > 1
-                            ? writeText(target.getValue(), elements.get(receiver)) : null;
+                    if (receiver != null && elements.containsKey(receiver) && path.length > 1)
+                        yield writeText(target.getValue(), elements.get(receiver));
+                    // An element (or the array, or a selection of it) kept anywhere but in a local escapes the check:
+                    // a field of another participant or a resident collection would hold the caller's element.
+                    String kept = participantValue(operation.getRight()) ? origin(operation.getRight(), arrays, elements) : null;
+                    boolean local = path.length == 1 && target instanceof CalculationReference named && named.root != null;
+                    yield kept == null || local ? null : "stores " + (operation.getRight() instanceof Reference value
+                            ? value.getValue() : operation.getRight().getExpr()) + ", an element of the per-call"
+                            + " array parameter " + kept + ", in " + target.getValue() + "; a pushed array is read-only and its"
+                            + " elements stay in the call (the caller would not see later writes)" + KEEP_OUT
+                            + "store the field values the member needs instead";
                 }
                 default -> null;
             };
             if (found != null) return found;
         }
         return null;
+    }
+
+    /** A participant value (an element, the array or a selection of it), not a scalar read from one. */
+    private static boolean participantValue(IExpression value) {
+        if (value == null || value instanceof ParticipantConstruction) return false; // a new value built from fields
+        if (value.getReturnType() instanceof SppClass type && participant(type)) return true;
+        if (value instanceof CalculationReference reference && reference.filterReceiver == null
+                && !reference.getValue().contains(".")) return true;
+        return value instanceof ArrayExpression array && !array.indexedField
+                && (array.member == null || "first".equals(array.member) || "last".equals(array.member));
     }
 
     private static String writeText(String target, String array) {

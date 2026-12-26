@@ -283,6 +283,27 @@ public class HostedArrayParamsTest {
                 "Plan q;\n    for (Plan r : plans) { q.take = 0; q = r; }\n    if (plans.length > 0) {");
     }
 
+    private static final String HELD = "Contract Ticket { String no; String key; }";
+
+    /** An element stored in a field of another participant and then written there. */
+    @Test public void anElementStoredInAnotherParticipantAndWrittenIsRefused() throws Exception {
+        assertRefused("plans", "Ticket.held", LOOP, LOOP + "\n        ticket.held = p;\n        ticket.held.take = 0;",
+                HELD, "Contract Ticket { String no; String key; Plan held; }");
+    }
+
+    /** The same element read back from that field into a local and written through the local. */
+    @Test public void anElementStoredInAnotherParticipantAndWrittenThroughALocalIsRefused() throws Exception {
+        assertRefused("plans", "Ticket.held", LOOP,
+                LOOP + "\n        ticket.held = p;\n        Plan q = ticket.held;\n        q.take = 0;",
+                HELD, "Contract Ticket { String no; String key; Plan held; }");
+    }
+
+    /** An element appended to a resident collection would keep the caller's element there. */
+    @Test public void anElementAppendedToAResidentCollectionIsRefused() throws Exception {
+        assertRefused("plans", "Account.kept", LOOP, LOOP + "\n        account.kept += p;",
+                "Cap[] caps ordered by key unique; }", "Cap[] caps ordered by key unique; Plan[] kept; }");
+    }
+
     /** Adding to the per-call array is a write of the array. */
     @Test public void anAppendToTheArrayParameterIsRefusedReadably() throws Exception {
         assertRefused("plans", "+=", "if (plans.length > 0) {", "plans += {key: \"x\", take: 1};\n    if (plans.length > 0) {");
