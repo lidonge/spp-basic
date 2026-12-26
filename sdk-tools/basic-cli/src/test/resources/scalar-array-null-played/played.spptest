@@ -1,0 +1,13 @@
+domain a;
+application twoApp;
+test "a played role keeps a null element of an enum array and of a string array" scenario showPocket {
+    given Pocket "P" { account = "P"; tag = { name = "n" }; tags = []; kind = "P"; blocks = []; kinds = ["P", null, "F"]; labels = ["a", null, "b"] }
+    request b.showPayer { ask = { account = "P" } }
+    expect accepted;
+    expect reply.payer.kinds.size == 3;
+    expect reply.payer.kinds[1] == null;
+    expect reply.payer.kinds[2] == "F";
+    expect reply.payer.labels.size == 3;
+    expect reply.payer.labels[1] == null;
+    expect reply.payer.labels[2] == "b";
+}

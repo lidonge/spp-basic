@@ -1,0 +1,16 @@
+domain box;
+Enum Kind { A, B }
+Contract Box short box {
+    String code;
+    String[] names;
+    long[] counts;
+    int[] sizes;
+    decimal(10,2)[] amounts;
+    boolean[] flags;
+    Date[] days;
+    Kind[] kinds;
+}
+Scenario keep(Box) { transaction { insertBox; } }
+readonly Scenario readBox(Box) { findBox; }
+atomic calculate touch(Box) { box.code = box.code; }
+readonly Scenario echo(Box) { touch(box); }

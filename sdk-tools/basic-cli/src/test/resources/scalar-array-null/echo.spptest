@@ -1,0 +1,50 @@
+domain box;
+application boxApp;
+test "names: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
+    request echo { box = { code = "e0"; names = ["x", null, "y"] } }
+    expect accepted;
+    expect reply.box.names.size == 3;
+    expect reply.box.names[1] == null;
+    expect reply.box.names[2] == "y";
+}
+test "counts: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
+    request echo { box = { code = "e1"; counts = [1, null, 3] } }
+    expect accepted;
+    expect reply.box.counts.size == 3;
+    expect reply.box.counts[1] == null;
+    expect reply.box.counts[2] == 3;
+}
+test "sizes: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
+    request echo { box = { code = "e2"; sizes = [4, null, 6] } }
+    expect accepted;
+    expect reply.box.sizes.size == 3;
+    expect reply.box.sizes[1] == null;
+    expect reply.box.sizes[2] == 6;
+}
+test "amounts: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
+    request echo { box = { code = "e3"; amounts = [1.25, null, 3.50] } }
+    expect accepted;
+    expect reply.box.amounts.size == 3;
+    expect reply.box.amounts[1] == null;
+    expect reply.box.amounts[2] == 3.50;
+}
+test "flags: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
+    request echo { box = { code = "e4"; flags = [true, null, false] } }
+    expect accepted;
+    expect reply.box.flags.size == 3;
+    expect reply.box.flags[1] == null;
+    expect reply.box.flags[2] == false;
+}
+test "days: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
+    request echo { box = { code = "e5"; days = ["2026-01-02", null, "2026-03-04"] } }
+    expect accepted;
+    expect reply.box.days.size == 3;
+    expect reply.box.days[1] == null;
+}
+test "kinds: a null element survives the request and the reply of a scenario that stores nothing" scenario echo {
+    request echo { box = { code = "e6"; kinds = ["A", null, "B"] } }
+    expect accepted;
+    expect reply.box.kinds.size == 3;
+    expect reply.box.kinds[1] == null;
+    expect reply.box.kinds[2] == "B";
+}
