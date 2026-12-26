@@ -107,9 +107,10 @@ public class QuantumUpdateStatementTest {
         assertEquals(1, amountErrors("while (a.cash > 5) { a.cash -> b.cash : 5; break; }").size());
     }
 
-    @Test public void acceptsReadsThatAreNotTransferredPositionsOrAreParameters() throws Exception {
-        assertEquals(List.of(), amountErrors("a.cash -> b.cash : c.cash;"));
-        assertEquals(List.of(), amountErrors("decimal(15,2) x = c.cash; if (x > 5) { a.cash -> b.cash : x; }"));
+    /** Reading a quantum position the update does not transfer is the same error; facts and parameters are fine. */
+    @Test public void acceptsReadsOfFactsAndParameters() throws Exception {
+        assertEquals(1, amountErrors("a.cash -> b.cash : c.cash;").size());
+        assertEquals(2, amountErrors("decimal(15,2) x = c.cash; if (x > 5) { a.cash -> b.cash : x; }").size()); // the condition and the amount
         assertEquals(List.of(), amountErrors("a.cash -> b.cash : slip.total; if (slip.total > 1) { a.hold -> b.hold : h.amount; }"));
     }
 

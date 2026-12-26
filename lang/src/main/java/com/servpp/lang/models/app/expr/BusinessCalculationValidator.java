@@ -121,6 +121,7 @@ public final class BusinessCalculationValidator {
         scopes.push(new HashMap<>());
         statements(service.getDeclaredJavaStatements());
         scopes.pop();
+        flushDeferredAmountReads();
         orderKeyAssignments();
         if (migrationWarnings != null) projectionDefaults.forEach((local, projection) -> {
             if (!projection.fields().isEmpty()) migrationWarnings.add(projection.location()
@@ -1430,68 +1431,340 @@ public final class BusinessCalculationValidator {
     }
 
     /**
-     * quantum transfers may run in any order and every read in the update sees the snapshot, so deciding
-     * an amount (or which transfers run) from a balance the same update transfers is the wrong shape. The check follows
-     * block-local variables: a local assigned from a read of a transferred position is tainted, and using it in an
-     * amount or in a control-flow condition is the same error.
+     * A quantum update is one complete transaction, so its amounts and the conditions that select its
+     * transfers read no quantum value. A position the update transfers is ambiguous (transfers are unordered and the
+     * read sees the snapshot); a position it does not transfer is neither locked nor sent with the command, so the
+     * value can be stale when the transfers commit. The scan covers transfer amounts, if, loop and switch
+     * conditions, for-each and pick collections, pick keys and check(...) constraints (which may read the positions
+     * the update transfers), and transfer endpoints chosen by a quantum value (a local picked by a filter on a quantum
+     * field). It follows block-local variables and the facts the update writes. "Quantum" is decided by the declared type of the path
+     * ({@link #resolve}) in the scopes this scan pushes; it uses no other checker state and restores the scopes.
      */
     private void amountsReadingTransferredPositions(List<IJavaStatement> body) {
         List<QuantumTransferStatement> transfers = new ArrayList<>();
         quantumTransfers(body, transfers);
-        Set<String> moved = new HashSet<>();
+        movedPositions = new HashSet<>();
         for (var transfer : transfers) {
-            moved.add(transfer.source().getValue());
-            moved.add(transfer.destination().getValue());
+            movedPositions.add(transfer.source().getValue());
+            movedPositions.add(transfer.destination().getValue());
         }
-        amountTaint(body, moved, new HashSet<>());
+        taintedLocals.clear();
+        taintedFacts.clear();
+        filterElements.clear();
+        deferredAmountReads.clear();
+        int depth = scopes.size();
+        scopes.push(new HashMap<>());
+        try {
+            scanQuantumReads(body);
+        } finally {
+            while (scopes.size() > depth) scopes.pop();
+            taintedLocals.clear();
+            taintedFacts.clear();
+            filterElements.clear();
+        }
     }
 
-    private void amountTaint(List<IJavaStatement> statements, Set<String> moved, Set<String> tainted) {
+    /** MOVED: a position this update transfers (by its endpoint text); QUANTUM: any other quantum value. */
+    private enum ReadOrigin { MOVED, QUANTUM }
+    /** A block-local variable assigned from a quantum read: where the value came from. */
+    private record Taint(ReadOrigin origin, String source) { }
+    private Set<String> movedPositions = Set.of();
+    private final Map<SppLocalVar, Taint> taintedLocals = new IdentityHashMap<>();
+    /** A fact path (ask.x, w.limit) this update assigned from a quantum read: a later read of it relays that value. */
+    private final Map<String, Taint> taintedFacts = new HashMap<>();
+    /** Element types of the filters [...] being scanned: a bare name inside the brackets is an element field. */
+    private final Deque<SppClass> filterElements = new ArrayDeque<>();
+    /** Under the migration flag: amount diagnostics whose severity depends on the generator shape (decided after statements()). */
+    private final List<String[]> deferredAmountReads = new ArrayList<>();
+    private boolean silentScan;
+
+    private void scanQuantumReads(List<IJavaStatement> statements) {
         for (IJavaStatement statement : statements) {
             switch (statement) {
                 case QuantumTransferStatement transfer -> {
-                    Set<String> reads = taintedReads(transfer.amount(), moved, tainted);
-                    if (!reads.isEmpty()) amountReadsPosition(transfer.sourceLocation(), "the amount of "
-                            + transfer.source().getValue() + " -> " + transfer.destination().getValue(), reads);
+                    String leg = transfer.source().getValue() + " -> " + transfer.destination().getValue();
+                    reportEndpoint(transfer.sourceLocation(), leg, transfer.source().getValue());
+                    reportEndpoint(transfer.sourceLocation(), leg, transfer.destination().getValue());
+                    reportQuantumReads(transfer.sourceLocation(), "the amount of " + leg, transfer.amount(), true);
                 }
                 case CalculationRule rule -> {
-                    conditionReads(rule.getCondition(), null, "an if condition", moved, tainted);
-                    amountTaint(rule.getWhenTrue(), moved, tainted);
-                    amountTaint(rule.getWhenFalse(), moved, tainted);
+                    reportQuantumReads(rule.sourceLocation, "an if condition", rule.getCondition(), false);
+                    scanQuantumBlock(rule.getWhenTrue());
+                    scanQuantumBlock(rule.getWhenFalse());
                 }
-                case CalculationControl control -> {
-                    if (control.kind == CalculationControl.Kind.LOCAL) {
-                        if (control.local != null && !taintedReads(control.condition, moved, tainted).isEmpty()) {
-                            tainted.add(control.local.getName());
-                        }
-                    } else if (control.condition != null) {
-                        conditionReads(control.condition, control.sourceLocation, "a " + control.kind.name().toLowerCase(Locale.ROOT)
-                                + " condition", moved, tainted);
-                    }
-                    amountTaint(control.children(), moved, tainted);
-                }
+                case RequireStatement require when require.isQuantumConstraint() -> reportCheckReads(require);
+                case CalculationControl control -> scanQuantumControl(control);
                 case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation
                         && operation.getLeft() instanceof Reference target && !target.getValue().contains(".") -> {
-                    if (!taintedReads(operation.getRight(), moved, tainted).isEmpty()) tainted.add(target.getValue());
+                    SppLocalVar local = lookupLocal(target.getValue());
+                    Taint taint = taintOf(operation.getRight());
+                    if (local != null && taint != null && !taintedLocals.containsKey(local)) taintedLocals.put(local, taint);
+                    else if (local != null && taint != null && taint.origin() == ReadOrigin.QUANTUM) taintedLocals.put(local, taint);
+                }
+                case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation
+                        && operation.getLeft() instanceof Reference target -> {
+                    // a fact written in the update relays the value it was given (ask.x = charge.due; ... : ask.x)
+                    Taint taint = taintOf(operation.getRight());
+                    Taint previous = taintedFacts.get(target.getValue());
+                    if (taint != null && (previous == null || taint.origin() == ReadOrigin.QUANTUM))
+                        taintedFacts.put(target.getValue(), taint);
                 }
                 default -> { }
             }
         }
     }
 
-    private static Set<String> taintedReads(IExpression expression, Set<String> moved, Set<String> tainted) {
-        Set<String> reads = new LinkedHashSet<>();
-        amountReads(expression, reads);
-        reads.removeIf(name -> !moved.contains(name) && !tainted.contains(name));
+    private void scanQuantumBlock(List<IJavaStatement> body) {
+        scopes.push(new HashMap<>());
+        try { scanQuantumReads(body); } finally { scopes.pop(); }
+    }
+
+    private void declareScanned(SppLocalVar local, Taint taint) {
+        if (local == null) return;
+        scopes.peek().put(local.getName(), local);
+        if (taint == null) taintedLocals.remove(local); else taintedLocals.put(local, taint);
+    }
+
+    private void scanQuantumControl(CalculationControl control) {
+        String condition = "a " + control.kind.name().toLowerCase(Locale.ROOT) + " condition";
+        switch (control.kind) {
+            case BLOCK -> scanQuantumBlock(control.body);
+            case LOCAL -> {
+                declareScanned(control.local, taintOf(control.condition));
+                scanQuantumReads(control.body);
+            }
+            case PICK -> {
+                reportQuantumReads(control.sourceLocation, condition, control.condition, false);
+                SppClass element = elementOf(control.condition);
+                scopes.push(new HashMap<>());
+                try {
+                    if (element != null) scopes.peek().put(CalculationControl.PICK_ELEMENT,
+                            new SppLocalVar(element, CalculationControl.PICK_ELEMENT));
+                    for (var key : control.pickKeys)
+                        reportQuantumReads(control.sourceLocation, "the key " + key.field() + " of the pick "
+                                + (control.local == null ? "" : control.local.getName()), key.value(), false);
+                } finally { scopes.pop(); }
+                declareScanned(control.local, null);
+            }
+            case EACH, WHILE, FOR -> {
+                if (control.kind == CalculationControl.Kind.EACH) reportQuantumReads(control.sourceLocation, condition, control.condition, false);
+                scopes.push(new HashMap<>());
+                try {
+                    scanQuantumReads(control.init);
+                    if (control.kind == CalculationControl.Kind.EACH) declareScanned(control.local, null);
+                    // a value carried around the loop: a first pass collects what the body and the update taint
+                    boolean silent = silentScan;
+                    silentScan = true;
+                    try { scanQuantumBlock(control.body); scanQuantumReads(control.update); } finally { silentScan = silent; }
+                    if (control.kind != CalculationControl.Kind.EACH) reportQuantumReads(control.sourceLocation, condition, control.condition, false);
+                    scanQuantumBlock(control.body);
+                    scanQuantumReads(control.update);
+                } finally { scopes.pop(); }
+            }
+            case SWITCH -> {
+                reportQuantumReads(control.sourceLocation, condition, control.condition, false);
+                scopes.push(new HashMap<>());
+                try {
+                    for (IJavaStatement entry : control.body)
+                        if (entry instanceof CalculationControl label) scanQuantumReads(label.body);
+                        else scanQuantumReads(List.of(entry));
+                } finally { scopes.pop(); }
+            }
+            case CASE -> scanQuantumReads(control.body);
+            default -> { }
+        }
+    }
+
+    /**
+     * A transfer endpoint whose root is a local chosen by a quantum value (accounts[cash > 5].first, a .one with a
+     * quantum filter term, an alias of such a local): the read decides which position moves, so it is the same stale
+     * read as a quantum condition around the transfer (a for-each over the same filter is reported as a collection).
+     */
+    private void reportEndpoint(String location, String leg, String endpoint) {
+        if (silentScan) return;
+        String head = endpoint.split("\\.")[0];
+        SppLocalVar local = lookupLocal(head);
+        Taint taint = local == null ? null : taintedLocals.get(local);
+        if (taint == null) return;
+        String what = "the choice of the endpoint " + endpoint + " of " + leg;
+        Set<String> reads = Set.of(head + " (" + taint.source() + ")");
+        if (taint.origin() == ReadOrigin.MOVED) amountReadsPosition(location, what, reads);
+        else rule("QUANTUM_AMOUNT_READS_POSITION", location == null ? service.getFuncName() : location, untransferredRead(what, reads));
+    }
+
+    /** check(...) may read the positions the update transfers (an after-the-fact check under the lock), nothing else. */
+    private void reportCheckReads(RequireStatement require) {
+        if (silentScan) return;
+        Map<String, ReadOrigin> reads = quantumReads(require.getCondition());
+        reads.values().removeIf(origin -> origin == ReadOrigin.MOVED);
+        if (!reads.isEmpty()) rule("QUANTUM_AMOUNT_READS_POSITION", require.sourceLocation == null ? service.getFuncName()
+                : require.sourceLocation, untransferredRead("a check constraint", reads.keySet()));
+    }
+
+    private void reportQuantumReads(String location, String what, IExpression expression, boolean amount) {
+        if (silentScan || expression == null) return;
+        Map<String, ReadOrigin> reads = quantumReads(expression);
+        if (reads.isEmpty()) return;
+        if (reads.values().stream().allMatch(origin -> origin == ReadOrigin.MOVED)) {
+            amountReadsPosition(location, what, reads.keySet());
+            return;
+        }
+        String where = location == null ? service.getFuncName() : location;
+        String message = untransferredRead(what, reads.keySet());
+        if (amount && "warning".equals(System.getProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION")))
+            deferredAmountReads.add(new String[]{where, message});
+        else rule("QUANTUM_AMOUNT_READS_POSITION", where, message);
+    }
+
+    /**
+     * Under the migration flag a read keeps its baseline behaviour only where the generator has a code shape for the
+     * update; an amount the native emission cannot plan ({@link com.servpp.lang.emit.native_.QuantumEmit#straight}) never
+     * compiled, so the flag does not apply to it. Decided after statements(), when the checker has typed the body.
+     */
+    private void flushDeferredAmountReads() {
+        if (deferredAmountReads.isEmpty()) return;
+        boolean noShape = !com.servpp.lang.emit.native_.QuantumEmit.straight(service);
+        for (String[] read : deferredAmountReads) {
+            if (noShape) error(read[0] + " [QUANTUM_AMOUNT_READS_POSITION] " + read[1]
+                    + " (the migration flag does not apply: no code shape exists for this read)");
+            else rule("QUANTUM_AMOUNT_READS_POSITION", read[0], read[1]);
+        }
+        deferredAmountReads.clear();
+    }
+
+    private String untransferredRead(String what, Collection<String> reads) {
+        return service.getFuncName() + ": " + what + " reads " + String.join(", ", reads) + ", a quantum value (directly, or"
+                + " through a block-local variable or a fact this update writes). A quantum update's amounts and conditions take parameters and precomputed"
+                + " facts only: a position the update does not transfer is neither locked nor sent with the command, so its value"
+                + " can be stale when the transfers commit. Compute the decision before `transaction {` and pass it in; if it must"
+                + " hold at commit, make the position part of this update's transfers and express the limit as bounds or"
+                + " check(...). Run spp-basic explain QUANTUM_AMOUNT_READS_POSITION.";
+    }
+
+    private Taint taintOf(IExpression expression) {
+        Map<String, ReadOrigin> reads = quantumReads(expression);
+        if (reads.isEmpty()) return null;
+        var quantum = reads.entrySet().stream().filter(read -> read.getValue() == ReadOrigin.QUANTUM).findFirst();
+        return quantum.map(read -> new Taint(ReadOrigin.QUANTUM, read.getKey()))
+                .orElseGet(() -> new Taint(ReadOrigin.MOVED, reads.keySet().iterator().next()));
+    }
+
+    /** The quantum reads of an expression, by the path as written (a tainted local carries its source). */
+    private Map<String, ReadOrigin> quantumReads(IExpression expression) {
+        Map<String, ReadOrigin> reads = new LinkedHashMap<>();
+        collectQuantumReads(expression, reads);
         return reads;
     }
 
-    private void conditionReads(IExpression condition, String location, String what, Set<String> moved, Set<String> tainted) {
-        Set<String> reads = taintedReads(condition, moved, tainted);
-        if (!reads.isEmpty()) amountReadsPosition(location, what, reads);
+    private void collectQuantumReads(IExpression expression, Map<String, ReadOrigin> out) {
+        switch (expression) {
+            case null -> { }
+            case Literal ignored -> { }
+            case EnumValue ignored -> { }
+            case Reference reference -> classifyRead(reference.getValue(), out);
+            case ConditionalExpression choice -> {
+                collectQuantumReads(choice.getCondition(), out);
+                collectQuantumReads(choice.getWhenTrue(), out);
+                collectQuantumReads(choice.getWhenFalse(), out);
+            }
+            case CalculationFunction function -> {
+                if (function.qualifiedReference != null) classifyRead(function.qualifiedReference.getValue(), out);
+                function.getArguments().forEach(argument -> collectQuantumReads(argument, out));
+            }
+            case OperationExpression operation -> {
+                if (operation.setSubject != null) collectQuantumReads(operation.setSubject, out);
+                if (operation.setElements != null) operation.setElements.forEach(element -> collectQuantumReads(element, out));
+                collectQuantumReads(operation.getLeft(), out);
+                collectQuantumReads(operation.getRight(), out);
+            }
+            case IOperationExpression operation -> {
+                collectQuantumReads(operation.getLeft(), out);
+                collectQuantumReads(operation.getRight(), out);
+            }
+            case ArrayExpression array -> {
+                collectQuantumReads(array.source, out);
+                if (array.condition != null) {
+                    SppClass element = elementOf(array.source);
+                    if (element != null) filterElements.push(element);
+                    try { collectQuantumReads(array.condition, out); }
+                    finally { if (element != null) filterElements.pop(); }
+                }
+            }
+            case ParticipantConstruction construction -> construction.getElements().forEach(element -> collectQuantumReads(element, out));
+            case EnumConstruction construction -> collectQuantumReads(construction.getCode(), out);
+            default -> out.put(expression.getExpr() + " (an expression this check cannot inspect)", ReadOrigin.QUANTUM);
+        }
     }
 
-    private void amountReadsPosition(String location, String what, Set<String> reads) {
+    private void classifyRead(String path, Map<String, ReadOrigin> out) {
+        if (movedPositions.contains(path)) { out.putIfAbsent(path, ReadOrigin.MOVED); return; }
+        String head = path.split("\\.")[0];
+        for (SppClass element : filterElements) {
+            if (element.getField(head) != null) {
+                if (quantumElementPath(element, path)) out.put(path, ReadOrigin.QUANTUM);
+                return;
+            }
+        }
+        for (var fact : taintedFacts.entrySet()) {
+            if (path.equals(fact.getKey()) || path.startsWith(fact.getKey() + ".")) {
+                Taint taint = fact.getValue();
+                String read = path + " (" + taint.source() + ")";
+                if (taint.origin() == ReadOrigin.MOVED) out.putIfAbsent(read, ReadOrigin.MOVED); else out.put(read, ReadOrigin.QUANTUM);
+                return;
+            }
+        }
+        SppLocalVar local = lookupLocal(head);
+        if (local != null && taintedLocals.containsKey(local)) {
+            Taint taint = taintedLocals.get(local);
+            String read = path + " (" + taint.source() + ")";
+            if (taint.origin() == ReadOrigin.MOVED) out.putIfAbsent(read, ReadOrigin.MOVED); else out.put(read, ReadOrigin.QUANTUM);
+            return;
+        }
+        if (quantumPath(path)) out.put(path, ReadOrigin.QUANTUM);
+    }
+
+    /** Whether some prefix of the path is a quantum field: a participant or alias field, a role path, or an element field of a collection projection. */
+    private boolean quantumPath(String path) {
+        String[] parts = path.split("\\.");
+        if (parts.length > 1 && Set.of("length", "exists", "empty").contains(parts[parts.length - 1])) {
+            SppLocalVar owner = resolve(path.substring(0, path.lastIndexOf('.')));
+            if (owner != null && owner.getArrayDimension() == 1) return false;
+        }
+        String prefix = parts[0];
+        SppLocalVar previous = resolve(prefix);
+        if (previous instanceof SppField field && field.isQuantum()) return true;
+        for (int i = 1; i < parts.length; i++) {
+            if (previous != null && previous.getArrayDimension() == 1 && previous.getType() instanceof SppClass element
+                    && !previous.getName().startsWith("$project.") && element.getField(parts[i]) != null
+                    && element.getField(parts[i]).isQuantum()) return true;
+            prefix = prefix + "." + parts[i];
+            previous = resolve(prefix);
+            if (previous instanceof SppField field && field.isQuantum()) return true;
+        }
+        return false;
+    }
+
+    private static boolean quantumElementPath(SppClass element, String path) {
+        SppLocalVar current = null;
+        SppClass owner = element;
+        for (String part : path.split("\\.")) {
+            if (owner == null) return false;
+            current = owner.getField(part);
+            if (current == null) return false;
+            if (current.isQuantum()) return true;
+            owner = current.getArrayDimension() == 0 && current.getType() instanceof SppClass next ? next : null;
+        }
+        return false;
+    }
+
+    /** The element type of a one-dimensional participant collection written as a path, or null. */
+    private SppClass elementOf(IExpression collection) {
+        if (!(collection instanceof Reference reference)) return null;
+        SppLocalVar resolved = resolve(reference.getValue());
+        return resolved != null && resolved.getArrayDimension() == 1 && resolved.getType() instanceof SppClass element ? element : null;
+    }
+
+    private void amountReadsPosition(String location, String what, Collection<String> reads) {
         rule("QUANTUM_AMOUNT_READS_POSITION", location == null ? service.getFuncName() : location, service.getFuncName() + ": " + what
                 + " reads " + String.join(", ", reads) + ", a balance this update also transfers (directly or through a block-local variable)."
                 + " The read is ambiguous: transfers are unordered and the read sees the snapshot taken when the update starts, not the result of"
@@ -1507,27 +1780,6 @@ public final class BusinessCalculationValidator {
                 quantumTransfers(rule.getWhenTrue(), out);
                 quantumTransfers(rule.getWhenFalse(), out);
             }
-        }
-    }
-
-    private static void amountReads(IExpression expression, Set<String> out) {
-        switch (expression) {
-            case null -> { }
-            case Reference reference -> out.add(reference.getValue());
-            case ConditionalExpression choice -> {
-                amountReads(choice.getCondition(), out);
-                amountReads(choice.getWhenTrue(), out);
-                amountReads(choice.getWhenFalse(), out);
-            }
-            case CalculationFunction function -> {
-                if (function.qualifiedReference != null) out.add(function.qualifiedReference.getValue());
-                function.getArguments().forEach(argument -> amountReads(argument, out));
-            }
-            case IOperationExpression operation -> {
-                amountReads(operation.getLeft(), out);
-                amountReads(operation.getRight(), out);
-            }
-            default -> { }
         }
     }
 

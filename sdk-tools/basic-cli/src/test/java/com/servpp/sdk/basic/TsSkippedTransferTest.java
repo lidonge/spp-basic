@@ -44,9 +44,15 @@ public class TsSkippedTransferTest {
         assertTrue(Files.readString(output.resolve("src/rules.ts")).contains("\"cash\": $source.cash"));
     }
 
+    /** The guard reads a quantum position the update does not transfer; it compiles only under the migration flag. */
     @Test public void guardOnABalanceDecidesAfterTheLock() throws Exception {
-        var code = service(emit("skipped-quantum-guard", "pool.spp", "pool.app", "pool.phy", "pool.spptest"));
-        assertTrue(code, code.contains("identified($leg"));
+        String flag = "spp.rule.QUANTUM_AMOUNT_READS_POSITION", previous = System.setProperty(flag, "warning");
+        try {
+            var code = service(emit("skipped-quantum-guard", "pool.spp", "pool.app", "pool.phy", "pool.spptest"));
+            assertTrue(code, code.contains("identified($leg"));
+        } finally {
+            if (previous == null) System.clearProperty(flag); else System.setProperty(flag, previous);
+        }
     }
 
     @Test public void compositeKeyPlayersLookLockAndSettle() throws Exception {

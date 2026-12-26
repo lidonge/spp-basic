@@ -29,7 +29,7 @@ public class HostedEnumKeyUnitTest {
             Role Desk { %s side; int turns; }
             Role Reserve { String id; quantum long amount; }
             quantum update record(Desk) { desk.turns = 1; }
-            quantum update turn(Desk, Reserve) { if (reserve.amount == 0) { desk.turns += 1; } }
+            quantum update turn(Desk, Reserve) { desk.turns += 1; }
             """;
     private static final String APP = """
             domain book;

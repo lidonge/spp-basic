@@ -1,0 +1,13 @@
+domain fee;
+Entity Wallet { String code; quantum long cash; }
+Entity Sink { String code; quantum long cash; }
+Entity Charge { String code; quantum long due; }
+Contract Ask { long x; }
+quantum update pay(Wallet, Sink, Charge) { if (charge.due >= 5) { wallet.cash -> sink.cash : 5; } }
+quantum update drain(Charge, Sink) { charge.due -> sink.cash : 4; }
+atomic query readWallet(Wallet);
+atomic query readSink(Sink);
+atomic query readCharge(Charge);
+Scenario settle(Wallet, Sink, Charge, Ask) { readWallet; readSink; readCharge; transaction { pay bounds { wallet.cash: [0, null]; }; } }
+Scenario drainCharge(Charge, Sink, Ask) { readCharge; readSink; transaction { drain bounds { charge.due: [0, null]; }; } }
+Scenario openWallet(Wallet, Ask) { transaction { insertWallet; } }

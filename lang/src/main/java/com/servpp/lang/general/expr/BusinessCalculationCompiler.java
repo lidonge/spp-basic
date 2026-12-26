@@ -52,8 +52,10 @@ public final class BusinessCalculationCompiler {
             }
         }
         if (keyword.equals("if")) {
-            return new CalculationRule(expression(ctx.expression(), domain), List.of(statement(ctx.calculationStatement(0), domain)),
+            var rule = new CalculationRule(expression(ctx.expression(), domain), List.of(statement(ctx.calculationStatement(0), domain)),
                     ctx.calculationStatement().size() == 2 ? List.of(statement(ctx.calculationStatement(1), domain)) : List.of());
+            rule.sourceLocation = sourceLocation(ctx.getStart());
+            return rule;
         }
         if (keyword.equals("require")) {
             var condition = expression(ctx.expression(), domain);
@@ -74,6 +76,7 @@ public final class BusinessCalculationCompiler {
             var check = new RequireStatement(expression(ctx.expression(), domain), "\"QUANTUM_CONSTRAINT_REJECTED\"")
                     .quantumConstraint(true);
             check.sourceText = conditionText(ctx, "check");
+            check.sourceLocation = sourceLocation(ctx.getStart());
             return check;
         }
         if (keyword.equals("while") || keyword.equals("for") || keyword.equals("switch")) {
@@ -85,6 +88,7 @@ public final class BusinessCalculationCompiler {
                 default -> each ? CalculationControl.Kind.EACH : CalculationControl.Kind.FOR;
             });
             control.condition = ctx.expression() == null ? null : expression(ctx.expression(), domain);
+            control.sourceLocation = sourceLocation(ctx.getStart());
             if (each) {
                 var declaration = local(ctx.calculationLocal(), domain);
                 if (declaration.condition != null || !declaration.body.isEmpty()) { throw new IllegalArgumentException("Enhanced for declares exactly one uninitialized variable."); }
@@ -290,6 +294,7 @@ public final class BusinessCalculationCompiler {
         var rule = new CalculationRule(expression(q.expression(0), domain),
                 List.of(assignBranches(q.expression(1), domain, assign)), List.of(assignBranches(q.expression(2), domain, assign)));
         domain.recordSource(rule, q.getStart());
+        rule.sourceLocation = sourceLocation(q.getStart());
         return rule;
     }
 

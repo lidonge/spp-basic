@@ -21,7 +21,9 @@ import org.junit.rules.TemporaryFolder;
 /**
  * A transfer in a skipped branch needs no complete composite key of its role player (native and Spring): the key
  * is read where the transfer executes, not where the position is declared. The second fixture guards the transfer on
- * a balance, which is known only after the lock.
+ * a balance, which is known only after the lock. That guard reads a quantum position the update does not
+ * transfer, so it compiles only under the migration flag (spp.rule.QUANTUM_AMOUNT_READS_POSITION=warning), which keeps
+ * the generated code of ab58a59a; the guard tests run under it.
  */
 public class SkippedCompositeKeyTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -32,12 +34,20 @@ public class SkippedCompositeKeyTest {
 
     @Test public void nativeSkippedTransferUnderABalanceGuard() throws Throwable {
         fixtureName = "skipped-quantum-guard";
-        nativeSkippedTransferNeedsNoCompleteKey();
+        String previous = System.setProperty(FLAG, "warning");
+        try { nativeSkippedTransferNeedsNoCompleteKey(); } finally { restore(previous); }
     }
 
     @Test public void springSkippedTransferUnderABalanceGuard() throws Exception {
         fixtureName = "skipped-quantum-guard";
-        springSkippedTransferNeedsNoCompleteKey();
+        String previous = System.setProperty(FLAG, "warning");
+        try { springSkippedTransferNeedsNoCompleteKey(); } finally { restore(previous); }
+    }
+
+    private static final String FLAG = "spp.rule.QUANTUM_AMOUNT_READS_POSITION";
+
+    private static void restore(String previous) {
+        if (previous == null) System.clearProperty(FLAG); else System.setProperty(FLAG, previous);
     }
 
     @Test public void nativeSkippedTransferNeedsNoCompleteKey() throws Throwable {

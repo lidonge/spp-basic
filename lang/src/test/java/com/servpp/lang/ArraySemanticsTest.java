@@ -12,6 +12,12 @@ import static org.junit.Assert.*;
 public class ArraySemanticsTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    // Several fixtures below branch on a quantum position the update does not transfer (reserve.amount,
+    // item.amount, member.amount) to exercise schedules, group values and push-group control; those reads are
+    // migration warnings here, as in the other classes that set this flag.
+    @org.junit.BeforeClass public static void amountReadsAreWarnings() { System.setProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION", "warning"); }
+    @org.junit.AfterClass public static void amountReadsAreErrorsAgain() { System.clearProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"); }
+
     private static final String MODEL = """
             domain arrays;
             Role Item {

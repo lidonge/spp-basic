@@ -8,6 +8,8 @@ public final class CalculationRule implements IJavaStatement {
     private final IExpression condition;
     private final List<IJavaStatement> whenTrue, whenFalse;
     private IContainer parent;
+    /** file:line:col of the if (or of the ternary it was lowered from), for diagnostics. */
+    public String sourceLocation;
     public CalculationRule(IExpression condition, List<IJavaStatement> whenTrue, List<IJavaStatement> whenFalse) {
         this.condition = condition; this.whenTrue = List.copyOf(whenTrue); this.whenFalse = List.copyOf(whenFalse);
     }

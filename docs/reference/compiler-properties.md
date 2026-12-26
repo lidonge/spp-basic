@@ -18,7 +18,7 @@ in `app-performance-keys.md`.
 | `spp.rule.QUANTUM_UPDATE_STATEMENT` | Default (until every corpus member is migrated): non-transfer statements inside a quantum update are a migration warning and such a body keeps the legacy running reads. `error` makes them a compile error. |
 | `spp.lint.` | Prefix: `spp.lint.<key>` sets a numeric lint threshold of the review lint. |
 | `spp.lint.strict` | `true` makes lint findings errors. |
-| `spp.rule.QUANTUM_AMOUNT_READS_POSITION` | Default `error`: a quantum update that reads a balance it also transfers (amount or if/loop condition, directly or via a block-local variable) is a compile error; push group members included. `warning` makes it a migration warning. |
+| `spp.rule.QUANTUM_AMOUNT_READS_POSITION` | Default `error`: a quantum update that reads any quantum position (transferred or not) in an amount or condition (if/loop condition, for-each or pick collection, pick key; directly or via a block-local variable, alias or element; also `check(...)` on a position the update does not transfer) is a compile error; push group members included. `warning` makes it a migration warning, except for an amount that reads an untransferred position in an update the generator has no code shape for, which stays an error. |
 | `spp.rule.CALC_BEFORE_QUANTUM` | `error` makes a calculate before a later quantum update in the same transaction a compile error. The default is a migration warning. |
 | `spp.migrate.allLiterals` | `spp-migrate` tool: rewrite every literal, not only the ambiguous ones. |
 
