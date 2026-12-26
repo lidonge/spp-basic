@@ -28,16 +28,10 @@ export function playedReadFails(
         );
         expect(responses.map((response) => response.status)).toEqual([500, 500]);
         for (const response of responses) {
-          expect(response.status).not.toBe(400);
-          const body = await response.json();
-          expect(JSON.stringify(body)).not.toContain("INVALID_REQUEST");
-          expect(body).not.toHaveProperty("code");
-          expect(body).not.toHaveProperty("error");
-          expect(body).not.toHaveProperty("payer");
-          expect(body).not.toHaveProperty("participants");
+          expect(await response.json()).toEqual({ error: "INTERNAL_ERROR" });
         }
 
-        // Nest sends a generic HTTP 500. The service failure carries the conversion details.
+        // Conversion details are available to the service caller and stay out of the HTTP response.
         const read = new Service(db).showPayer(readAsk(ask), readPayer({}));
         await expect(read).rejects.toBeInstanceOf(Error);
         await expect(read).rejects.not.toBeInstanceOf(Rejection);

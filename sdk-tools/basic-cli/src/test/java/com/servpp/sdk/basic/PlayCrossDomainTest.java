@@ -334,6 +334,8 @@ public class PlayCrossDomainTest {
         Files.copy(fixture("ts-nest").resolve("played-read.ts"), tests.resolve("played-read.ts"));
         Files.copy(fixture("ts-nest").resolve(vitest), tests.resolve(vitest));
         TakeValueCopyTest.runTs(output);
+        if (System.getenv("SPP_TS_TEST_DATABASE_URL") != null)
+            System.out.println(vitest + " verified on PostgreSQL");
     }
 
     /** A consumer entity of the player's name with its own table: a played fact that needs conversion reads the provider. */
