@@ -1,0 +1,27 @@
+domain book;
+application bookApp;
+
+test "The old block added back after a replacement in one transaction is the row again, its position usable" scenario swapBackAndFund {
+    given Account "A" { code = "A"; free = 10 }
+    request hold { request = { code = "A"; blockNo = "1"; amount = 2 } }
+    expect accepted;
+    request { request = { code = "A"; blockNo = "1"; amount = 2; renew = 3 } }
+    expect accepted;
+    expect Account "A".free == 7;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 1;
+    expect reply.account.blocks[0].note == 2;
+    expect reply.account.blocks[0].blocked == 3;
+}
+test "A removed block whose value moved again after the removal is not replaced" scenario dropFundAndRenew {
+    given Account "A" { code = "A"; free = 10 }
+    request hold { request = { code = "A"; blockNo = "3"; amount = 2 } }
+    expect accepted;
+    request { request = { code = "A"; blockNo = "3"; amount = 2; renew = 1 } }
+    expect rejected QUANTUM_REMOVE_NONZERO;
+    expect Account "A".free == 8;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 1;
+    expect reply.account.blocks[0].note == 2;
+    expect reply.account.blocks[0].blocked == 2;
+}

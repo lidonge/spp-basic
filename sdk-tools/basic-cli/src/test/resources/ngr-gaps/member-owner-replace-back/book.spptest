@@ -1,0 +1,35 @@
+domain book;
+application bookApp;
+
+test "A replacement closed again in the same transaction leaves no block, and the number is free after it" scenario renewAndClose {
+    given Account "A" { code = "A"; free = 10 }
+    request hold { request = { code = "A"; blockNo = "1"; amount = 4 } }
+    expect accepted;
+    request { request = { code = "A"; blockNo = "1"; amount = 4; renew = 5 } }
+    expect accepted;
+    expect Account "A".free == 10;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 0;
+    request hold { request = { code = "A"; blockNo = "1"; amount = 6 } }
+    expect accepted;
+    expect Account "A".free == 4;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 1;
+    expect reply.account.blocks[0].note == 6;
+    expect reply.account.blocks[0].blocked == 6;
+}
+test "A number closed in both arrays of one owner is replaced in one array only" scenario closeBothAndRenew {
+    given Account "A" { code = "A"; free = 10 }
+    request hold { request = { code = "A"; blockNo = "2"; amount = 2 } }
+    expect accepted;
+    request holdParked { request = { code = "A"; blockNo = "2"; amount = 2 } }
+    expect accepted;
+    request { request = { code = "A"; blockNo = "2"; amount = 2; renew = 3 } }
+    expect accepted;
+    expect Account "A".free == 7;
+    request inspect { request = { code = "A" } }
+    expect reply.account.blocks.size == 1;
+    expect reply.account.blocks[0].note == 3;
+    expect reply.account.blocks[0].blocked == 3;
+    expect reply.account.parked.size == 0;
+}

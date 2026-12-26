@@ -4957,6 +4957,14 @@ final class SpringDomainEmitter {
         }
     }
 
+    /**
+     * The member key column of a member table: its key, or, for an owner-scoped table (keyed by its owner column and
+     * the member key), the second key column.
+     */
+    private static Column memberKey(Table member) {
+        return member.column(OWNER_PROPERTY) != null ? member.keys().get(1) : member.key();
+    }
+
     /** The stored view of one member collection of the owner whose key is {@code key}: {@code new SppMembers<>(...)}. */
     private String membersView(SppField field, MemberStorage layout, Table member, com.servpp.lang.models.app.RuleBlock.CollectionBinding binding,
                                String key) {
@@ -4972,7 +4980,7 @@ final class SpringDomainEmitter {
                 .map(other -> quote(other.links())).collect(Collectors.joining(", "));
         // An owner-scoped member row is keyed by its owner column and the member key; the view passes both, encoded.
         boolean scoped = member.column(OWNER_PROPERTY) != null;
-        Column memberKey = scoped ? member.keys().get(1) : member.key();
+        Column memberKey = memberKey(member);
         String keyText = scoped ? "SppMembers.keyOf($id)" : "$id";
         String id = switch (memberKey.type()) {
             case "BIGINT" -> "Long.valueOf(" + keyText + ")";
@@ -5121,21 +5129,28 @@ final class SpringDomainEmitter {
         var quantum = member.columns().stream().filter(column -> column.field().isQuantum()).toList();
         var strip = new StringBuilder();
         var open = new StringBuilder();
+        // A position is identified as on the database path: by the array instance and the member key of the row.
+        boolean scoped = member.column(OWNER_PROPERTY) != null;
+        String identity = scoped
+                ? project.basePackage() + ".SppScalarSettlement.compositeKey(" + getter("m", member.column(OWNER_PROPERTY).property())
+                        + ", " + getter("m", memberKey(member).property()) + ")"
+                : getter("m", memberKey(member).property());
         for (var column : quantum) {
             String property = upper(column.property());
             strip.append(" m.set").append(property).append("(d.get").append(property).append("());");
             String ordinal = "SppQ" + property; // as ordinals(table) named it for the member table
             open.append(" m.set").append(ordinal).append("(SppMembers.open(")
                     .append(quote(member.model().getName() + "." + column.property())).append(", ")
-                    .append(getter("m", member.key().property())).append(", m.get").append(ordinal).append("()));");
+                    .append(identity).append(", m.get").append(ordinal).append("()));");
         }
         boolean hydrate = !quantum.isEmpty() && project.quantumReadEntry(domain) != null;
         return "new SppMembers.Book<>(books, " + quote(layout.links()) + ", " + quote(descriptor) + ", " + type + ".class, "
-                + "m -> " + getter("m", member.key().property()) + ", m -> " + getter("m", layout.order()) + ", "
+                + "m -> " + getter("m", memberKey(member).property()) + ", m -> " + getter("m", layout.order()) + ", "
                 + field.isArrayUnique() + ", m -> SppParticipants.hydrateCopy(null, m), "
                 + (quantum.isEmpty() ? "m -> { }" : "m -> { var d = new " + type + "();" + strip + " }") + ", "
                 + (quantum.isEmpty() ? "m -> { }" : "m -> {" + open + " }") + ", "
-                + (hydrate ? "m -> " + member.variable() + ".sppQuantum(m)" : "m -> m") + ")";
+                + (hydrate ? "m -> " + member.variable() + ".sppQuantum(m)" : "m -> m") + ", "
+                + (scoped ? "(m, o) -> m.set" + upper(member.column(OWNER_PROPERTY).property()) + "(o)" : "null") + ")";
     }
 
     /**

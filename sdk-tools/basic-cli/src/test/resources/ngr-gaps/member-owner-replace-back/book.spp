@@ -1,0 +1,79 @@
+domain book;
+// A block closed, replaced by a new block of its number and the new block closed again, in one transaction: no block
+// is left, and the number is free after the commit. A number closed in both arrays of one owner is free again in each
+// array on its own: a new block placed in one array replaces that array's old block only.
+Entity Account { String code; quantum long free; Block[] blocks ordered by blockNo unique; Block[] parked ordered by blockNo unique; }
+Role Block { String blockNo; long note; quantum long blocked; }
+Contract Request { String code; String blockNo; long amount; long renew; }
+take Request as Account { String code = code; }
+quantum update place(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.amount;
+    account.blocks += b;
+    account.free -> b.blocked : request.amount;
+}
+quantum update placeRenewed(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.renew;
+    account.blocks += b;
+    account.free -> b.blocked : request.renew;
+}
+quantum update placeParked(Account, Request) {
+    Block b = new Block();
+    b.blockNo = request.blockNo;
+    b.note = request.amount;
+    account.parked += b;
+    account.free -> b.blocked : request.amount;
+}
+quantum update release(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { b.blocked -> account.free : request.amount; }
+}
+quantum update releaseRenewed(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { b.blocked -> account.free : request.renew; }
+}
+quantum update releaseParked(Account, Request) {
+    Block b = account.parked[blockNo == request.blockNo].first;
+    if (b != null) { b.blocked -> account.free : request.amount; }
+}
+atomic calculate unlink(Account, Request) {
+    Block b = account.blocks[blockNo == request.blockNo].first;
+    if (b != null) { account.blocks -= b; }
+}
+atomic calculate unlinkParked(Account, Request) {
+    Block b = account.parked[blockNo == request.blockNo].first;
+    if (b != null) { account.parked -= b; }
+}
+Scenario hold(Account, Request) {
+    findAccount by request;
+    transaction { place bounds { account.free: [0, null]; }; }
+}
+Scenario renewAndClose(Account, Request) {
+    findAccount by request;
+    transaction {
+        release bounds { account.blocks.blocked: [0, null]; };
+        unlink;
+        placeRenewed bounds { account.free: [0, null]; };
+        releaseRenewed bounds { account.blocks.blocked: [0, null]; };
+        unlink;
+    }
+}
+Scenario holdParked(Account, Request) {
+    findAccount by request;
+    transaction { placeParked bounds { account.free: [0, null]; }; }
+}
+Scenario closeBothAndRenew(Account, Request) {
+    findAccount by request;
+    transaction {
+        release bounds { account.blocks.blocked: [0, null]; };
+        unlink;
+        releaseParked bounds { account.parked.blocked: [0, null]; };
+        unlinkParked;
+        placeRenewed bounds { account.free: [0, null]; };
+    }
+}
+readonly Scenario inspect(Account, Request) { findAccount by request; }
+Scenario seed(Account, Request) { transaction { insertAccount; } }

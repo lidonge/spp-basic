@@ -94,6 +94,27 @@ export async function finishMemberChanges(trx: Transaction<Database>) {
   cleanups.delete(trx);
 }
 
+// The rows of scoped arrays whose member this transaction removed, by row identity: the key is free again in that
+// array instance until the transaction ends. Another object taking it runs replace (the old row goes at once).
+const vacatedMembers = new WeakMap<Transaction<Database>, Map<string, { value: object; replace: () => Promise<void> }>>();
+
+export function vacateMember(trx: Transaction<Database>, row: string, value: object, replace: () => Promise<void>) {
+  let rows = vacatedMembers.get(trx);
+  if (rows === undefined) {
+    rows = new Map();
+    vacatedMembers.set(trx, rows);
+  }
+  rows.set(row, { value, replace });
+}
+
+/** The member this transaction removed from the row, if any; taken: the array instance holds the key again. */
+export function takeVacatedMember(trx: Transaction<Database>, row: string) {
+  const rows = vacatedMembers.get(trx);
+  const vacated = rows?.get(row);
+  rows?.delete(row);
+  return vacated;
+}
+
 export function memberKey(value: string | Decimal | null): string {
   if (value == null) throw new Rejection("MEMBER_KEY_REQUIRED");
   return String(value);

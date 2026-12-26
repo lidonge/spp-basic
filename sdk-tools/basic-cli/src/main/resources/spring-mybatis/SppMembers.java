@@ -421,6 +421,8 @@ public final class SppMembers<T> extends AbstractList<T> {
     private void changeScoped(T value, String id, boolean add, Predicate<T> removable) {
         String scope = scope();
         if (add) {
+            var freed = vacated(false).remove(rowId(id));
+            if (freed != null && freed.member() != value) replace(id, freed);
             T stored = read.apply(rowId(id));
             // The stored row is this member when the view read it as this object, or the object came from this row.
             if (stored != null && loaded.get(id) != value && !scope.equals(ownerOf(value)))
@@ -446,6 +448,7 @@ public final class SppMembers<T> extends AbstractList<T> {
             loaded.remove(id);
             T row = image.apply(value);
             placed.accept(row, scope);
+            vacated(true).put(rowId(id), new Vacated(value, row, removable));
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override public void beforeCommit(boolean readOnly) {
                     if (!jdbc.queryForList("SELECT 1 FROM " + links + " WHERE owner_key=? AND member_key=?", Integer.class,
@@ -460,6 +463,52 @@ public final class SppMembers<T> extends AbstractList<T> {
                 if (status != STATUS_COMMITTED) { loaded.clear(); rows = null; }
             }
         });
+    }
+
+    private static final Object VACATED = new Object();
+
+    /** A member the transaction removed from an owner-scoped array: the object, its row image and the removal rule it passed. */
+    private record Vacated(Object member, Object row, Predicate<?> removable) { }
+
+    /**
+     * The rows of owner-scoped arrays whose member the transaction removed, by row identity: the key is free again in
+     * that array until the transaction ends. A resource of the transaction, unbound when it completes.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Vacated> vacated(boolean create) {
+        var map = (Map<String, Vacated>) TransactionSynchronizationManager.getResource(VACATED);
+        if (map == null) {
+            if (!create) return new HashMap<>();
+            var created = new HashMap<String, Vacated>();
+            TransactionSynchronizationManager.bindResource(VACATED, created);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    if (TransactionSynchronizationManager.hasResource(VACATED)) TransactionSynchronizationManager.unbindResource(VACATED);
+                }
+            });
+            map = created;
+        }
+        return map;
+    }
+
+    /**
+     * Another object takes the key of a member the transaction removed from this array: the old row goes now, as it
+     * would at commit, and the old object is no longer the row's member. The database decides: a row this array still
+     * links keeps the key taken. Its quantum values must be zero, as at the removal.
+     */
+    @SuppressWarnings("unchecked")
+    private void replace(String id, Vacated freed) {
+        if (!jdbc.queryForList("SELECT 1 FROM " + links + " WHERE owner_key=? AND member_key=?", Integer.class, owner(), id).isEmpty())
+            throw new BusinessException("MEMBER_KEY_NOT_UNIQUE");
+        T old = (T) freed.member();
+        T current = read.apply(rowId(id));
+        if (current != null) {
+            if (!((Predicate<T>) freed.removable()).test(current)) throw new BusinessException("QUANTUM_REMOVE_NONZERO");
+            delete.accept((T) freed.row());
+        }
+        stored().remove(old);
+        if (work != null) work.forgetBaseline(old);
+        if (scope().equals(ownerOf(old))) placed.accept(old, null);
     }
 
     /** The owner column value a member carries: the array it was read from or last added to (null for a new member). */

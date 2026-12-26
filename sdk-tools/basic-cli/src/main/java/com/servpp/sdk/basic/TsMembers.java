@@ -171,7 +171,7 @@ final class TsMembers {
 
                 """);
         if (layouts.stream().anyMatch(layout -> scoped(repository.table(layout.element().getName()))))
-            ts.insert(ts.indexOf("import { canonicalBlank }"), "import { enterMemberScope, leaveMemberScope, memberOwner, memberScope, rememberMemberOwner } from './member-transactions';\n");
+            ts.insert(ts.indexOf("import { canonicalBlank }"), "import { enterMemberScope, leaveMemberScope, memberOwner, memberScope, rememberMemberOwner, takeVacatedMember, vacateMember } from './member-transactions';\n");
         if (layouts.stream().anyMatch(layout -> !scoped(repository.table(layout.element().getName()))))
             ts.insert(ts.indexOf("import { canonicalBlank }"), "import { forgetStoredMember, isStoredMember, rememberStoredMember } from './member-transactions';\n");
         boolean images = layouts.stream().anyMatch(this::writesBack);
@@ -262,6 +262,12 @@ final class TsMembers {
                 // A member already stored under this array instance keeps its row. Any other (new, or moved here from
                 // another instance) gets a row of its own; a row already there means the number is taken here.
                 ts.append("  const scope = memberScope(").append(linksName).append(", id);\n")
+                        // A number this transaction removed from this array instance is free again here: another
+                        // object taking it replaces the old row now.
+                        .append("  if (add) {\n")
+                        .append("    const vacated = takeVacatedMember(trx, JSON.stringify([").append(quote(table)).append(", scope, key]));\n")
+                        .append("    if (vacated !== undefined && vacated.value !== value) await vacated.replace();\n")
+                        .append("  }\n")
                         .append("  if (add && memberOwner(value) !== scope) {\n")
                         .append("    rememberMemberOwner(value, scope);\n")
                         .append("    try {\n")
@@ -340,6 +346,23 @@ final class TsMembers {
                 // Only this instance's own links can still reference its row.
                 String ownerColumn = member.column(SpringDomainEmitter.OWNER_PROPERTY).name();
                 ts.append("  leaveMemberScope(trx, value, scope);\n")
+                        // Taken again in this transaction by another object: the old row goes at once, when this
+                        // instance no longer links it and its quantum values are still zero.
+                        .append("  vacateMember(trx, JSON.stringify([").append(quote(table)).append(", scope, key]), value, async () => {\n")
+                        .append("    const linked = await sql`SELECT 1 FROM ").append(links).append(" WHERE owner_key = ${id} AND member_key = ${key}`.execute(trx);\n")
+                        .append("    if (linked.rows.length !== 0) throw new Rejection('MEMBER_KEY_NOT_UNIQUE');\n")
+                        .append("    const held = await sql<").append(rows).append(">`SELECT m.* FROM ").append(table)
+                        .append(" m WHERE ").append(keyClause).append(" = ${key}").append(ownerClause).append(" FOR UPDATE`.execute(trx);\n");
+                for (var column : member.columns()) {
+                    if (!column.field().isQuantum()) continue;
+                    ts.append("    if (held.rows.length !== 0 && !decimal(held.rows[0][").append(column.name()).append("]).isZero())\n")
+                            .append("      throw new Rejection('QUANTUM_REMOVE_NONZERO');\n");
+                }
+                ts.append("    await sql`DELETE FROM ").append(table).append(" WHERE ").append(ownerColumn).append(" = ${scope} AND ")
+                        .append(key).append(" = ${key}\n")
+                        .append("      AND NOT EXISTS (SELECT 1 FROM ").append(links).append(" WHERE owner_key = ${id} AND member_key = ${key})`.execute(trx);\n")
+                        .append("    if (memberOwner(value) === scope) rememberMemberOwner(value, null);\n")
+                        .append("  });\n")
                         .append("  deferMemberCleanup(trx, async () => {\n")
                         .append("    const deleted = await sql`DELETE FROM ").append(table).append(" WHERE ").append(ownerColumn).append(" = ${scope} AND ")
                         .append(key).append(" = ${key}\n")
