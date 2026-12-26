@@ -9,3 +9,16 @@ the same stored row in two roles so that balance ownership is ambiguous.
 A balance assertion after an update now sees the opening balance plus the
 net movement across all transfer legs. Review fixtures and assertions that
 previously relied on the opening balance remaining unchanged.
+
+## Native HTTP replies with Date arrays
+
+Native now writes each non-null `Date[]` element as an ISO calendar date
+string. For example, `[[2026,3,4],null]` becomes `["2026-03-04",null]`.
+Update clients that unpacked each date as three numbers. Null elements
+keep their positions.
+
+A null element in a participant array in a request yields HTTP 400
+(`MALFORMED_REQUEST`), even when the application maps a business
+rejection of that name to another status. The mapping still applies to
+business checks. This input rule does not apply to stored rows or provider
+data.

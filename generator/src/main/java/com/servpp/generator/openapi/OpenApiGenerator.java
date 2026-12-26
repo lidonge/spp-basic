@@ -1681,6 +1681,10 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         if (field.isNullableNumeric()) prop.addExtension("x-spp-nullable-number", true);
         if (field.defaultsToZero()) prop.addExtension("x-setter-extra-annotation",
                 "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
+        if (field.isParticipantCollection()) {
+            prop.addExtension("x-setter-extra-annotation",
+                    "@com.servpp.service.runtime.ParticipantCollections.Items");
+        }
         if (propertyTracking) trackingExtension.propertyExtensions().forEach(prop::addExtension);
         if (field instanceof SppExtendField sppExtendField
                 && sppExtendField.getDefaultValue() != null
@@ -1707,9 +1711,20 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 value.setType(IFileGenerator.toOpenAPIPrimaryType(effectiveType));
                 value.setFormat("float".equals(effectiveType) ? "float" : IFileGenerator.toOpenAPITypeFormat(effectiveType));
             }
-            if (isArray) { ((ArraySchema) prop).setItems(value); }
+            if (isArray) {
+                value.setNullable(true);
+                ((ArraySchema) prop).setItems(value);
+                if ("Date".equals(type.getName())) {
+                    prop.addExtension("x-field-extra-annotation",
+                            "@com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)");
+                }
+            }
         } else if (isArray) {
-            ((ArraySchema) prop).setItems(new Schema<>().$ref("#/components/schemas/" + type.getName()));
+            var reference = new Schema<>().$ref("#/components/schemas/" + type.getName());
+            // A Reference Object ignores sibling keywords in OpenAPI 3.0.
+            var item = type instanceof SppEnum
+                    ? new Schema<>().type("string").nullable(true).addAllOfItem(reference) : reference;
+            ((ArraySchema) prop).setItems(item);
         } else {
             prop.setType("object");
             prop.set$ref("#/components/schemas/" + type.getName());

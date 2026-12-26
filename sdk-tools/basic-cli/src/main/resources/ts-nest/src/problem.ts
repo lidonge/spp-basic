@@ -16,6 +16,11 @@ export class Rejection extends Error {
   }
 }
 
+/** A malformed input precedes business rejection mapping, even for a business code of the same name. */
+export class MalformedRequest extends Rejection {
+  constructor() { super("MALFORMED_REQUEST"); }
+}
+
 /** A declared check rejection has a known business outcome. */
 export class CheckRejection extends Rejection {}
 
@@ -67,7 +72,9 @@ export class ProblemFilter implements ExceptionFilter {
   catch(error: Rejection, host: ArgumentsHost) {
     if (unknownOutcome(error, host)) return;
     const { code } = error;
-    const status = this.statuses[code] ?? this.defaultStatus(code);
+    // A decoding failure precedes business rejection mapping, including an APP fallback.
+    const status =
+      error instanceof MalformedRequest ? 400 : (this.statuses[code] ?? this.defaultStatus(code));
     host
       .switchToHttp()
       .getResponse<Response>()
@@ -94,12 +101,6 @@ export class ProblemFilter implements ExceptionFilter {
       code === "REQUEST_RECOVERY_REQUIRED"
     )
       return 409;
-    if (
-      code.startsWith("INVALID_") ||
-      code.endsWith("_REQUIRED") ||
-      code === "MALFORMED_REQUEST"
-    )
-      return 400;
     return 400;
   }
 }

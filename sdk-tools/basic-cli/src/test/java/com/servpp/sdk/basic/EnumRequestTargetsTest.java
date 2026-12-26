@@ -1,19 +1,15 @@
 package com.servpp.sdk.basic;
 
-import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import javax.tools.ToolProvider;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 /**
  * A request body the server cannot decode (an unknown enum code, bad JSON) is the caller's mistake: 400 on all three
@@ -43,29 +39,8 @@ public class EnumRequestTargetsTest {
 
     @Test public void nativeAnswers400ForAnUnknownEnumCodeAndBadJsonOnBothRoutes() throws Exception {
         Path source = source("jdbc:h2:mem:kinds;DB_CLOSE_DELAY=-1", "org.h2.Driver");
-        Path output = temporary.getRoot().toPath().resolve("native");
-        Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(), "--environment", "testing"});
-        Path classes = temporary.newFolder().toPath();
-        String classpath = System.getProperty("java.class.path");
-        var arguments = new ArrayList<>(List.of("-classpath", classpath, "-d", classes.toString()));
-        try (var files = Files.walk(output.resolve("src/main/java"))) {
-            files.filter(file -> file.toString().endsWith(".java")).map(Object::toString).sorted().forEach(arguments::add);
-        }
-        var diagnostics = new ByteArrayOutputStream();
-        assertEquals(diagnostics.toString(), 0, ToolProvider.getSystemJavaCompiler()
-                .run(null, diagnostics, diagnostics, arguments.toArray(String[]::new)));
-        var urls = new ArrayList<>(List.of(classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()));
-        for (String entry : classpath.split(File.pathSeparator)) urls.add(new File(entry).toURI().toURL());
-        var thread = Thread.currentThread();
-        var previous = thread.getContextClassLoader();
-        try (var loader = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
-            thread.setContextClassLoader(loader);
-            var application = loader.loadClass("com.servpp.generated.KindsAppApplication");
-            try (var app = (AutoCloseable) application.getConstructor().newInstance();
-                 var server = (AutoCloseable) application.getMethod("serve", java.net.InetSocketAddress.class)
-                         .invoke(app, new java.net.InetSocketAddress("127.0.0.1", 0));
-                 var client = java.net.http.HttpClient.newHttpClient()) {
-                int port = (int) server.getClass().getMethod("port").invoke(server);
+        Path output = NativeHttpApp.run(temporary, source, "kinds.spptest", "com.servpp.generated.KindsAppApplication",
+            (client, port, generated) -> {
                 String[][] routes = {{"envelope", "/api/kinds.plain"}, {"rest", "/kinds/classify"}};
                 String[][] inputs = {{"unknown-enum", "{\"item\":{\"kind\":\"NOPE\"},\"kind\":\"NOPE\"}"}, {"bad-json", "{\"kind\":"}};
                 for (String[] route : routes) for (String[] input : inputs) {
@@ -73,10 +48,34 @@ public class EnumRequestTargetsTest {
                     System.out.println("MATRIX|native|" + route[0] + "|" + input[0] + "|" + reply.statusCode() + "|" + reply.body());
                     assertEquals(route[0] + " " + input[0] + " " + reply.body(), 400, reply.statusCode());
                 }
-            }
-        } finally {
-            thread.setContextClassLoader(previous);
-        }
+                var json = new com.fasterxml.jackson.databind.ObjectMapper();
+                for (String path : List.of("/api/kinds.inspect", "/api/kinds.plain", "/kinds/classify")) {
+                    String lines = "{\"lines\":[{\"n\":1},null]}";
+                    String body = path.endsWith("plain") ? "{\"item\":" + lines + "}" : lines;
+                    var reply = post(client, port, path, body);
+                    assertEquals(path + " " + reply.body(), 400, reply.statusCode());
+                    assertEquals("MALFORMED_REQUEST", json.readTree(reply.body()).path(path.startsWith("/api/") ? "error" : "code").asText());
+                }
+                var valid = post(client, port, "/api/kinds.inspect", "{\"lines\":[{}]}");
+                assertEquals(valid.body(), 200, valid.statusCode());
+                var business = post(client, port, "/kinds/classify", "{\"count\":42}");
+                assertEquals(business.body(), 409, business.statusCode());
+                assertEquals("MALFORMED_REQUEST", json.readTree(business.body()).path("code").asText());
+
+                String key = "{\"item\":{\"code\":\"legacy\"}}";
+                var inserted = post(client, port, "/api/kinds.addItem", key);
+                assertEquals(inserted.body(), 200, inserted.statusCode());
+                try (var db = java.sql.DriverManager.getConnection("jdbc:h2:mem:kinds"); var statement = db.createStatement()) {
+                    assertEquals(1, statement.executeUpdate("UPDATE ITEMS SET LINES = '[{\"n\":7},null]' WHERE CODE = 'legacy'"));
+                }
+                var read = post(client, port, "/api/kinds.readItem", key);
+                assertEquals(read.body(), 200, read.statusCode());
+                assertEquals(read.body(), 7, json.readTree(read.body()).at("/participants/item/lines/0/n").asInt());
+            });
+        var api = io.swagger.v3.core.util.Yaml.mapper().readTree(output.resolve("openapi/kinds.spp.yaml").toFile());
+        var items = api.at("/components/schemas/InspectRequest/properties/lines/items");
+        assertTrue(items.toString(), items.has("$ref"));
+        assertFalse(items.toString(), items.path("nullable").asBoolean());
     }
 
     private static java.net.http.HttpResponse<String> post(java.net.http.HttpClient client, int port, String path, String body)
@@ -105,6 +104,10 @@ public class EnumRequestTargetsTest {
         Path source = source("jdbc:postgresql://localhost/kinds", "org.postgresql.Driver");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
                 "--environment", "testing", "--out", out.toString()});
+        var api = new com.fasterxml.jackson.databind.ObjectMapper().readTree(out.resolve("openapi.json").toFile());
+        var items = api.at("/components/schemas/kinds.classifyRequest/properties/lines/items");
+        assertTrue(items.toString(), items.has("$ref"));
+        assertFalse(items.toString(), items.path("nullable").asBoolean());
         Files.copy(FIXTURE.resolve("enum-request.test.ts"), out.resolve("enum-request.test.ts"));
         ConcurrentSettleTsTargetTest.runPostgres(out, "enum-request", false);
     }

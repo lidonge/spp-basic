@@ -15,6 +15,45 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @AutoConfigureMockMvc
 class EnumRequestSpringTest {
     @Autowired MockMvc http;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void aBusinessRejectionUsesTheExplicitMapping() throws Exception {
+        var response = http.perform(post("/kinds/classify").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"count\":42}")).andReturn().getResponse();
+        assertEquals(409, response.getStatus(), response.getContentAsString());
+        assertEquals("MALFORMED_REQUEST", new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(response.getContentAsString()).path("code").asText());
+    }
+
+    @Test
+    void aStoredNullElementStillReads() throws Exception {
+        String key = "{\"item\":{\"code\":\"legacy\"}}";
+        var inserted = http.perform(post("/api/kinds.addItem").contentType(MediaType.APPLICATION_JSON)
+                .content(key)).andReturn().getResponse();
+        assertEquals(200, inserted.getStatus(), inserted.getContentAsString());
+        assertEquals(1, jdbc.update("UPDATE ITEMS SET LINES = ? WHERE CODE = ?", "[{\"n\":7},null]", "legacy"));
+        var read = http.perform(post("/api/kinds.readItem").contentType(MediaType.APPLICATION_JSON)
+                .content(key)).andReturn().getResponse();
+        assertEquals(200, read.getStatus(), read.getContentAsString());
+        assertEquals(7, new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(read.getContentAsString()).at("/participants/item/lines/0/n").asInt());
+    }
+
+    @Test
+    void aNullParticipantIsMalformed() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String path : java.util.List.of("/api/kinds.inspect", "/api/kinds.plain", "/kinds/classify")) {
+            String lines = "{\"lines\":[{\"n\":1},null]}";
+            String body = path.endsWith("plain") ? "{\"item\":" + lines + "}" : lines;
+            var reply = http.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse();
+            assertEquals(400, reply.getStatus(), path + " " + reply.getContentAsString());
+            assertEquals("MALFORMED_REQUEST", json.readTree(reply.getContentAsString()).path(path.startsWith("/api/") ? "error" : "code").asText());
+        }
+        var valid = http.perform(post("/api/kinds.inspect").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lines\":[{}]}")).andReturn().getResponse();
+        assertEquals(200, valid.getStatus(), valid.getContentAsString());
+    }
 
     @Test
     void anUnknownEnumCodeAndBadJsonAreClientErrorsOnBothRoutes() throws Exception {

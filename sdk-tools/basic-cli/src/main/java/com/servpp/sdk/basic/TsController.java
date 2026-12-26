@@ -189,7 +189,7 @@ final class TsController {
             }
             for (var head : heads)
                 ts.append("        ").append(head.getName()).append(": ").append(throughValue(through, head, 0, null)).append(",\n");
-            ts.append("      }),\n");
+            ts.append(TsNestEmitter.hasParticipantArrays(model) ? "      }, true),\n" : "      }),\n");
         }
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append(cutsReply(scenario) ? "    ));\n" : "    );\n");
@@ -288,7 +288,7 @@ final class TsController {
                 ts.append("    const ").append(value).append(" = ").append(entry.getValue()).append(";\n");
                 ts.append("    if (").append(value).append(" !== undefined) ").append(input)
                         .append("[").append(quote(field.getName())).append("] = ")
-                        .append(TsNestEmitter.decode(field, value, "model.")).append(";\n");
+                        .append(TsNestEmitter.decode(field, value, "model.", "true")).append(";\n");
             }
         }
         ts.append(cutsReply(scenario) ? "    const result = cutCycles(await this.service." : "    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
@@ -359,7 +359,7 @@ final class TsController {
     }
 
     private static String decodeParticipant(SppLocalVar participant, String value) throws CompilationException {
-        return TsNestEmitter.decode(participant, value, "model.");
+        return TsNestEmitter.decode(participant, value, "model.", "true");
     }
 
     private void emitEnvelope(StringBuilder ts, SppScenario scenario, boolean qualified) throws CompilationException {

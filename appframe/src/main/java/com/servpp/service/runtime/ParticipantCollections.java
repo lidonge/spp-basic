@@ -12,6 +12,11 @@ import java.util.function.Predicate;
 /** Bridges source-language collection parameters and generated model properties. */
 public final class ParticipantCollections {
     private ParticipantCollections() { }
+
+    /** Marks an array of participants. Only request mappers enforce non-null elements. */
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    public @interface Items { }
+
     public static <T> T findByKey(List<T> values, Object key, Function<T, ?> keyOf) {
         if (values instanceof com.servpp.service.repository.JdbcMembers<T> stored) return stored.findByKey(key);
         if (values instanceof spp.lib.SppCollection<T> index) return index.findByKey(key, keyOf);

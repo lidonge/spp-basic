@@ -24,7 +24,7 @@ final class NativeHttpApp {
 
     private NativeHttpApp() { }
 
-    static void run(TemporaryFolder temporary, Path source, String spptest, String applicationClass, Body body) throws Exception {
+    static Path run(TemporaryFolder temporary, Path source, String spptest, String applicationClass, Body body) throws Exception {
         Path output = temporary.newFolder().toPath().resolve("native");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(), "--environment", "testing"});
         Path classes = temporary.newFolder().toPath();
@@ -82,5 +82,6 @@ final class NativeHttpApp {
         } finally {
             thread.setContextClassLoader(previous);
         }
+        return output;
     }
 }

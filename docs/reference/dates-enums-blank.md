@@ -83,9 +83,17 @@ status that route gives a business rejection. That status is the one declared in
 without one it is 400 on every target and every REST route, because `SPP_DATETIME_INVALID` matches none of the name
 rules of [`@rejectionStatus`](../app-interface-adapters.md). A Spring route derived from the scenario ignores both a declared status and `fallback` for an unreadable DateTime in the body and answers 400. Every reply writes a DateTime as `YYYY-MM-DDTHH:MM:SS.SSSZ`.
 
+An array of participants such as `Leg[]` requires an object at each position. A request containing
+`{"legs":[{},null]}` fails before the scenario runs. Native, Spring and TypeScript answer HTTP 400 with
+`MALFORMED_REQUEST` in the envelope's `error` or the REST problem's `code`.
+
 A scalar array (`String`, `long`, `int`, decimal, `boolean`, `Date`, `DateTime` or enum) on the TypeScript target keeps
 `null` elements at their position in a request, in storage and in a fact read from a domain that plays a role, as the
-native and Spring targets do. A technical service sees a DateTime fact as canonical
+native and Spring targets do. OpenAPI marks the items of these arrays as nullable. Reading the middle position
+of `[1, null, 3]` in a numeric calculation gives zero. The array still contains `null`, and an out-of-range
+position still rejects with `SPP_ARRAY_RANGE`. A `Date[]` reply writes each date as `YYYY-MM-DD`.
+
+A technical service sees a DateTime fact as canonical
 text (`YYYY-MM-DDTHH:MM:SS.SSSZ`), the same form as in requests, replies and storage. A dotted path to a DateTime
 (`Stamp.holder.at`) cannot be a primary key or a unique index, and the diagnostic names the full path. Over a
 single-valued (participant) path, a non-unique index, or a unique index on a String the path reaches, is allowed. An

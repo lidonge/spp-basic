@@ -408,7 +408,8 @@ final class TsNestEmitter {
                 var fields = model.getSppFieldList();
                 for (var field : fields)
                     ts.append("  ").append(field.getName()).append(": ").append(type(field, "")).append(";\n");
-                ts.append("}\n\nexport function read").append(model.getName()).append("(value: unknown): ")
+                ts.append("}\n\nexport function read").append(model.getName()).append("(value: unknown")
+                        .append(hasParticipantArrays(model) ? ", request = false" : "").append("): ")
                         .append(model.getName()).append(" {\n  const input = inputObject(value);\n  return {\n");
                 emitModelFields(ts, fields, false);
             }
@@ -422,7 +423,7 @@ final class TsNestEmitter {
             String source = "input." + field.getName();
             String decoded = "null";
             if (!field.isSystemResult())
-                decoded = exact && exactType(field.getType()) ? readExact(field, source, "") : decode(field, source, "");
+                decoded = exact && exactType(field.getType()) ? readExact(field, source, "") : decode(field, source, "", exact ? null : "request");
             if (field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName()))
                 decoded = source + " === undefined ? false : " + decoded;
             ts.append("    ").append(field.getName()).append(": ").append(decoded).append(",\n");
@@ -527,7 +528,7 @@ final class TsNestEmitter {
     static String type(SppLocalVar field, String qualifier) throws CompilationException {
         String scalar = scalarType(field, qualifier);
         if (field.getArrayDimension() == 1)
-            return participantArray(field) ? scalar + "[]" : "(" + scalar + " | null)[]";
+            return field.isParticipantCollection() ? scalar + "[]" : "(" + scalar + " | null)[]";
         if (field.getArrayDimension() != 0) throw unsupported("multidimensional field " + field.getName());
         return scalar + " | null";
     }
@@ -548,26 +549,41 @@ final class TsNestEmitter {
         };
     }
 
+    static boolean hasParticipantArrays(SppCompilationUnit type) {
+        return hasParticipantArrays(type, new HashSet<>());
+    }
+
+    private static boolean hasParticipantArrays(SppCompilationUnit type, Set<SppCompilationUnit> seen) {
+        if (!(type instanceof SppClass model) || model.getType() == null || !seen.add(type)) return false;
+        for (var field : model.getSppFieldList())
+            if (!field.isSystemResult() && (field.isParticipantCollection() || hasParticipantArrays(field.getType(), seen)))
+                return true;
+        return false;
+    }
+
     static String decode(SppLocalVar field, String value, String qualifier) throws CompilationException {
+        return decode(field, value, qualifier, null);
+    }
+
+    // Only controller inputs opt in. Propagate that choice through nested models and list elements.
+    static String decode(SppLocalVar field, String value, String qualifier, String request) throws CompilationException {
         if (field.getArrayDimension() == 1) {
             if ("DateTime".equals(field.getType().getName())) return qualifier + "inputList(" + value + ", " + qualifier + "inputInstant, true)";
-            // a scalar array keeps a null element at its position, as native and Spring do; a participant array decodes as before
-            return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier)
-                    + (participantArray(field) ? "" : ", true") + ")";
+            // Scalar arrays preserve null positions. Participant arrays require an object at every position.
+            return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier, request)
+                    + (!field.isParticipantCollection() ? ", true" : request == null ? "" : ", false, " + request) + ")";
         }
         if (field instanceof SppField fact && fact.defaultsToZero()) value = "(" + value + " ?? 0)";
-        return decodeScalar(field, value, qualifier);
+        return decodeScalar(field, value, qualifier, request);
     }
 
-    private static boolean participantArray(SppLocalVar field) {
-        return field.getType() instanceof SppClass model && model.getType() != null;
-    }
 
-    private static String decodeScalar(SppLocalVar field, String value, String qualifier) throws CompilationException {
+    private static String decodeScalar(SppLocalVar field, String value, String qualifier, String request) throws CompilationException {
         String scalar = scalarType(field, "");
         if (field.getType() instanceof SppClass model && model.getType() != null)
             return (field instanceof SppField && field.getArrayDimension() == 0 ? value + " == null ? null : " : "")
-                    + qualifier + "read" + scalar + "(" + value + ")";
+                    + qualifier + "read" + scalar + "(" + value
+                    + (request != null && hasParticipantArrays(model) ? ", " + request : "") + ")";
         if ("Date".equals(field.getType().getName())) return qualifier + "inputDate(" + value + ")";
         if ("DateTime".equals(field.getType().getName())) return qualifier + "inputInstant(" + value + ")";
         if ("int".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 32)";

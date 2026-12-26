@@ -159,6 +159,7 @@ final class TsOpenApi {
             var result = JsonNodeFactory.instance.objectNode();
             var item = field.getArrayDimension() == 0 ? result : result.put("type", "array").putObject("items");
             var type = field.getType();
+            if (field.getArrayDimension() != 0 && !field.isParticipantCollection()) item.put("nullable", true);
             if (type instanceof SppEnum enumeration) {
                 var values = item.put("type", "string").putArray("enum");
                 enumeration.getItems().stream().map(SppEnumItem::getWireValue).distinct().forEach(values::add);

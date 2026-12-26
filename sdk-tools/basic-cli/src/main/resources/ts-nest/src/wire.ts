@@ -1,5 +1,5 @@
 import { DecimalValue, type Decimal } from "./decimal";
-import { Rejection } from "./problem";
+import { MalformedRequest, Rejection } from "./problem";
 
 export type Input = Readonly<Record<string, unknown>>;
 
@@ -49,15 +49,20 @@ export function inputList<T>(
   value: unknown,
   decode: (item: unknown) => T | null,
   keepNull?: false,
+  request?: boolean,
 ): T[];
 export function inputList<T>(
   value: unknown,
   decode: (item: unknown) => T | null,
   keepNull = false,
+  request = false,
 ): Array<T | null> {
   if (value == null) return [];
   if (!Array.isArray(value)) throw new Rejection("INVALID_REQUEST");
-  const items = value.map((item) => decode(item));
+  const items = value.map((item) => {
+    if (request && !keepNull && item === null) throw new MalformedRequest();
+    return decode(item);
+  });
   return keepNull ? items : items.filter((item) => item !== null);
 }
 

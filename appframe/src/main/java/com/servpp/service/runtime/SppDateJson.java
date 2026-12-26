@@ -1,5 +1,9 @@
 package com.servpp.service.runtime;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
+import com.fasterxml.jackson.databind.introspect.Annotated;
+import com.fasterxml.jackson.databind.introspect.NopAnnotationIntrospector;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
@@ -28,6 +32,16 @@ public final class SppDateJson {
 
     /** The strict Date reader for a request-side mapper copy. */
     public static com.fasterxml.jackson.databind.Module module() {
-        return new SimpleModule("SppDateRequest").addDeserializer(LocalDate.class, new Reader());
+        return new SimpleModule("SppDateRequest") {
+            @Override public void setupModule(SetupContext context) {
+                super.setupModule(context);
+                context.insertAnnotationIntrospector(new NopAnnotationIntrospector() {
+                    @Override public JsonSetter.Value findSetterInfo(Annotated member) {
+                        return member.hasAnnotation(ParticipantCollections.Items.class)
+                                ? JsonSetter.Value.forContentNulls(Nulls.FAIL) : null;
+                    }
+                });
+            }
+        }.addDeserializer(LocalDate.class, new Reader());
     }
 }
