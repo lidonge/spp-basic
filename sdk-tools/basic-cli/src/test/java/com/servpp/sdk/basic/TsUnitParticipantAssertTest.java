@@ -53,6 +53,7 @@ public class TsUnitParticipantAssertTest {
         String suite = Files.readString(Files.list(output.resolve("test")).filter(file -> file.getFileName().toString().endsWith(".test.ts"))
                 .findFirst().orElseThrow());
         assertTrue(suite, suite.contains("instantText(value as number))(t.participant($p1, \"at\"))"));
+        assertTrue(suite, suite.contains("instantText(value as number))(t.participant($p1, \"times[0]\"))"));
         assertTrue(suite, suite.contains("t.participant($p1, \"inner.when\")"));
         if (url == null) return;
         var results = UnitTechKeyTsTest.run(output, url);

@@ -248,6 +248,7 @@ export class TestCase {
     for (const part of path.replace(/\[(\d+)\]/g, ".$1").split(".")) {
       if (value === null) return null; // a participant not set on the path reads as null
       if (Array.isArray(value)) {
+        if (/^\d+$/.test(part) && Number(part) >= value.length) return null;
         value = part === "size" ? value.length : value[Number(part)];
       } else if (value !== null && typeof value === "object") {
         const name = Object.keys(value).find(

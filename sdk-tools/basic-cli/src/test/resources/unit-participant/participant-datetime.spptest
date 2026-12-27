@@ -35,6 +35,7 @@ unit test "A DateTime element of an array field is compared as text" for stampQu
     expect accepted;
     expect quote.times.size == 1;
     expect quote.times[0] == "2026-12-10T10:00:00.000Z";
+    expect quote.times[3] == null;
 }
 
 unit test "Different from its own text fails for a DateTime array element" for stampQuote {
