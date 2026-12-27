@@ -128,6 +128,37 @@ public class UntransferredQuantumReadTest {
                 """), "s.amount (g.reserved)");
     }
 
+    private Path relay(String declarations, String fields, String body) throws Exception {
+        Path source = variant(RELAYS.resolve("control"), "relay.spp",
+                "Contract Request {", declarations + "Contract Request { " + fields);
+        Path spp = source.resolve("relay.spp");
+        String transfer = "h.reserved -> account.free : request.amount;";
+        String text = Files.readString(spp);
+        assertTrue(text, text.contains(transfer));
+        Files.writeString(spp, text.replace(transfer, body));
+        return source;
+    }
+
+    private void acceptsOnEveryTarget(Path source) throws Exception {
+        for (String target : TARGETS) {
+            Outcome outcome = build(source, target, "testing");
+            assertNull(target + " " + outcome.output, outcome.failure);
+            assertFalse(outcome.output, outcome.output.contains(CODE));
+        }
+    }
+
+    @Test public void collectionNamesOnSelectedRowsAreFields() throws Exception {
+        for (String name : new String[]{"first", "last"}) {
+            String body = "if (request.groups[0]." + name + "[reserved > 0].exists) { "
+                    + "h.reserved -> account.free : request.amount; }";
+            acceptsOnEveryTarget(relay("Role Row { String code; long reserved; }\n"
+                    + "Role Group { String code; quantum long reserved; Row[] " + name + "; }\n",
+                    "Group[] groups;", body));
+            refusesRead(relay("Role Group { String code; long reserved; Hold[] " + name + "; }\n",
+                    "Group[] groups;", body), "reads reserved, a quantum value");
+        }
+    }
+
     @Test public void everyTargetChecksFiltersAndFactRelays() throws Exception {
         var reads = Map.of("ternary-endpoint", "the choice of the endpoint h.reserved",
                 "nested-endpoint", "the choice of the endpoint h.reserved",
