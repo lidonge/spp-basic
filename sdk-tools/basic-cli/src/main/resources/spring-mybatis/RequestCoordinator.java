@@ -29,7 +29,11 @@ public class RequestCoordinator {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final TransactionTemplate transactions;
-    private final java.util.Set<String> running = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final Supplier<ObjectNode> IN_PROGRESS = () -> {
+        throw BusinessException.executionFailure("REQUEST_IN_PROGRESS");
+    };
+    private final java.util.concurrent.ConcurrentMap<String, Supplier<ObjectNode>> running =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private final ThreadLocal<Attempt> current = new ThreadLocal<>();
 
     private static final class Attempt {
@@ -98,7 +102,7 @@ public class RequestCoordinator {
     }
 
     private void forget(Claim claim) {
-        if (claim != null && claim.owner() != null) running.remove(claim.owner());
+        if (claim != null && claim.owner() != null) running.remove(claim.owner(), IN_PROGRESS);
     }
 
     private ObjectNode dispatch(Claim serial, Claim duplicate, Supplier<?> dispatch) {
@@ -143,11 +147,13 @@ public class RequestCoordinator {
             outcome = json.valueToTree(response);
             complete(serial, duplicate, outcome);
         } catch (RuntimeException | Error failure) {
-            // Retry only the receipt. This also covers scenarios with calculations after their last write.
+            // A later call can render this exact reply once the serializer or the database recovers.
             try {
                 complete(serial, duplicate, json.valueToTree(response));
             } catch (RuntimeException | Error retry) {
                 if (failure != retry) failure.addSuppressed(retry);
+                retain(serial, response);
+                retain(duplicate, response);
             }
             throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN", failure);
         }
@@ -156,10 +162,28 @@ public class RequestCoordinator {
         return outcome;
     }
 
+    /** Only a successful dispatch has a result to retain. The database claim still excludes another run. */
+    private void retain(Claim claim, Object response) {
+        if (claim == null) return;
+        String owner = claim.owner();
+        running.put(owner, () -> {
+            try {
+                ObjectNode outcome = json.valueToTree(response);
+                complete(claim, null, outcome);
+                running.remove(owner);
+                return outcome;
+            } catch (RuntimeException | Error failure) {
+                throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN", failure);
+            }
+        });
+        java.util.concurrent.CompletableFuture.delayedExecutor(claim.retention().toMillis(),
+                java.util.concurrent.TimeUnit.MILLISECONDS).execute(() -> running.remove(owner));
+    }
+
     private Claim claim(String key, String fingerprint, Duration retention) {
         String owner = UUID.randomUUID().toString();
         long now = System.currentTimeMillis();
-        running.add(owner);
+        running.put(owner, IN_PROGRESS);
         try {
             return acquire(key, fingerprint, retention, owner, now);
         } catch (RuntimeException | Error failure) {
@@ -190,9 +214,11 @@ public class RequestCoordinator {
         if (!stored[0].equals(fingerprint))
             throw BusinessException.executionFailure("REQUEST_ID_REUSED");
         if (stored[1] == null) {
-            if (running.contains(stored[2])) throw BusinessException.executionFailure("REQUEST_IN_PROGRESS");
-            throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN");
+            var pending = running.get(stored[2]);
+            if (pending == null) throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN");
+            return new Claim(key, null, retention, pending.get());
         }
+        running.remove(stored[2]);
         try {
             return new Claim(key, null, retention, (ObjectNode) json.readTree(stored[1]));
         } catch (IOException badReply) {
