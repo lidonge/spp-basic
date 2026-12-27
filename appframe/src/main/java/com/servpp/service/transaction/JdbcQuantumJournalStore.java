@@ -320,6 +320,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         }
     }
 
+    static final class ReversalMismatch extends IllegalStateException {
+        ReversalMismatch() { super("QUANTUM_REVERSAL_RETRY_MISMATCH"); }
+    }
+
     /** Reverse committed deltas against current values, preserving all later settlements. */
     public void reverseDeltas(TransactionContext context, QuantumEntanglementBoundary original) {
         executeInTransaction(() -> {
@@ -334,7 +338,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                     .orElseThrow(() -> new IllegalStateException("QUANTUM_REVERSAL_VALUE_MISSING")));
             List<QuantumJournalEntry> prior = findByTransactionIdInScope(context.getId());
             if (!prior.isEmpty()) {
-                if (prior.size() != records.size()) throw new IllegalStateException("QUANTUM_REVERSAL_RETRY_MISMATCH");
+                if (prior.size() != records.size()) throw new ReversalMismatch();
                 for (int index = 0; index < prior.size(); index++) {
                     var done = prior.get(index);
                     var source = records.get(index);
@@ -344,7 +348,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                             || !done.getGroupId().equals(source.getGroupId())
                             || done.getDeltaValue().compareTo(source.getDeltaValue().negate()) != 0
                             || done.getStatus() != QuantumEntanglementBoundary.Status.ROLLED_BACK)
-                        throw new IllegalStateException("QUANTUM_REVERSAL_RETRY_MISMATCH");
+                        throw new ReversalMismatch();
                 }
                 return;
             }

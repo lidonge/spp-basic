@@ -146,13 +146,15 @@ public class TransactionContext {
     /** The settlement key of this context once drawn (or restored for a rebuilt reversal); null before. */
     private String settleKey;
 
+    static final String REVERSAL_SUFFIX = ":reversal";
+
     /**
      * The request key this context settles under at a settlement service of {@code namespace}, and its reversal names:
      * drawn at the first settlement command built for the context (a context that never settles takes no number), then
      * the same for every resend and for the reversal. Derived from the trace only: without a serial the context id;
      * with one, {@link #settleKey(String, String)} of the serial and the occurrence marker
      * ({@link BusinessTraceContext#nextOccurrence}) of this settlement in the request attempt, so the first context
-     * that settles keeps the bare serial and a repeated attempt derives the same keys in the same order. For the
+     * that settles keeps an unreserved plain serial and a repeated attempt derives the same keys in the same order. For the
      * settlement adapters of the runtime; {@link #getTraceId()} keeps its meaning.
      */
     public synchronized String getSettleKey(String namespace) {
@@ -174,15 +176,15 @@ public class TransactionContext {
     }
 
     /**
-     * The key of {@code serial} at occurrence {@code marker}: the serial itself when the marker is the first one of the
-     * request ("#0") or absent and the serial holds neither '#' nor '\'; otherwise the serial with '#' and '\' escaped
-     * by '\', then '#', then the marker. The first unescaped '#' ends the serial, so different (serial, marker) pairs
-     * never give one key, and no escaped key equals a bare one (a bare key holds no '#').
+     * A first occurrence ("#0" or absent) keeps the serial when it has no hash or backslash and
+     * does not end in the reversal suffix. Otherwise escape hashes and backslashes with a backslash,
+     * then append '#' and the marker. The first unescaped '#' separates the serial from the marker.
      */
     static String settleKey(String serial, String marker) {
         boolean plain = serial.indexOf('#') < 0 && serial.indexOf('\\') < 0;
         boolean first = marker == null || marker.equals("#0");
-        if (first && plain) return serial;
+        // SettlementKey trims its input. Encoded forwards always end in the occurrence number.
+        if (first && plain && !serial.trim().endsWith(REVERSAL_SUFFIX)) return serial;
         StringBuilder key = new StringBuilder(serial.length() + 8);
         for (int i = 0; i < serial.length(); i++) {
             char c = serial.charAt(i);

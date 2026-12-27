@@ -451,7 +451,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         }
         String original = context.getSettleKey(namespace);
         return Optional.of(new SettlementCommand(
-                new SettlementKey(namespace, operation == Operation.SETTLE ? original : original + ":reversal"),
+                new SettlementKey(namespace, operation == Operation.SETTLE ? original : original + TransactionContext.REVERSAL_SUFFIX),
                 operation == Operation.SETTLE ? Optional.empty() : Optional.of(original),
                 boundary.getServiceId(), transfers.isEmpty() ? SettlementCommand.deriveShape(mutations)
                         : SettlementCommand.AtomicGroupShape.NETTED, mutations, transfers,

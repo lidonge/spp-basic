@@ -101,8 +101,8 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         JdbcQuantumJournalStore jdbc = jdbc();
         String transactionId = transactionId(command.key());
         // Refused before anything is written, also when only its reversal would not fit: a settlement must stay reversible.
-        if (!fits(transactionId + REVERSAL_SUFFIX))
-            return response(command, Operation.SETTLE, Outcome.BUSINESS_FAILED, null, tooLong(transactionId + REVERSAL_SUFFIX));
+        if (!fits(transactionId + TransactionContext.REVERSAL_SUFFIX))
+            return response(command, Operation.SETTLE, Outcome.BUSINESS_FAILED, null, tooLong(transactionId + TransactionContext.REVERSAL_SUFFIX));
         String fingerprint = SettlementRequestFingerprint.of(command);
         SettlementResponse[] replay = new SettlementResponse[1];
         QuantumEntanglementBoundary boundary = new QuantumEntanglementBoundary(
@@ -230,6 +230,9 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         boundary.markCommitted();
         try {
             reverseLedger(context(reversalId, reversal), boundary);
+        } catch (JdbcQuantumJournalStore.ReversalMismatch mismatch) {
+            // A key-only query would return the other command's receipt as success.
+            return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null, reason(mismatch.getMessage()));
         } catch (QuantumBoundRejection rejected) {
             return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null,
                     SettlementResponse.FailureReason.of("QUANTUM_BOUND_REJECTED", rejected.getFailureReason()));
@@ -275,7 +278,6 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
 
     /** The width of the journal's {@code transaction_id} column. */
     static final int TRANSACTION_ID_LENGTH = 128;
-    private static final String REVERSAL_SUFFIX = ":reversal";
 
     private static boolean fits(String transactionId) {
         return transactionId.length() <= TRANSACTION_ID_LENGTH;
