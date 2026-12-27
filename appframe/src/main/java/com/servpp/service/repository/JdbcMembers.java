@@ -730,7 +730,8 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         Runnable invalidate = () -> { identities.clear(); loaded.clear(); rows = null; };
         com.servpp.service.ngr.SagaStageImages.beforeMemberWrite(tx, this, "member:" + table.name() + ":" + rowId, type + ":" + rowId,
                 () -> attributes.isEmpty() ? memberImage(connection, rowId, value) : null, invalidate);
-        if (link) com.servpp.service.ngr.SagaStageImages.beforeMemberWrite(tx, this, "link:" + links + ":" + owner + ":" + id,
+        if (link) com.servpp.service.ngr.SagaStageImages.beforeMemberWrite(tx, this,
+                "link:" + CompositeObjectId.encode(List.of(links, owner, id)),
                 links + ":" + owner + ":" + id, () -> attributes.isEmpty() ? new WriteImage(store.getDataSource(), links + ":" + owner + ":" + id,
                         List.of(RowImage.read(connection, links, List.of("owner_key", "member_key"), List.of(owner, id)))) : null, invalidate);
     }
