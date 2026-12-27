@@ -883,6 +883,14 @@ final class SpringProjectEmitter {
                                           String phase, String attribute, String actualValue, String minimum,
                                           String maximum, String[] causes, String[] suppressedCodes) { }
 
+                    /** A local rollback cannot settle a nested transaction whose completion failed. */
+                    public static boolean uncertainOutcome(Throwable failure) {
+                        var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+                        for (var at = failure; at != null && seen.add(at); at = at.getCause())
+                            if (at instanceof org.springframework.transaction.TransactionSystemException) return true;
+                        return false;
+                    }
+
                     public static Failure failureOf(Throwable failure) {
                         var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
                         seen.add(failure);

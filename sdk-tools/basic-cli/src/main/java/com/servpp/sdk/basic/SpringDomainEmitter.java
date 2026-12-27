@@ -3006,10 +3006,8 @@ final class SpringDomainEmitter {
         java.append(stage.toString().indent(12));
         line(java, 4, "});");
         line(java, 3, "} catch (RuntimeException $failed) {");
-        String classifier = project.basePackage() + ".InfrastructureFailures";
-        line(java, 4, "var $verdict = " + classifier + ".classify($failed);");
-        line(java, 4, "if (\"ROLLED_BACK\".equals($outcome.get()) && $verdict != null && "
-                + classifier + ".OUTCOME_UNKNOWN.equals($verdict.code())) $outcome.set(\"UNKNOWN\");");
+        line(java, 4, "if (\"ROLLED_BACK\".equals($outcome.get()) && BusinessException.uncertainOutcome($failed))"
+                + " $outcome.set(\"UNKNOWN\");");
         line(java, 4, "var $signal = \"COMMITTED\".equals($outcome.get())"
                 + " ? new org.springframework.transaction.TransactionSystemException(\"Failure after commit\", $failed) : $failed;");
         line(java, 4, "boolean $rolledBack = \"ROLLED_BACK\".equals($outcome.get());");

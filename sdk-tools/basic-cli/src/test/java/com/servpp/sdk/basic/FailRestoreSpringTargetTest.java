@@ -15,6 +15,9 @@ public class FailRestoreSpringTargetTest {
         Path out = temporary.newFolder().toPath().resolve("spring");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--tests", source.toString(), "--environment", "develop", "--out", out.toString()});
+        // An extension can replace the HTTP resolver. Domain services must still compile.
+        Path resolver = out.resolve("src/main/java/com/servpp/generated/InfrastructureFailures.java");
+        Files.delete(resolver);
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = out.resolve("src/test/java/com/servpp/generated/shelves/SettlementOutcomeSpringTest.java");
             Files.copy(Path.of("src/test/resources/spring-mybatis/SettlementOutcomeSpringTest.java"), test);
