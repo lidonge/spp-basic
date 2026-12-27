@@ -95,4 +95,33 @@ public class ScenarioBoundaryTest {
         check("an empty selection must leave a nullable decimal empty",
                 fixture("empty-first-field", "racks"), "racks", cases.toString());
     }
+
+    private Path withCalculation(String body) throws Exception {
+        Path dir = fixture("empty-first-field", "racks");
+        Path spp = dir.resolve("racks.spp");
+        String text = Files.readString(spp);
+        int start = text.indexOf('{', text.indexOf("atomic calculate readTypes("));
+        Files.writeString(spp, text.substring(0, start + 1) + body + text.substring(text.indexOf('}', start)));
+        return dir;
+    }
+
+    @Test public void ordinaryDecimalLocalDefaultsToZero() throws Throwable {
+        check("an uninitialized decimal local must read as zero",
+                withCalculation("decimal(15,2) x; shelf.money = x; shelf.opt = x;"), "racks",
+                shelfRead("typesRead", "U", "opt = 5.00", "", false,
+                        "expect reply.shelf.money == 0; expect reply.shelf.opt != null; expect reply.shelf.opt == 0;"));
+    }
+
+    @Test public void ordinaryDecimalLocalConvertsAnEmptyValueToZero() throws Throwable {
+        check("assigning null to an ordinary decimal local must produce zero",
+                withCalculation("decimal(15,2) x = shelf.opt; shelf.opt = x;"), "racks",
+                shelfRead("typesRead", "E", "opt = null", "", false,
+                        "expect reply.shelf.opt != null; expect reply.shelf.opt == 0;"));
+    }
+
+    @Test public void conditionalKeepsAnEmptyNullableBranch() throws Throwable {
+        check("a conditional must preserve the selected empty amount",
+                withCalculation("shelf.opt = shelf.flag ? shelf.blocks[blockNo == MISSING].first.bonus : 1.00;"), "racks",
+                shelfRead("typesRead", "C", "opt = 5.00; flag = true", "1", false, "expect reply.shelf.opt == null;"));
+    }
 }
