@@ -1491,6 +1491,7 @@ public final class BusinessCalculationValidator {
     private record Taint(ReadOrigin origin, String source) { }
     private Set<String> movedPositions = Set.of();
     private ReadState flow;
+    private final Deque<ReadState> breakReads = new ArrayDeque<>(), continueReads = new ArrayDeque<>();
 
     /** Paths are immutable once recorded. A join keeps one witness per key, preferring untransferred reads. */
     private static final class ReadState {
@@ -1544,8 +1545,13 @@ public final class BusinessCalculationValidator {
                 }
                 case CalculationRule rule -> {
                     reportQuantumReads(rule.sourceLocation, "an if condition", rule.getCondition(), false);
+                    ReadState entry = flow;
+                    flow = entry.copy();
                     scanQuantumBlock(rule.getWhenTrue());
+                    ReadState whenTrue = flow;
+                    flow = entry;
                     scanQuantumBlock(rule.getWhenFalse());
+                    flow.join(whenTrue);
                 }
                 case RequireStatement require when require.isQuantumConstraint() -> reportCheckReads(require);
                 case CalculationControl control -> scanQuantumControl(control);
@@ -1553,7 +1559,7 @@ public final class BusinessCalculationValidator {
                         && operation.getLeft() instanceof Reference target && !target.getValue().contains(".") -> {
                     SppLocalVar local = lookupLocal(target.getValue());
                     Taint taint = taintOf(operation.getRight());
-                    recordAlias(local, operation.getRight(), false);
+                    recordAlias(local, operation.getRight());
                     if (local != null && taint != null) ReadState.add(flow.locals, local, taint);
                 }
                 case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation
@@ -1621,16 +1627,10 @@ public final class BusinessCalculationValidator {
         };
     }
 
-    private void recordAlias(SppLocalVar local, IExpression value, boolean declaration) {
+    private void recordAlias(SppLocalVar local, IExpression value) {
         if (local == null || local.getArrayDimension() != 0 || !(local.getType() instanceof SppClass)
                 || fieldKind(local) != Kind.OBJECT) return;
         Set<String> paths = aliasRoots(value);
-        // An assignment in a branch or a loop may never run. Keep the incoming paths of outer locals too.
-        if (!declaration && (silentScan || scopes.peek().get(local.getName()) != local)) {
-            var possible = new LinkedHashSet<>(flow.aliases.getOrDefault(local, Set.of(local.getName())));
-            possible.addAll(paths.isEmpty() ? Set.of(local.getName()) : paths);
-            paths = possible;
-        }
         flow.aliases.put(local, paths.isEmpty() ? Set.of(local.getName()) : paths);
     }
 
@@ -1654,12 +1654,21 @@ public final class BusinessCalculationValidator {
         return moved;
     }
 
+    private void scanQuantumIteration(CalculationControl control) {
+        continueReads.push(new ReadState());
+        try {
+            scanQuantumBlock(control.body);
+            flow.join(continueReads.peek());
+            scanQuantumReads(control.update);
+        } finally { continueReads.pop(); }
+    }
+
     private void scanQuantumControl(CalculationControl control) {
         String condition = "a " + control.kind.name().toLowerCase(Locale.ROOT) + " condition";
         switch (control.kind) {
             case BLOCK -> scanQuantumBlock(control.body);
             case LOCAL -> {
-                recordAlias(control.local, control.condition, true);
+                recordAlias(control.local, control.condition);
                 declareScanned(control.local, taintOf(control.condition));
                 scanQuantumReads(control.body);
             }
@@ -1679,6 +1688,7 @@ public final class BusinessCalculationValidator {
             case EACH, WHILE, FOR -> {
                 if (control.kind == CalculationControl.Kind.EACH) reportQuantumReads(control.sourceLocation, condition, control.condition, false);
                 scopes.push(new HashMap<>());
+                breakReads.push(new ReadState());
                 try {
                     scanQuantumReads(control.init);
                     if (control.kind == CalculationControl.Kind.EACH) declareScanned(control.local, null);
@@ -1689,27 +1699,39 @@ public final class BusinessCalculationValidator {
                     try {
                         do {
                             flow = head.copy();
-                            scanQuantumBlock(control.body);
-                            scanQuantumReads(control.update);
+                            scanQuantumIteration(control);
                         } while (head.join(flow));
                     } finally {
                         silentScan = silent;
                         flow = head;
                     }
-                    if (control.kind != CalculationControl.Kind.EACH) reportQuantumReads(control.sourceLocation, condition, control.condition, false);
-                    scanQuantumBlock(control.body);
-                    scanQuantumReads(control.update);
-                } finally { scopes.pop(); }
+                    if (!silentScan) {
+                        if (control.kind != CalculationControl.Kind.EACH)
+                            reportQuantumReads(control.sourceLocation, condition, control.condition, false);
+                        flow = head.copy();
+                        scanQuantumIteration(control);
+                        flow = head;
+                    }
+                    flow.join(breakReads.peek());
+                } finally { breakReads.pop(); scopes.pop(); }
             }
             case SWITCH -> {
                 reportQuantumReads(control.sourceLocation, condition, control.condition, false);
                 scopes.push(new HashMap<>());
+                breakReads.push(new ReadState());
                 try {
-                    for (IJavaStatement entry : control.body)
+                    // A case may be skipped or fall through. Preserve all possible incoming bindings.
+                    for (IJavaStatement entry : control.body) {
+                        ReadState before = flow.copy();
                         if (entry instanceof CalculationControl label) scanQuantumReads(label.body);
                         else scanQuantumReads(List.of(entry));
-                } finally { scopes.pop(); }
+                        flow.join(before);
+                    }
+                    flow.join(breakReads.peek());
+                } finally { breakReads.pop(); scopes.pop(); }
             }
+            case BREAK -> { if (!breakReads.isEmpty()) breakReads.peek().join(flow); }
+            case CONTINUE -> { if (!continueReads.isEmpty()) continueReads.peek().join(flow); }
             case CASE -> scanQuantumReads(control.body);
             default -> { }
         }
