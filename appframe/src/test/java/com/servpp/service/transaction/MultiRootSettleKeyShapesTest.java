@@ -199,6 +199,30 @@ public class MultiRootSettleKeyShapesTest {
         assertEquals("both INNER transfers must book", List.of(80, 120), balances(store, accounts));
     }
 
+    @Test public void innerSettlementKeysFollowBindOrderAcrossAttempts() {
+        var forward = innerKeys(false);
+        assertEquals(forward, innerKeys(true));
+        assertEquals("INNER", forward.get(2));
+        assertEquals(3, new HashSet<>(forward).size());
+    }
+
+    private static List<String> innerKeys(boolean reverse) {
+        return BusinessTraceContext.execute("OUTER", () -> {
+            String[] keys = new String[3];
+            Runnable first = BusinessTraceContext.bind(() -> keys[0] = innerKey());
+            Runnable second = BusinessTraceContext.bind(() -> keys[1] = innerKey());
+            if (reverse) second.run();
+            first.run();
+            keys[2] = innerKey();
+            if (!reverse) second.run();
+            return List.of(keys);
+        });
+    }
+
+    private static String innerKey() {
+        return BusinessTraceContext.execute("INNER", () -> root().getSettleKey("commerce"));
+    }
+
     private static List<Integer> balances(JdbcQuantumJournalStore store, List<String> accounts) {
         return accounts.stream().map(id -> store.findCurrentValue("Account.balance", id).orElseThrow().intValueExact()).toList();
     }

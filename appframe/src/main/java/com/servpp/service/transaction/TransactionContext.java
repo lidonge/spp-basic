@@ -153,7 +153,7 @@ public class TransactionContext {
      * drawn at the first settlement command built for the context (a context that never settles takes no number), then
      * the same for every resend and for the reversal. Derived from the trace only: without a serial the context id;
      * with one, {@link #settleKey(String, String)} of the serial and the occurrence marker
-     * ({@link BusinessTraceContext#nextOccurrence}) of this settlement in the request attempt, so the first context
+     * ({@link BusinessTraceContext#nextSettlementOccurrence}) of this settlement in the request attempt, so the first context
      * that settles keeps an unreserved plain serial and a repeated attempt derives the same keys in the same order. For the
      * settlement adapters of the runtime; {@link #getTraceId()} keeps its meaning.
      */
@@ -163,7 +163,7 @@ public class TransactionContext {
             else {
                 // A marker of another request's scope would number this one: none outside its own scope.
                 String marker = BusinessTraceContext.currentGlobalSerialNumber().filter(globalSerialNumber::equals).isPresent()
-                        ? BusinessTraceContext.nextOccurrence("settle:" + (namespace == null ? "" : namespace)) : null;
+                        ? BusinessTraceContext.nextSettlementOccurrence(namespace == null ? "" : namespace) : null;
                 settleKey = settleKey(globalSerialNumber, marker);
             }
         }

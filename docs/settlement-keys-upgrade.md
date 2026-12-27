@@ -16,7 +16,7 @@ reversal; a context that settles nothing draws nothing.
 
 - Without a request serial: the context id, as before.
 - With a serial `s`: the occurrence marker `m` of this settlement in the request
-  attempt (`BusinessTraceContext.nextOccurrence("settle:" + namespace)`).
+  attempt (`BusinessTraceContext.nextSettlementOccurrence(namespace)`).
   - `m` is `#0` (the first settlement of the request at that namespace, on the
     root path) and `s` holds neither `#` nor `\`: the key is `s`, unchanged.
   - Otherwise: `s` with every `#` and `\` escaped by `\`, then `#`, then `m`,
@@ -108,10 +108,20 @@ now continues the count of the first entry instead of restarting it. A peer
 that serves the second call of one service in a request (its request serial
 ends in a marker other than `#0`) prefixes every marker of that call with
 `service/marker@`. First entries and first calls keep the markers they had.
-Not separated (the second occurrence is taken for a replay of the first):
 
-- two parallel branches that each enter the same other serial for the first
-  time;
+For settlements only, a nested serial entered from a bound branch qualifies
+its marker with the enclosing branch path and `>`, from outermost to innermost.
+For example, the first settlement of `INNER` from branch 0 uses `INNER#0>#0`.
+The same serial entered from the root still uses `INNER`. Binding order
+determines the keys even when the branches finish in a different order.
+
+**Before upgrading**, drain retries that enter another serial from a bound
+branch, even if only one branch does so. A booking made with the old unqualified
+key could otherwise book again under its new key. This does not change stored
+reversal keys or the occurrence markers sent with domain calls.
+
+These cases can still share a key.
+
 - two different services of one peer, each called once in a request;
 - two different domains that each call the same third domain for the first
   time;

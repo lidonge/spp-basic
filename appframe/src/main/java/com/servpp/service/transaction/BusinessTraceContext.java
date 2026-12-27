@@ -47,6 +47,16 @@ public final class BusinessTraceContext {
         return position.scope().prefix() + position.path() + "#" + n;
     }
 
+    /** A nested settlement also belongs to the branch that entered its serial. Keep call markers unchanged. */
+    static String nextSettlementOccurrence(String namespace) {
+        String marker = nextOccurrence("settle:" + namespace);
+        if (marker == null) return null;
+        for (Scope scope = CURRENT.get().scope(); scope != null; scope = scope.outer()) {
+            if (!scope.outerPath().isEmpty()) marker = scope.outerPath() + ">" + marker;
+        }
+        return marker;
+    }
+
     /**
      * Copy the business request identity to a worker without copying database transaction state. The branch is
      * numbered here, on the calling thread, in bind order.
