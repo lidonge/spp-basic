@@ -102,6 +102,18 @@ public class JournalQuantumSettlementTest {
     }
 
     @Test
+    public void anExistingForwardReceiptCannotConfirmAReversal() {
+        assertEquals(Outcome.SUCCESS, journal.settle(command("s1", null, "10", null)).outcome());
+        // A pre-upgrade caller could have used this key for an unrelated forward payment.
+        assertEquals(Outcome.SUCCESS, journal.settle(command("s1:reversal", null, "2", null)).outcome());
+        var refused = journal.reverse(command("s1:reversal", "s1", "10", null));
+        assertEquals(Outcome.BUSINESS_FAILED, refused.outcome());
+        assertEquals("QUANTUM_REVERSAL_RETRY_MISMATCH", refused.failureReason().orElseThrow().code());
+        assertEquals(88, value("A").intValueExact());
+        assertEquals(17, value("B").intValueExact());
+    }
+
+    @Test
     public void reversesWithForwardDeltasAndRetriesIdempotently() {
         journal.settle(command("s1", null, "10", null));
         SettlementCommand reversal = command("s1:reversal", "s1", "10", null);

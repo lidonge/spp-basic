@@ -45,6 +45,7 @@ public class MultiRootSettleKeyShapesTest {
     private static final QuantumDefinition DEFINITION = new QuantumDefinition(QuantumDefinition.NumberType.LONG, "0", "1000000", 0);
     private static final Map<String, QuantumDefinition> DEFINITIONS = Map.of("Account.balance", DEFINITION,
             "a.amount", DEFINITION, "b.amount", DEFINITION, "c.amount", DEFINITION, "d.amount", DEFINITION);
+    @org.junit.Rule public final JournalTestDatabase database = new JournalTestDatabase();
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
 
     @After public void stop() {
@@ -142,6 +143,50 @@ public class MultiRootSettleKeyShapesTest {
     }
 
     // ---- reversal: in process and rebuilt from the payload ----
+
+    @Test public void aForwardSerialCannotTakeAnotherTransfersReversalReceipt() throws java.sql.SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        var journal = new JournalQuantumSettlement(store);
+        // Use the command path. Passing the ledger directly would bypass settlement keys.
+        var service = new QuantumSettlementService() {
+            public String name() { return journal.name(); }
+            public Set<Capability> capabilities() { return journal.capabilities(); }
+            public ProvisionResponse provision(ProvisionCommand command) { return journal.provision(command); }
+            public SettlementResponse settle(SettlementCommand command) { return journal.settle(command); }
+            public SettlementResponse reverse(SettlementCommand command) { return journal.reverse(command); }
+            public SettlementResponse query(SettlementKey key) { return journal.query(key); }
+        };
+        var adapter = new SettlementQuantumAccessAdapter(service, "commerce", DEFINITIONS);
+        var accounts = List.of("A", "B", "C", "D");
+        for (String id : accounts) adapter.provisionObject(id, Map.of("Account.balance", 100));
+        var first = BusinessTraceContext.execute("REQ", () -> settle(adapter, root(), "A", "B"));
+        var second = BusinessTraceContext.execute("REQ:reversal", () -> settle(adapter, root(), "C", "D"));
+        var boundary = first.getQuantumEntanglementBoundary();
+        var reversal = adapter.command(Operation.REVERSE, first, boundary).orElseThrow();
+        var forward = new SettlementKey("commerce", second.getSettleKey("commerce"));
+        assertEquals(List.of(90, 110, 90, 110), balances(store, accounts));
+        adapter.reverse(first, boundary);
+        assertEquals(QuantumEntanglementBoundary.Status.ROLLED_BACK, boundary.getStatus());
+        assertEquals(List.of(100, 100, 90, 110), balances(store, accounts));
+        assertNotEquals(forward, reversal.key());
+        assertEquals(Optional.of("REQ"), reversal.originalRequestKey());
+        assertReceipt(store, journal.query(forward), QuantumEntanglementBoundary.Status.COMMITTED, "C", "D");
+        assertReceipt(store, journal.query(reversal.key()), QuantumEntanglementBoundary.Status.ROLLED_BACK, "A", "B");
+        assertEquals(Outcome.SUCCESS, journal.reverse(reversal).outcome());
+        assertEquals(List.of(100, 100, 90, 110), balances(store, accounts));
+    }
+
+    private static List<Integer> balances(JdbcQuantumJournalStore store, List<String> accounts) {
+        return accounts.stream().map(id -> store.findCurrentValue("Account.balance", id).orElseThrow().intValueExact()).toList();
+    }
+
+    private static void assertReceipt(JdbcQuantumJournalStore store, SettlementResponse response,
+                                      QuantumEntanglementBoundary.Status status, String from, String to) {
+        assertEquals(Outcome.SUCCESS, response.outcome());
+        var entries = store.findByTransactionId(response.receipt().orElseThrow());
+        assertEquals(List.of(from, to), entries.stream().map(QuantumJournalEntry::getObjectId).sorted().toList());
+        for (var entry : entries) assertEquals(status, entry.getStatus());
+    }
 
     /** Red before the fix: the reversal of the second root names the second root's key, not the first's. */
     @Test public void theReversalOfTheSecondRootNamesItsOwnKeyInProcess() {
@@ -274,12 +319,15 @@ public class MultiRootSettleKeyShapesTest {
 
     /** Red before the fix (the roots of one request share a key); the cross-request part holds before and after. */
     @Test public void keysOfDifferentSerialsAndMarkersNeverCollide() {
-        List<String> serials = List.of("REQ-1", "REQ-11", "REQ-1#1", "REQ-1##1", "REQ-1\\#1", "REQ-1\\", "#", "#0", "\\");
+        List<String> serials = List.of("REQ-1", "REQ-1:reversal", "REQ-1:reversal:reversal", "REQ-11", "REQ-1#1", "REQ-1##1", "REQ-1\\#1", "REQ-1\\", "#", "#0", "\\");
         Set<String> all = new HashSet<>();
         for (String serial : serials) {
             List<String> keys = roots(serial, 3);
             assertEquals(serial, 3, new HashSet<>(keys).size());
-            for (String key : keys) assertTrue("key " + key + " of " + serial + " is taken", all.add(key));
+            for (String key : keys) {
+                assertTrue("key " + key + " of " + serial + " is taken", all.add(key));
+                assertTrue(all.add(key + ":reversal"));
+            }
         }
     }
 
