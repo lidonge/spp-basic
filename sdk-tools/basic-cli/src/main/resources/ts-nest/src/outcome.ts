@@ -1,6 +1,6 @@
 import type { Kysely, Transaction } from "kysely";
 import type { ResultInfo } from "./model";
-import { outcomeUnknown } from "./infrastructure";
+import { classifyFailure, OUTCOME_UNKNOWN, outcomeUnknown } from "./infrastructure";
 import { Rejection } from "./problem";
 import { checkpointParticipants } from "./wire";
 
@@ -35,10 +35,11 @@ export async function transactionOutcome<Database>(
       committed = true;
     });
   } catch (failed) {
-    // The callback failure is returned only after PostgreSQL acknowledges rollback.
+    // A local rollback cannot resolve an uncertain effect reported by the callback.
     const outcome = committed
       ? "COMMITTED"
-      : boundaryFailure && failed === boundaryFailure
+      : boundaryFailure && failed === boundaryFailure &&
+          classifyFailure(boundaryFailure.cause)?.code !== OUTCOME_UNKNOWN
         ? "ROLLED_BACK"
         : "UNKNOWN";
     const error =
@@ -46,7 +47,7 @@ export async function transactionOutcome<Database>(
         ? boundaryFailure.cause
         : failed;
     // The work may have been applied: whatever the failure, the request answers as an unknown outcome.
-    if (outcome === "UNKNOWN") outcomeUnknown(error);
+    if (outcome !== "ROLLED_BACK") outcomeUnknown(error);
     const details = error instanceof Rejection ? error.details : {};
     if (outcome === "ROLLED_BACK") restore();
     result.status = "FAILED";

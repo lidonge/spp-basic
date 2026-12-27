@@ -15,6 +15,19 @@ import static org.junit.Assert.assertTrue;
 public class TsLocalStorageParityTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void aPaymentIsReplayedAfterConnectionCleanupFails() throws Exception {
+        Path fixture = Path.of("src/test/resources/ts-local-settlement");
+        Path source = temporary.newFolder().toPath();
+        for (String name : List.of("netting.spp", "netting.app"))
+            Files.copy(fixture.resolve(name), source.resolve(name));
+        Files.writeString(source.resolve("netting.phy"), Files.readString(fixture.resolve("netting.phy"))
+                .replace("jdbc:h2:mem:netting;DB_CLOSE_DELAY=-1", "jdbc:postgresql://localhost/netting")
+                .replace("org.h2.Driver", "org.postgresql.Driver"));
+        Path output = emit(source, fixture, "develop");
+        Files.copy(fixture.resolve("settlement-reply.test.ts"), output.resolve("test/settlement-reply.test.ts"));
+        ConcurrentSettleTsTargetTest.runPostgres(output, "settlement-reply", false);
+    }
+
     @Test public void sharedMemberUsesOneRowAndTransactionalLinks() throws Exception {
         Path fixture = Path.of("src/test/resources/ngr-gaps/members");
         Path output = emit(fixture, fixture, "testing");

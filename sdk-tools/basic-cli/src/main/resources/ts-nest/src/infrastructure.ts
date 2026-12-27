@@ -92,17 +92,24 @@ export function confirmingOutcomes(dialect: Dialect): Dialect {
       if (property !== "createDriver") return Reflect.get(target, property, receiver);
       return () => {
         const driver = target.createDriver();
+        // A release failure can replace the result of a committed transaction. Forget the
+        // evidence before returning the connection to the pool, even if release fails.
+        const mayHaveCommitted = new WeakSet<object>();
         return new Proxy(driver, {
           get(inner, name, innerReceiver) {
             const value = Reflect.get(inner, name, innerReceiver);
             if (typeof value !== "function") return value;
-            if (name !== "commitTransaction" && name !== "rollbackTransaction")
+            if (name !== "commitTransaction" && name !== "rollbackTransaction" && name !== "releaseConnection")
               return value.bind(inner);
-            return async (...args: unknown[]) => {
+            return async (connection: object) => {
+              if (name === "commitTransaction") mayHaveCommitted.add(connection);
+              const releasing = name === "releaseConnection";
+              const atRisk = !releasing || mayHaveCommitted.delete(connection);
               try {
-                return await value.apply(inner, args);
+                return await value.call(inner, connection);
               } catch (failure) {
-                throw outcomeUnknown(failure);
+                if (name === "rollbackTransaction") mayHaveCommitted.add(connection);
+                throw atRisk ? outcomeUnknown(failure) : failure;
               }
             };
           },

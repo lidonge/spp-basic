@@ -25,12 +25,13 @@ public class FailRestoreTsTargetTest {
         var output = temporary.getRoot().toPath().resolve("fail-restore-ts");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
                 "--out", output.toString(), "--environment", "develop"});
+        Files.copy(resources.resolve("unknown.test.ts"), output.resolve("test/unknown.test.ts"));
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (url != null) run(output, url);
     }
 
     private static void run(Path project, String url) throws Exception {
-        run(project, url, "fail-restore", 5);
+        run(project, url, "fail-restore", 6);
     }
 
     /** Installs and runs the emitted vitest suite of {@code project} on PostgreSQL; {@code passed} cases must pass. */
