@@ -63,12 +63,15 @@ Residency follows the binding alone: an unbound array stays in its tables. The m
 duplicate key fails like the database insert does. Removing an absent member is silent, as it is with rows. Reads
 return deep copies, so a scenario never changes a shared member.
 
-The built-in owner update captures changes to ordinary fields of loaded resident members at the call.
+Only the built-in owner update captures changes to ordinary fields of loaded resident members.
+An explicit `upsert` does not capture those edits, and commit does not rescan the collection.
 If only resident members changed, the transaction writes a book frame and leaves the owner row and its
 revision unchanged. The frame checks each edited member against the image that the scenario read.
 A concurrent edit, removal or replacement invalidates that copy. Order and position ordinals stay fixed.
 Changing a member key fails with `MEMBER_KEY_CHANGED`. A transaction that also writes ordinary rows,
 including changes to the owner itself, fails with `TWO_WITNESSES`.
+For non-unique ordering, editing a member scans the entire slot under the write lock and reinserts
+the later members with the same order key to preserve their sequence.
 
 ### Upgrade notes: member keys and member storage
 
