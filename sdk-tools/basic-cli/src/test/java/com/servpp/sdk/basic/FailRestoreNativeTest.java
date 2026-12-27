@@ -45,6 +45,25 @@ public class FailRestoreNativeTest {
         assertEquals(4, runNativeSuite(stored, stored.resolve("racks.spptest")));
     }
 
+    /** Same expectations as the stored suite, with the rejection before any append or owner write-back.
+     * The fail path must see 5 and the subsequent bump must store 105, even when the view was read by key. */
+    static Path rejectBeforeWriteBack(TemporaryFolder temporary) throws Exception {
+        Path source = Path.of("src", "test", "resources", "fail-restore-stored");
+        Path copy = temporary.newFolder().toPath();
+        for (String name : List.of("racks.app", "racks.phy", "racks.spptest"))
+            Files.copy(source.resolve(name), copy.resolve(name));
+        String program = Files.readString(source.resolve("racks.spp"));
+        String changed = program.replace("stack; updateShelf; checkActive;", "bump; checkActive; updateShelf;");
+        assertFalse(program.equals(changed));
+        Files.writeString(copy.resolve("racks.spp"), changed);
+        return copy;
+    }
+
+    @Test public void rejectedBumpBeforeOwnerWriteBackIsDiscarded() throws Throwable {
+        Path source = rejectBeforeWriteBack(temporary);
+        assertEquals(4, runNativeSuite(source, source.resolve("racks.spptest")));
+    }
+
     private int runNativeSuite(Path source, Path suite) throws Throwable {
         return runNativeSuite(temporary, source, suite);
     }

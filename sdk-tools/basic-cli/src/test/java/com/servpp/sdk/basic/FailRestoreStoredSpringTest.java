@@ -11,7 +11,14 @@ public class FailRestoreStoredSpringTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void storedMemberFailBlockOutcomeOnSpring() throws Exception {
-        Path source = Path.of("src", "test", "resources", "fail-restore-stored").toAbsolutePath();
+        verify(Path.of("src", "test", "resources", "fail-restore-stored").toAbsolutePath());
+    }
+
+    @Test public void rejectedBumpBeforeOwnerWriteBackIsDiscardedOnSpring() throws Exception {
+        verify(FailRestoreNativeTest.rejectBeforeWriteBack(temporary));
+    }
+
+    private void verify(Path source) throws Exception {
         Path out = temporary.newFolder().toPath().resolve("spring");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--tests", source.toString(), "--environment", "develop", "--out", out.toString()});
