@@ -159,6 +159,20 @@ public class UntransferredQuantumReadTest {
         }
     }
 
+    @Test public void aWriteThroughAnAliasCanReachItsTargetOnTheThirdIteration() throws Exception {
+        refusesRead(relay("", "Slip left;", """
+                Hold g = account.spare[eventNo == request.eventNo].first;
+                Slip k = request.left;
+                Slip t = request.left;
+                for (Hold x : account.holds) {
+                    k.total = g.reserved;
+                    k = t;
+                    t = slip;
+                }
+                h.reserved -> account.free : slip.total;
+                """), "Slip.total (g.reserved)");
+    }
+
     @Test public void everyTargetChecksFiltersAndFactRelays() throws Exception {
         var reads = Map.of("ternary-endpoint", "the choice of the endpoint h.reserved",
                 "nested-endpoint", "the choice of the endpoint h.reserved",

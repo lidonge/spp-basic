@@ -198,6 +198,12 @@ public class QuantumUntransferredReadTest {
         accepts("if (slip.total > 0) { Hold k = h; k.amount = c.cash; } else { Hold k = slip.hold; a.cash -> b.cash : k.amount; }");
     }
 
+    @Test public void loopCarriedFactsReachEarlierReadsOnlyOnce() throws Exception {
+        rejects("decimal(15,2) x = 0; decimal(15,2) y = 0; for (Account row : accounts) { "
+                + "if (x > 0) { a.cash -> b.cash : 1; } x = y; y = slip.total; slip.total = c.cash; }",
+                "x (y (slip.total (c.cash)))");
+    }
+
     @Test public void aliasReassignedOnOnePathOrAroundALoop() throws Exception {
         rejects("Hold k = h; if (slip.total > 0) { k = slip.hold; } k.amount = c.cash; a.cash -> b.cash : h.amount;", "h.amount (c.cash)");
         rejects("Hold k = h; for (Account x : accounts) { k.amount = c.cash; k = slip.hold; } a.cash -> b.cash : slip.hold.amount;",
