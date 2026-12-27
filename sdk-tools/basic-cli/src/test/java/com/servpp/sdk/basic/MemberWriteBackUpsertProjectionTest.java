@@ -51,6 +51,10 @@ public class MemberWriteBackUpsertProjectionTest {
         assertRequestMembersRefused(temporary, fixture(), "upsert");
     }
 
+    @Test public void projectedUpsertRefusesRequestMembersAcrossDomainsOnEveryTarget() throws Exception {
+        assertRequestMembersRefused(temporary, fixture().resolveSibling("member-upsert-cross-domain"), "upsert");
+    }
+
     @Test public void checkReportsTheOwnerCodeAtTheRequestWrite() throws Exception {
         var run = GraphPathPayloadTest.cli(temporary.getRoot().toPath(), "check", "--source", fixture().toString(),
                 "--environment", "develop", "--format", "json");

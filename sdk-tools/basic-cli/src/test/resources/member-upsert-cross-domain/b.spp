@@ -1,0 +1,6 @@
+domain b;
+Role Slot { String code; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; }
+Contract Batch { String id; }
+atomic update storeSlot(Slot);
+Scenario saveSlot(Batch, Slot) { transaction { storeSlot; } }

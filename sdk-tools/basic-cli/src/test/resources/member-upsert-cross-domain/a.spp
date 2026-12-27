@@ -1,0 +1,10 @@
+domain a;
+Entity Shelf { String code; Block[] blocks ordered by pos unique; }
+Role Block { String blockNo; long pos; }
+Contract Batch { String id; }
+Role Pick { String code; }
+take Pick as Shelf { mapsame; }
+atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
+Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
+Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
+readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }
