@@ -183,6 +183,19 @@ public class UntransferredQuantumReadTest {
         acceptsOnEveryTarget(release(body.formatted(nested, "expiresAt")));
     }
 
+    @Test public void anAliasReboundInOneArmDoesNotAffectTheOther() throws Exception {
+        acceptsOnEveryTarget(relay("", "Slip left;", """
+                Hold g = account.spare[eventNo == request.eventNo].first;
+                Slip s = slip;
+                if (request.primary) {
+                    s = request.left;
+                } else {
+                    s.total = g.reserved;
+                    h.reserved -> account.free : request.left.total;
+                }
+                """));
+    }
+
     @Test public void everyTargetChecksFiltersAndFactRelays() throws Exception {
         var reads = Map.of("ternary-endpoint", "the choice of the endpoint h.reserved",
                 "nested-endpoint", "the choice of the endpoint h.reserved",

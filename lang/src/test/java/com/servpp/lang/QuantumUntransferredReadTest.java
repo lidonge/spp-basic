@@ -227,6 +227,22 @@ public class QuantumUntransferredReadTest {
         rejects("Hold k = holds[amount < holds[0].reserved].first; k.reserved -> a.cash : 1;", "k (Hold.reserved)");
     }
 
+    @Test public void mutuallyExclusiveArmsJoinOnlyAtExit() throws Exception {
+        accepts("if (slip.total > 0) { slip.total = c.cash; } else { a.cash -> b.cash : slip.total; }");
+        accepts("decimal(15,2) n = 0; if (slip.total > 0) { n = c.cash; } else { a.cash -> b.cash : n; }");
+        accepts("Hold k = h; if (slip.total > 0) { k = slip.hold; k.amount = c.cash; a.cash -> b.cash : h.amount; }");
+        rejects("Hold k = h; if (slip.total > 0) { k = slip.hold; } else { k = h; } "
+                + "k.amount = c.cash; a.cash -> b.cash : slip.hold.amount;", "slip.hold.amount (c.cash)");
+        rejects("if (slip.total > 0) { slip.total = c.cash; } a.cash -> b.cash : slip.total;", "slip.total (c.cash)");
+        rejects("decimal(15,2) n = 0; if (slip.total > 0) { n = c.cash; } a.cash -> b.cash : n;", "n (c.cash)");
+    }
+
+    @Test public void aBranchThatLeavesTheLoopKeepsItsOwnBinding() throws Exception {
+        rejects("Hold k = h; for (Account row : accounts) { "
+                + "if (slip.total > 0) { k = slip.hold; break; } k = h; } "
+                + "k.amount = c.cash; a.cash -> b.cash : slip.hold.amount;", "slip.hold.amount (c.cash)");
+    }
+
     @Test public void aliasReassignedOnOnePathOrAroundALoop() throws Exception {
         rejects("Hold k = h; if (slip.total > 0) { k = slip.hold; } k.amount = c.cash; a.cash -> b.cash : h.amount;", "h.amount (c.cash)");
         rejects("Hold k = h; for (Account x : accounts) { k.amount = c.cash; k = slip.hold; } a.cash -> b.cash : slip.hold.amount;",
