@@ -428,7 +428,8 @@ final class TsExpressions {
         if (operator.equals("!")) return "!(" + ruleCondition(right) + ")";
         if (operator.equals("-") && left == null) return decimal(right) + ".negated()";
         if (operator.equals("+") && left == null) return decimal(right);
-        if (operation.instant && Set.of("+", "-", "/").contains(operator) && unparenthesized(right) instanceof CalculationFunction unit) {
+        if (operation.instant && Set.of("+", "-", "/").contains(operator) && unparenthesized(right) instanceof CalculationFunction unit
+                && INSTANT_UNITS.contains(unit.getName())) {
             if (operator.equals("/")) return "divideInstants(" + value(left) + ", " + instantQuantity(unit) + ")";
             return "shiftInstant(" + value(left) + ", " + instantQuantity(unit) + ", " + (operator.equals("+") ? "1" : "-1") + ")";
         }
