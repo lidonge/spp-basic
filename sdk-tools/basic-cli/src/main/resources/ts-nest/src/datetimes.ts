@@ -111,6 +111,7 @@ export function instantDifference(later: number | null, earlier: number | null):
 export function divideInstants({ from, to }: Span, { count, unit }: Quantity): Decimal {
   if (!count.isPositive() || count.isZero()) throw new Rejection("SPP_DATE_AMOUNT");
   const divisor = BigInt(count.toFixed()) * unitMillis[unit];
+  if (divisor > 9_223_372_036_854_775_807n) throw new Rejection("SPP_DATE_AMOUNT");
   const distance = BigInt(to) - BigInt(from);
   let quotient = distance / divisor;
   if (distance % divisor !== 0n && distance < 0n) quotient -= 1n;
