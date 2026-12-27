@@ -1813,6 +1813,11 @@ public final class BusinessCalculationValidator {
             }
             case ArrayExpression array -> {
                 collectQuantumReads(array.source, out);
+                // A projection reads the field too, even when an aggregate consumes the result.
+                if ((array.indexedField || array.projection) && array.source.getReturnType() instanceof SppClass owner) {
+                    var field = owner.getField(array.member);
+                    if (field != null && field.isQuantum()) out.put(owner.getName() + "." + array.member, ReadOrigin.QUANTUM);
+                }
                 if (array.condition != null) {
                     filterElements.push(Optional.ofNullable(elementOf(array.source)));
                     try { collectQuantumReads(array.condition, out); }
