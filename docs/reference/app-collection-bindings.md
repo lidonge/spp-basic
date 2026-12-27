@@ -42,6 +42,12 @@ at compile time.
 Use `number(Hold.eventNo, "EV") place;` in local scope to allocate a missing string key at insertion.
 The same member in the response carries the assigned number. Existing numbers are preserved.
 
+### Upgrade note for projected Roles
+
+Native generation now fails with `STORED_COLLECTION_OWNER_UNSUPPORTED` when a scenario can pass request members through a projected Role to an APP `persist … insert`, `persist … insertIfAbsent` or `persist … upsert`. Earlier native builds could save the owner row and silently discard those members. Spring and TypeScript now report the same diagnostic for this case.
+
+For example, if `Slot.blocks` maps to the stored collection `Shelf.blocks`, sending a `Slot` straight to `persist slot upsert` fails at build time. Omitting `blocks` from an individual request cannot change that result. To create a shelf with members, insert the `Shelf` itself. To add members to an existing shelf, use `+=` on the owner parameter. Native upserts can still write back changes to existing members loaded by a preceding `find` in the same call.
+
 An optional binding selects a collection implementation when reading the ordered members. The JDBC link
 index continues to serve keyed reads. For example, equal expiry times retain insertion order with this binding.
 

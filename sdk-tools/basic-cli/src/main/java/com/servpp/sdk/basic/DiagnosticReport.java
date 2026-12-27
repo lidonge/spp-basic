@@ -8,7 +8,7 @@ import java.util.*;
 
 final class DiagnosticReport {
     private static final java.util.regex.Pattern DIAGNOSTIC_CODE = java.util.regex.Pattern.compile(
-            "^\\[(APP_I18N_[A-Z_]+|CALC_BEFORE_QUANTUM)\\] (.*)$");
+            "^\\[(APP_I18N_[A-Z_]+|CALC_BEFORE_QUANTUM|STORED_COLLECTION_OWNER_UNSUPPORTED)\\] (.*)$");
 
     private final Path snapshot;
     private final List<RepairDiagnostic> diagnostics = new ArrayList<>();

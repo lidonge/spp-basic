@@ -1,6 +1,7 @@
 package com.servpp.lang.models.app.expr;
 
 import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.PersistenceRule;
 import com.servpp.lang.models.app.RepositoryHydrationRule;
 
 import static com.servpp.lang.general.IConstance.ServiceType.query;
@@ -8,6 +9,7 @@ import static com.servpp.lang.general.IConstance.ServiceType.query;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
 
 /** Request dependencies and definite initialization in resolved S++ statements. */
@@ -16,9 +18,18 @@ public final class ParticipantFactFlow {
     private final Set<String> inputs = new HashSet<>();
     private final SppDomain domain;
     private final Set<String> queryResults = new HashSet<>();
+    private BiConsumer<SppServiceCall, String> projectedMemberError;
 
     private ParticipantFactFlow(SppDomain domain) {
         this.domain = domain;
+    }
+
+    public static void validateProjectedMembers(SppScenario scenario, List<String> errors) {
+        var flow = new ParticipantFactFlow(scenario.getDeclaringDomain());
+        flow.projectedMemberError = (call, message) -> errors.add((call.sourceLocation == null ? "" : call.sourceLocation + " ")
+                + "[STORED_COLLECTION_OWNER_UNSUPPORTED] Scenario " + scenario.getFuncName() + " calls "
+                + call.getCallee().getFuncName() + " " + message);
+        flow.scenario(scenario.getServiceBody().getSppServiceCallList(), new HashSet<>());
     }
 
     public static Set<String> requestInputs(SppScenario scenario) {
@@ -129,8 +140,11 @@ public final class ParticipantFactFlow {
         if (scope != null) {
             for (var number : scope.getBusinessNumbers()) write(boundPath(number.target(), formals, resolve), initialized);
             for (var value : scope.getRecordValues()) write(boundPath(value.target(), formals, resolve), initialized);
-            for (var persistence : scope.getPersistenceRules())
+            for (var persistence : scope.getPersistenceRules()) {
                 for (var key : persistence.keys()) check(boundPath(key, formals, resolve), initialized);
+                if (projectedMemberError != null)
+                    checkProjectedMembers(call, callee, persistence, initialized, resolve);
+            }
             for (var rule : scope.getRepositoryHydrationRules()) {
                 if (!call.isUniqueRead() || call.isPrimaryKeyCovered())
                     for (var key : rule.keyTargets()) check(boundPath(key, formals, resolve), initialized);
@@ -167,6 +181,25 @@ public final class ParticipantFactFlow {
             read(bound.maximum, beforeBounds, UnaryOperator.identity());
         }
         write(call.getResultTarget(), initialized);
+    }
+
+    private void checkProjectedMembers(SppServiceCall call, SppService callee, PersistenceRule write,
+                                       Set<String> initialized, UnaryOperator<String> resolve) {
+        if (!"insert".equals(write.operation()) && !"upsert".equals(write.operation())
+                && !"insertIfAbsent".equals(write.operation())) return;
+        var projection = callee.getPersistenceProjection(write.argumentIndex());
+        if (projection == null) return;
+        var role = callee.getServiceBody().getSppLocalVarList().get(write.argumentIndex());
+        for (var field : projection.player().getSppFieldList()) {
+            if (field.memberStorage() == null) continue;
+            String member = projection.binding().fields().get(field.getName());
+            if (member == null) continue;
+            String path = resolve.apply(memberPath(role.getName(), member));
+            if (fromRequest(path, initialized))
+                projectedMemberError.accept(call, "to " + write.operation() + " request members through "
+                        + role.getType().getName() + "." + member + ". Write the stored collection through "
+                        + projection.player().getName() + "." + field.getName() + " instead.");
+        }
     }
 
     private static String boundPath(RepositoryHydrationRule.KeyTarget key, List<? extends SppLocalVar> formals,
@@ -322,8 +355,11 @@ public final class ParticipantFactFlow {
     }
 
     private void check(String path, Set<String> initialized) {
-        if (path != null && initialized.stream().noneMatch(value -> path.equals(value) || path.startsWith(value + ".")))
-            inputs.add(path);
+        if (fromRequest(path, initialized)) inputs.add(path);
+    }
+
+    private static boolean fromRequest(String path, Set<String> initialized) {
+        return path != null && initialized.stream().noneMatch(value -> path.equals(value) || path.startsWith(value + "."));
     }
 
     private void read(IExpression expression, Set<String> initialized, UnaryOperator<String> resolve) {

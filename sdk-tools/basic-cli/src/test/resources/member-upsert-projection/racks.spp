@@ -23,5 +23,5 @@ Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
 Scenario addBlock(Batch, Pick, Block, Shelf) { findShelf by pick; transaction { putBlock; updateShelf; } }
 Scenario bumpStored(Batch, Line, Slot) { transaction { findSlot by line; bump; storeSlot; } }
 readonly Scenario showShelf(Batch, Pick, Shelf) { findShelf by pick; }
-// Request-carried members of the projected role are not loaded from storage: the upsert accepts them and stores none.
+// Request-carried members of the projected role are not loaded from storage: a persist insert, insertIfAbsent or upsert of the projected role is refused at build time (STORED_COLLECTION_OWNER_UNSUPPORTED).
 Scenario saveSlot(Batch, Slot) { transaction { storeSlot; } }

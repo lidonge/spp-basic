@@ -1,5 +1,7 @@
 package com.servpp.sdk.basic;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Rule;
 import org.junit.Test;
@@ -19,15 +21,72 @@ public class MemberWriteBackUpsertProjectionTest {
 
     static Path fixture() { return Path.of("src", "test", "resources", "member-upsert-projection").toAbsolutePath(); }
 
+    // Keep the loaded-member write in isolation. The same service also has a request-only caller in the fixture.
+    static Path loadedOnly(TemporaryFolder temporary, Path fixture) throws Exception {
+        Path source = temporary.newFolder().toPath();
+        Files.copy(fixture.resolve("racks.phy"), source.resolve("racks.phy"));
+        Files.write(source.resolve("racks.spp"), Files.readAllLines(fixture.resolve("racks.spp")).stream()
+                .filter(line -> !line.startsWith("Scenario saveSlot(")).toList());
+        Files.writeString(source.resolve("racks.app"), Files.readString(fixture.resolve("racks.app")).replace(" saveSlot;", ""));
+        return source;
+    }
+
+    @Test public void projectedInsertRefusesRequestMembersOnEveryTarget() throws Exception {
+        Path source = temporary.newFolder().toPath();
+        for (String file : new String[]{"racks.spp", "racks.phy"}) Files.copy(fixture().resolve(file), source.resolve(file));
+        Files.writeString(source.resolve("racks.app"), Files.readString(fixture().resolve("racks.app"))
+                .replace("persist slot upsert", "persist slot insert"));
+        assertRequestMembersRefused(temporary, source, "insert");
+    }
+
+    @Test public void projectedInsertIfAbsentRefusesRequestMembersOnEveryTarget() throws Exception {
+        Path source = temporary.newFolder().toPath();
+        for (String file : new String[]{"racks.spp", "racks.phy"}) Files.copy(fixture().resolve(file), source.resolve(file));
+        Files.writeString(source.resolve("racks.app"), Files.readString(fixture().resolve("racks.app"))
+                .replace("persist slot upsert", "persist slot insertIfAbsent"));
+        assertRequestMembersRefused(temporary, source, "insertIfAbsent");
+    }
+
+    @Test public void projectedUpsertRefusesRequestMembersOnEveryTarget() throws Exception {
+        assertRequestMembersRefused(temporary, fixture(), "upsert");
+    }
+
+    @Test public void checkReportsTheOwnerCodeAtTheRequestWrite() throws Exception {
+        var run = GraphPathPayloadTest.cli(temporary.getRoot().toPath(), "check", "--source", fixture().toString(),
+                "--environment", "develop", "--format", "json");
+        assertEquals(run.output(), 2, run.exit());
+        var error = new ObjectMapper().readTree(run.output().lines()
+                .filter(line -> line.contains("STORED_COLLECTION_OWNER_UNSUPPORTED")).findFirst().orElseThrow());
+        assertEquals("STORED_COLLECTION_OWNER_UNSUPPORTED", error.path("code").asText());
+        assertEquals("racks.spp", error.path("file").asText());
+        assertTrue(error.toString(), error.path("message").asText().contains("saveSlot"));
+    }
+
+    static void assertRequestMembersRefused(TemporaryFolder temporary, Path source, String operation) throws Exception {
+        for (String target : new String[]{"native", "spring-mybatis", "ts-nest"}) {
+            Path out = temporary.newFolder().toPath().resolve(target);
+            var run = target.equals("native")
+                    ? GraphPathPayloadTest.cli(out, "generate", "--source", source.toString(), "--output", out.toString(), "--environment", "develop")
+                    : GraphPathPayloadTest.cli(out, "build", "--target", target, "--source", source.toString(), "--out", out.toString(), "--environment", "develop");
+            assertTrue(target + ": " + run.output(), run.exit() != 0
+                    && run.output().contains("[STORED_COLLECTION_OWNER_UNSUPPORTED]")
+                    && run.output().contains("Scenario saveSlot calls storeSlot to " + operation)
+                    && run.output().contains("Slot.blocks") && run.output().contains("Shelf.blocks")
+                    && !run.output().contains("Scenario bumpStored calls storeSlot"));
+        }
+    }
+
     @Test public void aMemberChangedThroughAProjectedRoleUpsertIsStoredOnNative() throws Throwable {
-        assertEquals(3, FailRestoreNativeTest.runNativeSuite(temporary, fixture(), fixture().resolve("racks.spptest")));
+        Path source = loadedOnly(temporary, fixture());
+        assertEquals(1, FailRestoreNativeTest.runNativeSuite(temporary, source, fixture().resolve("racks.spptest")));
     }
 
     @Test public void springAndTsRefuseTheProjectedRoleUpsertWithTheirCodes() throws Exception {
+        Path source = loadedOnly(temporary, fixture());
         for (String target : new String[]{"spring-mybatis", "ts-nest"}) {
             Path out = temporary.newFolder().toPath().resolve(target);
             Exception failure = assertThrows(Exception.class, () -> Main.run(new String[]{"build", "--target", target,
-                    "--source", fixture().toString(), "--environment", "develop", "--out", out.toString()}));
+                    "--source", source.toString(), "--environment", "develop", "--out", out.toString()}));
             String expected = target.startsWith("spring") ? "SPRING_TARGET_UNSUPPORTED" : "TS_TARGET_UNSUPPORTED";
             assertTrue(String.valueOf(failure), failure instanceof com.servpp.sdk.CompilationException);
             assertEquals(String.valueOf(failure), expected, ((com.servpp.sdk.CompilationException) failure).code());

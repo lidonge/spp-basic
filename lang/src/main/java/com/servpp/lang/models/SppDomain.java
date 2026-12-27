@@ -9157,6 +9157,7 @@ public class SppDomain {
 
     public List<String> validatePersistenceDeclarations() {
         List<String> errors = new ArrayList<>();
+        boolean projectedMembers = false;
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (!(unit instanceof SppService service) || service.getScopeItem() == null) { continue; }
             var scope = service.getScopeItem();
@@ -9186,6 +9187,7 @@ public class SppDomain {
                     if (requiresPerformer) projection = SharedPlayerBinding.resolvePlayerPatch(this, role, player);
                     if (projection != null) {
                         service.setPersistenceProjection(rule.argumentIndex(), player, projection, requiresPerformer);
+                        projectedMembers |= player.getSppFieldList().stream().anyMatch(field -> field.memberStorage() != null);
                         if (scope.getPersistenceVersions().stream().anyMatch(version ->
                                 version.proposed().argumentIndex() == rule.argumentIndex()))
                             errors.add(label + " requires a player-typed target for compareVersion.");
@@ -9254,6 +9256,11 @@ public class SppDomain {
                 }
             }
         }
+        // The same persistence service can receive a request Role or one loaded by a preceding find.
+        if (projectedMembers && errors.isEmpty())
+            for (var unit : mapsOfClass.values())
+                if (unit instanceof SppScenario scenario)
+                    com.servpp.lang.models.app.expr.ParticipantFactFlow.validateProjectedMembers(scenario, errors);
         return errors;
     }
 
