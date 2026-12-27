@@ -15,7 +15,7 @@ import static org.junit.Assert.assertEquals;
  */
 public class MemberWriteBackUpsertScopedTest {
     /** The cases of resources/member-upsert-scoped/racks.spptest. */
-    static final int CASES = 8;
+    static final int CASES = 12;
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
