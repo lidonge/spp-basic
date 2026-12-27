@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { DecimalValue } from "./decimal";
 import { Rejection } from "./problem";
+import { observeCommits } from "./infrastructure";
 import type { Database } from "./repository";
 import { inputAt } from "./wire";
 
@@ -209,7 +210,7 @@ export async function coordinateLocal<T>(
 ): Promise<T> {
   if (!configured(context, policy)) return dispatch(db, async () => {});
 
-  return db.connection().execute(async (connection) => {
+  return observeCommits(() => db.connection().execute(async (connection) => {
     // Session locks keep claims exclusive across distinct source transactions.
     const locked: Claim[] = [];
     const claims = requestClaims(context, policy, participants);
@@ -239,18 +240,31 @@ export async function coordinateLocal<T>(
         pendingReceipt = receipt === null;
       });
       if (pendingReceipt) {
-        await connection.transaction().execute(async (trx) => {
+        const save = () => connection.transaction().execute(async (trx) => {
           for (const claim of claims)
             await saveOutcome(trx, claim, JSON.stringify(result));
         });
+        try {
+          await save();
+        } catch (failure) {
+          // The session still owns all locks. Only retry the receipt, never the dispatch.
+          await save();
+          throw failure;
+        }
       }
       context.replayed = false;
       return result;
     } finally {
-      for (const claim of locked.reverse())
-        await sql`SELECT pg_advisory_unlock(hashtextextended(${claim.key}, 0))`.execute(
-          connection,
-        );
+      const failures: unknown[] = [];
+      for (const claim of locked.reverse()) {
+        try {
+          await sql`SELECT pg_advisory_unlock(hashtextextended(${claim.key}, 0))`.execute(connection);
+        } catch (failure) {
+          failures.push(failure);
+        }
+      }
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures);
     }
-  });
+  }));
 }

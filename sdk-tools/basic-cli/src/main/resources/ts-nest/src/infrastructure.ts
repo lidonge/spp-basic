@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ArgumentsHost, Catch, HttpException } from "@nestjs/common";
 import { BaseExceptionFilter } from "@nestjs/core";
 import type { Request, Response } from "express";
@@ -85,6 +86,20 @@ function nameOf(failure: object): string {
   return typeof code === "string" ? code : failure.constructor?.name ?? "Error";
 }
 
+// Session locks, follow-up receipts and release outlive individual driver transactions.
+const requestOutcome = new AsyncLocalStorage<{ committed: boolean }>();
+
+export function observeCommits<T>(action: () => Promise<T>): Promise<T> {
+  const request = { committed: false };
+  return requestOutcome.run(request, async () => {
+    try {
+      return await action();
+    } catch (failure) {
+      throw request.committed ? outcomeUnknown(failure) : failure;
+    }
+  });
+}
+
 /** The dialect with a driver that records a failed commit or rollback as an unknown outcome. */
 export function confirmingOutcomes(dialect: Dialect): Dialect {
   return new Proxy(dialect, {
@@ -106,7 +121,10 @@ export function confirmingOutcomes(dialect: Dialect): Dialect {
               const releasing = name === "releaseConnection";
               const atRisk = !releasing || mayHaveCommitted.delete(connection);
               try {
-                return await value.call(inner, connection);
+                const result = await value.call(inner, connection);
+                const request = requestOutcome.getStore();
+                if (request && name === "commitTransaction") request.committed = true;
+                return result;
               } catch (failure) {
                 if (name === "rollbackTransaction") mayHaveCommitted.add(connection);
                 throw atRisk ? outcomeUnknown(failure) : failure;
