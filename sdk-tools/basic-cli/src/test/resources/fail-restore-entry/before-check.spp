@@ -15,3 +15,25 @@ Scenario bumpBeforeCheck(Batch, Line, Shelf, Account) {
     transaction { checkActive; updateShelf; } fail(batch) { noteFailure; }
     readBack;
 }
+
+Scenario bumpAgain(Batch, Line, Shelf, Account) {
+    findShelf by line;
+    bump;
+    transaction { bump; checkActive; updateShelf; } fail(batch) { noteFailure; }
+    readBack;
+    transaction { bump; updateShelf; }
+}
+
+// A separate read and commit of the member row leaves the shelf's original revision stale.
+Role Tag { String no; }
+take Tag as Block { String blockNo = no; }
+atomic calculate changeBlock(Block) { block.amount = block.amount + 1; }
+
+Scenario staleAfterCheck(Batch, Line, Shelf, Account, Tag, Block) {
+    findShelf by line;
+    bump;
+    transaction { checkActive; updateShelf; } fail(batch) { noteFailure; }
+    findBlock by tag;
+    transaction { changeBlock; updateBlock; }
+    transaction { bump; updateShelf; }
+}

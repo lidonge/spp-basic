@@ -24,7 +24,7 @@ public class MemberUpdateProbeTsTargetTest {
 
     @Test public void memberChangedBeforeRejectedTransactionOnTypeScript() throws Exception {
         org.junit.Assume.assumeNotNull(System.getenv("SPP_TS_TEST_DATABASE_URL"));
-        verify(FailRestoreNativeTest.bumpBeforeCheck(temporary), "bump before transaction", 1);
+        verify(FailRestoreNativeTest.bumpBeforeCheck(temporary), "bump before transaction", 3);
     }
 
     private void verify(boolean rejectBeforeWriteBack) throws Exception {

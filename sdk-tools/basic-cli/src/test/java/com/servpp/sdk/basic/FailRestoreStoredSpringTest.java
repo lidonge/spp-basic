@@ -22,7 +22,7 @@ public class FailRestoreStoredSpringTest {
         org.junit.Assume.assumeTrue(Boolean.getBoolean("spp.spring.verifyGeneratedProjects"));
         Path out = verify(FailRestoreNativeTest.bumpBeforeCheck(temporary));
         String log = Files.readString(out.resolve("verify.log"));
-        org.junit.Assert.assertTrue(log, log.contains("Tests run: 1, Failures: 0, Errors: 0, Skipped: 0"));
+        org.junit.Assert.assertTrue(log, log.contains("Tests run: 3, Failures: 0, Errors: 0, Skipped: 0"));
     }
 
     private Path verify(Path source) throws Exception {

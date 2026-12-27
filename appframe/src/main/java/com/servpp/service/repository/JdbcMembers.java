@@ -411,6 +411,51 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         return tx.getOrCreateAttribute(JdbcMembers.class.getName() + "." + links + ":" + owner, LinkedHashMap::new);
     }
 
+    /**
+     * Checkpoint a lazy view without fetching any rows. The invocation shares row identities and write-back
+     * baselines across views, even when an owner was read again. Capture that scope once by identity, and
+     * let the argument snapshot restore the member objects in place.
+     */
+    public Runnable checkpoint(Set<Object> capturedScopes, Consumer<Object> capture) {
+        var entryLoaded = new LinkedHashMap<>(loaded);
+        var entryVersions = new HashMap<>(versions);
+        // Only a bound list is edited in place by change().
+        var entryRows = rows instanceof spp.lib.SppCollection<T> bound ? bound.copy() : rows;
+        var shared = capturedScopes.add(identities) ? checkpointIdentities(capture) : null;
+        entryLoaded.values().forEach(capture);
+        return () -> {
+            if (shared != null) {
+                identities.clear();
+                identities.putAll(shared);
+            }
+            loaded.clear();
+            loaded.putAll(entryLoaded);
+            versions.clear();
+            versions.putAll(entryVersions);
+            rows = entryRows;
+        };
+    }
+
+    private Map<List<?>, Object> checkpointIdentities(Consumer<Object> capture) {
+        var saved = new HashMap<>(identities);
+        // Baselines are replaced on write. The candidate sets and owner indexes are mutated in place.
+        saved.replaceAll((key, value) -> {
+            if (value instanceof Baseline baseline) capture.accept(baseline.member());
+            if (CANDIDATES.equals(key.getFirst()) && value instanceof Set<?> ids) return new LinkedHashSet<>(ids);
+            if (VACATED.equals(key.getFirst()) && value instanceof Map<?, ?> rows)
+                return Collections.synchronizedMap(new HashMap<>(rows));
+            return value;
+        });
+        if (identities.containsKey(List.of(MEMBERSHIPS))) {
+            var copy = new IdentityHashMap<Object, Set<String>>();
+            memberships(identities).forEach((member, scopes) -> copy.put(member, new LinkedHashSet<>(scopes)));
+            saved.put(List.of(MEMBERSHIPS), Collections.synchronizedMap(copy));
+        }
+        if (identities.containsKey(List.of(HOMES)))
+            saved.put(List.of(HOMES), Collections.synchronizedMap(new IdentityHashMap<>(homes(identities))));
+        return saved;
+    }
+
     /** Discard both the shared member baselines and this view's cached objects without loading the list. */
     public void invalidateAfterRollback() {
         identities.clear();

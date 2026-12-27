@@ -72,7 +72,7 @@ public class FailRestoreNativeTest {
         Files.copy(probe.resolve("racks.phy"), source.resolve("racks.phy"));
         Files.copy(probe.resolveSibling("fail-restore-entry/before-check.spp"), source.resolve("before-check.spp"));
         String app = Files.readString(probe.resolve("racks.app"));
-        Files.writeString(source.resolve("racks.app"), app.replace("showShelf;", "bumpBeforeCheck; showShelf;"));
+        Files.writeString(source.resolve("racks.app"), app.replace("showShelf;", "bumpBeforeCheck; bumpAgain; staleAfterCheck; showShelf;"));
         Files.writeString(source.resolve("racks.spptest"), """
                 domain racks;
                 application racksApp;
@@ -92,13 +92,41 @@ public class FailRestoreNativeTest {
                     expect reply.shelf.blocks[0].amount == 5;
                     expect reply.shelf.revs == 0;
                 }
+                test "only the two bumps outside the rejected transaction reach storage" scenario bumpAgain {
+                    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+                    expect accepted;
+                    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+                    expect accepted;
+                    request bumpAgain { batch = { id = "B" }; line = { shelf = "S" }; account = { status = "F" } }
+                    expect accepted;
+                    expect reply.batch.total == 1;
+                    expect reply.batch.seen == 105;
+                    expect reply.shelf.blocks[0].amount == 205;
+                    expect reply.shelf.revs == 2;
+                    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+                    expect accepted;
+                    expect reply.shelf.blocks[0].amount == 205;
+                    expect reply.shelf.revs == 2;
+                }
+                test "a member commit after rejection conflicts with the restored shelf" scenario staleAfterCheck {
+                    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+                    expect accepted;
+                    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+                    expect accepted;
+                    request staleAfterCheck { batch = { id = "B" }; line = { shelf = "S" }; account = { status = "F" }; tag = { no = "1" } }
+                    expect rejected PERSISTENCE_VERSION_CONFLICT;
+                    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+                    expect accepted;
+                    expect reply.shelf.blocks[0].amount == 6;
+                    expect reply.shelf.revs == 0;
+                }
                 """);
         return source;
     }
 
     @Test public void memberChangedBeforeRejectedTransactionOnNative() throws Throwable {
         Path source = bumpBeforeCheck(temporary);
-        assertEquals(1, runNativeSuite(source, source.resolve("racks.spptest")));
+        assertEquals(3, runNativeSuite(source, source.resolve("racks.spptest")));
     }
 
     private int runNativeSuite(Path source, Path suite) throws Throwable {

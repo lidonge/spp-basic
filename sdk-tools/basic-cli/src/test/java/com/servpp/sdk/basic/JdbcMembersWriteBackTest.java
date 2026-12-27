@@ -1,6 +1,7 @@
 package com.servpp.sdk.basic;
 
 import com.servpp.service.jdbc.JdbcTransactionScope;
+import com.servpp.service.ngr.ArgumentRestore;
 import com.servpp.service.ngr.ModelFacts;
 import com.servpp.service.ngr.QuantumStores;
 import com.servpp.service.repository.JdbcMembers;
@@ -20,6 +21,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
@@ -242,6 +244,57 @@ public class JdbcMembersWriteBackTest {
             });
         });
         assertEquals(105, row("1")[0]);
+        assertEquals(1, row("1")[1]);
+    }
+
+    @Test public void rollbackRestoresDirtyMembersAndTheirOriginalBaselineAcrossViews() {
+        seed("1", "2");
+        ReadIdentityCache.execute(() -> {
+            var shelf = owner("A");
+            Object member = shelf.findByKey("1");
+            add(member, 100);
+            var fresh = owner("A");
+            int before = statements.get();
+            var restore = ArgumentRestore.capture(shelf, fresh);
+            assertEquals("checkpoint is lazy", before, statements.get());
+            var rejection = assertThrows(IllegalStateException.class, () -> transaction(ds, none -> {
+                add(member, 100);
+                JdbcMembers.writeBack(shelf);
+                detach(shelf, shelf.findByKey("2"));
+                throw new IllegalStateException("check failed");
+            }));
+            assertEquals("check failed", rejection.getMessage());
+            before = statements.get();
+            restore.run();
+            assertSame(member, shelf.findByKey("1"));
+            assertEquals(105, amount(member));
+            assertEquals("rollback and keyed read use the checkpoint", before, statements.get());
+            assertTrue(JdbcMembers.accessed(fresh).isEmpty());
+            assertEquals(1, JdbcMembers.accessed(shelf).size());
+            // No further edit or read through the new view: the entry change is still pending.
+            transaction(ds, none -> JdbcMembers.writeBack(fresh));
+            assertSame(member, fresh.findByKey("1"));
+        });
+        assertEquals(105, row("1")[0]);
+        assertEquals(1, row("1")[1]);
+        assertEquals(5, row("2")[0]);
+        assertEquals(0, row("2")[1]);
+    }
+
+    @Test public void rollbackKeepsTheVersionReadBeforeAConcurrentCommit() {
+        seed("1");
+        ReadIdentityCache.execute(() -> {
+            var shelf = owner("A");
+            add(shelf.findByKey("1"), 100);
+            var restore = ArgumentRestore.capture(shelf);
+            var other = CompletableFuture.runAsync(() -> writeBackBump("1", 1));
+            other.join();
+            restore.run();
+            add(shelf.findByKey("1"), 100);
+            assertConflict(assertThrows(IllegalStateException.class,
+                    () -> transaction(ds, none -> JdbcMembers.writeBack(shelf))));
+        });
+        assertEquals(6, row("1")[0]);
         assertEquals(1, row("1")[1]);
     }
 

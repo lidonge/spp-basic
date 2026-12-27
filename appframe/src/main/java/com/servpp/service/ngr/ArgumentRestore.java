@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.temporal.Temporal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -25,30 +26,49 @@ import java.util.Set;
  * participants at entry ({@code TransactionFailureHandling.execute}).
  */
 public final class ArgumentRestore {
+    private final Map<Object, Object> visited = new IdentityHashMap<>();
+    private final List<Object> snapshots = new ArrayList<>();
+    private final List<Runnable> views = new ArrayList<>();
+    private Set<Object> memberScopes;
+
     private ArgumentRestore() { }
 
     /** Copies {@code arguments} now; the returned action restores them (one identity map, so shared objects stay shared). */
     public static Runnable capture(Object... arguments) {
-        Map<Object, Object> visited = new IdentityHashMap<>();
-        Object[] snapshots = new Object[arguments.length];
-        for (int i = 0; i < arguments.length; i++) snapshots[i] = copy(arguments[i], visited);
+        var capture = new ArgumentRestore();
+        for (Object argument : arguments) capture.snapshot(argument);
+        var snapshots = capture.snapshots;
+        var views = capture.views;
+        var visited = capture.visited;
         // snapshot -> the object it was copied from: restore puts originals back, never the snapshot or a copy of it
         Map<Object, Object> originals = new IdentityHashMap<>(visited.size());
         visited.forEach((original, snapshot) -> originals.put(snapshot, original));
         return () -> {
             Map<Object, Object> restored = new IdentityHashMap<>();
-            for (int i = 0; i < arguments.length; i++) restore(arguments[i], snapshots[i], originals, restored);
+            for (Object snapshot : snapshots) back(snapshot, originals, restored);
+            views.forEach(Runnable::run);
         };
     }
 
-    private static Object copy(Object value, Map<Object, Object> visited) {
-        if (value instanceof JdbcMembers<?> || value == null || immutable(value)) return value;
+    private void snapshot(Object value) {
+        if (!visited.containsKey(value)) snapshots.add(copy(value));
+    }
+
+    private Object copy(Object value) {
+        if (value == null || immutable(value)) return value;
         Object existing = visited.get(value);
         if (existing != null) return existing;
+        if (value instanceof JdbcMembers<?> members) {
+            // Keep the lazy view itself. Its loaded members share the argument graph, including aliases and cycles.
+            visited.put(value, value);
+            if (memberScopes == null) memberScopes = Collections.newSetFromMap(new IdentityHashMap<>());
+            views.add(members.checkpoint(memberScopes, this::snapshot));
+            return value;
+        }
         if (value instanceof Object[] array) {
             Object[] result = array.clone();
             visited.put(value, result);
-            for (int i = 0; i < array.length; i++) result[i] = copy(array[i], visited);
+            for (int i = 0; i < array.length; i++) result[i] = copy(array[i]);
             return result;
         }
         if (value.getClass().isArray()) {
@@ -59,26 +79,26 @@ public final class ArgumentRestore {
         if (value instanceof List<?> list) {
             List<Object> result = new ArrayList<>(list.size());
             visited.put(value, result);
-            for (Object item : list) result.add(copy(item, visited));
+            for (Object item : list) result.add(copy(item));
             return result;
         }
         if (value instanceof Set<?> set) {
             Set<Object> result = new LinkedHashSet<>();
             visited.put(value, result);
-            for (Object item : set) result.add(copy(item, visited));
+            for (Object item : set) result.add(copy(item));
             return result;
         }
         if (value instanceof Map<?, ?> map) {
             Map<Object, Object> result = new LinkedHashMap<>();
             visited.put(value, result);
-            map.forEach((key, item) -> result.put(copy(key, visited), copy(item, visited)));
+            map.forEach((key, item) -> result.put(copy(key), copy(item)));
             return result;
         }
         if (!(value instanceof SppModel model))
             throw new IllegalStateException("Cannot snapshot " + value.getClass().getName() + ": MODEL_ACCESS_MISSING");
         SppModel result = model.sppNew();
         visited.put(value, result);
-        model.sppEach((property, fact) -> result.sppSet(property, copy(fact, visited)));
+        model.sppEach((property, fact) -> result.sppSet(property, copy(fact)));
         return result;
     }
 
@@ -97,12 +117,6 @@ public final class ArgumentRestore {
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void restore(Object target, Object snapshot, Map<Object, Object> originals, Map<Object, Object> visited) {
-        // The snapshot keeps a lazy view by reference. Its members may have changed even if
-        // the transaction failed before an owner write could register a rollback action.
-        if (target instanceof JdbcMembers<?> members) {
-            members.invalidateAfterRollback();
-            return;
-        }
         if (target == snapshot || target == null || snapshot == null || immutable(target)) return;
         if (visited.put(target, snapshot) != null) return;
         if (target instanceof Object[] array && snapshot instanceof Object[] previous) {
