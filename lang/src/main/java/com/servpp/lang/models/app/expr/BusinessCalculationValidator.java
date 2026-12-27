@@ -1566,9 +1566,22 @@ public final class BusinessCalculationValidator {
         return paths;
     }
 
+    /** Resolve both arms against the old binding, including a self-reference on either arm. */
+    private Set<String> aliasRoots(IExpression value) {
+        return switch (BlankLiteral.unwrap(value)) {
+            case Reference ref -> canonical(ref.getValue());
+            case ConditionalExpression choice -> {
+                var roots = new LinkedHashSet<>(aliasRoots(choice.getWhenTrue()));
+                roots.addAll(aliasRoots(choice.getWhenFalse()));
+                yield roots;
+            }
+            case null, default -> Set.of();
+        };
+    }
+
     private void recordAlias(SppLocalVar local, IExpression value, boolean declaration) {
         if (local == null || local.getArrayDimension() != 0 || !(local.getType() instanceof SppClass)) return;
-        Set<String> paths = BlankLiteral.unwrap(value) instanceof Reference ref ? canonical(ref.getValue()) : Set.of();
+        Set<String> paths = aliasRoots(value);
         // An assignment in a branch or a loop may never run. Keep the incoming paths of outer locals too.
         if (!declaration && (silentScan || scopes.peek().get(local.getName()) != local)) {
             var possible = new LinkedHashSet<>(aliases.getOrDefault(local, Set.of(local.getName())));
