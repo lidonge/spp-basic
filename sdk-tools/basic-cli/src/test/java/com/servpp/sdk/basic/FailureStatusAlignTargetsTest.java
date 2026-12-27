@@ -160,6 +160,19 @@ public class FailureStatusAlignTargetsTest {
         });
     }
 
+    @Test public void springReplaysThePaymentAfterAReceiptFailure() throws Exception {
+        Path source = temporary.newFolder().toPath();
+        for (String name : List.of("netting.spp", "netting.app", "netting.phy"))
+            Files.copy(Path.of("src/test/resources/ts-local-settlement", name), source.resolve(name));
+        Path out = temporary.getRoot().toPath().resolve("spring-netting");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--environment", "develop", "--out", out.toString()});
+        Path test = out.resolve("src/test/java/com/servpp/generated/netting/SettlementReplySpringTest.java");
+        Files.createDirectories(test.getParent());
+        Files.copy(Path.of("src/test/resources/spring-mybatis/SettlementReplySpringTest.java"), test);
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(out);
+    }
+
     @Test public void springAnswersTheSharedFailuresAsNative() throws Exception {
         Path source = source();
         phy(source, "jdbc:h2:mem:limits;DB_CLOSE_DELAY=-1", "org.h2.Driver");

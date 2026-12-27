@@ -3006,6 +3006,12 @@ final class SpringDomainEmitter {
         java.append(stage.toString().indent(12));
         line(java, 4, "});");
         line(java, 3, "} catch (RuntimeException $failed) {");
+        String classifier = project.basePackage() + ".InfrastructureFailures";
+        line(java, 4, "var $verdict = " + classifier + ".classify($failed);");
+        line(java, 4, "if (\"ROLLED_BACK\".equals($outcome.get()) && $verdict != null && "
+                + classifier + ".OUTCOME_UNKNOWN.equals($verdict.code())) $outcome.set(\"UNKNOWN\");");
+        line(java, 4, "var $signal = \"COMMITTED\".equals($outcome.get())"
+                + " ? new org.springframework.transaction.TransactionSystemException(\"Failure after commit\", $failed) : $failed;");
         line(java, 4, "boolean $rolledBack = \"ROLLED_BACK\".equals($outcome.get());");
         line(java, 4, "try {");
         line(java, 5, "if ($rolledBack) $checkpoint.run();");
@@ -3031,9 +3037,9 @@ final class SpringDomainEmitter {
         line(java, 5, "if ($dispositionFailure != $failed) $failed.addSuppressed($dispositionFailure);");
         line(java, 5, "if (" + result + ".getFailure() != null) " + result
                 + ".getFailure().setSuppressedCodes(BusinessException.failureOf($failed).suppressedCodes());");
-        line(java, 5, "throw $failed;");
+        line(java, 5, "throw $signal;");
         line(java, 4, "}");
-        line(java, 4, "if (!$rolledBack) throw $failed;");
+        line(java, 4, "if (!$rolledBack) throw $signal;");
         line(java, 3, "}");
         line(java, 2, "}");
     }

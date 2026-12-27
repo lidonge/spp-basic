@@ -20,6 +20,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionExecution;
 import org.springframework.transaction.TransactionExecutionListener;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
@@ -109,16 +110,16 @@ public class RequestCoordinator {
         try {
             response = dispatch.get();
         } catch (RuntimeException | Error failure) {
-            if (!attempt.possiblyCommitted) {
-                current.remove();
-                try {
-                    transactions.executeWithoutResult(status -> {
-                        release(duplicate);
-                        release(serial);
-                    });
-                } catch (RuntimeException storeFailure) {
-                    failure.addSuppressed(storeFailure);
-                }
+            if (attempt.possiblyCommitted)
+                throw new TransactionSystemException("Request may have committed", failure);
+            current.remove();
+            try {
+                transactions.executeWithoutResult(status -> {
+                    release(duplicate);
+                    release(serial);
+                });
+            } catch (RuntimeException storeFailure) {
+                failure.addSuppressed(storeFailure);
             }
             throw failure;
         } finally {
@@ -135,9 +136,14 @@ public class RequestCoordinator {
             } catch (RuntimeException storeFailure) {
                 unwritable.addSuppressed(storeFailure);
             }
-            throw unwritable;
+            throw new TransactionSystemException(REPLY_UNWRITABLE, unwritable);
         }
-        complete(serial, duplicate, outcome);
+        try {
+            complete(serial, duplicate, outcome);
+        } catch (RuntimeException failure) {
+            // The receipt is written in a separate transaction. Its failure cannot undo the payment.
+            throw new TransactionSystemException("Request outcome could not be confirmed", failure);
+        }
         return outcome;
     }
 
@@ -207,7 +213,7 @@ public class RequestCoordinator {
 
     private static ObjectNode replay(ObjectNode outcome, Runnable replayed) {
         if (outcome.size() == 1 && REPLY_UNWRITABLE.equals(outcome.path("error").asText(null)))
-            throw new IllegalStateException(REPLY_UNWRITABLE);
+            throw new TransactionSystemException(REPLY_UNWRITABLE);
         replayed.run();
         return outcome.deepCopy().put("replayed", true);
     }

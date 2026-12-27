@@ -16,6 +16,8 @@ public class FailRestoreSpringTargetTest {
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--tests", source.toString(), "--environment", "develop", "--out", out.toString()});
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            Path test = out.resolve("src/test/java/com/servpp/generated/shelves/SettlementOutcomeSpringTest.java");
+            Files.copy(Path.of("src/test/resources/spring-mybatis/SettlementOutcomeSpringTest.java"), test);
             SpringTargetTest.verify(out);
             // the summary of the emitted project's run (shelves and serial suites) goes to the build log
             Files.readString(out.resolve("verify.log")).lines()
