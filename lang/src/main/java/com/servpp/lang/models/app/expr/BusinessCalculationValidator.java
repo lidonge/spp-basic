@@ -114,14 +114,13 @@ public final class BusinessCalculationValidator {
             error("Business implementation bodies are only allowed for calculate/check services.");
         }
 
-        if (service.isDeclaredQuantumService() && service.getServiceType() == IConstance.ServiceType.update) {
-            quantumUpdateStatements(service.getDeclaredJavaStatements());
-            amountsReadingTransferredPositions(service.getDeclaredJavaStatements());
-        }
+        boolean quantumUpdate = service.isDeclaredQuantumService() && service.getServiceType() == IConstance.ServiceType.update;
+        if (quantumUpdate) quantumUpdateStatements(service.getDeclaredJavaStatements());
         scopes.push(new HashMap<>());
         statements(service.getDeclaredJavaStatements());
         scopes.pop();
-        flushDeferredAmountReads();
+        // Use the checker's distinction between a selected row's fields and collection operators.
+        if (quantumUpdate) amountsReadingTransferredPositions(service.getDeclaredJavaStatements());
         orderKeyAssignments();
         if (migrationWarnings != null) projectionDefaults.forEach((local, projection) -> {
             if (!projection.fields().isEmpty()) migrationWarnings.add(projection.location()
@@ -1463,7 +1462,7 @@ public final class BusinessCalculationValidator {
      * conditions, for-each and pick collections, pick keys and check(...) constraints (which may read the positions
      * the update transfers), and transfer endpoints chosen by a quantum value (a local picked by a filter on a quantum
      * field). It follows block-local variables and the facts the update writes. "Quantum" is decided by the declared type of the path
-     * ({@link #resolve}) in the scopes this scan pushes; it uses no other checker state and restores the scopes.
+     * ({@link #resolve}) in the scopes this scan pushes, and the selections resolved by arrayType.
      */
     private void amountsReadingTransferredPositions(List<IJavaStatement> body) {
         List<QuantumTransferStatement> transfers = new ArrayList<>();
@@ -1477,7 +1476,6 @@ public final class BusinessCalculationValidator {
         taintedFacts.clear();
         aliases.clear();
         filterElements.clear();
-        deferredAmountReads.clear();
         int depth = scopes.size();
         scopes.push(new HashMap<>());
         try {
@@ -1503,8 +1501,6 @@ public final class BusinessCalculationValidator {
     private final Map<SppLocalVar, Set<String>> aliases = new IdentityHashMap<>();
     /** Element types of the filters [...] being scanned: a bare name inside the brackets is an element field. */
     private final Deque<Optional<SppClass>> filterElements = new ArrayDeque<>();
-    /** Under the migration flag: amount diagnostics whose severity depends on the generator shape (decided after statements()). */
-    private final List<String[]> deferredAmountReads = new ArrayList<>();
     private boolean silentScan;
 
     private void scanQuantumReads(List<IJavaStatement> statements) {
@@ -1702,25 +1698,12 @@ public final class BusinessCalculationValidator {
         }
         String where = location == null ? service.getFuncName() : location;
         String message = untransferredRead(what, reads.keySet());
-        if (amount && "warning".equals(System.getProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION")))
-            deferredAmountReads.add(new String[]{where, message});
-        else rule("QUANTUM_AMOUNT_READS_POSITION", where, message);
-    }
-
-    /**
-     * Under the migration flag a read keeps its baseline behaviour only where the generator has a code shape for the
-     * update; an amount the native emission cannot plan ({@link com.servpp.lang.emit.native_.QuantumEmit#straight}) never
-     * compiled, so the flag does not apply to it. Decided after statements(), when the checker has typed the body.
-     */
-    private void flushDeferredAmountReads() {
-        if (deferredAmountReads.isEmpty()) return;
-        boolean noShape = !com.servpp.lang.emit.native_.QuantumEmit.straight(service);
-        for (String[] read : deferredAmountReads) {
-            if (noShape) error(read[0] + " [QUANTUM_AMOUNT_READS_POSITION] " + read[1]
+        // Only downgrade an amount when the generator can actually plan the update.
+        if (amount && "warning".equals(System.getProperty("spp.rule.QUANTUM_AMOUNT_READS_POSITION"))
+                && !com.servpp.lang.emit.native_.QuantumEmit.straight(service))
+            error(where + " [QUANTUM_AMOUNT_READS_POSITION] " + message
                     + " (the migration flag does not apply: no code shape exists for this read)");
-            else rule("QUANTUM_AMOUNT_READS_POSITION", read[0], read[1]);
-        }
-        deferredAmountReads.clear();
+        else rule("QUANTUM_AMOUNT_READS_POSITION", where, message);
     }
 
     private String untransferredRead(String what, Collection<String> reads) {
@@ -1850,7 +1833,7 @@ public final class BusinessCalculationValidator {
         return false;
     }
 
-    /** Read only declarations here. The ordinary checker has not yet distinguished an index from a filter. */
+    /** Keep unknown or conflicting element types explicit, even if one arm supplied a return type. */
     private SppClass elementOf(IExpression collection) {
         return switch (BlankLiteral.unwrap(collection)) {
             case CalculationFunction function when Set.of("copy", "append", ".reference").contains(function.getName())
@@ -1878,7 +1861,9 @@ public final class BusinessCalculationValidator {
             }
             case ArrayExpression array -> {
                 SppClass owner = elementOf(array.source);
-                if (array.member == null || "first".equals(array.member) || "last".equals(array.member)) yield owner;
+                if (array.member == null) yield owner;
+                if (!array.indexedField && COLLECTION_MEMBERS.contains(array.member))
+                    yield "first".equals(array.member) || "last".equals(array.member) ? owner : null;
                 // A collection on a selected row, or a projection of a scalar participant field.
                 var field = owner == null ? null : owner.getField(array.member);
                 yield field != null && field.getType() instanceof SppClass type ? type : null;
