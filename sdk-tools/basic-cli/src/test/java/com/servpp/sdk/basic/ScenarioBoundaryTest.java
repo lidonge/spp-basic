@@ -124,4 +124,26 @@ public class ScenarioBoundaryTest {
                 withCalculation("shelf.opt = shelf.flag ? shelf.blocks[blockNo == MISSING].first.bonus : 1.00;"), "racks",
                 shelfRead("typesRead", "C", "opt = 5.00; flag = true", "1", false, "expect reply.shelf.opt == null;"));
     }
+
+    @Test public void instantsUsedOnlyInExpressionsStillCompare() throws Throwable {
+        Path dir = temporary.newFolder("expression-instants").toPath();
+        Files.writeString(dir.resolve("clocks.spp"), """
+                domain clocks;
+                Contract Stamp short stamp { String start; String finish; boolean before; }
+                atomic calculate compare(Stamp) { stamp.before = DateTime(stamp.start) < DateTime(stamp.finish); }
+                Scenario compareStamp(Stamp) { compare; }
+                """);
+        Files.writeString(dir.resolve("clocks.app"), """
+                domain clocks;
+                application clocksApp { environment develop { deploy clocks; } }
+                scope { local { compareStamp; } }
+                """);
+        check("DateTime expressions must compile without a DateTime field", dir, "clocks", """
+                test "compare two parsed UTC instants" scenario compareStamp {
+                    request { stamp = { start = "2026-12-10T10:00:00Z"; finish = "2026-12-10T10:00:01Z" } }
+                    expect accepted;
+                    expect reply.stamp.before == true;
+                }
+                """);
+    }
 }
