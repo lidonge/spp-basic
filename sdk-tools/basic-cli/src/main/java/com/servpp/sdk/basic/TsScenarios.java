@@ -115,7 +115,7 @@ final class TsScenarios {
         ts.insert(0, providerImports(providerImports));
         if (roles.providerFakes())
             ts.insert(0, "import { applyProviderFake, fakeTransfers } from '../../provider-fakes';\n");
-        return withPaths(ts.append("}\n").toString());
+        return withHelpers(ts.append("}\n").toString());
     }
 
     private void emitScenario(StringBuilder ts, SppScenario scenario) throws CompilationException {
@@ -1639,7 +1639,7 @@ final class TsScenarios {
                 """;
         if (body.contains("new CheckRejection(")) fakes += "import { CheckRejection } from './problem';\n";
         if (body.contains("compositeKey(")) fakes += "import { compositeKey } from './settlement';\n";
-        return withPaths(fakes + providerImports(ruleProviderImports) + expressionImports() + """
+        return withHelpers(fakes + providerImports(ruleProviderImports) + expressionImports() + """
                 import * as model from './model';
                 import { Rejection } from './problem';
 
@@ -1649,7 +1649,16 @@ final class TsScenarios {
     /** The checked-link helper is imported (and its file written) only by code that reads a path through a middle participant. */
     static boolean usesPaths(String code) { return code.contains("requireParticipant("); }
 
-    private static String withPaths(String code) {
+    static boolean usesInstants(String code) {
+        return code.contains(INSTANT_IMPORTS);
+    }
+
+    private static String withHelpers(String code) {
+        // Rules can construct and compare instants even when every model field is text.
+        if (!usesInstants(code) && (code.contains("compareInstants(") || code.contains("divideInstants(")
+                || code.contains("instantBetween(") || code.contains("instantDate(") || code.contains("instantDifference(")
+                || code.contains("instantOf(") || code.contains("instantQuantity(") || code.contains("parseInstant(")
+                || code.contains("shiftInstant("))) code = INSTANT_IMPORTS + code;
         return usesPaths(code) ? "import { requireParticipant } from './paths';\n" + code : code;
     }
 

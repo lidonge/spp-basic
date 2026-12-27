@@ -109,7 +109,9 @@ final class TsNestEmitter {
         write("src/ibm037.ts", ibm037());
         // DateTime helpers: a file of their own, written only when some domain has a DateTime (dates.ts stays as is)
         boolean instants = ordered.values().stream().anyMatch(SppDomain::usesDateTime);
-        if (instants) copy("src/datetimes.ts");
+        if (instants || services.values().stream().anyMatch(TsScenarios::usesInstants)
+                || parts.stream().anyMatch(part -> TsScenarios.usesInstants(part.scenarios().rules())))
+            copy("src/datetimes.ts");
         boolean pathHelper = false;
         for (var part : parts) pathHelper |= TsScenarios.usesPaths(services.get(part.domain().getName())) || TsScenarios.usesPaths(part.scenarios().rules());
         if (pathHelper) copy("src/paths.ts");
@@ -272,7 +274,8 @@ final class TsNestEmitter {
         if (referenceCycles(domain)) copy("src/cycles.ts");
         if (namespaced() && repository.members().present())
             write("src/member-transactions.ts", "export * from '../../member-transactions';\n");
-        if (namespaced() && domain.usesDateTime()) write("src/datetimes.ts", "export * from '../../datetimes';\n");
+        if (namespaced() && (domain.usesDateTime() || TsScenarios.usesInstants(service) || TsScenarios.usesInstants(scenarios.rules())))
+            write("src/datetimes.ts", "export * from '../../datetimes';\n");
         if (namespaced() && (TsScenarios.usesPaths(service) || TsScenarios.usesPaths(scenarios.rules())))
             write("src/paths.ts", "export * from '../../paths';\n");
         if (namespaced() && scenarios.all().stream().anyMatch(TsOrderKeys::bound))
