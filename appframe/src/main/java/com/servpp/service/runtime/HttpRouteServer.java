@@ -54,7 +54,14 @@ public final class HttpRouteServer implements AutoCloseable {
         // An Error from anywhere in a request (binding, the service, a failure answer, the reply) is answered 500 and the
         // exchange closed here, so the request never hangs on a pool thread that lost the failure.
         server.createContext("/api/", exchange -> {
-            try { execute(exchange); }
+            // A domain named api shares this prefix. Only an exact POST service name is an envelope.
+            String name = exchange.getRequestURI().getPath().substring("/api/".length());
+            Route route = this.routes.get(name);
+            if (!"POST".equals(exchange.getRequestMethod()) || route == null) {
+                try { if (executePayload(exchange)) return; }
+                catch (Error error) { payloadError(exchange, error); return; }
+            }
+            try { execute(exchange, route); }
             catch (Error error) {
                 internalError(exchange, error, () -> {
                     // an Error the transaction layer marked UNKNOWN is answered like any other unknown outcome
@@ -69,15 +76,17 @@ public final class HttpRouteServer implements AutoCloseable {
         });
         server.createContext("/", exchange -> {
             try { if (!executePayload(exchange)) staticResource(exchange); }
-            catch (Error error) {
-                internalError(exchange, error, () -> {
-                    if (unknownOutcome(error))
-                        unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, error);
-                    else json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
-                });
-            }
+            catch (Error error) { payloadError(exchange, error); }
         });
     }
+
+    private void payloadError(HttpExchange exchange, Error error) {
+        internalError(exchange, error, () -> {
+            if (unknownOutcome(error)) unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, error);
+            else json(exchange, 500, Map.of("error", "INTERNAL_ERROR"));
+        });
+    }
+
     /** Runs a front-end scenario the way a request does (entry check, invocation scope); used for start-up services. */
     public static Object enter(Service service, Object request) {
         return GeneratedServiceEntry.dispatch(service, () -> service.execute(request));
@@ -96,11 +105,9 @@ public final class HttpRouteServer implements AutoCloseable {
     public int port() { return server.getAddress().getPort(); }
     @Override public void close() { server.stop(0); executor.shutdownNow(); }
 
-    private void execute(HttpExchange exchange) throws IOException {
+    private void execute(HttpExchange exchange, Route route) throws IOException {
         if (!ready) { json(exchange, 503, Map.of("error", "APP_DEPLOYMENT_NOT_READY")); return; }
         if (!"POST".equals(exchange.getRequestMethod())) { json(exchange, 405, Map.of("error", "POST_REQUIRED")); return; }
-        String name = exchange.getRequestURI().getPath().substring("/api/".length());
-        Route route = routes.get(name);
         if (route == null) { json(exchange, 404, Map.of("error", "UNDECLARED_WEB_SERVICE")); return; }
         try {
             byte[] body = exchange.getRequestBody().readNBytes(1024 * 1024 + 1);
