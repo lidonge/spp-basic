@@ -456,13 +456,15 @@ public final class BusinessCalculationValidator {
         return null;
     }
     /**
-     * True when {@code value} ends in .first or .last (no projection, with or without a filter) and {@code local} is a
+     * True when {@code value} selects a first or last participant or copies such a local, and {@code local} is a
      * single participant: the local then holds an element that may be absent, so a path through it is checked at its root.
      */
     private static boolean endpointOfParticipant(IExpression value, SppLocalVar local) {
         if (local == null || local.getArrayDimension() != 0 || !(local.getType() instanceof SppClass)) return false;
         String name = local.getType().getName();
         if (Set.of("Date", "DateTime", "String", "char", "boolean").contains(name) || NumericBinding.isNumeric(name)) return false;
+        value = BlankLiteral.unwrap(value);
+        if (value instanceof CalculationReference copy && copy.checkedRoot() && !copy.getValue().contains(".")) return true;
         if (value instanceof ArrayExpression array) {
             var chain = CollectionChain.of(array);
             return chain != null && chain.projection == null && ("first".equals(chain.terminal) || "last".equals(chain.terminal));
