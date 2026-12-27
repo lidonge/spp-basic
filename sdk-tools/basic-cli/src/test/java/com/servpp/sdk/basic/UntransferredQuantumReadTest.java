@@ -173,6 +173,16 @@ public class UntransferredQuantumReadTest {
                 """), "Slip.total (g.reserved)");
     }
 
+    @Test public void selectedQuantumFieldsAreCheckedAfterFiltering() throws Exception {
+        String transfer = "h.reserved -> account.free : receipt.amount + request.amount;";
+        String body = "if (h != null && %s.first.%s > 0) { " + transfer + " }";
+        String nested = "account.released[expiresAt > 0][eventNo == request.eventNo]";
+        refusesRead(release(body.formatted(nested, "reserved")), "Hold.reserved");
+        refusesRead(release(body.formatted(
+                "(request.amount > 0 ? account.released : account.holds)[expiresAt > 0]", "reserved")), "Hold.reserved");
+        acceptsOnEveryTarget(release(body.formatted(nested, "expiresAt")));
+    }
+
     @Test public void everyTargetChecksFiltersAndFactRelays() throws Exception {
         var reads = Map.of("ternary-endpoint", "the choice of the endpoint h.reserved",
                 "nested-endpoint", "the choice of the endpoint h.reserved",

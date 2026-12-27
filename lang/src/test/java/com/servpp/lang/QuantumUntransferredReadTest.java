@@ -217,6 +217,16 @@ public class QuantumUntransferredReadTest {
         assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains(CODE) && e.contains("root.next.next.total (c.cash)")));
     }
 
+    @Test public void selectedAndProjectedQuantumFields() throws Exception {
+        for (String read : List.of("holds[0].reserved", "holds[amount > 0].last.reserved",
+                "holds[amount > 0].reserved.sum", "(slip.total > 0 ? holds : holds).reserved.sum")) {
+            String body = "if (" + read + " > 0) { a.cash -> b.cash : 1; }";
+            rejects(body, "Hold.reserved");
+            accepts(body.replace("reserved", "amount"));
+        }
+        rejects("Hold k = holds[amount < holds[0].reserved].first; k.reserved -> a.cash : 1;", "k (Hold.reserved)");
+    }
+
     @Test public void aliasReassignedOnOnePathOrAroundALoop() throws Exception {
         rejects("Hold k = h; if (slip.total > 0) { k = slip.hold; } k.amount = c.cash; a.cash -> b.cash : h.amount;", "h.amount (c.cash)");
         rejects("Hold k = h; for (Account x : accounts) { k.amount = c.cash; k = slip.hold; } a.cash -> b.cash : slip.hold.amount;",
