@@ -55,6 +55,21 @@ public class RestStatusAlignTargetsTest {
 
     // ---- native -------------------------------------------------------------------------------------------------
 
+    @Test public void declaredRestOperationInApiDomainIsReachable() throws Exception {
+        Path source = source("jdbc:h2:mem:declaredApi;DB_CLOSE_DELAY=-1", "org.h2.Driver", false);
+        for (String ext : List.of("spp", "app", "phy", "spptest")) {
+            Path file = source.resolve("limits." + ext);
+            Files.writeString(file, Files.readString(file).replace("domain limits;", "domain api;")
+                    .replace("deploy limits;", "deploy api;").replace("path=\"place\"", "path=\"submit\""));
+        }
+        NativeHttpApp.run(temporary, source, "limits.spptest", "com.servpp.generated.LimitsAppApplication",
+                (client, port, loader) -> {
+                    var reply = post(client, port, "/api/submit", "{\"code\":\"r1\",\"mode\":\"ok\",\"divisor\":1}");
+                    assertEquals("declared POST /api/submit " + reply.body(), 200, reply.statusCode());
+                    assertEquals("projected row", "r1", JSON.readTree(reply.body()).path("code").asText());
+                });
+    }
+
     private void runNative(boolean fallback) throws Exception {
         Path source = source("jdbc:h2:mem:limits" + (fallback ? "f" : "d") + ";DB_CLOSE_DELAY=-1", "org.h2.Driver", fallback);
         Path output = temporary.getRoot().toPath().resolve("native");
