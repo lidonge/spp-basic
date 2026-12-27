@@ -147,15 +147,7 @@ public class MultiRootSettleKeyShapesTest {
     @Test public void aForwardSerialCannotTakeAnotherTransfersReversalReceipt() throws java.sql.SQLException {
         var store = new JdbcQuantumJournalStore(database.open());
         var journal = new JournalQuantumSettlement(store);
-        // Use the command path. Passing the ledger directly would bypass settlement keys.
-        var service = new QuantumSettlementService() {
-            public String name() { return journal.name(); }
-            public Set<Capability> capabilities() { return journal.capabilities(); }
-            public ProvisionResponse provision(ProvisionCommand command) { return journal.provision(command); }
-            public SettlementResponse settle(SettlementCommand command) { return journal.settle(command); }
-            public SettlementResponse reverse(SettlementCommand command) { return journal.reverse(command); }
-            public SettlementResponse query(SettlementKey key) { return journal.query(key); }
-        };
+        var service = commandsTo(journal);
         var adapter = new SettlementQuantumAccessAdapter(service, "commerce", DEFINITIONS);
         var accounts = List.of("A", "B", "C", "D");
         for (String id : accounts) adapter.provisionObject(id, Map.of("Account.balance", 100));
@@ -174,6 +166,37 @@ public class MultiRootSettleKeyShapesTest {
         assertReceipt(store, journal.query(reversal.key()), QuantumEntanglementBoundary.Status.ROLLED_BACK, "A", "B");
         assertEquals(Outcome.SUCCESS, journal.reverse(reversal).outcome());
         assertEquals(List.of(100, 100, 90, 110), balances(store, accounts));
+    }
+
+    private static QuantumSettlementService commandsTo(JournalQuantumSettlement journal) {
+        // Use the command path. Passing the ledger directly would bypass settlement keys.
+        return new QuantumSettlementService() {
+            public String name() { return journal.name(); }
+            public Set<Capability> capabilities() { return journal.capabilities(); }
+            public ProvisionResponse provision(ProvisionCommand command) { return journal.provision(command); }
+            public SettlementResponse settle(SettlementCommand command) { return journal.settle(command); }
+            public SettlementResponse reverse(SettlementCommand command) { return journal.reverse(command); }
+            public SettlementResponse query(SettlementKey key) { return journal.query(key); }
+        };
+    }
+
+    @Test public void innerSettlementsFromABoundBranchAndTheRootBothBook() throws java.sql.SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        var adapter = new SettlementQuantumAccessAdapter(commandsTo(new JournalQuantumSettlement(store)), "commerce", DEFINITIONS);
+        var accounts = List.of("A", "B");
+        for (String id : accounts) adapter.provisionObject(id, Map.of("Account.balance", 100));
+        Runnable transfer = () -> BusinessTraceContext.execute("INNER", () -> settle(adapter, root(), "A", "B"));
+        BusinessTraceContext.execute("OUTER", () -> {
+            BusinessTraceContext.bind(transfer).run();
+            assertEquals(List.of(90, 110), balances(store, accounts));
+            try {
+                transfer.run();
+            } catch (RuntimeException failure) {
+                throw new AssertionError("second INNER settlement refused: " + failure.getMessage(), failure);
+            }
+            return null;
+        });
+        assertEquals("both INNER transfers must book", List.of(80, 120), balances(store, accounts));
     }
 
     private static List<Integer> balances(JdbcQuantumJournalStore store, List<String> accounts) {
