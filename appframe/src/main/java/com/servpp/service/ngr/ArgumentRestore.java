@@ -1,5 +1,6 @@
 package com.servpp.service.ngr;
 
+import com.servpp.service.repository.JdbcMembers;
 import com.servpp.service.runtime.WireMappedEnum;
 
 import java.math.BigDecimal;
@@ -41,7 +42,7 @@ public final class ArgumentRestore {
     }
 
     private static Object copy(Object value, Map<Object, Object> visited) {
-        if (value instanceof com.servpp.service.repository.JdbcMembers<?> || value == null || immutable(value)) return value;
+        if (value instanceof JdbcMembers<?> || value == null || immutable(value)) return value;
         Object existing = visited.get(value);
         if (existing != null) return existing;
         if (value instanceof Object[] array) {
@@ -90,12 +91,18 @@ public final class ArgumentRestore {
     /** Puts the facts of a snapshot back into its original object and returns that object. */
     private static Object back(Object snapshot, Map<Object, Object> originals, Map<Object, Object> visited) {
         Object original = original(snapshot, originals);
-        if (original != snapshot) restore(original, snapshot, originals, visited);
+        restore(original, snapshot, originals, visited);
         return original;
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void restore(Object target, Object snapshot, Map<Object, Object> originals, Map<Object, Object> visited) {
+        // The snapshot keeps a lazy view by reference. Its members may have changed even if
+        // the transaction failed before an owner write could register a rollback action.
+        if (target instanceof JdbcMembers<?> members) {
+            members.invalidateAfterRollback();
+            return;
+        }
         if (target == snapshot || target == null || snapshot == null || immutable(target)) return;
         if (visited.put(target, snapshot) != null) return;
         if (target instanceof Object[] array && snapshot instanceof Object[] previous) {

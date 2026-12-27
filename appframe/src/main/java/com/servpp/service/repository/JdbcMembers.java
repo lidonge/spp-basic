@@ -389,7 +389,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         if (snapshots != null) forgetMirror(connection, id);
         remember(id, member, table.memberImage(member, image, expected == null ? image.revision() : Long.toString(next)));
         // The database rollback undoes the write; the baseline, the shared instances and this view go with it (S9).
-        tx.onRollback(() -> { identities.clear(); loaded.clear(); rows = null; });
+        tx.onRollback(this::invalidateAfterRollback);
     }
 
     @SuppressWarnings("unchecked")
@@ -409,6 +409,14 @@ public final class JdbcMembers<T> extends AbstractList<T> {
         var tx = QuantumStores.activeContext();
         if (tx == null) return Collections.emptyMap();
         return tx.getOrCreateAttribute(JdbcMembers.class.getName() + "." + links + ":" + owner, LinkedHashMap::new);
+    }
+
+    /** Discard both the shared member baselines and this view's cached objects without loading the list. */
+    public void invalidateAfterRollback() {
+        identities.clear();
+        loaded.clear();
+        versions.clear();
+        rows = null;
     }
 
     public T findByKey(Object key) {
@@ -528,7 +536,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 loaded.put(id, value);
             } else loaded.remove(id);
             rows = null;
-            QuantumStores.onRollback(cause -> { identities.clear(); loaded.clear(); versions.clear(); rows = null; });
+            QuantumStores.onRollback(cause -> invalidateAfterRollback());
             return;
         }
         var tx = JdbcTransactionScope.currentOwner(store.getDataSource());
@@ -589,7 +597,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
                 if (add) bound.insertOrdered(member, order, unique);
                 else bound.removeIdentity(value);
             } else rows = null;
-            tx.onRollback(() -> { identities.clear(); loaded.clear(); rows = null; });
+            tx.onRollback(this::invalidateAfterRollback);
         } catch (SQLException failure) { throw new IllegalStateException("MEMBER_WRITE_FAILED", failure); }
     }
 
@@ -727,7 +735,7 @@ public final class JdbcMembers<T> extends AbstractList<T> {
     private void beforeStageWrite(LocalTx tx, Connection connection, String id, String rowId, Object value, boolean link) {
         if (!com.servpp.service.ngr.SagaStageImages.recording()) return;
         String type = table.businessType();
-        Runnable invalidate = () -> { identities.clear(); loaded.clear(); rows = null; };
+        Runnable invalidate = this::invalidateAfterRollback;
         com.servpp.service.ngr.SagaStageImages.beforeMemberWrite(tx, this, "member:" + table.name() + ":" + rowId, type + ":" + rowId,
                 () -> attributes.isEmpty() ? memberImage(connection, rowId, value) : null, invalidate);
         if (link) com.servpp.service.ngr.SagaStageImages.beforeMemberWrite(tx, this,
