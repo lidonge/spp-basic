@@ -1472,9 +1472,7 @@ public final class BusinessCalculationValidator {
             movedPositions.add(transfer.source().getValue());
             movedPositions.add(transfer.destination().getValue());
         }
-        taintedLocals.clear();
-        taintedFacts.clear();
-        aliases.clear();
+        flow = new ReadState();
         filterElements.clear();
         int depth = scopes.size();
         scopes.push(new HashMap<>());
@@ -1482,9 +1480,7 @@ public final class BusinessCalculationValidator {
             scanQuantumReads(body);
         } finally {
             while (scopes.size() > depth) scopes.pop();
-            taintedLocals.clear();
-            taintedFacts.clear();
-            aliases.clear();
+            flow = null;
             filterElements.clear();
         }
     }
@@ -1494,11 +1490,45 @@ public final class BusinessCalculationValidator {
     /** A block-local variable assigned from a quantum read: where the value came from. */
     private record Taint(ReadOrigin origin, String source) { }
     private Set<String> movedPositions = Set.of();
-    private final Map<SppLocalVar, Taint> taintedLocals = new IdentityHashMap<>();
-    /** A fact path (ask.x, w.limit) this update assigned from a quantum read: a later read of it relays that value. */
-    private final Map<String, Taint> taintedFacts = new HashMap<>();
-    /** Object paths a local may denote. Use declaration identity so sibling blocks can reuse a name. */
-    private final Map<SppLocalVar, Set<String>> aliases = new IdentityHashMap<>();
+    private ReadState flow;
+
+    /** Paths are immutable once recorded. A join keeps one witness per key, preferring untransferred reads. */
+    private static final class ReadState {
+        final Map<SppLocalVar, Taint> locals = new IdentityHashMap<>();
+        final Map<String, Taint> facts = new HashMap<>();
+        final Map<SppLocalVar, Set<String>> aliases = new IdentityHashMap<>();
+
+        ReadState copy() {
+            ReadState result = new ReadState();
+            result.locals.putAll(locals);
+            result.facts.putAll(facts);
+            result.aliases.putAll(aliases);
+            return result;
+        }
+
+        private static <K> boolean add(Map<K, Taint> map, K key, Taint value) {
+            Taint old = map.get(key);
+            if (old != null && (old.origin() == ReadOrigin.QUANTUM || value.origin() == ReadOrigin.MOVED)) return false;
+            map.put(key, value);
+            return true;
+        }
+
+        boolean join(ReadState other) {
+            boolean changed = false;
+            for (var entry : other.locals.entrySet()) changed |= add(locals, entry.getKey(), entry.getValue());
+            for (var entry : other.facts.entrySet()) changed |= add(facts, entry.getKey(), entry.getValue());
+            for (var entry : other.aliases.entrySet()) {
+                var local = entry.getKey();
+                var paths = new LinkedHashSet<>(aliases.getOrDefault(local, Set.of()));
+                if (paths.addAll(entry.getValue())) {
+                    aliases.put(local, paths);
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+    }
+
     /** Element types of the filters [...] being scanned: a bare name inside the brackets is an element field. */
     private final Deque<Optional<SppClass>> filterElements = new ArrayDeque<>();
     private boolean silentScan;
@@ -1524,17 +1554,13 @@ public final class BusinessCalculationValidator {
                     SppLocalVar local = lookupLocal(target.getValue());
                     Taint taint = taintOf(operation.getRight());
                     recordAlias(local, operation.getRight(), false);
-                    if (local != null && taint != null && !taintedLocals.containsKey(local)) taintedLocals.put(local, taint);
-                    else if (local != null && taint != null && taint.origin() == ReadOrigin.QUANTUM) taintedLocals.put(local, taint);
+                    if (local != null && taint != null) ReadState.add(flow.locals, local, taint);
                 }
                 case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation
                         && operation.getLeft() instanceof Reference target -> {
                     // a fact written in the update relays the value it was given (ask.x = charge.due; ... : ask.x)
                     Taint taint = taintOf(operation.getRight());
-                    if (taint != null) for (String path : canonical(target.getValue())) {
-                        if (taint.origin() == ReadOrigin.QUANTUM) taintedFacts.put(path, taint);
-                        else taintedFacts.putIfAbsent(path, taint);
-                    }
+                    if (taint != null) for (String path : canonical(target.getValue())) ReadState.add(flow.facts, path, taint);
                 }
                 default -> { }
             }
@@ -1543,23 +1569,43 @@ public final class BusinessCalculationValidator {
 
     private void scanQuantumBlock(List<IJavaStatement> body) {
         scopes.push(new HashMap<>());
-        try { scanQuantumReads(body); } finally { scopes.pop(); }
+        try { scanQuantumReads(body); } finally {
+            for (var local : scopes.pop().values()) {
+                flow.locals.remove(local);
+                flow.aliases.remove(local);
+            }
+        }
     }
 
     private void declareScanned(SppLocalVar local, Taint taint) {
         if (local == null) return;
         scopes.peek().put(local.getName(), local);
-        if (taint == null) taintedLocals.remove(local); else taintedLocals.put(local, taint);
+        if (taint == null) flow.locals.remove(local); else flow.locals.put(local, taint);
     }
 
     private Set<String> canonical(String path) {
         int dot = path.indexOf('.');
-        var roots = aliases.get(lookupLocal(path));
-        if (roots == null) return Set.of(path);
+        var roots = flow.aliases.get(lookupLocal(path));
+        if (roots == null) return Set.of(finitePath(path));
         if (dot < 0) return roots;
         Set<String> paths = new LinkedHashSet<>();
-        for (String root : roots) paths.add(root + path.substring(dot));
+        for (String root : roots) paths.add(finitePath(root + path.substring(dot)));
         return paths;
+    }
+
+    /** Summarize descendants of a repeated field so a recursive walk (p = p.next) has finite height. */
+    private String finitePath(String path) {
+        int dot = path.indexOf('.');
+        if (dot < 0 || path.indexOf('.', dot + 1) < 0) return path;
+        Set<SppField> fields = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<String> unresolved = new HashSet<>();
+        for (int end; (end = path.indexOf('.', dot + 1)) >= 0; dot = end) {
+            // A root from an inner block can be out of scope on the next iteration.
+            boolean fresh = resolve(path.substring(0, end)) instanceof SppField field
+                    ? fields.add(field) : unresolved.add(path.substring(dot + 1, end));
+            if (!fresh) return path.substring(0, end);
+        }
+        return path;
     }
 
     /** Resolve both arms against the old binding, including a self-reference on either arm. */
@@ -1576,16 +1622,16 @@ public final class BusinessCalculationValidator {
     }
 
     private void recordAlias(SppLocalVar local, IExpression value, boolean declaration) {
-        if (local == null || local.getArrayDimension() != 0 || !(local.getType() instanceof SppClass)) return;
+        if (local == null || local.getArrayDimension() != 0 || !(local.getType() instanceof SppClass)
+                || fieldKind(local) != Kind.OBJECT) return;
         Set<String> paths = aliasRoots(value);
         // An assignment in a branch or a loop may never run. Keep the incoming paths of outer locals too.
         if (!declaration && (silentScan || scopes.peek().get(local.getName()) != local)) {
-            var possible = new LinkedHashSet<>(aliases.getOrDefault(local, Set.of(local.getName())));
+            var possible = new LinkedHashSet<>(flow.aliases.getOrDefault(local, Set.of(local.getName())));
             possible.addAll(paths.isEmpty() ? Set.of(local.getName()) : paths);
             paths = possible;
         }
-        if (paths.isEmpty()) aliases.remove(local);
-        else aliases.put(local, paths);
+        flow.aliases.put(local, paths.isEmpty() ? Set.of(local.getName()) : paths);
     }
 
     /** Longest fact prefix, rendered with the spelling at the read site. */
@@ -1594,7 +1640,7 @@ public final class BusinessCalculationValidator {
         for (String key : canonical(path)) {
             String prefix = path;
             for (int end = key.length(); end > 0; end = key.lastIndexOf('.', end - 1)) {
-                Taint taint = taintedFacts.get(key.substring(0, end));
+                Taint taint = flow.facts.get(key.substring(0, end));
                 if (taint != null) {
                     var read = new Taint(taint.origin(), prefix + " (" + taint.source() + ")");
                     if (read.origin() == ReadOrigin.QUANTUM) return read;
@@ -1636,10 +1682,20 @@ public final class BusinessCalculationValidator {
                 try {
                     scanQuantumReads(control.init);
                     if (control.kind == CalculationControl.Kind.EACH) declareScanned(control.local, null);
-                    // a value carried around the loop: a first pass collects what the body and the update taint
+                    // Join the back edge with the zero-iteration state. Report only at the fixed point.
+                    ReadState head = flow;
                     boolean silent = silentScan;
                     silentScan = true;
-                    try { scanQuantumBlock(control.body); scanQuantumReads(control.update); } finally { silentScan = silent; }
+                    try {
+                        do {
+                            flow = head.copy();
+                            scanQuantumBlock(control.body);
+                            scanQuantumReads(control.update);
+                        } while (head.join(flow));
+                    } finally {
+                        silentScan = silent;
+                        flow = head;
+                    }
                     if (control.kind != CalculationControl.Kind.EACH) reportQuantumReads(control.sourceLocation, condition, control.condition, false);
                     scanQuantumBlock(control.body);
                     scanQuantumReads(control.update);
@@ -1668,7 +1724,7 @@ public final class BusinessCalculationValidator {
         if (silentScan) return;
         String head = endpoint.split("\\.")[0];
         SppLocalVar local = lookupLocal(head);
-        Taint taint = local == null ? null : taintedLocals.get(local);
+        Taint taint = local == null ? null : flow.locals.get(local);
         int dot = endpoint.lastIndexOf('.');
         if (taint != null) taint = new Taint(taint.origin(), head + " (" + taint.source() + ")");
         else if (dot > 0) taint = factRead(endpoint.substring(0, dot));
@@ -1790,8 +1846,8 @@ public final class BusinessCalculationValidator {
             return;
         }
         SppLocalVar local = lookupLocal(head);
-        if (local != null && taintedLocals.containsKey(local)) {
-            Taint taint = taintedLocals.get(local);
+        if (local != null && flow.locals.containsKey(local)) {
+            Taint taint = flow.locals.get(local);
             String read = path + " (" + taint.source() + ")";
             if (taint.origin() == ReadOrigin.MOVED) out.putIfAbsent(read, ReadOrigin.MOVED); else out.put(read, ReadOrigin.QUANTUM);
             return;

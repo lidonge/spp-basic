@@ -204,6 +204,19 @@ public class QuantumUntransferredReadTest {
                 "x (y (slip.total (c.cash)))");
     }
 
+    @Test public void recursiveAliasWalkConverges() throws Exception {
+        var domain = compile("""
+                Role Node { String id; Node next; decimal(15,2) total; }
+                quantum update work(Account a, Account b, Account c, Node root, Hold[] holds) {
+                    Node p = root;
+                    for (Hold h : holds) { p.total = c.cash; p = p.next; }
+                    a.cash -> b.cash : root.next.next.total;
+                }
+                """, null);
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains(CODE) && e.contains("root.next.next.total (c.cash)")));
+    }
+
     @Test public void aliasReassignedOnOnePathOrAroundALoop() throws Exception {
         rejects("Hold k = h; if (slip.total > 0) { k = slip.hold; } k.amount = c.cash; a.cash -> b.cash : h.amount;", "h.amount (c.cash)");
         rejects("Hold k = h; for (Account x : accounts) { k.amount = c.cash; k = slip.hold; } a.cash -> b.cash : slip.hold.amount;",
