@@ -109,6 +109,15 @@ public class HttpRouteServerRequestDecodingTest {
     }
 
     @Test public void aFailedPostCommitStepDoesNotRejectOrRepeatThePayment() throws Exception {
+        payment(false);
+    }
+
+    @Test public void aFailedPresenterReplaysTheActualReceipt() throws Exception {
+        payment(true);
+    }
+
+    private void payment(boolean presenterFailure) throws Exception {
+        var renders = new java.util.concurrent.atomic.AtomicInteger();
         var db = new JdbcDataSource();
         db.setURL("jdbc:h2:mem:" + java.util.UUID.randomUUID());
         try (var connection = db.getConnection(); var statement = connection.createStatement()) {
@@ -120,6 +129,7 @@ public class HttpRouteServerRequestDecodingTest {
                     var claim = LocalOrderKeys.begin(db, "payments", "pay", "P1D", "success",
                             header.callerId(), header.requestSerialNumber());
                     if (claim.result() != null) return claim.result();
+                    calls++;
                     try {
                         return JdbcTransactionScope.execute(db, c -> {
                             try (var update = c.createStatement()) {
@@ -127,16 +137,22 @@ public class HttpRouteServerRequestDecodingTest {
                             }
                             JdbcTransactionScope.afterCommit(db, () -> {
                                 claim.finish(true);
-                                throw new IllegalStateException("private post-commit detail");
+                                if (!presenterFailure) throw new IllegalStateException("private post-commit detail");
                             });
-                            return "success";
+                            ((Request) args[0]).count = 13;
+                            return Map.of("amount", 7, "remaining", 13);
                         });
                     } catch (java.sql.SQLException failure) {
                         throw new IllegalStateException(failure);
                     }
                 }
             };
-            try (var payments = new HttpRouteServer(Map.of("pay", new HttpRouteServer.Route(Request.class, pay, null)),
+            try (var payments = new HttpRouteServer(Map.of("pay", new HttpRouteServer.Route(Request.class, pay, null,
+                    (facts, language) -> {
+                        if (presenterFailure && renders.incrementAndGet() == 1)
+                            throw new IllegalStateException("private renderer detail");
+                        return facts;
+                    })),
                     new ObjectMapper(), new InetSocketAddress("127.0.0.1", 0))) {
                 payments.start();
                 payments.markReady();
@@ -154,7 +170,22 @@ public class HttpRouteServerRequestDecodingTest {
                 }
                 var json = new ObjectMapper();
                 assertEquals(retry.body(), 200, retry.statusCode());
-                assertEquals("success", json.readTree(retry.body()).path("result").asText());
+                assertEquals(1, pay.calls);
+                if (presenterFailure) {
+                    var body = json.readTree(retry.body());
+                    assertTrue(body.toString(), body.path("replayed").asBoolean());
+                    assertEquals(13, body.at("/participants/count").asInt());
+                    assertEquals(json.valueToTree(Map.of("amount", 7, "remaining", 13)), body.path("result"));
+                    assertFalse(first.body(), first.body().contains("private renderer detail"));
+                    var other = HttpRequest.newBuilder(request, (name, value) -> true)
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"count\":9}")).build();
+                    var duplicate = json.readTree(client.send(other, HttpResponse.BodyHandlers.ofString()).body());
+                    assertFalse(duplicate.path("replayed").asBoolean());
+                    assertEquals("success", duplicate.path("result").asText());
+                    assertEquals(1, pay.calls);
+                } else {
+                    assertEquals("success", json.readTree(retry.body()).path("result").asText());
+                }
                 assertEquals(first.body(), 503, first.statusCode());
                 assertEquals("SPP_OUTCOME_UNKNOWN", json.readTree(first.body()).path("error").asText());
                 assertEquals("same-request-key", json.readTree(first.body()).path("retry").asText());

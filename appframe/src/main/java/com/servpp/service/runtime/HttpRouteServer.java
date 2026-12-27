@@ -2,6 +2,7 @@ package com.servpp.service.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.interfaces.DecimalJson;
+import com.servpp.service.idempotency.LocalOrderKeys;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.servpp.service.Service;
@@ -125,16 +126,22 @@ public final class HttpRouteServer implements AutoCloseable {
                 return;
             }
             String requestedLocale = exchange.getRequestHeaders().getFirst("Accept-Language");
-            Object result = invoke(exchange, route, request, requestedLocale);
-            Map<String, Object> response = new LinkedHashMap<>();
-            BusinessChecks.Result checked = BusinessChecks.scenarioResult();
-            Object participants = request;
-            if (checked.passed() && route.presenter() != null)
-                participants = route.presenter().apply(com.servpp.service.interfaces.ReplyRendering.facts(request), requestedLocale);
-            response.put("participants", participants); response.put("result", result);
-            response.put("replayed", com.servpp.service.idempotency.BusinessIdempotencyManager.wasReplay());
-            if (!checked.passed()) response.put("error", checked.code());
-            json(exchange, checked.passed() ? 200 : 400, response);
+            var reply = invoke(exchange, route, request, requestedLocale, body);
+            try {
+                Map<String, Object> response = new LinkedHashMap<>();
+                BusinessChecks.Result checked = BusinessChecks.scenarioResult();
+                Object participants = reply.participants();
+                if (checked.passed() && route.presenter() != null)
+                    participants = route.presenter().apply(com.servpp.service.interfaces.ReplyRendering.facts(participants), requestedLocale);
+                response.put("participants", participants);
+                response.put("result", reply.result());
+                response.put("replayed", reply.replayed() || com.servpp.service.idempotency.BusinessIdempotencyManager.wasReplay());
+                if (!checked.passed()) response.put("error", checked.code());
+                json(exchange, checked.passed() ? 200 : 400, response);
+            } catch (IOException | RuntimeException | Error failure) {
+                reply.failed(failure);
+                throw failure;
+            }
         } catch (Exception failure) {
             var verdict = FailureClassification.verdict(failure);
             if (verdict.kind() != FailureClassification.Kind.OUTCOME_UNKNOWN && referenceCycle(failure)) {
@@ -194,7 +201,7 @@ public final class HttpRouteServer implements AutoCloseable {
         }
     }
 
-    private Object invoke(HttpExchange exchange, Route route, Object request, String requestedLocale) {
+    private LocalOrderKeys.Reply invoke(HttpExchange exchange, Route route, Object request, String requestedLocale, byte[] body) {
         String serial = exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial");
         if (serial == null || serial.isBlank()) serial = UUID.randomUUID().toString();
         InvocationContext.Header invocation = new InvocationContext.Header(InvocationContext.Mode.REMOTE,
@@ -203,8 +210,11 @@ public final class HttpRouteServer implements AutoCloseable {
         BusinessChecks.restoreScenarioResult(null);
         com.servpp.service.idempotency.BusinessIdempotencyManager.resetReplay();
         String locale = requestedLocale == null ? null : requestedLocale.split("[,;]", 2)[0].trim();
-        return InternationalizedConstants.withLocale(locale, () -> InvocationContext.with(invocation,
-                () -> GeneratedServiceEntry.dispatch(route.service(), () -> route.service().execute(request))));
+        var reply = new LocalOrderKeys.Reply(invocation.callerId(), serial,
+                exchange.getRequestMethod() + " " + exchange.getRequestURI(), body);
+        reply.dispatch(request, () -> InternationalizedConstants.withLocale(locale, () -> InvocationContext.with(invocation,
+                () -> GeneratedServiceEntry.dispatch(route.service(), () -> route.service().execute(request)))));
+        return reply;
     }
 
     private boolean executePayload(HttpExchange exchange) throws IOException {
@@ -242,13 +252,20 @@ public final class HttpRouteServer implements AutoCloseable {
             String language = exchange.getRequestHeaders().getFirst("Accept-Language");
             byte[] reply;
             try {
-                invoke(exchange, operation.service(), request, language);
+                var rendered = invoke(exchange, operation.service(), request, language, data);
                 var outcome = BusinessChecks.scenarioResult();
                 if (!outcome.passed()) {
                     problem(exchange, operation.catalog().statusOf(outcome.code()), outcome.code());
                     return true;
                 }
-                reply = payloadMapper.writeValueAsBytes(operation.reply() == null ? request : operation.reply().project(request, language));
+                try {
+                    Object participants = rendered.participants();
+                    reply = payloadMapper.writeValueAsBytes(operation.reply() == null ? participants
+                            : operation.reply().project(participants, language));
+                } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException | Error failure) {
+                    rendered.failed(failure);
+                    throw failure;
+                }
             } catch (com.fasterxml.jackson.core.JsonProcessingException | RuntimeException failure) {
                 payloadFailure(exchange, operation, failure);
                 return true;

@@ -17,7 +17,62 @@ import javax.sql.DataSource;
  * A pending claim is durable before dispatch. Losing the process leaves it in doubt. */
 public final class LocalOrderKeys {
     private LocalOrderKeys() {}
-    private record Receipt(String key, String action, long until) {}
+    private record Receipt(String key, String action, long until,
+                           java.util.concurrent.atomic.AtomicReference<Reply> failedReply) {
+        Receipt(String key, String action, long until) {
+            this(key, action, until, new java.util.concurrent.atomic.AtomicReference<>());
+        }
+    }
+
+    /** Retain the unrendered result of a failed HTTP reply only on its completed order receipt.
+     * A different caller, serial, route or input keeps the configured order duplicate behavior. */
+    public static final class Reply {
+        private static final ScopedValue<Reply> CURRENT = ScopedValue.newInstance();
+        private final String caller;
+        private final String serial;
+        private final String operation;
+        private final byte[] input;
+        private Receipt completed;
+        private boolean replayed;
+        private boolean committed;
+        private Object participants;
+        private Object result;
+
+        public Reply(String caller, String serial, String operation, byte[] input) {
+            this.caller = caller;
+            this.serial = serial;
+            this.operation = operation;
+            this.input = input;
+        }
+
+        public void dispatch(Object request, java.util.function.Supplier<Object> call) {
+            participants = request;
+            try (var evidence = com.servpp.service.transaction.ScenarioCommitEvidence.begin()) {
+                Object value = ScopedValue.where(CURRENT, this).call(call::get);
+                if (!replayed) result = value;
+                committed = evidence.hasCommittedStage() || completed != null || replayed;
+            }
+        }
+
+        private void replay(Receipt receipt) {
+            Reply original = receipt.failedReply.get();
+            if (original == null || !original.caller.equals(caller) || !original.serial.equals(serial)
+                    || !original.operation.equals(operation) || !java.util.Arrays.equals(original.input, input)) return;
+            participants = original.participants;
+            result = original.result;
+            replayed = true;
+        }
+
+        public void failed(Throwable failure) {
+            if (!committed) return;
+            if (completed != null && !replayed) completed.failedReply.compareAndSet(null, this);
+            com.servpp.service.transaction.TransactionOutcomes.recordUnreversed(failure);
+        }
+
+        public boolean replayed() { return replayed; }
+        public Object participants() { return participants; }
+        public Object result() { return result; }
+    }
     private static final Map<DataSource, Ring> RINGS = new WeakHashMap<>();
     private record Index(String key, String action) {}
     private static final class Ring {
@@ -86,7 +141,10 @@ public final class LocalOrderKeys {
         try {
             Ring ring = ring(source);
             Receipt hit = ring.find(key, action);
-            if (hit != null) return Claim.stop(now >= hit.until ? "REQUEST_EXPIRED" : duplicate);
+            if (hit != null) {
+                if (now < hit.until && Reply.CURRENT.isBound()) Reply.CURRENT.get().replay(hit);
+                return Claim.stop(now >= hit.until ? "REQUEST_EXPIRED" : duplicate);
+            }
             // A single pending slot serializes actions on one order, even across JVMs.
             try (var c = connection(source)) {
                 try (var insert = c.prepareStatement("INSERT INTO SPP_ORDER_KEYS "
@@ -168,6 +226,7 @@ public final class LocalOrderKeys {
                     if (update.executeUpdate() != 1) throw new SQLException("Lost order claim");
                 }
                 ring.publish(receipt);
+                if (Reply.CURRENT.isBound()) Reply.CURRENT.get().completed = receipt;
             } catch (SQLException e) {
                 throw new IllegalStateException("ORDER_KEY_COMPLETION_FAILED", e);
             }
