@@ -382,8 +382,11 @@ automatically, the `fail` block sees `TransactionOutcome` `UNKNOWN` and
 `RecoveryStatus` `RECOVERY_REQUIRED`, and the participants are not restored. A retry can meet
 the earlier attempt only when the caller sent `X-SPP-Request-Serial`; without
 it each attempt carries a new key, so check the business result before acting
-again. A JSON processing failure inside the service (for example stored data
-that cannot be read, or a reply that cannot be written) answers `500` with
+again. If a confirmed commit is followed by a reply or cleanup failure, the server
+can answer `503 SPP_OUTCOME_UNKNOWN` even though the payment succeeded. Check
+the receipt before taking further action. Without commit evidence, a JSON
+processing failure inside the service (for example stored data that cannot be
+read, or a reply that cannot be written) answers `500` with
 `"error": "INTERNAL_ERROR"` and no `Retry-After`: it is a data or programming
 error on the server, and the same request will not succeed by being retried. A call
 to another domain that was executed there but whose result cannot be used locally
@@ -395,6 +398,15 @@ coordinator, a retry of a request whose earlier attempt already completed answer
 attempt took effect and nothing runs again, so look up its business receipt
 instead of submitting a new request. See
 [scenario duplicate submission protection](builtin-technical-services.md#scenario-duplicate-submission-protection).
+
+When a protected payment commits and the response fails, resend only with the
+same caller, serial and input. Spring records the settlement response with the
+last write when it can, then saves the final reply. TypeScript retains commit
+evidence through receipt handling and advisory lock release. For native local
+order keys, an unrendered reply is retained on the in-process order receipt.
+Use the same route and request bytes. Eviction or restart can leave only the
+configured duplicate response. An order key alone does not guarantee durable
+transport replay.
 
 #### Upgrade note: unclassified service failures now answer 500
 
@@ -446,7 +458,8 @@ requests again where it used to stop at `500`; read the retry rules above.
   resending. An `Error` whose outcome the transaction layer recorded as unknown
   answers `503 SPP_OUTCOME_UNKNOWN`, like any other unknown outcome.
 - Native REST routes: a reply that cannot be written used to drop the connection
-  without an answer; it now answers `500 INTERNAL_ERROR` and is logged.
+  without an answer. It now answers `500 INTERNAL_ERROR` unless commit evidence
+  calls for `503 SPP_OUTCOME_UNKNOWN`.
 - Spring: a connection failure of the JDBC driver (SQLSTATE class `08`,
   `SQLTransientConnectionException`, `SQLRecoverableException`,
   `SQLNonTransientConnectionException`), `SQLTimeoutException`, and Spring's own
