@@ -20,7 +20,7 @@ public class FailRestoreStoredSpringTest {
 
     @Test public void memberChangedBeforeRejectedTransactionOnSpring() throws Exception {
         org.junit.Assume.assumeTrue(Boolean.getBoolean("spp.spring.verifyGeneratedProjects"));
-        Path out = verify(FailRestoreNativeTest.bumpBeforeCheck(temporary, 105, 105));
+        Path out = verify(FailRestoreNativeTest.bumpBeforeCheck(temporary));
         String log = Files.readString(out.resolve("verify.log"));
         org.junit.Assert.assertTrue(log, log.contains("Tests run: 1, Failures: 0, Errors: 0, Skipped: 0"));
     }
