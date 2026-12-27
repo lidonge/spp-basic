@@ -170,4 +170,21 @@ public class ScenarioBoundaryTest {
                 }
                 """);
     }
+
+    @Test public void copiedEmptyParticipantStillRejectsAFieldRead() throws Throwable {
+        Path dir = fixture("empty-first-local", "racks");
+        Path spp = dir.resolve("racks.spp");
+        Files.writeString(spp, Files.readString(spp).replace("if (c == null) { shelf.revs = 9; }", "shelf.revs = c.amount;"));
+        check("reading through the copy must reject PARTICIPANT_MISSING", dir, "racks", """
+                test "read through a copy of an empty first" scenario wholeRead {
+                    request openShelf { batch = { id = "LA" }; shelf = { code = "LA"; revs = 1 } }
+                    expect accepted;
+                    request wholeRead { batch = { id = "LA" }; line = { shelf = "LA" } }
+                    expect rejected PARTICIPANT_MISSING;
+                    request showShelf { batch = { id = "LA" }; line = { shelf = "LA" } }
+                    expect accepted;
+                    expect reply.shelf.revs == 1;
+                }
+                """);
+    }
 }
