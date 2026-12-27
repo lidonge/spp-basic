@@ -405,6 +405,27 @@ public class LocalTxStagedSettlementTest {
     }
 
     @Test
+    public void compensationSeparatesColonsInOwnerAndMemberKeys() throws SQLException {
+        var stores = settlementStores();
+        var saga = addMembers(stores, "A", "B:C", "A:B", "C");
+        var later = ordinaryStage(() -> {
+            try {
+                assertEquals(List.of("B:C", "C"), rows(stores, "select \"CODE\" from \"BLOCKS\" order by \"CODE\""));
+                assertEquals(List.of("B:C"), rows(stores, "select member_key from links where owner_key = 'A'"));
+                assertEquals(List.of("C"), rows(stores, "select member_key from links where owner_key = 'A:B'"));
+            } catch (SQLException sql) { throw new IllegalStateException(sql); }
+            throw new IllegalStateException("LATER_STAGE");
+        });
+        var failure = assertThrows(IllegalStateException.class, () -> run(stores, "two-shelves", saga, later));
+        assertEquals("LATER_STAGE", failure.getMessage());
+        assertEquals(0, failure.getSuppressed().length);
+        assertEquals(TransactionOutcomes.Outcome.ROLLED_BACK, TransactionOutcomes.outcome(failure));
+        assertEquals(List.of(), rows(stores, "select \"CODE\" from \"BLOCKS\""));
+        assertEquals(List.of(), rows(stores, "select member_key from links where owner_key = 'A'"));
+        assertEquals(List.of(), rows(stores, "select member_key from links where owner_key = 'A:B'"));
+    }
+
+    @Test
     public void spentReservationRejectsAutomaticReversalAndNotifiesRecovery() throws SQLException {
         var store = new JdbcQuantumJournalStore(database.open(), "journal", "quantum_values", "text");
         store.seedCurrentValue("inventory", "Stock.available", BigDecimal.TEN);
