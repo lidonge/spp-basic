@@ -42,7 +42,8 @@ public final class FailureClassification {
         boolean infra = false, json = false, unusable = false;
         String rejection = null;
         for (Throwable current = failure; current != null && seen.add(current); current = current.getCause()) {
-            if (TransactionOutcomes.outcome(current) == TransactionOutcomes.Outcome.UNKNOWN)
+            var outcome = TransactionOutcomes.outcome(current);
+            if (outcome == TransactionOutcomes.Outcome.UNKNOWN || outcome == TransactionOutcomes.Outcome.COMMITTED)
                 return new Verdict(Kind.OUTCOME_UNKNOWN, null);
             infra |= infrastructure(current);
             unusable |= startsWithAny(current.getMessage(), INTERNAL_CODES);

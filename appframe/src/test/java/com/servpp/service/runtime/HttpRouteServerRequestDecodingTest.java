@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -12,6 +14,9 @@ import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Scenario;
+import com.servpp.service.idempotency.LocalOrderKeys;
+import com.servpp.service.jdbc.JdbcTransactionScope;
+import org.h2.jdbcx.JdbcDataSource;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -101,6 +106,70 @@ public class HttpRouteServerRequestDecodingTest {
     private HttpResponse<String> post(String body) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/api/probe"))
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test public void aFailedPostCommitStepDoesNotRejectOrRepeatThePayment() throws Exception {
+        var db = new JdbcDataSource();
+        db.setURL("jdbc:h2:mem:" + java.util.UUID.randomUUID());
+        try (var connection = db.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("create table balances (id int primary key, balance int)");
+            statement.execute("insert into balances values (1, 20), (2, 0)");
+            var pay = new Probe() {
+                @Override public Object execute(Object... args) {
+                    var header = InvocationContext.current();
+                    var claim = LocalOrderKeys.begin(db, "payments", "pay", "P1D", "success",
+                            header.callerId(), header.requestSerialNumber());
+                    if (claim.result() != null) return claim.result();
+                    try {
+                        return JdbcTransactionScope.execute(db, c -> {
+                            try (var update = c.createStatement()) {
+                                update.executeUpdate("update balances set balance = balance + case id when 1 then -7 else 7 end");
+                            }
+                            JdbcTransactionScope.afterCommit(db, () -> {
+                                claim.finish(true);
+                                throw new IllegalStateException("private post-commit detail");
+                            });
+                            return "success";
+                        });
+                    } catch (java.sql.SQLException failure) {
+                        throw new IllegalStateException(failure);
+                    }
+                }
+            };
+            try (var payments = new HttpRouteServer(Map.of("pay", new HttpRouteServer.Route(Request.class, pay, null)),
+                    new ObjectMapper(), new InetSocketAddress("127.0.0.1", 0))) {
+                payments.start();
+                payments.markReady();
+                var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + payments.port() + "/api/pay"))
+                        .header("X-SPP-Request-Serial", "payment-1")
+                        .header("Cookie", "spp-client=12345678-1234-1234-1234-123456789012")
+                        .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+                var first = client.send(request, HttpResponse.BodyHandlers.ofString());
+                var retry = client.send(request, HttpResponse.BodyHandlers.ofString());
+                try (var rows = statement.executeQuery("select balance from balances order by id")) {
+                    assertTrue(rows.next());
+                    assertEquals(13, rows.getInt(1));
+                    assertTrue(rows.next());
+                    assertEquals(7, rows.getInt(1));
+                }
+                var json = new ObjectMapper();
+                assertEquals(retry.body(), 200, retry.statusCode());
+                assertEquals("success", json.readTree(retry.body()).path("result").asText());
+                assertEquals(first.body(), 503, first.statusCode());
+                assertEquals("SPP_OUTCOME_UNKNOWN", json.readTree(first.body()).path("error").asText());
+                assertEquals("same-request-key", json.readTree(first.body()).path("retry").asText());
+                assertFalse(first.body(), first.body().contains("private post-commit detail"));
+            }
+        }
+    }
+
+    @Test public void aRejectionAfterCommitCannotBecomeAnOrdinaryBusinessReply() throws Exception {
+        var rejected = new com.servpp.service.transaction.BusinessTransactionRejection("LIMIT_EXCEEDED");
+        com.servpp.service.transaction.TransactionOutcomes.record(rejected,
+                com.servpp.service.transaction.TransactionOutcomes.Outcome.COMMITTED);
+        assertSame(rejected, assertThrows(RuntimeException.class,
+                () -> BusinessChecks.executeScenario(() -> { throw rejected; })));
+        assertRestUnavailable(rejected, "SPP_OUTCOME_UNKNOWN");
     }
 
     private void assertRejected(String body) throws Exception {

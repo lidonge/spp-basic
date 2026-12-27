@@ -3,6 +3,7 @@ package com.servpp.service.runtime;
 import com.servpp.amount.AmountException;
 import com.servpp.amount.DecimalMath;
 import com.servpp.service.transaction.BusinessTransactionRejection;
+import com.servpp.service.transaction.TransactionOutcomes;
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -77,7 +78,9 @@ public final class BusinessChecks {
         ParticipantIdentity.execute(() -> {
             try { action.run(); }
             catch (com.servpp.service.transaction.BusinessTransactionRejection rejected) {
-                if (rejected.getSuppressed().length != 0) throw rejected;
+                var outcome = TransactionOutcomes.outcome(rejected);
+                if (rejected.getSuppressed().length != 0 || outcome == TransactionOutcomes.Outcome.COMMITTED
+                        || outcome == TransactionOutcomes.Outcome.UNKNOWN) throw rejected;
                 recordRejection(rejected.getMessage());
             }
         });
