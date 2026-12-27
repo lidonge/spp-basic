@@ -28,6 +28,7 @@ export function playedReadFails(
         );
         expect(responses.map((response) => response.status)).toEqual([500, 500]);
         for (const response of responses) {
+          expect(response.headers.has("retry-after")).toBe(false);
           expect(await response.json()).toEqual({ error: "INTERNAL_ERROR" });
         }
 
