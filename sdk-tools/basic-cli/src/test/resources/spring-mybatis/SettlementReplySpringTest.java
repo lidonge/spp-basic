@@ -5,7 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,20 +19,29 @@ import org.springframework.transaction.TransactionExecutionListener;
 
 @SpringBootTest(properties = "spp.web.envelope-enabled=true")
 @AutoConfigureMockMvc
-@DirtiesContext
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class SettlementReplySpringTest {
     @Autowired MockMvc http;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
     @Autowired ConfigurableTransactionManager transactions;
 
-    @Test void failureAfterTheReceiptCommitsDoesNotInviteAnotherPayment() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"settlement", "receipt", "write"})
+    void aLostReplyDoesNotInviteAnotherPayment(String fault) throws Exception {
+        db.update("DELETE FROM LEDGER_ACCOUNTS");
+        db.update("DELETE FROM SPP_TRANSFER_JOURNAL");
+        db.update("DELETE FROM \"SPP_REQUEST_OUTCOMES\"");
         db.update("INSERT INTO LEDGER_ACCOUNTS VALUES ('from',20), ('via',0), ('to',0)");
         transactions.addListener(new TransactionExecutionListener() {
             private int commits;
+            @Override public void beforeCommit(TransactionExecution tx) {
+                if (fault.equals("write") && commits == 1) throw new IllegalStateException("private receipt detail");
+            }
             @Override public void afterCommit(TransactionExecution tx, Throwable failure) {
                 // The settlement commits first, then the coordinator commits the reply.
-                if (failure == null && ++commits == 2) throw new IllegalStateException("private receipt detail");
+                if (failure == null) commits++;
+                if (fault.equals("settlement") && commits == 1 || fault.equals("receipt") && commits == 2) throw new IllegalStateException("private receipt detail");
             }
         });
         var payment = post("/api/netting.payThroughTransit").principal(() -> "client")

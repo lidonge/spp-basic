@@ -207,7 +207,7 @@ public class SlotReferenceTest {
 
     /**
      * A coordinated request on Spring: the reply cut after commit is the request's outcome and is replayed. A reply
-     * that cannot be written after commit keeps that failure as the outcome, so the request id is not left pending
+     * that fails to serialize once is recovered without repeating the write
      * (fixture {@code slot-reference-cycle-request}).
      */
     @Test public void springCoordinatedRequestKeepsItsOutcome() throws Exception {

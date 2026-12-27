@@ -2412,6 +2412,8 @@ final class SpringDomainEmitter {
         String result = arguments(participants);
         if (header != null) result += result.isEmpty() ? "null" : ", null";
         if (order != null) line(java, 2, "$claim.finish(" + order.appliedTest(false) + ");");
+        if (transaction && coordinated(scenario) && isWebScenario(scenario.getFuncName()))
+            line(java, 2, project.basePackage() + ".ScenarioResponse.checkpoint(new " + request + "(" + result + "));");
         line(java, 2, "return new " + request + "(" + result + ");");
         if (order != null) {
             line(java, 2, "} catch (BusinessException rejected) {");
@@ -2675,6 +2677,16 @@ final class SpringDomainEmitter {
             if (steps.size() >= 5) emitScenarioStage(stage, scenario, steps, transactionBody, "Transaction");
             else stage.append(transactionBody);
             body.append(stage.toString().indent(4));
+            if (!transaction && coordinated(scenario) && isWebScenario(scenario.getFuncName())) {
+                // Only the last write can represent the settlement. A trailing read can still lose its reply.
+                var top = serialStatements(scenarioBody(scenario.getServiceBody().getSppServiceCallList()));
+                int index = top.indexOf(block);
+                if (index >= 0 && (index == top.size() - 1 || queryCalls(top.subList(index + 1, top.size())))) {
+                    String inputs = arguments(scenario.getServiceBody().getSppLocalVarList());
+                    line(body, 3, project.basePackage() + ".ScenarioResponse.checkpoint(new " + upper(name)
+                            + "Request(" + (inputs.isEmpty() ? "" : inputs + ", ") + "null));");
+                }
+            }
             line(body, 2, "});");
             if (transaction && !method.equals("required")) {
                 line(java, 2, "try {");
@@ -6959,11 +6971,12 @@ final class SpringDomainEmitter {
             }
             String original = "request";
             if (header != null && !coordinate) original = "input";
-            line(java, 2, "return " + project.basePackage() + ".ScenarioResponse.dispatch(" + original + ", "
-                    + hasOutputHeader(scenario) + ", () -> {");
             String call = header != null && scenarioHooks(scenario)
                     ? "$sppEntry(" + original + ")" : name + "(" + parameters + ")";
-            line(java, 3, "var participants = service." + call + ";");
+            line(java, 2, "return " + project.basePackage() + ".ScenarioResponse.dispatch(" + original + ", "
+                    + hasOutputHeader(scenario) + ", " + (coordinate
+                    ? request + ".class, () -> service." + call + ", participants -> {" : "() -> {"));
+            if (!coordinate) line(java, 3, "var participants = service." + call + ";");
             if (scenarioHooks(scenario) && (header != null || !bindings.isEmpty()))
                 line(java, 3, "if (participants == null) return null;");
             if (header != null) {

@@ -26,9 +26,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class RequestCoordinator {
     private static final String TABLE = "\"SPP_REQUEST_OUTCOMES\"";
-    /** The outcome kept when the scenario ran but its reply could not be written. */
-    static final String REPLY_UNWRITABLE = "REQUEST_REPLY_UNWRITABLE";
-
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final TransactionTemplate transactions;
@@ -37,6 +34,7 @@ public class RequestCoordinator {
 
     private static final class Attempt {
         boolean possiblyCommitted;
+        RuntimeException encodingFailure;
     }
 
     private record Claim(String key, String owner, Duration retention, ObjectNode replay) { }
@@ -106,12 +104,26 @@ public class RequestCoordinator {
     private ObjectNode dispatch(Claim serial, Claim duplicate, Supplier<?> dispatch) {
         var attempt = new Attempt();
         current.set(attempt);
+        ScenarioResponse.receipt.set(reply -> {
+            // These writes share the source transaction. A failed commit cannot publish a false success.
+            if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                return;
+            String value;
+            try {
+                value = json.valueToTree(reply).toString();
+            } catch (RuntimeException failure) {
+                attempt.encodingFailure = failure;
+                return;
+            }
+            save(serial, value);
+            save(duplicate, value);
+        });
         Object response;
         try {
             response = dispatch.get();
         } catch (RuntimeException | Error failure) {
             if (attempt.possiblyCommitted)
-                throw new TransactionSystemException("Request may have committed", failure);
+                throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN", failure);
             current.remove();
             try {
                 transactions.executeWithoutResult(status -> {
@@ -123,27 +135,24 @@ public class RequestCoordinator {
             }
             throw failure;
         } finally {
+            ScenarioResponse.receipt.remove();
             current.remove();
         }
         ObjectNode outcome;
         try {
             outcome = json.valueToTree(response);
-        } catch (RuntimeException unwritable) {
-            // The scenario ran and may have committed: the claim keeps an outcome, so the same request is answered
-            // with the same failure instead of staying pending (REQUEST_RECOVERY_REQUIRED).
-            try {
-                complete(serial, duplicate, json.createObjectNode().put("error", REPLY_UNWRITABLE));
-            } catch (RuntimeException storeFailure) {
-                unwritable.addSuppressed(storeFailure);
-            }
-            throw new TransactionSystemException(REPLY_UNWRITABLE, unwritable);
-        }
-        try {
             complete(serial, duplicate, outcome);
-        } catch (RuntimeException failure) {
-            // The receipt is written in a separate transaction. Its failure cannot undo the payment.
-            throw new TransactionSystemException("Request outcome could not be confirmed", failure);
+        } catch (RuntimeException | Error failure) {
+            // Retry only the receipt. This also covers scenarios with calculations after their last write.
+            try {
+                complete(serial, duplicate, json.valueToTree(response));
+            } catch (RuntimeException | Error retry) {
+                if (failure != retry) failure.addSuppressed(retry);
+            }
+            throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN", failure);
         }
+        if (attempt.encodingFailure != null)
+            throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN", attempt.encodingFailure);
         return outcome;
     }
 
@@ -180,8 +189,10 @@ public class RequestCoordinator {
         var stored = rows.getFirst();
         if (!stored[0].equals(fingerprint))
             throw BusinessException.executionFailure("REQUEST_ID_REUSED");
-        if (stored[1] == null) throw BusinessException.executionFailure(running.contains(stored[2])
-                ? "REQUEST_IN_PROGRESS" : "REQUEST_RECOVERY_REQUIRED");
+        if (stored[1] == null) {
+            if (running.contains(stored[2])) throw BusinessException.executionFailure("REQUEST_IN_PROGRESS");
+            throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN");
+        }
         try {
             return new Claim(key, null, retention, (ObjectNode) json.readTree(stored[1]));
         } catch (IOException badReply) {
@@ -212,8 +223,8 @@ public class RequestCoordinator {
     }
 
     private static ObjectNode replay(ObjectNode outcome, Runnable replayed) {
-        if (outcome.size() == 1 && REPLY_UNWRITABLE.equals(outcome.path("error").asText(null)))
-            throw new TransactionSystemException(REPLY_UNWRITABLE);
+        if (outcome.size() == 1 && "REQUEST_REPLY_UNWRITABLE".equals(outcome.path("error").asText(null)))
+            throw new TransactionSystemException("SPP_OUTCOME_UNKNOWN");
         replayed.run();
         return outcome.deepCopy().put("replayed", true);
     }
