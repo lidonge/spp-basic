@@ -109,16 +109,27 @@ that serves the second call of one service in a request (its request serial
 ends in a marker other than `#0`) prefixes every marker of that call with
 `service/marker@`. First entries and first calls keep the markers they had.
 
-For settlements only, a nested serial entered from a bound branch qualifies
-its marker with the enclosing branch path and `>`, from outermost to innermost.
-For example, the first settlement of `INNER` from branch 0 uses `INNER#0>#0`.
-The same serial entered from the root still uses `INNER`. Binding order
-determines the keys even when the branches finish in a different order.
+For settlements only, the marker includes the enclosing branch paths and
+intermediate serials, from outermost to innermost. The first settlement of
+`INNER` entered directly from branch 0 of `OUTER` uses `INNER#0>#0`. Entering
+directly from the root uses `INNER`. Entering `MIDDLE` from that root and then
+`INNER` from branch 0 of `MIDDLE` uses `INNER#6:MIDDLE>0>#0`. Even when both
+entries are at their roots, the intermediate serial gives `INNER#6:MIDDLE>#0`.
+The length before each intermediate serial counts Java UTF-16 code units, so
+separators inside a serial cannot stand for another level. If an entry replaces
+an inherited call prefix, the intermediate prefix is recorded as `@length:prefix>`.
+Binding order determines the keys even when the branches finish in a different order.
 
 **Before upgrading**, drain retries that enter another serial from a bound
-branch, even if only one branch does so. A booking made with the old unqualified
-key could otherwise book again under its new key. This does not change stored
-reversal keys or the occurrence markers sent with domain calls.
+branch or through an intermediate serial, even if only one branch or entry
+settles. A booking under an earlier key could otherwise book again. Include
+the extra path and serial text when checking the journal length limit above.
+Stored reversal keys and the occurrence markers sent with domain calls retain
+their existing format.
+
+A repeated attempt on the same path derives the same keys. A resend of the
+original settlement command also retains its request time. A new context can
+have a different request time, which the journal checks as part of the payload.
 
 These cases can still share a key.
 

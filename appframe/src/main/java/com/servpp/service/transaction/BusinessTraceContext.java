@@ -51,8 +51,19 @@ public final class BusinessTraceContext {
     static String nextSettlementOccurrence(String namespace) {
         String marker = nextOccurrence("settle:" + namespace);
         if (marker == null) return null;
-        for (Scope scope = CURRENT.get().scope(); scope != null; scope = scope.outer()) {
+        for (Scope scope = CURRENT.get().scope(); scope.outer() != null; scope = scope.outer()) {
             if (!scope.outerPath().isEmpty()) marker = scope.outerPath() + ">" + marker;
+            // Each intermediate scope has its own counters, even when entered at the root.
+            // Lengths distinguish a serial containing separators from a longer chain of entries.
+            Scope outer = scope.outer();
+            if (outer.outer() != null) {
+                String serial = outer.serial();
+                marker = serial.length() + ":" + serial + ">" + marker;
+                if (!outer.prefix().equals(scope.prefix())) {
+                    String prefix = outer.prefix();
+                    marker = "@" + prefix.length() + ":" + prefix + ">" + marker;
+                }
+            }
         }
         return marker;
     }
