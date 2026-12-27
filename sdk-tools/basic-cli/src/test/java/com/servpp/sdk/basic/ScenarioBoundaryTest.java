@@ -61,4 +61,38 @@ public class ScenarioBoundaryTest {
         }
     }
 
+    private static String shelfRead(String operation, String code, String initial, String member,
+                                    boolean reload, String expected) {
+        return """
+                test "%1$s %2$s" scenario %1$s {
+                    request openShelf { batch = { id = "%2$s" }; shelf = { code = "%2$s"; money = 6.00; %3$s } }
+                    expect accepted;
+                    %4$s
+                    request %1$s { batch = { id = "%2$s" }; line = { shelf = "%2$s" } }
+                    expect accepted;
+                    %5$s
+                    %6$s
+                }
+                """.formatted(operation, code, initial, member.isEmpty() ? "" : """
+                request addBlock { batch = { id = "%1$s" }; line = { shelf = "%1$s" }; block = { blockNo = "%2$s"; pos = 1; bonus = 0.00 } }
+                expect accepted;""".formatted(code, member), reload ? """
+                request showShelf { batch = { id = "%1$s" }; line = { shelf = "%1$s" } }
+                expect accepted;""".formatted(code) : "", expected);
+    }
+
+    @Test public void emptySelectionKeepsNullableAmountsEmpty() throws Throwable {
+        StringBuilder cases = new StringBuilder();
+        int id = 0;
+        for (String op : List.of("typesRead", "typesLastRead", "minAllRead", "maxAllRead")) {
+            String member = op.startsWith("types") ? "1" : "";
+            for (boolean reload : List.of(false, true)) {
+                cases.append(shelfRead(op, "K" + id++, "opt = 5.00", member, reload,
+                        "expect reply.shelf.money == 0; expect reply.shelf.opt == null;"));
+            }
+        }
+        cases.append(shelfRead("typesRead", "Z", "opt = 5.00", "9", true,
+                "expect reply.shelf.opt != null; expect reply.shelf.opt == 0;"));
+        check("an empty selection must leave a nullable decimal empty",
+                fixture("empty-first-field", "racks"), "racks", cases.toString());
+    }
 }
