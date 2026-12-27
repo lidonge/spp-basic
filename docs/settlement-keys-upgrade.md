@@ -55,6 +55,26 @@ A request that was started before the upgrade and retried after it:
   `IDEMPOTENCY_PAYLOAD_MISMATCH`). After the upgrade the retry books it for the
   first time. That is a first booking, not a duplicate.
 
+## Serials that end in `:reversal`
+
+The reversal of a settlement is booked under `<key>:reversal`. A forward
+settlement whose request serial (after trimming) itself ends in `:reversal`
+could therefore take the key of another transfer's reversal. Such a serial now
+settles under the escaped form even for its first settlement: `REQ:reversal`
+becomes `REQ:reversal##0`. Serials that do not end in `:reversal` keep their
+keys.
+
+- Affected: requests whose serial ends in `:reversal`, started before the
+  upgrade and retried after it. The retry uses the new key and books again; let
+  such in-flight requests finish before the upgrade.
+- Old data: a journal that already holds a forward receipt under such a key
+  collided with a reversal of another transfer. The journal is not rewritten.
+  A reversal that finds the old colliding receipt now answers
+  `BUSINESS_FAILED` with `QUANTUM_REVERSAL_RETRY_MISMATCH` instead of returning
+  that receipt. Check these rows by hand; nothing is reversed automatically.
+- Callers: a REVERSE of a normal request is unchanged. The community Spring and
+  TS targets use local database transactions and have no such key.
+
 ## Committed boundary payloads
 
 The payload of a committed boundary (kept for a later reversal) gains an

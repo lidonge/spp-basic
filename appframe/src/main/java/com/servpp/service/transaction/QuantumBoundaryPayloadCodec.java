@@ -74,7 +74,7 @@ public final class QuantumBoundaryPayloadCodec {
             // A payload without a settlement key (written before it existed, or settled under the trace id) reverses
             // under the trace id, as it always did.
             TransactionContext context = TransactionContext.reversal(
-                    payload.transactionId() + ":reversal",
+                    payload.transactionId() + TransactionContext.REVERSAL_SUFFIX,
                     payload.traceId(),
                     payload.resourceIds(),
                     journalStore,
