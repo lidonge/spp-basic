@@ -1,4 +1,5 @@
-import { ArgumentsHost, Catch, ExceptionFilter } from "@nestjs/common";
+import { ArgumentsHost, Catch, ExceptionFilter, RequestMethod, type Type } from "@nestjs/common";
+import { METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants";
 import type { ErrorRequestHandler, Request, Response } from "express";
 import { answerInternal, answerUnavailable, classifyFailure, OUTCOME_UNKNOWN } from "./infrastructure";
 
@@ -87,12 +88,27 @@ function sendProblem(response: Response, instance: string, status: number, code:
   });
 }
 
-// Express parses JSON before Nest selects a controller or its exception filters.
-export const malformedJson: ErrorRequestHandler = (error, request, response, next) => {
-  if (error.type !== "entity.parse.failed" || request.path.startsWith("/api/"))
-    return next(error);
-  sendProblem(response, request.path, 400, "MALFORMED_REQUEST");
-};
+// Express parses JSON before Nest selects a controller. Only an active envelope POST
+// keeps Nest's parser response, since an APP domain can also be named "api".
+export function malformedJson(envelopes: Type[]): ErrorRequestHandler {
+  return (error, request, response, next) => {
+    if (error.type !== "entity.parse.failed") return next(error);
+    if (request.method === "POST" && request.path.toLowerCase().startsWith("/api/")) {
+      const path = request.path.replace(/\/$/, "").toLowerCase();
+      const envelope = envelopes.some(controller => {
+        const prefix = Reflect.getMetadata(PATH_METADATA, controller);
+        return Object.getOwnPropertyNames(controller.prototype).some(name => {
+          const handler = controller.prototype[name];
+          if (Reflect.getMetadata(METHOD_METADATA, handler) !== RequestMethod.POST) return false;
+          const route = Reflect.getMetadata(PATH_METADATA, handler);
+          return path === `/${prefix}/${route}`.toLowerCase();
+        });
+      });
+      if (envelope) return next(error);
+    }
+    sendProblem(response, request.path, 400, "MALFORMED_REQUEST");
+  };
+}
 
 @Catch(Rejection)
 export class ProblemFilter implements ExceptionFilter {

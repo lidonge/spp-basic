@@ -122,4 +122,47 @@ public class EnumRequestTargetsTest {
         Files.copy(FIXTURE.resolve("enum-request.test.ts"), out.resolve("enum-request.test.ts"));
         ConcurrentSettleTsTargetTest.runPostgres(out, "enum-request", false);
     }
+
+    @Test public void typeScriptDistinguishesAnApiDomainFromTheEnvelope() throws Exception {
+        Path source = source("jdbc:postgresql://localhost/kinds", "org.postgresql.Driver");
+        for (String suffix : List.of(".spp", ".app", ".phy", ".spptest")) {
+            Path file = source.resolve("kinds" + suffix);
+            Files.writeString(file, Files.readString(file).replace("kinds", "api").replace("path=\"classify\"", "path=\"submit\""));
+        }
+        Path out = temporary.getRoot().toPath().resolve("ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
+                "--environment", "testing", "--out", out.toString()});
+        Files.writeString(out.resolve("api-domain.test.ts"), """
+                import { expect, test } from "vitest";
+                import { createApp } from "./src/bootstrap";
+                import { databaseCase } from "./test/database-case";
+
+                test("a REST path under /api uses the problem response with either envelope setting", async () => {
+                  await databaseCase(async t => {
+                    const post = (address: string, path: string, body: string) => fetch(address + path, {
+                      method: "POST", headers: { "content-type": "application/json" }, body,
+                    });
+                    const restOnly = await createApp(t.db, false);
+                    try {
+                      await restOnly.listen(0, "127.0.0.1");
+                      for (const address of [t.address, await restOnly.getUrl()]) {
+                        const valid = await post(address, "/api/submit", '{"count":1}');
+                        expect(valid.status).toBe(200);
+                        expect(await valid.json()).toEqual({count: 2});
+                        const bad = await post(address, "/api/submit?trace=1", '{"count":');
+                        expect(bad.status).toBe(400);
+                        expect(bad.headers.get("content-type")).toContain("application/problem+json");
+                        expect(await bad.json()).toMatchObject({code: "MALFORMED_REQUEST", instance: "/api/submit"});
+                      }
+                      const envelope = await post(t.address, "/api/api.plain", '{"item":');
+                      expect(envelope.status).toBe(400);
+                      expect(envelope.headers.get("content-type")).not.toContain("application/problem+json");
+                    } finally {
+                      await restOnly.close();
+                    }
+                  }, false, "api");
+                });
+                """);
+        ConcurrentSettleTsTargetTest.runPostgres(out, "api-domain", false);
+    }
 }

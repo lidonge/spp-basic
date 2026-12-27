@@ -40,7 +40,7 @@ final class NativeHttpApp {
             files.filter(file -> file.toString().endsWith(".java")).map(Object::toString).sorted().forEach(arguments::add);
         }
         var generated = SppTestCompiler.compile(spptest, Files.readString(source.resolve(spptest)));
-        var testJava = temporary.newFile(generated.className() + ".java").toPath();
+        var testJava = temporary.newFolder().toPath().resolve(generated.className() + ".java");
         Files.writeString(testJava, generated.javaSource());
         arguments.add(testJava.toString());
         var diagnostics = new ByteArrayOutputStream();

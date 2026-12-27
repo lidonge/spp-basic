@@ -56,7 +56,7 @@ export async function createApp(
   });
   if (envelope && webAssets) app.use(express.static(webAssets));
   app.use(express.json({ reviver: preserveNumber }));
-  app.use(malformedJson);
+  app.use(malformedJson(envelope ? [...envelopeControllers, ...testControllers] : []));
   // Nest asks the filter registered last first: a business rejection never reaches the catch-all filter.
   app.useGlobalFilters(
     new InfrastructureFilter(app.getHttpAdapter()),
