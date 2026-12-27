@@ -1928,7 +1928,7 @@ public final class BusinessCalculationValidator {
             error(diagnostic);
         }
     }
-    static final Set<String> TEXT_PROPERTIES = Set.of("length", "isDigital", "lower", "upper");
+    static final Set<String> TEXT_PROPERTIES = Set.of("length", "isDigital", "isAsciiDigits", "lower", "upper");
 
     /** The type of a text property: length is an int, lower and upper are text, the others are booleans. */
     static String textPropertyType(String member) {

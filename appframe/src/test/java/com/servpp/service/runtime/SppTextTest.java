@@ -22,6 +22,13 @@ public class SppTextTest {
         assertEquals("SPP_TEXT_NOT_NUMBER", code(() -> SppText.integral(new BigDecimal("2.5"))));
     }
 
+    @Test public void asciiDigitsRequireOneOrMoreDigitsAndNothingElse() {
+        for (String text : List.of("0", "009", "123456789012345678901234567890"))
+            assertTrue(text, SppText.isAsciiDigits(text));
+        for (String text : new String[]{null, "", "-1", "+1", "1.0", " 1", "1 ", "1\n", "1e3", "٣", "１"})
+            assertFalse(String.valueOf(text), SppText.isAsciiDigits(text));
+    }
+
     @Test public void caseOperatorsChangeAsciiLettersOnly() {
         assertEquals("hello, world 123", SppText.lower("Hello, World 123"));
         assertEquals("HELLO, WORLD 123", SppText.upper("Hello, World 123"));

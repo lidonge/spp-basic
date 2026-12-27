@@ -49,6 +49,14 @@ public final class SppText {
         return out == null ? value : out.toString();
     }
 
+    /** {@code s.isAsciiDigits} accepts a nonempty sequence of ASCII digits. */
+    public static boolean isAsciiDigits(String value) {
+        if (value == null || value.isEmpty()) return false;
+        for (int i = 0; i < value.length(); i++)
+            if (!ascii(value.charAt(i))) return false;
+        return true;
+    }
+
     /** {@code s.isDigital}: strict ASCII decimal number {@code -?d+(.d+)?}. */
     public static boolean isDigital(String value) {
         if (value == null || value.isEmpty()) return false;

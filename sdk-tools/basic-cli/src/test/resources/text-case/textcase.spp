@@ -9,9 +9,15 @@ Contract Word {
     int loweredLength;
     boolean same;
     boolean loud;
+    boolean digits;
+    boolean otherDigits;
+    boolean digital;
 }
 
 atomic calculate foldCase(Word) {
+    word.digits = word.text.isAsciiDigits;
+    word.otherDigits = (word.other + "").isAsciiDigits;
+    word.digital = word.text.isDigital;
     word.lowered = word.text.lower;
     word.uppered = word.text.upper;
     word.joined = word.text.upper + "-" + word.other.lower;

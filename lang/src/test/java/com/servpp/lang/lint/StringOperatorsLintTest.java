@@ -40,6 +40,20 @@ public class StringOperatorsLintTest {
                 """));
     }
 
+    @Test public void asciiDigitsGuardsOnlyTheCheckedText() {
+        assertEquals(List.of("6:#"), findings("SPP_TEXT_NUMBER_UNGUARDED", TYPES + """
+                atomic calculate c(T) {
+                    if (T.s.isAsciiDigits) { T.amount = #T.s; }
+                    T.ok = T.s.isAsciiDigits && #T.s > 1;
+                    T.n = T.s.isAsciiDigits ? #T.t : 0;
+                }
+                """));
+        assertEquals(List.of(), findings("SPP_TEXT_NUMBER_UNGUARDED", TYPES + """
+                atomic check v(T) { require(T.s.isAsciiDigits, Fault.BAD); }
+                atomic calculate c(T) { T.amount = #T.s; }
+                """));
+    }
+
     @Test public void decimalConcatenationWarns() {
         assertEquals(List.of("3:T"), findings("SPP_TEXT_DECIMAL_CONCAT", TYPES + """
                 atomic calculate c(T) { T.s = T.t + T.amount; T.s = T.t + T.n; }

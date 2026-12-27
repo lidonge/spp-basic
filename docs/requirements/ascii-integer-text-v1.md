@@ -1,5 +1,9 @@
 # TEXT-1 v1: exact unsigned integer text
 
+The original function spellings below are historical. In current SPP,
+check `text.isAsciiDigits` and convert with `#text` as described in
+[string operators v1](string-operators-v1.md).
+
 This additive business-expression contract supplements CORE-1 in public
 extension requirements revision 1. Business checks sometimes distinguish
 malformed text from a well-formed number outside a business range. Conversion

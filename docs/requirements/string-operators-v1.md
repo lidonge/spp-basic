@@ -10,6 +10,7 @@ requirements. Extends [string and enum ordering v1](string-enum-ordering-v1.md).
 | `a < b` (also `<=`, `>`, `>=`) | boolean | Unchanged: code point order after padding with spaces; APP `collation`. A null operand that is not BLANK under the APP policy rejects with `SPP_TEXT_NULL`. |
 | `a ~= b` | boolean | `==` after folding ASCII `A-Z` to `a-z`. Other characters compare unchanged. Null handling is the same as `==`. |
 | `s.length` | int | Number of Unicode code points. Null is 0. |
+| `s.isAsciiDigits` | boolean | True only for one or more ASCII digits (`0` through `9`). Leading zeros are allowed. Null, empty text, signs, whitespace, decimal points and non-ASCII digits fail the check. |
 | `s.isDigital` | boolean | True exactly for the ASCII form `-?d+(.d+)?`: no spaces, `+`, exponent or grouping. Null and empty text are false. |
 | `s.lower`, `s.upper` | text | Converts the ASCII letters A-Z to a-z (`lower`) or a-z to A-Z (`upper`); every other character, including accented letters, ß and Chinese, is unchanged. Consistent with `a ~= b`, which folds ASCII case only. A null text is the empty text, as for `s.length`. |
 | `#s` | number | The exact decimal value of the text, with the written fraction digits as its scale. It takes part in arithmetic directly: `#s + 10`, `#a * #b`. `#` binds tighter than arithmetic. When the text is not `isDigital`, the scenario is rejected with `SPP_TEXT_NOT_NUMBER`. An integer target (`short`, `int`, `long`, `BigInteger`) of an expression that uses `#` rejects a fractional value with the same code. Use `floor()` for integer division. |
@@ -39,10 +40,10 @@ Rejections are raised through `com.servpp.service.runtime.TextRejection`, a
 framework rollback signal that carries the code as its failure code.
 
 Lint: `SPP_TEXT_NUMBER_UNGUARDED` warns when `#s` is not guarded by
-`s.isDigital` (a domain `require`, an earlier `require`, an enclosing `if`,
+`s.isDigital` or `s.isAsciiDigits` (a domain `require`, an earlier `require`, an enclosing `if`,
 the left side of `&&` or the condition of `?:`). `SPP_TEXT_DECIMAL_CONCAT`
 warns when a BigDecimal is concatenated. `SPP_DISPLAY_CONCAT` is unchanged.
-`isAsciiDigits` and `parseUnsignedInteger` (TEXT-1) remain as legacy functions.
+The former TEXT-1 calls `isAsciiDigits(s)` and `parseUnsignedInteger(s)` still report `SPP_LEGACY_SYNTAX`.
 
 The language tests cover the grammar cases and the type rules. The generation
 tests compile and execute generated Java, including the rejection codes and

@@ -166,17 +166,17 @@ public class SdkGapsNativeTest {
         assertTrue(rules, rules.contains("add(decimal(bag.total),") && rules.contains("add(decimal($local_c!.load),"));
     }
 
-    /** s.lower and s.upper change ASCII letters only, on all three targets. */
+    private static final int TEXT_CASES = 9;
     private Path textCase() { return Path.of("src", "test", "resources", "text-case").toAbsolutePath(); }
 
     @Test public void nativeLowerAndUpperChangeAsciiLettersOnly() throws Throwable {
-        assertEquals(4, runNativeSuite(textCase(), textCase().resolve("textcase.spptest"), "develop"));
+        assertEquals(TEXT_CASES, runNativeSuite(textCase(), textCase().resolve("textcase.spptest"), "develop"));
     }
 
     @Test public void springEmitsLowerAndUpperThroughSppText() throws Exception {
         var output = temporary.getRoot().toPath().resolve("spring-text-case");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", textCase().toString(), "--out",
-                output.toString(), "--package", "ex.textcase", "--group-id", "ex", "--environment", "develop"});
+                output.toString(), "--tests", textCase().toString(), "--package", "ex.textcase", "--group-id", "ex", "--environment", "develop"});
         String rules = Files.readString(output.resolve("src/main/java/ex/textcase/textcase/BusinessRules.java"));
         assertTrue(rules, rules.contains("SppText.lower(word.getText())") && rules.contains("SppText.upper(word.getText())")
                 && rules.contains("SppText.lower(word.getOther())"));
@@ -197,6 +197,8 @@ public class SdkGapsNativeTest {
                 && rules.contains("textFact.lower(word.other)"));
         String text = Files.readString(output.resolve("src/text.ts"));
         assertTrue(text, text.contains("lower:") && text.contains("upper:"));
+        String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (url != null) FailRestoreTsTargetTest.run(output, url, "text-case", TEXT_CASES);
     }
 
     private int runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite, String environment) throws Throwable {

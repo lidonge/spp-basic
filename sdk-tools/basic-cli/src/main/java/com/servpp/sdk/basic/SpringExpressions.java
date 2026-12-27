@@ -31,7 +31,7 @@ import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 final class SpringExpressions {
     private static final Set<String> DATE_MEMBERS = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear", "isLeapYear",
             "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
-    private static final Set<String> TEXT_MEMBERS = Set.of("length", "isDigital", "lower", "upper");
+    private static final Set<String> TEXT_MEMBERS = Set.of("length", "isDigital", "isAsciiDigits", "lower", "upper");
     private final SppService service;
     private final Map<String, String> aliases;
     private final Set<String> prefabParameters;
@@ -362,7 +362,7 @@ final class SpringExpressions {
                     // from a projection such as items[active].name (a collection of strings).
                     && CollectionChain.of(member) == null
                     && member.source.getReturnType() != null && "String".equals(member.source.getReturnType().getName()) ->
-                    "SppText." + member.member + "(" + value(member.source) + ")";
+                    textMember(member.member, value(member.source));
             case Reference reference -> {
                 String referenceValue = path(reference, false);
                 var resolved = field(reference);
@@ -767,7 +767,13 @@ final class SpringExpressions {
         String receiver = reference.filterReceiver != null
                 ? accessChain(reference.filterReceiver, prefix.split("\\."), 0, false)
                 : pathAccess(reference, prefix, false);
-        return (reference.dateMember != null ? "SppDates." : "SppText.") + name + "(" + receiver + ")";
+        return reference.dateMember != null ? "SppDates." + name + "(" + receiver + ")" : textMember(name, receiver);
+    }
+
+    private static String textMember(String name, String receiver) {
+        if (name.equals("isAsciiDigits"))
+            return "java.util.Objects.toString(" + receiver + ", \"\").matches(\"[0-9]+\")";
+        return "SppText." + name + "(" + receiver + ")";
     }
 
     private boolean date(IExpression expression) throws CompilationException {

@@ -24,6 +24,7 @@ test "Non-ASCII letters are not touched: e acute, sharp s, Chinese, Greek, Turki
 test "An empty text stays empty" scenario fold {
     request { word = { text = ""; other = "" } }
     expect accepted;
+    expect reply.word.digits == false;
     expect reply.word.lowered == "";
     expect reply.word.uppered == "";
     expect reply.word.loweredLength == 0;
@@ -34,9 +35,47 @@ test "An empty text stays empty" scenario fold {
 test "An unset text is the empty text, like s.length" scenario fold {
     request { word = { } }
     expect accepted;
+    expect reply.word.digits == false;
     expect reply.word.lowered == "";
     expect reply.word.uppered == "";
     expect reply.word.joined == "-";
     expect reply.word.loweredLength == 0;
     expect reply.word.same == true;
+}
+
+test "Leading zeros and a single zero are digits" scenario fold {
+    request { word = { text = "00123456789"; other = "0" } }
+    expect accepted;
+    expect reply.word.digits == true;
+    expect reply.word.otherDigits == true;
+    expect reply.word.digital == true;
+}
+
+test "A signed decimal is digital but does not consist of digits" scenario fold {
+    request { word = { text = "-12.50"; other = "12.50" } }
+    expect accepted;
+    expect reply.word.digits == false;
+    expect reply.word.otherDigits == false;
+    expect reply.word.digital == true;
+}
+
+test "Neither sign is a digit" scenario fold {
+    request { word = { text = "-42"; other = "+42" } }
+    expect accepted;
+    expect reply.word.digits == false;
+    expect reply.word.otherDigits == false;
+}
+
+test "Digits must be ASCII" scenario fold {
+    request { word = { text = "１２"; other = "2٣" } }
+    expect accepted;
+    expect reply.word.digits == false;
+    expect reply.word.otherDigits == false;
+}
+
+test "Spaces are significant" scenario fold {
+    request { word = { text = "1 "; other = " 2" } }
+    expect accepted;
+    expect reply.word.digits == false;
+    expect reply.word.otherDigits == false;
 }

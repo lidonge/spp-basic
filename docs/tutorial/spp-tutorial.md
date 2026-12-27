@@ -628,6 +628,9 @@ atomic check validPercentage(Pct) {
 atomic calculate applyPercentage(Pct) { pct.amount = (pct.base * #pct.text / 100).ceil; }
 ```
 
+- Use `s.isAsciiDigits` when a code may contain only digits. For example,
+  `s.length == 4 && s.isAsciiDigits` accepts `"0007"` and rejects `"-123"`,
+  `"1.20"`, `" 123"` and `"１２３４"`. The property also rejects empty or unset text.
 - `s.isDigital` is true for plain ASCII decimals such as `-12.50`. `#s` is the
   value of the text and takes part in arithmetic. Text that is not a number
   rejects the scenario with `SPP_TEXT_NOT_NUMBER`, so guard it first.

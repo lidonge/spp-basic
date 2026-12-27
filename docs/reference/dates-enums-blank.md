@@ -17,8 +17,10 @@ emit `java.time.LocalDate` (`SppDates`), TypeScript emits ISO strings.
 
 Dates are never 8-digit integers any more. `isGregorianDate`, `dateYear`, `dateMonth`, `dateDay`, `dateEpochDay` and
 `addUtcMonths` are `SPP_LEGACY_SYNTAX`: keep the field a `Date` and use `d.year`, `d.month`, `d.day`, `d + n months`.
-`isAsciiDigits` and `parseUnsignedInteger` are retired the same way: use `s.isDigital` and `#s`.
-spp-migrate reports these calls; they cannot be rewritten mechanically because the field type has to change.
+spp-migrate reports these date calls because the field type has to change.
+
+The function calls `isAsciiDigits(s)` and `parseUnsignedInteger(s)` are also retired.
+Use the property `s.isAsciiDigits` to guard `#s` for unsigned integers. Use `s.isDigital` for signed decimals.
 
 ## DateTime: an instant
 

@@ -23,7 +23,7 @@ final class TsExpressions {
             "roundHalfUp", "ROUND_HALF_UP", "roundHalfEven", "ROUND_HALF_EVEN",
             "floor", "ROUND_FLOOR", "ceil", "ROUND_CEIL", ".round", "ROUND_HALF_EVEN");
     private static final Set<String> DATE_QUANTITIES = Set.of("@days", "@months", "@years");
-    private static final Set<String> TEXT_MEMBERS = Set.of("length", "isDigital", "lower", "upper");
+    private static final Set<String> TEXT_MEMBERS = Set.of("length", "isDigital", "isAsciiDigits", "lower", "upper");
     private static final Set<String> NUMERIC_FUNCTIONS = Set.of("abs", ".abs", ".ln", ".sqrt", ".root", ".clamp", ".sign",
             "min", "max", "#");
     private static final Set<String> DATE_MEMBERS = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear",
@@ -93,6 +93,11 @@ final class TsExpressions {
         return field;
     }
 
+    private static String textMember(String name, String receiver) {
+        if (name.equals("isAsciiDigits")) return "/^[0-9]+$/.test(String(" + receiver + "))";
+        return "textFact." + name + "(" + receiver + ")";
+    }
+
     String value(IExpression expression) throws CompilationException {
         return switch (expression) {
             case Reference reference -> {
@@ -133,8 +138,8 @@ final class TsExpressions {
                     if (typed.dateMember != null || typed.textMember != null) {
                         String member = typed.dateMember != null ? typed.dateMember : typed.textMember;
                         String receiver = reference.getValue().substring(0, reference.getValue().lastIndexOf('.'));
-                        yield (typed.dateMember != null ? "dateFact." : "textFact.") + member + "("
-                                + referencePath(typed, receiver) + ")";
+                        String value = referencePath(typed, receiver);
+                        yield typed.dateMember != null ? "dateFact." + member + "(" + value + ")" : textMember(member, value);
                     }
                 }
                 String result = referencePath(reference, reference.getValue());
@@ -155,7 +160,7 @@ final class TsExpressions {
                 "dateFact." + member.member + "(" + value(member.source) + ")";
             case ArrayExpression member when member.member != null && member.condition == null
                     && TEXT_MEMBERS.contains(member.member) ->
-                "textFact." + member.member + "(" + value(member.source) + ")";
+                textMember(member.member, value(member.source));
             case ConditionalExpression choice -> "(" + ruleCondition(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";
             case EnumConstruction construction -> "model.read" + construction.getReturnType().getName()

@@ -410,7 +410,7 @@ public final class LegacySpelling {
             if (rewritten >= 0) return rewritten;
         }
         if (RETIRED_BUILTINS.contains(t) && next.equals("(") && operandPosition(prev)) {
-            report(i, retiredBuiltin(t), "Keep dates in a Date field and test text with s.isDigital / #s.", false);
+            report(i, retiredBuiltin(t), "Keep dates in a Date field and check digits with s.isAsciiDigits before #s.", false);
         }
         if (ROUNDING.contains(t) || PROPERTY_FUNCTIONS.contains(t)) {
             if (next.equals("(") && !prev.equals(".")) return functionCall(i, t, out);
@@ -438,8 +438,8 @@ public final class LegacySpelling {
 
     private static String retiredBuiltin(String name) {
         return switch (name) {
-            case "isAsciiDigits" -> "isAsciiDigits(s) is a legacy encoding helper and is retired: use s.isDigital (it also accepts a sign and decimals, so add a length or sign check where only digits are legal).";
-            case "parseUnsignedInteger" -> "parseUnsignedInteger(s) is a legacy encoding helper and is retired: write #s, after s.isDigital.";
+            case "isAsciiDigits" -> "isAsciiDigits(s) is a legacy encoding helper and is retired: use s.isAsciiDigits.";
+            case "parseUnsignedInteger" -> "parseUnsignedInteger(s) is a legacy encoding helper and is retired: write #s, after s.isAsciiDigits.";
             case "isGregorianDate" -> "isGregorianDate(n) decodes an 8-digit date and is retired: keep the field a Date, or test parts with isDate(y, m, d).";
             case "addUtcMonths" -> "addUtcMonths(epoch, n) is retired: use Date arithmetic, d + n months.";
             default -> name + "(n) decodes an 8-digit date and is retired: keep the field a Date and use d.year, d.month, d.day, or Date(y, m, d).";

@@ -588,7 +588,9 @@ The [tutorial](../../docs/tutorial/spp-tutorial.md#work-with-text) introduces
 the text operators; [string operators v1](../../docs/requirements/string-operators-v1.md)
 has the exact rules. These habits avoid the usual mistakes:
 
-- Guard `#s` with `s.isDigital` before the value is used: in a domain or
+- Guard `#s` with `s.isDigital` for decimals or `s.isAsciiDigits` for unsigned
+  integers. The latter requires one or more ASCII digits and preserves leading
+  zeros in the source string. Place the check in a domain or
   earlier `require`, an enclosing `if`, the left side of `&&` or the condition
   of `?:`. Otherwise the compiler warns `SPP_TEXT_NUMBER_UNGUARDED`, and text
   that is not a number rejects the scenario with `SPP_TEXT_NOT_NUMBER`.

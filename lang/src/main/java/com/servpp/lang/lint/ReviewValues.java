@@ -22,7 +22,7 @@ final class ReviewValues {
     private final Map<String, String> constants = new HashMap<>();
     private final Map<String, Integer> occurrences = new HashMap<>();
     private final RedundancyLint.Reporter reporter;
-    /** Texts T with a require(... T.isDigital ...) anywhere in the domain sources: #T is guarded. */
+    /** Texts T with a numeric text guard in require(...) anywhere in the domain sources: #T is guarded. */
     private final java.util.Set<String> requiredDigital = new java.util.HashSet<>();
 
     ReviewValues(List<RedundancyLint.Source> sources, RedundancyLint.Reporter reporter) {
@@ -211,7 +211,8 @@ final class ReviewValues {
 
     private static void digitalTexts(org.antlr.v4.runtime.tree.ParseTree tree, java.util.Set<String> into) {
         String text = tree.getText();
-        if (tree instanceof ExpressionContext && text.endsWith(".isDigital")) into.add(text.substring(0, text.length() - ".isDigital".length()));
+        if (tree instanceof ExpressionContext && (text.endsWith(".isDigital") || text.endsWith(".isAsciiDigits")))
+            into.add(text.substring(0, text.lastIndexOf('.')));
         for (int i = 0; i < tree.getChildCount(); i++) digitalTexts(tree.getChild(i), into);
     }
 
@@ -221,7 +222,7 @@ final class ReviewValues {
         return found.contains(text);
     }
 
-    /** #T is dominated by T.isDigital: a require anywhere in the domain, an enclosing if/&&/?: condition, or an earlier require. */
+    /** #T is dominated by T.isDigital or T.isAsciiDigits: a require anywhere in the domain, an enclosing if/&&/?: condition, or an earlier require. */
     private boolean guarded(TextNumberExprContext number) {
         String text = number.expression().getText();
         if (requiredDigital.contains(text)) return true;
