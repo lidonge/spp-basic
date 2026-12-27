@@ -223,6 +223,82 @@ public class MultiRootSettleKeyShapesTest {
         return BusinessTraceContext.execute("INNER", () -> root().getSettleKey("commerce"));
     }
 
+    @Test public void nestedEntriesKeepSeparateKeysAcrossRetriesAndScheduling() {
+        var first = nestedKeys(false);
+        assertEquals(first, nestedKeys(false));
+        assertEquals(first, nestedKeys(true));
+        assertEquals("INNER#0>#0", first.get(0));
+        assertEquals("INNER", first.get(1));
+        assertEquals(first.toString(), first.size(), new HashSet<>(first).size());
+    }
+
+    private static List<String> nestedKeys(boolean reverse) {
+        return BusinessTraceContext.execute("OUTER", () -> {
+            String[] keys = new String[7];
+            Runnable direct = BusinessTraceContext.bind(() -> keys[0] = innerKey());
+            Runnable middle = BusinessTraceContext.bind(() -> BusinessTraceContext.execute("MIDDLE", () -> {
+                keys[5] = innerKey();
+                return null;
+            }));
+            if (reverse) middle.run();
+            direct.run();
+            keys[1] = innerKey();
+            keys[2] = through("MIDDLE", true);
+            keys[3] = through("OTHER", true);
+            keys[4] = through("MIDDLE", false);
+            if (!reverse) middle.run();
+            keys[6] = through("MIDDLE", false);
+            return List.of(keys);
+        });
+    }
+
+    private static String through(String serial, boolean bound) {
+        return BusinessTraceContext.execute(serial, () -> {
+            if (!bound) return innerKey();
+            String[] key = new String[1];
+            BusinessTraceContext.bind(() -> key[0] = innerKey()).run();
+            return key[0];
+        });
+    }
+
+    @Test public void nestedTransfersBookIndependentlyAndReplayAndReverseByTheirOwnKey() throws Exception {
+        var store = new JdbcQuantumJournalStore(database.open());
+        var journal = new JournalQuantumSettlement(store);
+        var adapter = new SettlementQuantumAccessAdapter(commandsTo(journal), "pay", DEFINITIONS);
+        var accounts = List.of("A", "B");
+        for (String id : accounts) adapter.provisionObject(id, Map.of("Account.balance", 100));
+        var settled = new ArrayList<TransactionContext>();
+        Runnable transfer = () -> BusinessTraceContext.execute("INNER",
+                () -> settled.add(settle(adapter, root(), "A", "B")));
+        BusinessTraceContext.execute("OUTER", () -> {
+            BusinessTraceContext.bind(transfer).run();
+            transfer.run();
+            for (String serial : List.of("MIDDLE", "OTHER")) {
+                BusinessTraceContext.execute(serial, () -> {
+                    BusinessTraceContext.bind(transfer).run();
+                    return null;
+                });
+            }
+            return null;
+        });
+        assertEquals(List.of(60, 140), balances(store, accounts));
+        var nested = settled.get(2);
+        var original = adapter.command(Operation.SETTLE, nested, nested.getQuantumEntanglementBoundary()).orElseThrow();
+        var replay = journal.settle(original);
+        assertEquals(Outcome.SUCCESS, replay.outcome());
+        assertEquals(journal.query(original.key()).receipt(), replay.receipt());
+        assertEquals(List.of(60, 140), balances(store, accounts));
+
+        var payload = QuantumBoundaryPayloadCodec.encode(nested).orElseThrow();
+        var decoded = QuantumBoundaryPayloadCodec.decode(payload, new InMemoryQuantumJournalStore());
+        var reversal = adapter.command(Operation.REVERSE, decoded.context(), decoded.boundary()).orElseThrow();
+        assertEquals(Optional.of(original.key().requestKey()), reversal.originalRequestKey());
+        assertEquals(original.key().requestKey() + ":reversal", reversal.key().requestKey());
+        adapter.reverse(decoded.context(), decoded.boundary());
+        assertEquals(Outcome.SUCCESS, journal.reverse(reversal).outcome());
+        assertEquals(List.of(70, 130), balances(store, accounts));
+    }
+
     private static List<Integer> balances(JdbcQuantumJournalStore store, List<String> accounts) {
         return accounts.stream().map(id -> store.findCurrentValue("Account.balance", id).orElseThrow().intValueExact()).toList();
     }
