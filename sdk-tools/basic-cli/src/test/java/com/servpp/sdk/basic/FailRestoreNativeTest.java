@@ -64,6 +64,44 @@ public class FailRestoreNativeTest {
         assertEquals(4, runNativeSuite(source, source.resolve("racks.spptest")));
     }
 
+    /** Compare a keyed read after fail with the reply and a fresh request. Only the expectations vary by target. */
+    static Path bumpBeforeCheck(TemporaryFolder temporary, int replyAmount, int seenAmount) throws Exception {
+        Path source = temporary.newFolder("racks").toPath();
+        Path probe = MemberUpdateProbeNativeTest.fixture();
+        Files.copy(probe.resolve("racks.spp"), source.resolve("racks.spp"));
+        Files.copy(probe.resolve("racks.phy"), source.resolve("racks.phy"));
+        Files.copy(probe.resolveSibling("fail-restore-entry/before-check.spp"), source.resolve("before-check.spp"));
+        String app = Files.readString(probe.resolve("racks.app"));
+        Files.writeString(source.resolve("racks.app"), app.replace("showShelf;", "bumpBeforeCheck; showShelf;"));
+        Files.writeString(source.resolve("racks.spptest"), """
+                domain racks;
+                application racksApp;
+                test "a member changed before a rejected transaction" scenario bumpBeforeCheck {
+                    request openShelf { batch = { id = "B" }; shelf = { code = "S" } }
+                    expect accepted;
+                    request addBlock { batch = { id = "B" }; line = { shelf = "S" }; block = { blockNo = "1"; pos = 1; amount = 5 } }
+                    expect accepted;
+                    request bumpBeforeCheck { batch = { id = "B" }; line = { shelf = "S" }; account = { status = "F" } }
+                    expect accepted;
+                    expect reply.batch.total == 1;
+                    expect reply.shelf.blocks[0].amount == %d;
+                    expect reply.batch.seen == %d;
+                    expect reply.shelf.revs == 1;
+                    request showShelf { batch = { id = "B" }; line = { shelf = "S" } }
+                    expect accepted;
+                    expect reply.shelf.blocks[0].amount == 5;
+                    expect reply.shelf.revs == 0;
+                }
+                """.formatted(replyAmount, seenAmount));
+        return source;
+    }
+
+    @Test public void memberChangedBeforeRejectedTransactionOnNative() throws Throwable {
+        // Native reloads the stored member (5). Spring and TypeScript retain the transaction-entry amount (105).
+        Path source = bumpBeforeCheck(temporary, 5, 5);
+        assertEquals(1, runNativeSuite(source, source.resolve("racks.spptest")));
+    }
+
     private int runNativeSuite(Path source, Path suite) throws Throwable {
         return runNativeSuite(temporary, source, suite);
     }

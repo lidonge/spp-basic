@@ -22,6 +22,11 @@ public class MemberUpdateProbeTsTargetTest {
         verify(true);
     }
 
+    @Test public void memberChangedBeforeRejectedTransactionOnTypeScript() throws Exception {
+        org.junit.Assume.assumeNotNull(System.getenv("SPP_TS_TEST_DATABASE_URL"));
+        verify(FailRestoreNativeTest.bumpBeforeCheck(temporary, 105, 105), "bump before transaction", 1);
+    }
+
     private void verify(boolean rejectBeforeWriteBack) throws Exception {
         var source = temporary.newFolder("member-update-probe").toPath();
         var resources = MemberUpdateProbeNativeTest.fixture();
@@ -37,11 +42,15 @@ public class MemberUpdateProbeTsTargetTest {
             org.junit.Assert.assertNotEquals(original, changed);
             Files.writeString(program, changed);
         }
+        verify(source, rejectBeforeWriteBack ? "reject before owner write-back" : "member-update-probe",
+                MemberUpdateProbeSpringTest.CASES);
+    }
+
+    private void verify(Path source, String label, int cases) throws Exception {
         var output = temporary.getRoot().toPath().resolve("member-update-probe-ts");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
                 "--out", output.toString(), "--environment", "develop"});
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
-        if (url != null) FailRestoreTsTargetTest.run(output, url,
-                rejectBeforeWriteBack ? "reject before owner write-back" : "member-update-probe", MemberUpdateProbeSpringTest.CASES);
+        if (url != null) FailRestoreTsTargetTest.run(output, url, label, cases);
     }
 }

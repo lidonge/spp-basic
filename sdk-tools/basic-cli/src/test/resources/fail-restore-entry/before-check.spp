@@ -1,0 +1,17 @@
+domain racks;
+
+Role Account { String status; }
+Enum AccountRejection { FROZEN_ACCOUNT }
+atomic check checkActive(Account) { require(account.status == "A", AccountRejection.FROZEN_ACCOUNT); }
+
+atomic calculate readBack(Shelf, Batch) {
+    Block old = shelf.blocks[blockNo == OLD_BLOCK].first;
+    batch.seen = old.amount;
+}
+
+Scenario bumpBeforeCheck(Batch, Line, Shelf, Account) {
+    findShelf by line;
+    bump;
+    transaction { checkActive; updateShelf; } fail(batch) { noteFailure; }
+    readBack;
+}
