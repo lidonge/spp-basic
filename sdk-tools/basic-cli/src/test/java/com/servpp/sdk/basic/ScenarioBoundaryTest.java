@@ -187,4 +187,13 @@ public class ScenarioBoundaryTest {
                 }
                 """);
     }
+
+    @Test public void durationDivisorBeyondSignedMilliseconds() throws Throwable {
+        check("match the Java rejection for a divisor beyond signed milliseconds", instants(), "instants", """
+                test "divisor overflows when scaled to milliseconds" scenario spanStamp {
+                    request { stamp = { code = "big"; at = "2026-12-10T10:00:00Z"; other = "2026-12-10T10:00:01Z"; k = 10000000000000000 } }
+                    expect rejected SPP_DATE_AMOUNT;
+                }
+                """);
+    }
 }
