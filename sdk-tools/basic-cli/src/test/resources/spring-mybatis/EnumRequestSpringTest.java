@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /** A request body the server cannot decode answers 400 on the envelope route and on the APP REST route. */
@@ -16,6 +17,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class EnumRequestSpringTest {
     @Autowired MockMvc http;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void aProjectedCollectionDefaultsOnlyWhenOmitted() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String body : java.util.List.of("{}", "{\"lines\":null}", "{\"lines\":[]}")) {
+            var response = http.perform(post("/kinds/classify").contentType(MediaType.APPLICATION_JSON)
+                    .content(body)).andReturn().getResponse();
+            assertEquals(200, response.getStatus(), response.getContentAsString());
+            var lines = json.readTree(response.getContentAsString()).path("lines");
+            if (body.contains("null")) assertTrue(lines.isMissingNode(), response.getContentAsString());
+            else assertEquals(json.createArrayNode(), lines);
+        }
+    }
 
     @Test
     void aBusinessRejectionUsesTheExplicitMapping() throws Exception {

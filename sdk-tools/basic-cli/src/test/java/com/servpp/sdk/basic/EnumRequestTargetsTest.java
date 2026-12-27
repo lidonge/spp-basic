@@ -99,6 +99,8 @@ public class EnumRequestTargetsTest {
     @Test public void springAnswers400ForAnUnknownEnumCodeAndBadJsonOnBothRoutes() throws Exception {
         Path out = temporary.getRoot().toPath().resolve("spring");
         Path source = source("jdbc:h2:mem:kinds;DB_CLOSE_DELAY=-1", "org.h2.Driver");
+        Path app = source.resolve("kinds.app");
+        Files.writeString(app, Files.readString(app).replace("count=item.count", "count=item.count, lines=item.lines"));
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
                 "--environment", "testing", "--out", out.toString()});
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {

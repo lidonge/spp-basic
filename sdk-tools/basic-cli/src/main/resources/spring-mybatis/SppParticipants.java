@@ -15,6 +15,29 @@ public final class SppParticipants {
     private SppParticipants() { }
     public interface OpenEnum { String code(); }
 
+    /** A missing REST record component needs an empty collection. An explicit JSON null stays null. */
+    public static final class RequestCollection extends com.fasterxml.jackson.databind.JsonDeserializer<Object>
+            implements com.fasterxml.jackson.databind.deser.ContextualDeserializer {
+        private com.fasterxml.jackson.databind.JsonDeserializer<Object> reader;
+
+        @Override public RequestCollection createContextual(com.fasterxml.jackson.databind.DeserializationContext context,
+                com.fasterxml.jackson.databind.BeanProperty property) throws com.fasterxml.jackson.databind.JsonMappingException {
+            var contextual = new RequestCollection();
+            contextual.reader = context.findContextualValueDeserializer(property.getType(), property);
+            return contextual;
+        }
+
+        @Override public Object deserialize(com.fasterxml.jackson.core.JsonParser input,
+                com.fasterxml.jackson.databind.DeserializationContext context) throws java.io.IOException {
+            return reader.deserialize(input, context);
+        }
+
+        @Override public Object getAbsentValue(com.fasterxml.jackson.databind.DeserializationContext context)
+                throws com.fasterxml.jackson.databind.JsonMappingException {
+            return reader.getEmptyValue(context);
+        }
+    }
+
     /** A generated model: its deep copy is generated with it (no bean reflection, D-NGR-NOGENERIC). */
     public interface Copyable {
         Object sppCopyInto(Object target, IdentityHashMap<Object, Object> copies);

@@ -7328,8 +7328,8 @@ final class SpringDomainEmitter {
                     String memberType = request ? requestType(java, type + upper(field.getName()), field,
                             fact.sourcePath(), requiredInputs, excluded, records, new HashSet<>()) : fact.type();
                     members.add((request ? participantItems(field) : "") + schema(field, request ? fact.required() : !field.isNullableNumeric())
-                            + (request ? requestCollectionDefault(field) : "")
-                            + instantJson(memberType) + memberType + " " + identifier(field.getName()));
+                            + recordJson(memberType, request && field.getArrayDimension() > 0)
+                            + memberType + " " + identifier(field.getName()));
                 }
                 String stands = standsFor.apply(group.getKey());
                 if (stands != null) members.add("@com.fasterxml.jackson.annotation.JsonIgnore "
@@ -7341,7 +7341,8 @@ final class SpringDomainEmitter {
                         facts.getFirst().sourcePath(), requiredInputs, excluded, records, new HashSet<>());
             }
             String items = request && facts.getFirst().field() == null ? participantItems(group.getKey()) : "";
-            components.add(items + schema(null, !request || facts.stream().anyMatch(RestFact::required)) + instantJson(type) + type + " " + role);
+            components.add(items + schema(null, !request || facts.stream().anyMatch(RestFact::required))
+                    + recordJson(type, false) + type + " " + role);
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", components) + ") {}");
         return name;
@@ -7374,7 +7375,7 @@ final class SpringDomainEmitter {
                     "notify", "notifyAll", "toString", "wait").contains(property);
             String jsonName = renamed ? "@com.fasterxml.jackson.annotation.JsonProperty(" + quote(wireName) + ") " : "";
             members.add(participantItems(field) + schema(field, ParticipantFactFlow.requires(inputs, memberPath, field))
-                    + jsonName + requestCollectionDefault(field) + instantJson(type) + type + " "
+                    + jsonName + recordJson(type, field.getArrayDimension() > 0) + type + " "
                     + (renamed ? "$request_" + wireName : property));
         }
         line(java, 1, "public record " + name + "(" + String.join(", ", members) + ") {}");
@@ -7382,28 +7383,24 @@ final class SpringDomainEmitter {
         return parameter.isParticipantCollection() ? "java.util.List<" + name + ">" : name + parameter.getArrayString();
     }
 
-    private static String requestCollectionDefault(SppField field) {
-        // convertValue would write a missing record component back as null over the model default.
-        return field.getArrayDimension() == 0 ? ""
-                : "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) ";
-    }
-
     /**
      * The strict DateTime JSON of a derived REST record component (request or response): strict UTC text in
      * (SPP_DATETIME_INVALID), canonical text out, on a DateTime and on every element of a DateTime[]. Empty for any
      * other type, so a project without DateTime is unchanged.
      */
-    private String instantJson(String type) {
+    private String recordJson(String type, boolean requestCollection) {
         String using = switch (type) {
             case "java.time.Instant" -> "using";
             case "java.time.Instant[]", "java.util.List<java.time.Instant>" -> "contentUsing";
             default -> null;
         };
-        if (using == null) return "";
+        String collection = requestCollection ? "using = " + project.basePackage() + ".SppParticipants.RequestCollection.class" : "";
+        String deserialize = "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(";
+        if (using == null) return requestCollection ? deserialize + collection + ") " : "";
         instantHelper();
         return "@com.fasterxml.jackson.databind.annotation.JsonSerialize(" + using + " = " + project.basePackage()
-                + ".SppDateTimes.Writer.class) @com.fasterxml.jackson.databind.annotation.JsonDeserialize(" + using + " = "
-                + project.basePackage() + ".SppDateTimes.Reader.class) ";
+                + ".SppDateTimes.Writer.class) " + deserialize + (requestCollection ? collection + ", " : "")
+                + using + " = " + project.basePackage() + ".SppDateTimes.Reader.class) ";
     }
 
     /** A path or query DateTime arrives as text and is read with the strict rule; any other fact keeps its type. */
@@ -7562,7 +7559,11 @@ final class SpringDomainEmitter {
             };
             line(java, 3, "var " + value + " = " + source + ";");
             boolean body = input.kind().equals("body");
-            String present = value + " != null" + (body ? " && !" + value + ".isNull() && !" + value + ".isMissingNode()" : "");
+            String present = value + " != null";
+            if (body) {
+                present += " && !" + value + ".isMissingNode()";
+                if (type.getArrayDimension() == 0) present += " && !" + value + ".isNull()";
+            }
             line(java, 3, "if (" + present + ") {");
             String decoded = value;
             String fieldType = qualifiedType(type);
@@ -7584,7 +7585,8 @@ final class SpringDomainEmitter {
                 decoded = "json.readValue(" + node + ".traverse(json), " + targetType + ")";
                 if (type.isParticipantCollection()) {
                     line(java, 4, "var " + value + "Items = " + decoded + ";");
-                    line(java, 4, "if (" + value + "Items.contains(null)) throw new java.io.IOException(\"Null participant element\");");
+                    line(java, 4, "if (" + value + "Items != null && " + value
+                            + "Items.contains(null)) throw new java.io.IOException(\"Null participant element\");");
                     decoded = value + "Items";
                 }
                 if (body) decoded = switch (fieldType) {

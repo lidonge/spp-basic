@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -46,5 +47,28 @@ class UnsetListsSpringTest {
         var crates = reply("/unset/sum-up", request).at("/bag/crates");
         assertEquals(json.createArrayNode(), crates.at("/0/placed"));
         assertEquals(json.readTree("[2,3]"), crates.at("/1/placed"));
+    }
+
+    @Test void omittedAndExplicitCollectionsStayDistinctOnBothRoutes() throws Exception {
+        for (String path : List.of("/api/unset.sumUp", "/unset/sum-up")) {
+            String bag = path.startsWith("/api/") ? "/participants/bag" : "/bag";
+            for (String value : List.of("null", "[]", "[null]")) {
+                String request = """
+                        {"bag":{"marks":%1$s,"crates":[{"placed":%1$s},{}]}}
+                        """.formatted(value);
+                var result = reply(path, request).at(bag);
+                assertEquals(json.readTree(value), result.path("marks"), path);
+                assertEquals(json.readTree(value), result.at("/crates/0/placed"), path);
+                assertEquals(json.createArrayNode(), result.at("/crates/1/placed"), path);
+            }
+            for (String value : List.of("null", "[]")) {
+                var result = reply(path, "{\"bag\":{\"crates\":" + value + "}}").at(bag);
+                assertEquals(json.readTree(value), result.path("crates"), path);
+                assertEquals(json.createArrayNode(), result.path("marks"), path);
+            }
+            var malformed = http.perform(post(path).contentType("application/json")
+                    .content("{\"bag\":{\"crates\":[null]}}")).andReturn().getResponse();
+            assertEquals(400, malformed.getStatus(), path + " " + malformed.getContentAsString());
+        }
     }
 }

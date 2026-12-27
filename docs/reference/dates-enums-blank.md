@@ -131,3 +131,11 @@ read `plan.period.months` compiles to a table lookup (a conditional chain), with
   the generated model (technical services, your own tests) may need to handle a `null` element under `strict`.
 - A rule that reads a `null` element sees an unassigned value, as on native: a number counts as 0 and a loop runs over
   the element.
+
+## Upgrade note for Spring collections
+
+Spring now writes `[]` for an unassigned collection on a new model or a collection omitted from a request.
+This applies to nested fields in REST requests and envelopes. A supplied `null` stays null, an empty array stays
+empty, and a scalar array keeps its null elements. A null participant element still fails with HTTP 400
+`MALFORMED_REQUEST`. Reading a stored SQL NULL still returns null. Clients that tested for null to detect
+an unassigned collection should also accept an empty array.
