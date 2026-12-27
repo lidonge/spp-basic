@@ -521,7 +521,6 @@ public final class LocalBlocks {
             // A failed stage can have already called an external service. A local rollback cannot certify its outcome.
             if (running != null && irreversibleWrites(running, pending)) {
                 recoveryRequired(failure, new IllegalStateException("IRREVERSIBLE_STAGE_OUTCOME_UNKNOWN"), null);
-                TransactionOutcomes.recordUnreversed(failure);
             }
             if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
                 com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
@@ -639,7 +638,8 @@ public final class LocalBlocks {
 
     private static void recoveryRequired(Throwable failure, Throwable recovery, String payload) {
         if (recovery != failure) failure.addSuppressed(recovery);
-        TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
+        // A definitive refusal covers only its own command. Earlier effects still need recovery.
+        TransactionOutcomes.recordUnreversed(failure);
         com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan",
                 "RECOVERY_REQUIRED", recovery.getMessage(), payload);
     }

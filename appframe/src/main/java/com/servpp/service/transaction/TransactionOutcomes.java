@@ -65,7 +65,7 @@ public final class TransactionOutcomes {
     }
 
     /**
-     * The failed boundary left an effect no reversal undoes (a hosted push QService committed on its own): the failure
+     * A committed effect may remain after failed compensation or an independent hosted push. The failure
      * is UNKNOWN even where a definitive refusal marked the failure or one of its causes as a clean rollback, since
      * that refusal covers only the command it refused.
      */
