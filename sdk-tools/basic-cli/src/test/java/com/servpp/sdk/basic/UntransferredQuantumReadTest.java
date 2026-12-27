@@ -1,6 +1,7 @@
 package com.servpp.sdk.basic;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import org.junit.Rule;
@@ -91,6 +92,41 @@ public class UntransferredQuantumReadTest {
 
     private static final Path RELAYS = Path.of("src/test/resources/quantum-read-relays").toAbsolutePath();
     private static final String[] TARGETS = {"spring-mybatis", "ts-nest", "native"};
+
+    private Path variant(Path fixture, String file, String original, String replacement) throws Exception {
+        Path source = temporary.newFolder().toPath();
+        try (var files = Files.list(fixture)) {
+            for (Path path : files.toList()) Files.copy(path, source.resolve(path.getFileName()));
+        }
+        Path spp = source.resolve(file);
+        String text = Files.readString(spp);
+        assertTrue(text, text.contains(original));
+        Files.writeString(spp, text.replace(original, replacement));
+        return source;
+    }
+
+    private Path release(String body) throws Exception {
+        return variant(Path.of("src/test/resources/ngr-gaps/members"), "book.spp",
+                "if (h != null) { h.reserved -> account.free : receipt.amount + request.amount; }", body);
+    }
+
+    private void refusesRead(Path source, String read) throws Exception {
+        for (String target : TARGETS) {
+            Outcome outcome = build(source, target, "testing");
+            assertRefused(read, target, outcome);
+            assertTrue(outcome.output, outcome.output.contains(read));
+        }
+    }
+
+    @Test public void ternaryReassignmentPreservesWrittenFacts() throws Exception {
+        refusesRead(release("""
+                Hold g = account.released[eventNo == request.eventNo].first;
+                Receipt s = receipt;
+                s.amount = g.reserved;
+                s = request.amount > 0 ? s : receipt;
+                if (h != null) { h.reserved -> account.free : s.amount; }
+                """), "s.amount (g.reserved)");
+    }
 
     @Test public void everyTargetChecksFiltersAndFactRelays() throws Exception {
         var reads = Map.of("ternary-endpoint", "the choice of the endpoint h.reserved",
