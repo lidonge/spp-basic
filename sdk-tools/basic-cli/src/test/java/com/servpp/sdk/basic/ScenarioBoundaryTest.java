@@ -146,4 +146,28 @@ public class ScenarioBoundaryTest {
                 }
                 """);
     }
+
+    private Path instants() throws Exception {
+        Path dir = fixture("datetime-instants", "instants");
+        Path app = dir.resolve("instants.app");
+        Files.writeString(app, Files.readString(app).replace("environment testing", "environment develop"));
+        String phy = Files.readString(Path.of("src/test/resources/empty-first-field/racks.phy"));
+        Files.writeString(dir.resolve("instants.phy"), phy.replace("domain racks", "domain instants")
+                .replace("localDatabase", "instantsResource").replace("empty_first_field", "instants"));
+        return dir;
+    }
+
+    @Test public void subtractsAParsedInstant() throws Throwable {
+        Path dir = instants();
+        Path spp = dir.resolve("instants.spp");
+        Files.writeString(spp, Files.readString(spp).replace("(stamp.other - stamp.at) / stamp.k seconds",
+                "(stamp.other - DateTime(stamp.text)) / 1 second"));
+        check("subtracting a parsed instant must give one second", dir, "instants", """
+                test "subtract a parsed instant" scenario spanStamp {
+                    request { stamp = { code = "d"; at = "2026-12-10T10:00:00Z"; other = "2026-12-10T10:00:01Z"; text = "2026-12-10T10:00:00Z" } }
+                    expect accepted;
+                    expect reply.stamp.perK == 1;
+                }
+                """);
+    }
 }
