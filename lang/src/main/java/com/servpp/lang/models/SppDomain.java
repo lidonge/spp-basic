@@ -9157,7 +9157,7 @@ public class SppDomain {
 
     public List<String> validatePersistenceDeclarations() {
         List<String> errors = new ArrayList<>();
-        boolean projectedMembers = false;
+        Map<PersistenceRule, SppService.PersistenceProjection> projectedMembers = new IdentityHashMap<>();
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (!(unit instanceof SppService service) || service.getScopeItem() == null) { continue; }
             var scope = service.getScopeItem();
@@ -9178,16 +9178,24 @@ public class SppDomain {
                 if (!targets.add(rule.argumentIndex())) { errors.add(label + " declares duplicate write targets."); }
                 var arguments = service.getServiceBody().getSppLocalVarList();
                 if (rule.argumentIndex() >= 0 && rule.argumentIndex() < arguments.size()
-                        && arguments.get(rule.argumentIndex()).getType() instanceof SppClass role
-                        && getSppClass(rule.objectType()) instanceof SppClass player
-                        && SharedPlayerBinding.player(this, role) == player) {
-                    var projection = service.isPlayedRoleUpdate() ? null : SharedPlayerBinding.resolve(this, role, player);
-                    boolean requiresPerformer = projection == null && (service.getRoleProviderUpdate() != null || service.isPlayedRoleUpdate())
+                        && arguments.get(rule.argumentIndex()).getType() instanceof SppClass role) {
+                    var player = SharedPlayerBinding.player(this, role);
+                    boolean local = player != role && player == getSppClass(rule.objectType());
+                    // A cross-domain play leaves the write typed as the role. Use its player only for member validation.
+                    boolean crossDomain = role.getType() == IConstance.CompilationUnitType.role
+                            && player != role && player != getSppClass(player.getName())
+                            && role.getName().equals(rule.objectType()) && resolveAppTable(role.getName()) == null;
+                    var projection = (local || crossDomain) && !service.isPlayedRoleUpdate()
+                            ? SharedPlayerBinding.resolve(this, role, player) : null;
+                    boolean requiresPerformer = local && projection == null
+                            && (service.getRoleProviderUpdate() != null || service.isPlayedRoleUpdate())
                             && "update".equals(rule.operation());
                     if (requiresPerformer) projection = SharedPlayerBinding.resolvePlayerPatch(this, role, player);
-                    if (projection != null) {
+                    if (projection != null && player.getSppFieldList().stream().anyMatch(field -> field.memberStorage() != null)) {
+                        projectedMembers.put(rule, new SppService.PersistenceProjection(player, projection, requiresPerformer));
+                    }
+                    if (local && projection != null) {
                         service.setPersistenceProjection(rule.argumentIndex(), player, projection, requiresPerformer);
-                        projectedMembers |= player.getSppFieldList().stream().anyMatch(field -> field.memberStorage() != null);
                         if (scope.getPersistenceVersions().stream().anyMatch(version ->
                                 version.proposed().argumentIndex() == rule.argumentIndex()))
                             errors.add(label + " requires a player-typed target for compareVersion.");
@@ -9257,10 +9265,10 @@ public class SppDomain {
             }
         }
         // The same persistence service can receive a request Role or one loaded by a preceding find.
-        if (projectedMembers && errors.isEmpty())
+        if (!projectedMembers.isEmpty() && errors.isEmpty())
             for (var unit : mapsOfClass.values())
                 if (unit instanceof SppScenario scenario)
-                    com.servpp.lang.models.app.expr.ParticipantFactFlow.validateProjectedMembers(scenario, errors);
+                    com.servpp.lang.models.app.expr.ParticipantFactFlow.validateProjectedMembers(scenario, projectedMembers, errors);
         return errors;
     }
 

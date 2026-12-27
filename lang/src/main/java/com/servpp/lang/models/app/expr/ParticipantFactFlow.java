@@ -8,6 +8,7 @@ import static com.servpp.lang.general.IConstance.ServiceType.query;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
@@ -19,13 +20,17 @@ public final class ParticipantFactFlow {
     private final SppDomain domain;
     private final Set<String> queryResults = new HashSet<>();
     private BiConsumer<SppServiceCall, String> projectedMemberError;
+    private Map<PersistenceRule, SppService.PersistenceProjection> projectedMembers;
 
     private ParticipantFactFlow(SppDomain domain) {
         this.domain = domain;
     }
 
-    public static void validateProjectedMembers(SppScenario scenario, List<String> errors) {
+    public static void validateProjectedMembers(SppScenario scenario,
+                                                Map<PersistenceRule, SppService.PersistenceProjection> projectedMembers,
+                                                List<String> errors) {
         var flow = new ParticipantFactFlow(scenario.getDeclaringDomain());
+        flow.projectedMembers = projectedMembers;
         flow.projectedMemberError = (call, message) -> errors.add((call.sourceLocation == null ? "" : call.sourceLocation + " ")
                 + "[STORED_COLLECTION_OWNER_UNSUPPORTED] Scenario " + scenario.getFuncName() + " calls "
                 + call.getCallee().getFuncName() + " " + message);
@@ -187,7 +192,7 @@ public final class ParticipantFactFlow {
                                        Set<String> initialized, UnaryOperator<String> resolve) {
         if (!"insert".equals(write.operation()) && !"upsert".equals(write.operation())
                 && !"insertIfAbsent".equals(write.operation())) return;
-        var projection = callee.getPersistenceProjection(write.argumentIndex());
+        var projection = projectedMembers.get(write);
         if (projection == null) return;
         var role = callee.getServiceBody().getSppLocalVarList().get(write.argumentIndex());
         for (var field : projection.player().getSppFieldList()) {
