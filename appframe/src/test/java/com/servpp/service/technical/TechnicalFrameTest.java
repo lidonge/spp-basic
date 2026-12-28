@@ -2,6 +2,7 @@ package com.servpp.service.technical;
 
 import com.servpp.service.*;
 import com.servpp.service.runtime.*;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.Test;
@@ -32,6 +33,19 @@ public class TechnicalFrameTest {
     private TestHooks recording() {
         try { var r = hooks(Recorder.class); return frame(r, r, r); } catch (Exception e) { throw new IllegalStateException(e); }
     }
+    @Test public void customHooksSeeNormalizedDecimalFacts() {
+        var money = Map.of("amount", new BigDecimal("120.00"));
+        var arguments = new ArrayList<BigDecimal>();
+        var results = new ArrayList<BigDecimal>();
+        TechnicalService before = event -> arguments.add(event.call().argumentFacts().get(0).get("amount").decimalValue());
+        TechnicalService after = event -> results.add(event.call().resultFacts().get("amount").decimalValue());
+        var plan = frame(new TechnicalService[]{before}, new TechnicalService[]{after}, NONE);
+        plan.invoke("place", GeneratedServiceKind.SCENARIO, new Object[]{money}, () -> money);
+        var expected = List.of(money.get("amount").stripTrailingZeros());
+        assertEquals(expected, arguments);
+        assertEquals(expected, results);
+    }
+
     @Test public void orderedHooksSeeTrustedHeadersAndNormalBusinessRejections() {
         EVENTS.clear(); var plan = recording();
         Object result = InvocationContext.remote(InvocationContext.Origin.SERVICE, "caller", "serial", () -> call(plan, "demo.preview", GeneratedServiceKind.SCENARIO, () -> {
