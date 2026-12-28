@@ -16,8 +16,19 @@ public final class SppMath {
 
     private SppMath() { }
 
+    /**
+     * A business value outside an operator's domain (a zero divisor, a nonpositive logarithm, lo above hi) is the
+     * caller's rejection QUANTUM_AMOUNT_ARITHMETIC, as on native and TypeScript, in every service that evaluates it.
+     * Other ArithmeticExceptions here (representation, missing generated arguments) stay internal failures.
+     */
+    static BusinessException arithmetic(String detail) {
+        var rejection = new BusinessException("QUANTUM_AMOUNT_ARITHMETIC");
+        rejection.initCause(new ArithmeticException(detail));
+        return rejection;
+    }
+
     public static BigDecimal clamp(BigDecimal value, BigDecimal low, BigDecimal high) {
-        if (low.compareTo(high) > 0) throw new ArithmeticException(".clamp requires lo <= hi.");
+        if (low.compareTo(high) > 0) throw arithmetic(".clamp requires lo <= hi.");
         return value.max(low).min(high);
     }
 
@@ -80,6 +91,7 @@ public final class SppMath {
     }
 
     public static BigDecimal divide(BigDecimal dividend, BigDecimal divisor) {
+        if (divisor.signum() == 0) throw arithmetic("division by zero");
         try {
             return dividend.divide(divisor);
         } catch (ArithmeticException nonTerminating) {
@@ -89,16 +101,22 @@ public final class SppMath {
     }
 
     public static BigDecimal power(BigDecimal base, BigDecimal exponent) {
-        int n = exponent.intValueExact();
-        if (n == 0) return ONE;
-        if (base.signum() == 0 && n > 0) return ZERO;
-        BigDecimal normalized = base.stripTrailingZeros();
-        if (n > 0) return normalized.pow(n);
-        return ONE.divide(normalized.pow(Math.negateExact(n)), MathContext.DECIMAL128);
+        if (base.signum() == 0 && exponent.signum() < 0) throw arithmetic("zero cannot be raised to a negative power");
+        try {
+            int n = exponent.intValueExact();
+            if (n == 0) return ONE;
+            if (base.signum() == 0) return ZERO;
+            BigDecimal normalized = base.stripTrailingZeros();
+            if (n > 0) return normalized.pow(n);
+            return ONE.divide(normalized.pow(Math.negateExact(n)), MathContext.DECIMAL128);
+        } catch (ArithmeticException outOfRange) {
+            // An exponent beyond int or a power beyond the decimal range: the operands are outside the domain.
+            throw arithmetic(outOfRange.getMessage());
+        }
     }
 
     public static BigDecimal log(BigDecimal value) {
-        if (value.signum() <= 0) throw new ArithmeticException("A logarithm requires a positive value");
+        if (value.signum() <= 0) throw arithmetic("A logarithm requires a positive value");
         return logarithm(value).round(MathContext.DECIMAL128);
     }
 

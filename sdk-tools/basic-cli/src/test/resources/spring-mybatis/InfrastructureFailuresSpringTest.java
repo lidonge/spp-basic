@@ -420,12 +420,16 @@ class InfrastructureFailuresSpringTest {
     @Test
     void generatedEnvelopeRejectionsKeepTheirCode() throws Exception {
         try (var stream = getClass().getResourceAsStream("/envelope-requests.json")) {
+            var mismatches = new java.util.ArrayList<String>();
             for (var cell : json.readTree(stream)) {
-                var reply = send(cell.get(0).asText(), cell.get(1).toString());
+                String path = cell.get(0).asText(), code = cell.get(2).asText();
+                var reply = send(path, cell.get(1).toString());
                 String body = reply.getContentAsString();
-                assertEquals(400, reply.getStatus(), body);
-                assertEquals(cell.get(2).asText(), json.readTree(body).path("error").asText(), body);
+                System.out.println("MATRIX|spring|" + path + "|" + code + "|" + reply.getStatus() + "|" + body);
+                if (reply.getStatus() != 400 || !code.equals(json.readTree(body).path("error").asText()))
+                    mismatches.add(path + " " + cell.get(1) + " -> " + reply.getStatus() + " " + body);
             }
+            assertEquals(List.of(), mismatches);
         }
     }
 

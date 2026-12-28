@@ -94,6 +94,7 @@ public class FailureStatusAlignTargetsTest {
                 .replace("atomic check gate(Row) {", """
                         atomic check gate(Row) {
                             require(row.mode != "dynamic", row.reason);
+                            require(row.mode != "carith" || 100 / row.divisor > 0, Rej.LIMIT_EXCEEDED);
                         """));
         // Store request members through the owner's built-in insert, as in the stored-collection suites.
         Files.writeString(source.resolve("limits.spp"), """
@@ -104,16 +105,19 @@ public class FailureStatusAlignTargetsTest {
                 atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
                 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
                 Scenario addBlock(Batch, Shelf, Block) { transaction { putBlock; updateShelf; } }
+                Entity Pot { String code; quantum decimal(15,2) free; quantum decimal(15,2) held; }
+                quantum update shiftPot(Pot, Row) { pot.free -> pot.held : 100 / row.divisor; }
+                Scenario movePot(Pot, Row) { transaction { insertPot; shiftPot bounds { pot.free: [null, null]; pot.held: [null, null]; }; } }
                 """, java.nio.file.StandardOpenOption.APPEND);
         Path app = source.resolve("limits.app");
         Files.writeString(app, Files.readString(app)
                 .replace("tables contracts", """
                         transactions { default at resource limitsResource; }
-                        tables entities { table SHELVES(Shelf) { primarykey(Shelf.code); } }
+                        tables entities { table SHELVES(Shelf) { primarykey(Shelf.code); } table POTS(Pot) { primarykey(Pot.code); } }
                         tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }
                         tables contracts""")
-                .replace("open; place;", "open; place; openShelf; addBlock;")
-                .replace("expose open;", "expose open; expose openShelf;"));
+                .replace("open; place;", "open; place; openShelf; addBlock; movePot;")
+                .replace("expose open;", "expose open; expose openShelf; expose movePot;"));
         return source;
     }
 
@@ -123,8 +127,11 @@ public class FailureStatusAlignTargetsTest {
                 phy { environment testing {
                     repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
                         config datasourceUrl = "%1$s"; config driverClassName = "%2$s"; config table = "records"; }
-                    backend limitsDb { adapter localJdbc; at limitsResource; repository records;
+                    backend limitsDb { adapter localJdbc; at limitsResource; repository records; quantumStore values;
                         config datasourceUrl = "%1$s"; config driverClassName = "%2$s"; }
+                    quantumStore values { adapter jdbcQuantum; config datasourceUrl = "%1$s"; config driverClassName = "%2$s";
+                        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+                        config journalTable = "limits_journal"; config valueTable = "limits_values"; }
                 } }
                 """.formatted(datasource, driver));
     }
@@ -137,7 +144,9 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"C","blocks":[{"blockNo":"1","pos":1},{"blockNo":"2","pos":1}]}}, "MEMBER_WRITE_FAILED"],
               ["/api/limits.open", {"row":{"code":"d1","mode":"dynamic"}}, "REJECTION_CODE_REQUIRED"],
               ["/api/limits.open", {"row":{"code":"d2","mode":"dynamic","reason":"ACCOUNT_FROZEN"}}, "ACCOUNT_FROZEN"],
-              ["/api/limits.open", {"row":{"code":"a1","mode":"arith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"]
+              ["/api/limits.open", {"row":{"code":"a1","mode":"arith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"c1","mode":"carith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.movePot", {"pot":{"code":"P1"},"row":{"code":"u1","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
 
