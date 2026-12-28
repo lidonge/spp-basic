@@ -140,14 +140,14 @@ public class RestStatusAlignTargetsTest {
                 assertEquals(JSON.createObjectNode().put("error", "INTERNAL_ERROR"), JSON.readTree(noKey.body()));
                 var arith = post(client, port, "/limits/place", "{\"code\":\"a1\",\"mode\":\"arith\",\"divisor\":0}");
                 System.out.println("MATRIX|native|rest|arith|" + arith.statusCode() + "|" + arith.body());
-                assertEquals(arith.body(), NATIVE_NON_BUSINESS, arith.statusCode());
+                assertEquals(arith.body(), other, arith.statusCode());
+                assertEquals("QUANTUM_AMOUNT_ARITHMETIC", JSON.readTree(arith.body()).path("code").asText());
             }
         } finally {
             thread.setContextClassLoader(previous);
         }
     }
 
-    /** Measured on the base: a RuntimeException of the scenario (division by zero) is a 500 on native. */
     private static final int NATIVE_NON_BUSINESS = 500;
 
     private static java.net.http.HttpResponse<String> post(java.net.http.HttpClient client, int port, String path, String body)

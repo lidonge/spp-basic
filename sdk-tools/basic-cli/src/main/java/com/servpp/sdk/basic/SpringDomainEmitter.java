@@ -6533,7 +6533,18 @@ final class SpringDomainEmitter {
         line(java, 1, "/** " + sourceDoc(atomic, atomic.getFuncName()) + " */");
         line(java, 1, "public void " + identifier(atomic.getFuncName())
                 + "(" + String.join(", ", parameters) + ") {");
-        var body = new StringBuilder(emitted);
+        var body = new StringBuilder();
+        if (atomic.getServiceType() == calculate) {
+            line(body, 2, "try {");
+            body.append(emitted.indent(4));
+            line(body, 2, "} catch (ArithmeticException $arithmetic) {");
+            line(body, 3, "var $failure = new BusinessException(\"QUANTUM_AMOUNT_ARITHMETIC\");");
+            line(body, 3, "$failure.initCause($arithmetic);");
+            line(body, 3, "throw $failure;");
+            line(body, 2, "}");
+        } else {
+            body.append(emitted);
+        }
         hostSettlement(body, atomic);
         emitTrace(java, atomic, body);
         line(java, 1, "}");
@@ -6582,8 +6593,8 @@ final class SpringDomainEmitter {
             else if (code instanceof Literal literal && literal.getValue().startsWith("\""))
                 value = expressions.value(literal);
             else if (code != null && code.getReturnType() instanceof SppEnum enumeration)
-                value = "Objects.requireNonNull(" + expressions.value(code) + ", \"REJECTION_CODE_REQUIRED\")"
-                        + (customWireCodes(enumeration) ? ".code()" : ".name()");
+                value = "java.util.Optional.ofNullable(" + expressions.value(code) + ").map($code -> $code"
+                        + (customWireCodes(enumeration) ? ".code()" : ".name()") + ").orElse(\"REJECTION_CODE_REQUIRED\")";
             else throw unsupported("unresolved rejection code in " + atomic.getFuncName());
             line(java, depth, "if (!(" + expressions.condition(require.getCondition()) + "))"
                     + " throw BusinessException.checkRejection(" + value + ");");
@@ -7242,9 +7253,9 @@ final class SpringDomainEmitter {
         statuses.values().removeIf(status -> status < 400 || status >= 500);
         if (fallback != null && (fallback < 400 || fallback >= 500)) fallback = null;
         emitMalformedRequest(java, statuses, Objects.requireNonNullElse(fallback, 400));
-        line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({BusinessException.class, ArithmeticException.class})");
-        line(java, 1, "public org.springframework.http.ProblemDetail rejection(RuntimeException rejected) {");
-        line(java, 2, "String code = rejected instanceof BusinessException ? rejected.getMessage() : \"QUANTUM_AMOUNT_ARITHMETIC\";");
+        line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(BusinessException.class)");
+        line(java, 1, "public org.springframework.http.ProblemDetail rejection(BusinessException rejected) {");
+        line(java, 2, "String code = rejected.getMessage();");
         String defaultStatus = project.basePackage() + ".RestProblems.status(code, " + Objects.requireNonNullElse(fallback, 0) + ")";
         if (statuses.isEmpty()) {
             line(java, 2, "return " + project.basePackage() + ".RestProblems.rejection(" + defaultStatus + ", code);");

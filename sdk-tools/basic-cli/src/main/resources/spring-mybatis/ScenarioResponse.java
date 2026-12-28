@@ -37,8 +37,6 @@ public record ScenarioResponse<T>(T participants, Object result, boolean replaye
             return new ScenarioResponse<>(action.get(), result, false);
         } catch (BusinessException rejected) {
             throw rejected.withParticipants(request).withResult(result);
-        } catch (ArithmeticException rejected) {
-            throw new BusinessException("QUANTUM_AMOUNT_ARITHMETIC").withParticipants(request).withResult(result);
         }
     }
 }

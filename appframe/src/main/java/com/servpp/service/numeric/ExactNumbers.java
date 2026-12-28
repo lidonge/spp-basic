@@ -22,6 +22,7 @@ public final class ExactNumbers {
 
     /** Keeps terminating quotients exact and evaluates repeating quotients at decimal128 precision. */
     public static BigDecimal divide(BigDecimal dividend, BigDecimal divisor) {
+        if (divisor.signum() == 0) throw new ArithmeticException(com.servpp.amount.AmountException.ARITHMETIC);
         try {
             return dividend.divide(divisor);
         } catch (ArithmeticException nonExact) {
@@ -33,6 +34,7 @@ public final class ExactNumbers {
 
     /** One rounding: the quotient is computed directly at the target scale. */
     public static BigDecimal divideRounded(BigDecimal dividend, BigDecimal divisor, int places, RoundingMode mode) {
+        if (divisor.signum() == 0) throw new ArithmeticException(com.servpp.amount.AmountException.ARITHMETIC);
         return dividend.divide(divisor, places, mode);
     }
 

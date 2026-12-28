@@ -110,6 +110,13 @@ class RestStatusSpringTest {
         assertEquals("QUANTUM_AMOUNT_ARITHMETIC", json.readTree(reply.getContentAsString()).path("code").asText());
     }
 
+    @Test
+    void aProjectedCalculationUsesTheSameArithmeticCode() throws Exception {
+        var reply = send("/limits/place", "{\"code\":\"a2\",\"mode\":\"arith\",\"divisor\":0}");
+        assertEquals(FALLBACK != 0 ? FALLBACK : 400, reply.getStatus(), reply.getContentAsString());
+        assertEquals("QUANTUM_AMOUNT_ARITHMETIC", json.readTree(reply.getContentAsString()).path("code").asText());
+    }
+
     /** A failure that is not a business rejection is not touched by the status table. */
     @Test
     void aNonBusinessFailureIsNotARejection() throws Exception {

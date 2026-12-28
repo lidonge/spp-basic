@@ -40,8 +40,8 @@ public class BasicCompilerTest {
         String java = Files.readString(output.resolve("src/main/java/com/servpp/generated/checks/service/SimpleCheckAccount.java"));
         assertTrue(java.contains("BusinessChecks.fail(\"E01\")"));
         assertTrue(java.contains("BusinessChecks.fail(\"NOT_FOUND\")"));
-        assertTrue(java.contains("BusinessChecks.fail(java.util.Objects.requireNonNull(Input.getRejection(), "
-                + "\"REJECTION_CODE_REQUIRED\").getValue())"));
+        assertTrue(java.contains("BusinessChecks.fail(java.util.Optional.ofNullable(Input.getRejection())"
+                + ".map($code -> $code.getValue()).orElse(\"REJECTION_CODE_REQUIRED\"))"));
         assertFalse(java.contains("BusinessChecks.fail(\"legacy\")"));
 
         for (String code : List.of("\"LITERAL\"", "UnknownError.NUMBER_REQUIRED", "AccountError.UNKNOWN", "Input.valid")) {

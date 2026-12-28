@@ -88,6 +88,13 @@ public class FailureStatusAlignTargetsTest {
     private Path source() throws Exception {
         Path source = temporary.newFolder().toPath();
         for (String name : List.of("limits.spp", "limits.spptest", "limits.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
+        Path rules = source.resolve("limits.spp");
+        Files.writeString(rules, Files.readString(rules)
+                .replace("String mode;", "String mode; Rej reason;")
+                .replace("atomic check gate(Row) {", """
+                        atomic check gate(Row) {
+                            require(row.mode != "dynamic", row.reason);
+                        """));
         // Store request members through the owner's built-in insert, as in the stored-collection suites.
         Files.writeString(source.resolve("limits.spp"), """
 
@@ -128,6 +135,8 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"A","blocks":[{"pos":1}]}}, "MEMBER_KEY_REQUIRED"],
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"B","blocks":[{"blockNo":"","pos":1}]}}, "MEMBER_KEY_REQUIRED"],
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"C","blocks":[{"blockNo":"1","pos":1},{"blockNo":"2","pos":1}]}}, "MEMBER_WRITE_FAILED"],
+              ["/api/limits.open", {"row":{"code":"d1","mode":"dynamic"}}, "REJECTION_CODE_REQUIRED"],
+              ["/api/limits.open", {"row":{"code":"d2","mode":"dynamic","reason":"ACCOUNT_FROZEN"}}, "ACCOUNT_FROZEN"],
               ["/api/limits.open", {"row":{"code":"a1","mode":"arith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
@@ -174,14 +183,8 @@ public class FailureStatusAlignTargetsTest {
                         .POST(java.net.http.HttpRequest.BodyPublishers.ofString(cell.get(1).toString())).build();
                 var reply = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
                 System.out.println("MATRIX|native|" + path + "|" + code + "|" + reply.statusCode() + "|" + reply.body());
-                // Native integer division raises a plain ArithmeticException, outside the amount evaluator.
-                if (code.equals("QUANTUM_AMOUNT_ARITHMETIC")) {
-                    assertEquals(reply.body(), 500, reply.statusCode());
-                    assertEquals(json.createObjectNode().put("error", "INTERNAL_ERROR"), json.readTree(reply.body()));
-                } else {
-                    assertEquals(reply.body(), 400, reply.statusCode());
-                    assertEquals(reply.body(), code, json.readTree(reply.body()).path("error").asText());
-                }
+                assertEquals(reply.body(), 400, reply.statusCode());
+                assertEquals(reply.body(), code, json.readTree(reply.body()).path("error").asText());
             }
         });
     }

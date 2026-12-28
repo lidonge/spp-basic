@@ -954,11 +954,6 @@ final class SpringProjectEmitter {
                         this.messages = messages;
                     }
 
-                    @ExceptionHandler(ArithmeticException.class)
-                    public ResponseEntity<Map<String, Object>> amountError() {
-                        return ResponseEntity.badRequest().body(Map.of("error", "QUANTUM_AMOUNT_ARITHMETIC"));
-                    }
-
                     @ExceptionHandler(BusinessException.class)
                     public ResponseEntity<Map<String, Object>> businessError(BusinessException failure) {
                         String code = failure.getMessage();

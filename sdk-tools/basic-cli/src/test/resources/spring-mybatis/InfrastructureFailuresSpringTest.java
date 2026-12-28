@@ -340,9 +340,7 @@ class InfrastructureFailuresSpringTest {
     /** Spring MVC's own request failures keep their handlers, also with an IOException cause. */
     @Test
     void springMvcRequestFailuresAreNotAnswered() throws Exception {
-        var arithmetic = probe("/probe", new ArithmeticException("/ by zero")).response();
-        assertEquals(400, arithmetic.getStatus());
-        assertEquals("QUANTUM_AMOUNT_ARITHMETIC", json.readTree(arithmetic.getContentAsString()).path("error").asText());
+        assertInternal("/probe", new ArithmeticException("private implementation detail"));
         // Spring answers these itself; whatever it answers, it is never the 503 of this resolver.
         for (String path : List.of("/probe", "/api/probe")) {
             for (Throwable failure : List.<Throwable>of(new jakarta.servlet.ServletException("x", new IOException("broken pipe")),

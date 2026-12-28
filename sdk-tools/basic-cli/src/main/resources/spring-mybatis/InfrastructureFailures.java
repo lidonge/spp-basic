@@ -131,8 +131,7 @@ public class InfrastructureFailures implements HandlerExceptionResolver, Ordered
                 default -> true;
             };
         }
-        return failure instanceof ArithmeticException
-                || failure instanceof org.springframework.web.ErrorResponse response && response.getStatusCode().is4xxClientError()
+        return failure instanceof org.springframework.web.ErrorResponse response && response.getStatusCode().is4xxClientError()
                 || failure instanceof org.springframework.http.converter.HttpMessageNotReadableException
                 || failure instanceof org.springframework.beans.TypeMismatchException
                 || failure instanceof org.springframework.web.context.request.async.AsyncRequestNotUsableException;
