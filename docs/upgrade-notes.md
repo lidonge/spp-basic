@@ -27,6 +27,8 @@ nullability flags change.
 
 - The generator emits hosted SPI version 2: quantum values live in the QService space and every quantum move is one transfer by ordinal. A QService host refuses units generated for version 1: regenerate them.
 - The APP keys `hosted.atomic.typedTransfers`, `hosted.atomic.coalesceCredits`, `hosted.entry.cells`, the quantum half of `hosted.rollback = reverse`, quantum columns of a `bind Type rows` binding and static-book slot words no longer change quantum code. They are still read and their preconditions checked; each one that is set warns `PUSH_APP_KEY_NO_EFFECT`. Any performance figure quoted for them is void until it is measured again.
+- A 128-bit quantum value is read with one `call.quantumWide` into the command's scratch (`call.wideScratch()`), never as two reads. A transfer whose amount needs more than 128 bits reads both values once and is refused (`DECIMAL_OVERFLOW` when a result leaves its precision, else `HOSTED_GROUP_TOTAL_LIMIT`).
+- Generated rows report each quantum slot's position layout (`quantumDigits`); the host opens positions with it. Both QService engines (generic and fast) run SPI 2 units against the replica's space.
 - New generation refusals (`PUSH_GROUP_CODEGEN_UNSUPPORTED`): a quantum transfer between two scales (every unit), and an `int` or `short` quantum field moved at entry in a unit with split entry. A `quantum long` field moved at entry is now accepted.
 
 ## Quantum update unit tests on Spring and TypeScript
