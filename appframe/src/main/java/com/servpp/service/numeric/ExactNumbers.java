@@ -15,7 +15,13 @@ public final class ExactNumbers {
 
     public static BigDecimal specification(BigDecimal value, int precision, int scale, RoundingMode rounding) {
         if (value == null) return null;
-        BigDecimal represented = value.setScale(scale, rounding);
+        BigDecimal represented;
+        try {
+            represented = value.setScale(scale, rounding);
+        } catch (ArithmeticException fractionalExcess) {
+            // Fractional digits beyond the scale are the caller's amount rejection too (TypeScript assignDecimal mode 7).
+            throw new com.servpp.amount.AmountException(com.servpp.amount.AmountException.ARITHMETIC, "scale " + scale + " exceeded");
+        }
         // A result beyond its declared precision is the caller's amount rejection, as on Spring and TypeScript.
         if (represented.precision() > precision)
             throw new com.servpp.amount.AmountException(com.servpp.amount.AmountException.ARITHMETIC, "precision " + precision + " exceeded");

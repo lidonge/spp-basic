@@ -55,7 +55,13 @@ public final class SppMath {
     }
 
     public static BigDecimal specification(BigDecimal value, int precision, int scale) {
-        return value == null ? null : capacity(value.setScale(scale, RoundingMode.UNNECESSARY), precision);
+        if (value == null) return null;
+        try {
+            return capacity(value.setScale(scale, RoundingMode.UNNECESSARY), precision);
+        } catch (ArithmeticException fractionalExcess) {
+            // Fractional digits beyond the scale are the caller's amount rejection too, as on native and TypeScript.
+            throw arithmetic("scale " + scale + " exceeded");
+        }
     }
 
     /** A numeric with no value (an unset field) is zero, as a null field counts as 0 in a sum. */
