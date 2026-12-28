@@ -227,7 +227,7 @@ public class OpexV011RuntimeTest {
                 "{",
                 "long $q%1$d = quantumHigh$(call, local_incoming.qord_qty);",
                 "long $h%2$d = $q%1$d == HostedPushNumbers.ABSENT_HIGH ? 0 : $q%1$d; "
-                        + "long $l%3$d = $q%1$d == HostedPushNumbers.ABSENT_HIGH ? 0 : quantumLow$(call, local_incoming.qord_qty);",
+                        + "long $l%3$d = $q%1$d == HostedPushNumbers.ABSENT_HIGH ? 0 : quantumLow$(call);",
                 "boolean $n%4$d = $h%2$d < 0;",
                 "long $h%5$d = $n%4$d ? HostedPushNumbers.negateHighChecked($h%2$d, $l%3$d) : $h%2$d; "
                         + "long $l%6$d = $n%4$d ? -$l%3$d : $l%3$d;",
@@ -235,6 +235,12 @@ public class OpexV011RuntimeTest {
                 "local_need_hi = $h%5$d; local_need_lo = $l%6$d;",
                 "}").formatted(first, first + 1, first + 2, first + 3, first + 4, first + 5);
         assertTrue(java, java.contains(absolute));
+        // one quantumWide per 128-bit value; the low word is the low word of that read
+        assertFalse(java, java.contains("quantumLow$(call, "));
+        String high = "quantumHigh$(call, ", low = "quantumLow$(call)";
+        assertEquals((java.length() - java.replace(high, "").length()) / high.length(),
+                (java.length() - java.replace(low, "").length()) / low.length());
+        assertTrue(java, java.contains("long[] words = call.wideScratch();\n    call.quantumWide(ordinal, words);\n    return words[0];"));
     }
 
     /** Sink rule: the order-book push group is a QService sink; a central quantum store must be a compile error. */

@@ -677,7 +677,7 @@ public final class HostedPushJava {
 
     /**
      * SPI 2: the ordinal of each quantum field (the host opens the position and sets it through quantumOrdinal; a
-     * static-book item keeps it on its stable row, {@code s()}).
+     * static-book item keeps it on its stable row, {@code s()}), and its position layout (quantumDigits).
      */
     private void quantumOrdinals(StringBuilder out, SppClass type, boolean slots) {
         var quantum = type.getSppFieldList().stream().filter(SppField::isQuantum).toList();
@@ -692,6 +692,12 @@ public final class HostedPushJava {
         out.append("public void quantumOrdinal(int slot, int ordinal) { switch (slot) {\n");
         for (var field : quantum)
             out.append("case ").append(slot(field)).append(": ").append(self).append(quantumMember(field)).append(" = ordinal; return;\n");
+        out.append("default: throw new IllegalArgumentException(\"PUSH_FIELD_ACCESS_INVALID\"); } }\n");
+        // the position layout the generated code reads and transfers (the digits argument of its transfers):
+        // the host opens one 64-bit word for a flagged slot, a high/low pair otherwise
+        out.append("public int quantumDigits(int slot) { switch (slot) {\n");
+        for (var field : quantum)
+            out.append("case ").append(slot(field)).append(": return ").append(quantumDigits(field)).append(";\n");
         out.append("default: throw new IllegalArgumentException(\"PUSH_FIELD_ACCESS_INVALID\"); } }\n");
     }
 
@@ -2847,12 +2853,13 @@ public final class HostedPushJava {
                 .append("(call, source, target, amount.high(), amount.low()); return; }\n")
                 // units beyond 128 bits: the old move's refusal from the values; a result that still fits
                 // has no 128-bit leg (the group limit)
-                .append("long[] sourceWords = new long[2], targetWords = new long[2];\n")
-                .append("call.quantumWide(").append(quantumOrdinal("source", debit)).append(", sourceWords);\n")
-                .append("call.quantumWide(").append(quantumOrdinal("target", credit)).append(", targetWords);\n")
-                .append("HostedPushNumbers.moveBeyondWide(HostedPushNumbers.wideWords(sourceWords[0], sourceWords[1]), decimal, ")
+                // one quantumWide per value into the command's scratch, no allocation
+                .append("long[] words = call.wideScratch();\n")
+                .append("call.quantumWide(").append(quantumOrdinal("source", debit)).append(", words);\n")
+                .append("HostedPushNumbers.moveBeyondWide(HostedPushNumbers.wideWords(words[0], words[1]), decimal, ")
                 .append(dimensions(debit)).append(", true);\n")
-                .append("HostedPushNumbers.moveBeyondWide(HostedPushNumbers.wideWords(targetWords[0], targetWords[1]), decimal, ")
+                .append("call.quantumWide(").append(quantumOrdinal("target", credit)).append(", words);\n")
+                .append("HostedPushNumbers.moveBeyondWide(HostedPushNumbers.wideWords(words[0], words[1]), decimal, ")
                 .append(dimensions(credit)).append(", false);\n")
                 .append("throw new CalcRejection(\"HOSTED_GROUP_TOTAL_LIMIT\");\n}\n");
         return name;
@@ -4400,8 +4407,12 @@ public final class HostedPushJava {
 
     /**
      * Lowers the quantum tokens of the generated text to reads by ordinal: a 64-bit position through
-     * call.quantumWord, the high and low words of a 128-bit one through quantumHigh$/quantumLow$ (call.quantumWide),
-     * an integer field boxed as its row type kept it. No generated code stores to a quantum token.
+     * call.quantumWord, an integer field boxed as its row type kept it, and a 128-bit one through ONE call.quantumWide
+     * per value (no torn read): its high word through quantumHigh$, which reads both words into the
+     * command's scratch (call.wideScratch, the same array for the whole command), and its low word through
+     * quantumLow$, which takes the low word of that same read. The low word must be the next quantum token after its
+     * high word, of the same position, with no call between them (nothing can reuse the scratch); else the unit is
+     * refused. No generated code stores to a quantum token.
      */
     private String resolveQuantum(String text) {
         var byKey = new java.util.HashMap<String, SppField>();
@@ -4412,6 +4423,8 @@ public final class HostedPushJava {
         var matcher = QUANTUM_TOKEN.matcher(text);
         int last = 0;
         boolean wideRead = false;
+        String pendingLow = null;   // the position whose high word was read last and whose low word comes next
+        int pendingEnd = 0;
         while (matcher.find()) {
             var field = byKey.get(matcher.group(2) + "#" + matcher.group(3));
             if (field == null) throw unsupported("an unknown quantum token " + matcher.group(2) + "#" + matcher.group(3));
@@ -4422,9 +4435,20 @@ public final class HostedPushJava {
             String ordinal = quantumOrdinal(matcher.group(1), field);
             String part = matcher.group(4);
             String value;
+            if (pendingLow != null && !(wide(field) && "_lo".equals(part) && pendingLow.equals(ordinal)
+                    && text.substring(pendingEnd, matcher.start()).indexOf('(') < 0))
+                throw unsupported("a 128-bit quantum read whose low word does not follow its high word: " + pendingLow);
             if (wide(field)) {
                 if (part == null) throw unsupported("a 128-bit quantum read without its word: " + field.getName());
-                value = (part.equals("_hi") ? "quantumHigh$(call, " : "quantumLow$(call, ") + ordinal + ")";
+                if (part.equals("_hi")) {
+                    value = "quantumHigh$(call, " + ordinal + ")";
+                    pendingLow = ordinal;
+                } else {
+                    if (pendingLow == null)
+                        throw unsupported("a 128-bit quantum read whose low word does not follow its high word: " + ordinal);
+                    value = "quantumLow$(call)";
+                    pendingLow = null;
+                }
                 wideRead = true;
             } else {
                 if (part != null) throw unsupported("a 64-bit quantum read of a word half: " + field.getName());
@@ -4436,7 +4460,9 @@ public final class HostedPushJava {
             }
             out.append(text, last, matcher.start()).append(value);
             last = end;
+            pendingEnd = end;
         }
+        if (pendingLow != null) throw unsupported("a 128-bit quantum read without its low word: " + pendingLow);
         out.append(text.substring(last));
         String resolved = out.toString();
         int at = resolved.indexOf('\u0004');
@@ -4446,14 +4472,12 @@ public final class HostedPushJava {
             int close = resolved.lastIndexOf('}');
             resolved = resolved.substring(0, close) + """
                     private static long quantumHigh$(HostedPushInvocation call, int ordinal) {
-                        long[] words = new long[2];
+                        long[] words = call.wideScratch();
                         call.quantumWide(ordinal, words);
                         return words[0];
                     }
-                    private static long quantumLow$(HostedPushInvocation call, int ordinal) {
-                        long[] words = new long[2];
-                        call.quantumWide(ordinal, words);
-                        return words[1];
+                    private static long quantumLow$(HostedPushInvocation call) {
+                        return call.wideScratch()[1];
                     }
                     """ + resolved.substring(close);
         }
