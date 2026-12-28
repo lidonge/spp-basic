@@ -524,6 +524,14 @@ These replies changed status or code. Only the listed cases are affected.
     QUANTUM_AMOUNT_ARITHMETIC`. It now answers `500 INTERNAL_ERROR`, as on
     native. Examples are a value a physical `double` cannot represent exactly
     and a missing generated prefab argument.
+  - Native and Spring: a value with more fractional digits than its physical
+    numeric specification, and a scenario read key outside the `int` or `long`
+    range, used to answer `500 INTERNAL_ERROR` (Spring: the read key only). They
+    now answer `400 QUANTUM_AMOUNT_ARITHMETIC`, as TypeScript does and as too
+    many integer digits already did.
+  - Storage limits stay technical (`500`) on every target: the quantum journal
+    capacity (`QUANTUM_DECIMAL_STORAGE_CAPACITY_EXCEEDED`) and limits of the
+    database itself.
 - Dynamic rejection codes, native and Spring: `require(condition, row.reason)`
   whose code is null at run time used to answer `500`. It now rejects with
   `REJECTION_CODE_REQUIRED` (`400` unless the APP maps it), as TypeScript
@@ -536,7 +544,11 @@ These replies changed status or code. Only the listed cases are affected.
 - TypeScript, storage constraints: a CHECK, NOT NULL or value-too-long failure
   of a database write used to answer `400 INVALID_REQUEST`. It now answers
   `500 INTERNAL_ERROR`, as native and Spring do. A duplicate key keeps its code
-  and a numeric overflow keeps `QUANTUM_AMOUNT_ARITHMETIC`. If callers must
+  and a result beyond its declared precision keeps `QUANTUM_AMOUNT_ARITHMETIC`
+  (rejected before the write). A value the database column itself cannot hold
+  (PostgreSQL `22003`, numeric value out of range) used to answer `400
+  QUANTUM_AMOUNT_ARITHMETIC` and now answers `500 INTERNAL_ERROR`, as native and
+  Spring do. If callers must
   receive a business rejection for such a value, state the rule in S++ with
   `require`.
 - TypeScript projects with several domains: generation used to stop when two
