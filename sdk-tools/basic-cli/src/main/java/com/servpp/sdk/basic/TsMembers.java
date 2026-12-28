@@ -181,6 +181,10 @@ final class TsMembers {
                     .append(indent).append("  ").append(value).append(".").append(field).append(" = [];\n")
                     .append(indent).append("  for (const $m of $supplied) await ").append(module).append(".").append(change(layout))
                     .append("(trx, ").append(value).append(", $m, true);\n")
+                    // A keyed owner's insert gives it a stored view also when it supplied no members (native
+                    // JdbcMembers.insertSupplied), so a later += in the same call reaches it; an owner without a key keeps a plain list.
+                    .append(indent).append("  if (").append(value).append(".").append(layout.ownerKey()).append(" != null) ").append(module).append(".markStoredMembers(")
+                    .append(value).append(".").append(field).append(");\n")
                     .append(indent).append("}\n");
         }
     }
@@ -206,7 +210,7 @@ final class TsMembers {
                 import { canonicalBlank } from './text';
 
                 // += and -= need an owner whose collection is a stored view (native: a JdbcMembers view): the list that a
-                // read built, or the list of an insert that supplied members. The mark is on the list itself, so a rolled
+                // read built, or the list of a keyed owner's insert (with or without supplied members). The mark is on the list itself, so a rolled
                 // back transaction, which puts the owner's previous list back (checkpointParticipants), puts the mark back too.
                 const storedViews = new WeakSet<object>();
 

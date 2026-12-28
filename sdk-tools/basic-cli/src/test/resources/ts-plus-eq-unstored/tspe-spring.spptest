@@ -12,16 +12,16 @@ test "control: a stored owner accepts +=" scenario addToStored {
 test "a: an owner that was never stored refuses +=" scenario addToUnstored {
     given Vault "V" { code = "V"; free = 10 }
     request addToUnstored { account = { code = "U" }; request = { code = "U"; vault = "V"; eventNo = "E1"; amount = 1 } }
-    expect rejected MEMBER_TRANSACTION_REQUIRED;
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
     request showVault { request = { code = "U"; vault = "V" } }
     expect reply.vault.free == 10;
 }
-test "b: an owner inserted without members refuses +=" scenario addAfterInsert {
+test "b: an owner inserted without members accepts +=" scenario addAfterInsert {
     given Vault "V" { code = "V"; free = 10 }
     request addAfterInsert { account = { code = "I" }; request = { code = "I"; vault = "V"; eventNo = "E1"; amount = 1 } }
-    expect rejected MEMBER_TRANSACTION_REQUIRED;
+    expect accepted;
     request showVault { request = { code = "I"; vault = "V" } }
-    expect reply.vault.free == 10;
+    expect reply.vault.free == 9;
 }
 test "c: an owner inserted with members accepts +=" scenario addAfterInsert {
     given Vault "V" { code = "V"; free = 10 }
@@ -33,7 +33,14 @@ test "c: an owner inserted with members accepts +=" scenario addAfterInsert {
 test "d: an owner that was never stored refuses -=" scenario removeFromUnstored {
     given Vault "V" { code = "V"; free = 10 }
     request removeFromUnstored { account = { code = "U" }; request = { code = "U"; vault = "V"; eventNo = "E1"; amount = 1 } }
-    expect rejected MEMBER_TRANSACTION_REQUIRED;
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
     request showVault { request = { code = "U"; vault = "V" } }
+    expect reply.vault.free == 10;
+}
+test "h: a numbered member added to an owner that was never stored is refused" scenario numberToUnstored {
+    given Vault "V" { code = "V"; free = 10 }
+    request numberToUnstored { account = { code = "N" }; request = { code = "N"; vault = "V"; amount = 1 } }
+    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    request showVault { request = { code = "N"; vault = "V" } }
     expect reply.vault.free == 10;
 }

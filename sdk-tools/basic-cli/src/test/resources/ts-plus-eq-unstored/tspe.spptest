@@ -16,12 +16,12 @@ test "a: an owner that was never stored refuses +=" scenario addToUnstored {
     request showVault { request = { code = "U"; vault = "V" } }
     expect reply.vault.free == 10;
 }
-test "b: an owner inserted without members refuses +=" scenario addAfterInsert {
+test "b: an owner inserted without members accepts +=" scenario addAfterInsert {
     given Vault "V" { code = "V"; free = 10 }
     request addAfterInsert { account = { code = "I" }; request = { code = "I"; vault = "V"; eventNo = "E1"; amount = 1 } }
-    expect rejected STORED_COLLECTION_OWNER_REQUIRED;
+    expect accepted;
     request showVault { request = { code = "I"; vault = "V" } }
-    expect reply.vault.free == 10;
+    expect reply.vault.free == 9;
 }
 test "c: an owner inserted with members accepts +=" scenario addAfterInsert {
     given Vault "V" { code = "V"; free = 10 }

@@ -15,8 +15,9 @@ import org.junit.rules.TemporaryFolder;
 
 /**
  * += and -= on a stored member collection need an owner whose collection is a stored view: one read from storage, or
- * one inserted with members (native: the collection holds a JdbcMembers view). The same suite runs on native and on
- * ts-nest (rejected STORED_COLLECTION_OWNER_REQUIRED, HTTP 400); Spring keeps its own code, pinned here.
+ * one a keyed insert gave its view, with or without members (native: the collection holds a JdbcMembers view). The
+ * same suite runs on native and on ts-nest, and its first cases plus a numbered member on Spring: every other owner is
+ * rejected STORED_COLLECTION_OWNER_REQUIRED, HTTP 400 on all three targets.
  */
 public class TsPlusEqUnstoredOwnerTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
@@ -57,8 +58,8 @@ public class TsPlusEqUnstoredOwnerTest {
         assertTrue(String.join("\n", failures), failures.isEmpty());
     }
 
-    /** Spring keeps MEMBER_TRANSACTION_REQUIRED (HTTP 400) for the same refusals; aligning it to native is a separate item. */
-    @Test public void springKeepsItsOwnCode() throws Exception {
+    /** Spring answers like native: STORED_COLLECTION_OWNER_REQUIRED (HTTP 400), and += after an insert without members is accepted. */
+    @Test public void springRefusesLikeNative() throws Exception {
         var dir = source("tspe-spring");
         var output = temporary.getRoot().toPath().resolve("spring");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", dir.toString(), "--out", output.toString(), "--environment", "testing"});

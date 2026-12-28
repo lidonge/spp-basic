@@ -285,6 +285,7 @@ public final class SppMembers<T> extends AbstractList<T> {
     @Override public int size() { return rows().size(); }
 
     public static <T> void change(List<T> list, T value, boolean add, Predicate<T> removable) {
+        requireStored(list);
         if (!(list instanceof SppMembers<T> members) || !TransactionSynchronizationManager.isActualTransactionActive())
             throw new BusinessException("MEMBER_TRANSACTION_REQUIRED");
         members.change(value, add, removable);
@@ -298,6 +299,15 @@ public final class SppMembers<T> extends AbstractList<T> {
      * as it is. A member without its key is refused as in {@code +=}; none is numbered here (a {@code number(...)} rule is
      * only accepted on a {@code +=} service).
      */
+    /**
+     * += and -= need an owner whose collection is a stored view (native: JdbcMembers.change): one a read built or a
+     * keyed owner's insert installed. Any other owner is the business rejection STORED_COLLECTION_OWNER_REQUIRED
+     * (HTTP 400), checked before a business number is issued for the member.
+     */
+    private static void requireStored(List<?> list) {
+        if (!(list instanceof SppMembers<?>)) throw BusinessException.checkRejection("STORED_COLLECTION_OWNER_REQUIRED");
+    }
+
     public static <T> List<T> insertSupplied(List<T> supplied, SppMembers<T> view) {
         if (supplied instanceof SppMembers) return supplied;
         if (supplied == null) return view;
@@ -339,6 +349,7 @@ public final class SppMembers<T> extends AbstractList<T> {
 
     public static String number(List<?> list, String current, String prefix) {
         if (current != null && !current.isBlank()) return current;
+        requireStored(list);
         if (!(list instanceof SppMembers<?>) || !TransactionSynchronizationManager.isActualTransactionActive())
             throw new BusinessException("MEMBER_TRANSACTION_REQUIRED");
         return prefix + "-" + ISSUER.next();
