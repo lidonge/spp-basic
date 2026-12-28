@@ -1,3 +1,5 @@
+import { outcomeUnknown } from "./src/infrastructure";
+import { Rejection } from "./src/problem";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Kysely, PostgresDialect, sql, type KyselyPlugin } from "kysely";
@@ -116,4 +118,22 @@ test("reads and versioned writes inside a transaction support composite keys and
   await service.settleSlotKeyed(readSlot({ code, open: true }), readPick({ code, amount: 1 }));
   expect(await db.selectFrom("SLOT").select(["HITS", "VERSION"]).where("CODE", "=", code).executeTakeFirstOrThrow())
     .toEqual({ HITS: "2", VERSION: "3" });
+});
+
+test("an uncertain settlement is never retried as a version conflict", async () => {
+  const failure = outcomeUnknown(new Rejection("PERSISTENCE_VERSION_CONFLICT"));
+  const code = "uncertain";
+  await open(code);
+  let attempts = 0;
+  const executor = db.withPlugin({
+    transformQuery({ node }) { return node; },
+    async transformResult({ result }) {
+      if (++attempts === 1) throw failure;
+      return result;
+    },
+  });
+  await expect(new Service(executor).settleInside(readCounter({ code }), readTick({ code, amount: 1 })))
+    .rejects.toBe(failure);
+  expect(attempts).toBe(1);
+  expect(await counterState(code)).toEqual({ HITS: "0", VERSION: "1" });
 });

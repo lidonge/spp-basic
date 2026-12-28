@@ -39,7 +39,7 @@ export async function transactionOutcome<Database>(
     const outcome = committed
       ? "COMMITTED"
       : boundaryFailure && failed === boundaryFailure &&
-          classifyFailure(boundaryFailure.cause)?.code !== OUTCOME_UNKNOWN
+          classifyFailure(failed)?.code !== OUTCOME_UNKNOWN
         ? "ROLLED_BACK"
         : "UNKNOWN";
     const error =
@@ -79,6 +79,11 @@ export async function transactionOutcome<Database>(
           ? dispositionError.code
           : "TRANSACTION_FAILED",
       );
+      if (rolledBack && classifyFailure(dispositionError)?.code === OUTCOME_UNKNOWN) {
+        result.failure.transactionOutcome = "UNKNOWN";
+        result.failure.recoveryStatus = "RECOVERY_REQUIRED";
+        throw dispositionError;
+      }
       throw error;
     }
     if (!rolledBack) throw error;

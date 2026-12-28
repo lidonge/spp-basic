@@ -31,7 +31,7 @@ public class FailRestoreTsTargetTest {
     }
 
     private static void run(Path project, String url) throws Exception {
-        run(project, url, "fail-restore", 6);
+        run(project, url, "fail-restore", 7);
     }
 
     /** Installs and runs the emitted vitest suite of {@code project} on PostgreSQL; {@code passed} cases must pass. */

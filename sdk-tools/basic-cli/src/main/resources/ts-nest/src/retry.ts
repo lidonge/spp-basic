@@ -1,3 +1,4 @@
+import { classifyFailure, OUTCOME_UNKNOWN } from "./infrastructure";
 import type { Kysely, Transaction } from "kysely";
 import { QuantumBoundRejection, Rejection } from "./problem";
 
@@ -44,6 +45,10 @@ export async function optimisticStep<Database>(
     } catch (error) {
       // Kysely returns the callback's error only after rollback and connection cleanup.
       if (rollback === undefined || error !== rollback) throw error;
+      // A local rollback does not settle a remote write whose reply was lost.
+      const verdict = classifyFailure(rollback);
+      if (verdict?.code === OUTCOME_UNKNOWN)
+        throw verdict.evidence === rollback ? rollback : rollback.cause;
       restore();
       if (
         rollback.cause.code === "PERSISTENCE_ALREADY_EXISTS" ||
