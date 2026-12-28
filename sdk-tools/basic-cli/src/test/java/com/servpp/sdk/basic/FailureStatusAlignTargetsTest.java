@@ -105,6 +105,11 @@ public class FailureStatusAlignTargetsTest {
                 atomic calculate putBlock(Shelf, Block) { shelf.blocks += block; }
                 Scenario openShelf(Batch, Shelf) { transaction { insertShelf; } }
                 Scenario addBlock(Batch, Shelf, Block) { transaction { putBlock; updateShelf; } }
+                Entity Rack { String code; Slot[] slots ordered by slotNo unique; }
+                Role Slot { String slotNo; long pos; }
+                atomic calculate putSlot(Rack, Slot) { rack.slots += slot; }
+                Scenario openRack(Batch, Rack) { transaction { insertRack; } }
+                Scenario addSlot(Batch, Rack, Slot) { transaction { putSlot; updateRack; } }
                 Entity Pot { String code; quantum decimal(15,2) free; quantum decimal(15,2) held; }
                 quantum update shiftPot(Pot, Row) { pot.free -> pot.held : 100 / row.divisor; }
                 Scenario movePot(Pot, Row) { transaction { insertPot; shiftPot bounds { pot.free: [null, null]; pot.held: [null, null]; }; } }
@@ -113,11 +118,11 @@ public class FailureStatusAlignTargetsTest {
         Files.writeString(app, Files.readString(app)
                 .replace("tables contracts", """
                         transactions { default at resource limitsResource; }
-                        tables entities { table SHELVES(Shelf) { primarykey(Shelf.code); } table POTS(Pot) { primarykey(Pot.code); } }
+                        tables entities { table SHELVES(Shelf) { primarykey(Shelf.code); } table POTS(Pot) { primarykey(Pot.code); } table RACKS(Rack) { primarykey(Rack.code); } }
                         tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }
                         tables contracts""")
-                .replace("open; place;", "open; place; openShelf; addBlock; movePot;")
-                .replace("expose open;", "expose open; expose openShelf; expose movePot;"));
+                .replace("open; place;", "open; place; openShelf; addBlock; movePot; openRack; addSlot;")
+                .replace("expose open;", "expose open; expose openShelf; expose movePot; expose openRack;"));
         return source;
     }
 
@@ -150,30 +155,33 @@ public class FailureStatusAlignTargetsTest {
             ]
             """;
 
-    @Test public void aMemberCheckConstraintIsNotADuplicateKey() throws Exception {
-        Path source = source();
-        Path spp = source.resolve("limits.spp"), app = source.resolve("limits.app");
-        Files.writeString(spp, Files.readString(spp).replace("ordered by pos", "ordered by blockNo"));
-        Files.writeString(app, Files.readString(app).replace("tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }", ""));
-        String url = "jdbc:h2:mem:memberCheck;DB_CLOSE_DELAY=-1";
-        phy(source, url, "org.h2.Driver");
-        var database = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        NativeHttpApp.run(temporary, source, "limits.spptest", "com.servpp.generated.LimitsAppApplication", database,
-                (client, port, loader) -> {
-            try (var connection = database.getConnection(); var statement = connection.createStatement()) {
-                String links;
-                try (var tables = statement.executeQuery("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE COLUMN_NAME='SORT_KEY'")) {
-                    assertTrue(tables.next());
-                    links = tables.getString(1);
-                }
-                statement.execute("ALTER TABLE " + links + " ADD CHECK (member_key <> 'bad')");
-            }
-            var reply = EnumRequestTargetsTest.post(client, port, "/api/limits.openShelf", """
-                    {"batch":{"id":"B"},"shelf":{"code":"A","blocks":[{"blockNo":"bad","pos":1}]}}
-                    """);
-            assertEquals(reply.body(), 500, reply.statusCode());
-            assertEquals("INTERNAL_ERROR", new ObjectMapper().readTree(reply.body()).path("error").asText());
-        });
+    /**
+     * Writes a database CHECK constraint refuses: a contract row, a member of a system-wide key (Shelf.blocks) and a
+     * member of an owner-scoped array (Rack.slots). A storage constraint is no tagged business rejection, so every
+     * target answers the unclassified 500 INTERNAL_ERROR without the database text. Each target first adds
+     * CHECK (... <> 'bad') to ROWS.CODE and to every member link key (constraintDdl and its Spring and TypeScript twins).
+     */
+    private static final String CONSTRAINT_REQUESTS = """
+            [
+              ["/api/limits.open", {"row":{"code":"bad","mode":"plain"}}],
+              ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"K","blocks":[{"blockNo":"bad","pos":1}]}}],
+              ["/api/limits.openRack", {"batch":{"id":"B"},"rack":{"code":"K","slots":[{"slotNo":"bad","pos":1}]}}]
+            ]
+            """;
+
+    /** Adds the CHECK constraints CONSTRAINT_REQUESTS runs into on an H2 database; returns how many it added. */
+    static int constraintDdl(java.sql.Connection connection) throws SQLException {
+        var columns = new java.util.ArrayList<String[]>();
+        try (var statement = connection.createStatement(); var found = statement.executeQuery(
+                "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = CURRENT_SCHEMA AND"
+                        + " (LOWER(COLUMN_NAME) = 'member_key' OR (LOWER(TABLE_NAME) = 'rows' AND LOWER(COLUMN_NAME) = 'code'))")) {
+            while (found.next()) columns.add(new String[]{found.getString(1), found.getString(2)});
+        }
+        try (var statement = connection.createStatement()) {
+            for (var column : columns)
+                statement.execute("ALTER TABLE \"" + column[0] + "\" ADD CHECK (\"" + column[1] + "\" <> 'bad')");
+        }
+        return columns.size();
     }
 
     @Test public void nativeEnvelopeFailures() throws Exception {
@@ -194,6 +202,15 @@ public class FailureStatusAlignTargetsTest {
                 System.out.println("MATRIX|native|" + path + "|" + code + "|" + reply.statusCode() + "|" + reply.body());
                 assertEquals(reply.body(), 400, reply.statusCode());
                 assertEquals(reply.body(), code, json.readTree(reply.body()).path("error").asText());
+            }
+            try (var connection = database.getConnection()) {
+                assertTrue("ROWS.CODE and the two member links", constraintDdl(connection) >= 3);
+            }
+            for (var cell : json.readTree(CONSTRAINT_REQUESTS)) {
+                var reply = EnumRequestTargetsTest.post(client, port, cell.get(0).asText(), cell.get(1).toString());
+                System.out.println("MATRIX|native|" + cell.get(0).asText() + "|CHECK|" + reply.statusCode() + "|" + reply.body());
+                assertEquals(reply.body(), 500, reply.statusCode());
+                assertEquals(reply.body(), "{\"error\":\"INTERNAL_ERROR\"}", reply.body());
             }
         });
     }
@@ -221,6 +238,7 @@ public class FailureStatusAlignTargetsTest {
         var failures = sharedFailures();
         Path resources = Files.createDirectories(out.resolve("src/test/resources"));
         Files.writeString(resources.resolve("envelope-requests.json"), REQUESTS);
+        Files.writeString(resources.resolve("constraint-requests.json"), CONSTRAINT_REQUESTS);
         try (var stream = new ObjectOutputStream(Files.newOutputStream(resources.resolve("failure-vectors.ser")))) {
             stream.writeObject(failures);
         }
@@ -244,6 +262,7 @@ public class FailureStatusAlignTargetsTest {
         assertTrue(bootstrap, bootstrap.contains("new InfrastructureFilter(app.getHttpAdapter())"));
         assertTrue(bootstrap, bootstrap.contains("dialect: confirmingOutcomes(new PostgresDialect("));
         Files.writeString(out.resolve("envelope-requests.json"), REQUESTS);
+        Files.writeString(out.resolve("constraint-requests.json"), CONSTRAINT_REQUESTS);
         Files.writeString(out.resolve("failure-vectors.json"), new ObjectMapper().writeValueAsString(nativeVerdicts(sharedFailures())));
         Files.copy(FIXTURE.resolve("infrastructure.test.ts"), out.resolve("infrastructure.test.ts"));
         ConcurrentSettleTsTargetTest.runPostgres(out, "infrastructure", false);

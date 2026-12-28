@@ -319,6 +319,30 @@ test("generated envelope rejections keep their code", async () => {
   }, false, "limits");
 });
 
+// A CHECK constraint refusing a write is no tagged business rejection: 500 INTERNAL_ERROR, as native and Spring.
+test("storage constraint failures are internal", async () => {
+  const cases: Array<[string, unknown]> = JSON.parse(
+    readFileSync(new URL("./constraint-requests.json", import.meta.url), "utf8"),
+  );
+  await databaseCase(async (t) => {
+    const found = await sql<{ table_name: string; column_name: string }>`
+      SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND (lower(column_name) = 'member_key' OR (lower(table_name) = 'rows' AND lower(column_name) = 'code'))`.execute(t.db);
+    expect(found.rows.length, "ROWS.CODE and the two member links").toBeGreaterThanOrEqual(3);
+    for (const { table_name, column_name } of found.rows)
+      await sql`ALTER TABLE ${sql.id(table_name)} ADD CHECK (${sql.id(column_name)} <> 'bad')`.execute(t.db);
+    const mismatches: string[] = [];
+    for (const [path, request] of cases) {
+      const reply = await post(t.address, path, JSON.stringify(request));
+      console.log(`MATRIX|ts|${path}|CHECK|${reply.status}|${reply.text}`);
+      if (reply.status !== 500 || reply.text !== '{"error":"INTERNAL_ERROR"}')
+        mismatches.push(`${path} -> ${reply.status} ${reply.text}`);
+    }
+    expect(mismatches).toEqual([]);
+  }, false, "limits");
+});
+
 test("a timed out pool checkout is unavailable even without a driver code", async () => {
   const pool = new Pool({ connectionString: databaseUrl(), max: 1, connectionTimeoutMillis: 1000 });
   const db = new Kysely({ dialect: confirmingOutcomes(new PostgresDialect({ pool })) });

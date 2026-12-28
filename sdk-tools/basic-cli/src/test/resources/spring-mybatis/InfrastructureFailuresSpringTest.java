@@ -75,6 +75,7 @@ class InfrastructureFailuresSpringTest {
 
     @Autowired MockMvc http;
     @Autowired InfrastructureFailures resolver;
+    @Autowired DataSource dataSource;
     private final ObjectMapper json = new ObjectMapper();
     private int serial;
 
@@ -428,6 +429,33 @@ class InfrastructureFailuresSpringTest {
                 System.out.println("MATRIX|spring|" + path + "|" + code + "|" + reply.getStatus() + "|" + body);
                 if (reply.getStatus() != 400 || !code.equals(json.readTree(body).path("error").asText()))
                     mismatches.add(path + " " + cell.get(1) + " -> " + reply.getStatus() + " " + body);
+            }
+            assertEquals(List.of(), mismatches);
+        }
+    }
+
+    /** A CHECK constraint refusing a write is unclassified: 500 INTERNAL_ERROR, as native (constraint-requests.json). */
+    @Test
+    void storageConstraintFailuresAreInternal() throws Exception {
+        var columns = new ArrayList<String[]>();
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            try (var found = statement.executeQuery("SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE"
+                    + " TABLE_SCHEMA = CURRENT_SCHEMA AND (LOWER(COLUMN_NAME) = 'member_key'"
+                    + " OR (LOWER(TABLE_NAME) = 'rows' AND LOWER(COLUMN_NAME) = 'code'))")) {
+                while (found.next()) columns.add(new String[]{found.getString(1), found.getString(2)});
+            }
+            assertTrue(columns.size() >= 3, () -> "ROWS.CODE and the two member links: " + columns.size());
+            for (var column : columns)
+                statement.execute("ALTER TABLE \"" + column[0] + "\" ADD CHECK (\"" + column[1] + "\" <> 'bad')");
+        }
+        try (var stream = getClass().getResourceAsStream("/constraint-requests.json")) {
+            var mismatches = new ArrayList<String>();
+            for (var cell : json.readTree(stream)) {
+                var reply = send(cell.get(0).asText(), cell.get(1).toString());
+                String body = reply.getContentAsString();
+                System.out.println("MATRIX|spring|" + cell.get(0).asText() + "|CHECK|" + reply.getStatus() + "|" + body);
+                if (reply.getStatus() != 500 || !"{\"error\":\"INTERNAL_ERROR\"}".equals(body))
+                    mismatches.add(cell.get(0).asText() + " -> " + reply.getStatus() + " " + body);
             }
             assertEquals(List.of(), mismatches);
         }
