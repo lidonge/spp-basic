@@ -1,15 +1,20 @@
 package com.servpp.generator.openapi;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.calc.CalcTree;
 import com.servpp.generator.GeneratorUtil;
 import com.servpp.lang.models.PushGroupProjection;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.app.expr.HostedPushJava;
+import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
+import com.servpp.service.test.GeneratedApp;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Rule;
 import org.junit.Test;
@@ -31,6 +36,10 @@ public class HostedLanguageGapsTest {
 
     /** Generates the hosted unit of push group Orders for the hosted-members fixture with the edits applied. */
     private String hosted(String fromSpp, String toSpp) throws Exception {
+        return hosted(source(fromSpp, toSpp));
+    }
+
+    private Path source(String fromSpp, String toSpp) throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = Files.createDirectory(root.resolve("source"));
         for (String file : List.of("book.spp", "book.app", "book.phy"))
@@ -41,6 +50,11 @@ public class HostedLanguageGapsTest {
         for (int i = 0; i < fromSpp.split("\u0000").length; i++)
             spp = replaceOnce(spp, fromSpp.split("\u0000")[i], toSpp.split("\u0000")[i]);
         Files.writeString(source.resolve("book.spp"), spp);
+        return source;
+    }
+
+    private static String hosted(Path source) throws Exception {
+        Path root = source.getParent();
         var inspected = new AtomicReference<SppDomain>();
         GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated", null,
                 project -> inspected.set(project.getDomain("book")));
@@ -53,28 +67,51 @@ public class HostedLanguageGapsTest {
         return text.replace(from, to);
     }
 
-    private String hostedBonus(String assignment) throws Exception {
+    @Test public void anEmptySelectionHasTheSameValueLocallyAndInThePushGroup() throws Exception {
         String start = "atomic calculate closeItem(Account, Queue, Input) {";
-        return hosted("long due; quantum long held;\u0000long size; }\u0000" + start,
-                "long due; decimal(15,2)? bonus; quantum long held;\u0000long size; decimal(15,2)? opt; }\u0000"
-                        + start + "\n    " + assignment);
+        Path source = source("long due; quantum long held;\u0000long size; }\u0000" + start,
+                "long due; decimal(15,2)? bonus; quantum long held;\u0000"
+                        + "long size; decimal(15,2)? opt; decimal(15,2)? lastBonus; boolean missing; boolean zero; }\u0000"
+                        + start + """
+
+                            input.opt = account.items[code == input.code].first.bonus;
+                            input.lastBonus = input.size > 0 ? 1.00 : account.items[code == input.code].last.bonus;
+                            input.missing = input.opt == null;
+                            input.zero = account.items[code == input.code].first.bonus == 0;
+                            input.due = account.items[code == input.code].last.bonus;
+                        """);
+        Path app = source.resolve("book.app");
+        String withPush = Files.readString(app);
+        Files.writeString(app, withPush.replace("push group Orders services place, release, closeItem;", ""));
+        Path root = source.getParent();
+        GeneratedDatabaseFixture.run(root, source, "book", LocalSelection.class, "");
+        String local = Files.readString(root.resolve("runtime.log")).lines()
+                .filter(line -> line.startsWith("RESULT ")).findFirst().orElseThrow();
+        assertEquals("RESULT null null true true 0", local);
+
+        Files.writeString(app, withPush);
+        String java = hosted(source);
+        assertTrue(java, java.contains("parameter_input.write_field_opt(call, HostedPushNumbers.word(HostedPushNumbers.decimal(chain_"));
+        assertTrue(java, java.contains("parameter_input.write_field_lastBonus(call,"));
+        assertTrue(java, java.contains("HostedPushNumbers.zero(chain_") && java.contains(".compareTo("));
+        assertTrue(java, java.contains("return element == null ? null : HostedPushNumbers.decimal(element.field_bonus, 2);"));
+        assertTrue(java, java.contains("Objects.equals(HostedPushNumbers.decimal(parameter_input.field_opt, 2), null)"));
+        assertTrue(java, java.contains("HostedPushNumbers.decimal(HostedPushNumbers.zero(chain_"));
     }
 
-    @Test public void optionalSelectionCannotSilentlyBecomeZeroInAPushGroup() throws Exception {
-        for (String source : List.of("account.items[code == input.code].first.bonus",
-                "input.size > 0 ? 1.00 : account.items[code == input.code].last.bonus")) {
-            try {
-                hostedBonus("input.opt = " + source + ";");
-                org.junit.Assert.fail("expected a push group diagnostic for " + source);
-            } catch (IllegalArgumentException e) {
-                assertTrue(e.toString(), e.getMessage().startsWith("PUSH_GROUP_CODEGEN_UNSUPPORTED: push group Orders member ")
-                        && e.getMessage().contains("bonus") && e.getMessage().contains("opt"));
-            }
+    public static class LocalSelection {
+        public static void main(String[] args) throws Exception {
+            var mapper = new ObjectMapper().findAndRegisterModules();
+            var ds = new DriverManagerJdbcDataSource("org.h2.Driver", "jdbc:h2:mem:book;DB_CLOSE_DELAY=-1", null, null);
+            var runtime = GeneratedApp.boot(ds, mapper).installOnlyApplication();
+            var request = mapper.convertValue(Map.of("account", Map.of("id", "a", "items", List.of(Map.of("code", "other"))),
+                    "queue", Map.of("id", "q"), "input", Map.of("code", "missing", "opt", 9, "lastBonus", 9, "due", 9)),
+                    Class.forName("generated.book.model.CloseItemRequest"));
+            runtime.invokeAtomic("book.closeItem", request);
+            var result = mapper.valueToTree(request).get("input");
+            System.out.println("RESULT " + result.get("opt") + " " + result.get("lastBonus") + " "
+                    + result.get("missing") + " " + result.get("zero") + " " + result.get("due"));
         }
-    }
-
-    @Test public void ordinarySelectionDestinationStillWorksInAPushGroup() throws Exception {
-        assertTrue(hostedBonus("input.size = account.items[code == input.code].first.bonus;").contains("chain_"));
     }
 
     @Test public void aFilterPathInAPushGroupMemberIsADiagnostic() throws Exception {
