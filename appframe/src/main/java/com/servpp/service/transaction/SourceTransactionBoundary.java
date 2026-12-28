@@ -101,6 +101,7 @@ public final class SourceTransactionBoundary {
     }
     private static void reportRejection(BusinessTransactionRejection rejected) {
         if (rejected.getSuppressed().length != 0 || rejected instanceof ScenarioRequestRefusal
+                || TransactionOutcomes.outcome(rejected) == TransactionOutcomes.Outcome.UNKNOWN
                 || rejected instanceof com.servpp.service.repository.NonUniqueReadRejection) throw rejected;
         com.servpp.service.runtime.BusinessChecks.recordRejection(rejected.getMessage());
     }

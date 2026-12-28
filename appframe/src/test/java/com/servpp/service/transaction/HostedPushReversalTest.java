@@ -18,6 +18,8 @@ import com.servpp.service.quantum.settlement.SettlementCommand;
 import com.servpp.service.quantum.settlement.SettlementKey;
 import com.servpp.service.quantum.settlement.SettlementResponse;
 import com.servpp.service.quantum.settlement.SettlementResponse.Outcome;
+import com.servpp.service.runtime.BusinessChecks;
+import com.servpp.service.runtime.FailureClassification;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -375,6 +377,36 @@ public class HostedPushReversalTest {
         assertEquals(1, place.runs);
         assertRecoveryRequired(result);
         assertTrue(notReversedTrace("TRACE-HP-5F", "place"));
+    }
+
+    @Test
+    public void nestedRejectionCannotHideAnUnreversedPush() throws SQLException {
+        assertUnreversedChild(TransactionPropagation.NESTED);
+    }
+
+    @Test
+    public void independentRejectionCannotHideAnUnreversedPush() throws SQLException {
+        assertUnreversedChild(TransactionPropagation.REQUIRES_NEW);
+    }
+
+    private void assertUnreversedChild(TransactionPropagation propagation) throws SQLException {
+        var place = new Push("place", true);
+        var bump = new Ordinary();
+        var stores = jdbcStores(10);
+        FrameBody body = (tx, q) -> {
+            LocalBlocks.single(bump, null, false, () -> bump.runs++);
+            LocalBlocks.single(place, null, true, () -> place.runs++);
+            failingCheck();
+        };
+        Runnable child = propagation == TransactionPropagation.NESTED ? () -> nested(body) : () -> frame(body);
+        var failure = assertThrows(BusinessTransactionRejection.class, () -> BusinessChecks.executeScenario(() ->
+                QuantumStores.with(stores, () -> block((outerTx, outer) ->
+                        LocalBlocks.localPlan(propagation, TransactionMode.QUANTUM, new Object[0], child)))));
+        assertEquals("CHECK_FAILED", failure.getMessage());
+        assertEquals(1, place.runs);
+        assertEquals(0, failure.getSuppressed().length);
+        assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertEquals(FailureClassification.Kind.OUTCOME_UNKNOWN, FailureClassification.classify(failure));
     }
 
     /** T5h: P, then prepared ordinary updates run by LocalBlocks.parallel in the same frame, then a failing check. */
