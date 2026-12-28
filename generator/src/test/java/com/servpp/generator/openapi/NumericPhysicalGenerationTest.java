@@ -74,7 +74,9 @@ public class NumericPhysicalGenerationTest {
         Throwable failure = assertThrows(java.lang.reflect.InvocationTargetException.class,
                 () -> execute(service(overflow).getJavaStatements().get(0).getJavaStatement(),
                         "int", "int", Integer.MAX_VALUE, 2)).getCause();
-        assertTrue(failure instanceof ArithmeticException);
+        // A result outside the int range is the caller's amount rejection.
+        assertTrue(String.valueOf(failure), failure instanceof com.servpp.amount.AmountException amount
+                && com.servpp.amount.AmountException.ARITHMETIC.equals(amount.code()));
         SppDomain fraction = compile(business, "amount.a = amount.b / amount.c;", "");
         assertTrue(fraction.validateAppDeclarations().isEmpty());
         assertEquals(0, execute(service(fraction).getJavaStatements().get(0).getJavaStatement(),
@@ -137,7 +139,7 @@ public class NumericPhysicalGenerationTest {
         }
         String java = Files.readString(generated);
         assertTrue(java, java.contains("ExactNumbers.decimal"));
-        assertTrue(java, java.contains(".longValueExact()"));
+        assertTrue(java, java.contains("ExactNumbers.integral("));
     }
 
     @Test

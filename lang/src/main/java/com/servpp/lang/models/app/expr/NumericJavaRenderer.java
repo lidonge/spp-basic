@@ -1204,7 +1204,7 @@ public final class NumericJavaRenderer {
         return switch (type) {
             case "java.math.BigDecimal", "BigDecimal", "decimal" -> value;
             case "java.math.BigInteger", "BigInteger" -> "(" + value + ").toBigIntegerExact()";
-            case "short", "int", "long" -> "(" + value + ")." + type + "ValueExact()";
+            case "short", "int", "long" -> "(" + type + ") " + NUMBERS + ".integral(" + value + ", \"" + type + "\")";
             case "float", "double" -> NUMBERS + "." + type + "Exact(" + value + ")";
             default -> throw new IllegalArgumentException("Unsupported PHY numeric target " + type);
         };

@@ -33,8 +33,25 @@ public final class SppMath {
     }
 
     public static BigDecimal capacity(BigDecimal value, int precision) {
-        if (value.precision() > precision) throw new ArithmeticException("PHYSICAL_NUMERIC_CAPACITY_EXCEEDED");
+        // A result beyond its declared precision is the caller's amount rejection, as on native and TypeScript.
+        if (value.precision() > precision) throw arithmetic("precision " + precision + " exceeded");
         return value;
+    }
+
+    public static int intExact(BigDecimal value) {
+        try {
+            return value.intValueExact();
+        } catch (ArithmeticException outOfRange) {
+            throw arithmetic("int range exceeded");
+        }
+    }
+
+    public static long longExact(BigDecimal value) {
+        try {
+            return value.longValueExact();
+        } catch (ArithmeticException outOfRange) {
+            throw arithmetic("long range exceeded");
+        }
     }
 
     public static BigDecimal specification(BigDecimal value, int precision, int scale) {

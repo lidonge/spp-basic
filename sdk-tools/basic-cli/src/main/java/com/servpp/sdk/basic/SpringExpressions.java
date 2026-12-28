@@ -304,10 +304,10 @@ final class SpringExpressions {
                 ? field.getDeclaredNumericScale() : Integer.valueOf(dimensions[1]);
         if (scale != null) result += ".setScale(" + scale + ", RoundingMode." + mode + ")";
         if (dimensions != null) result = "SppMath.capacity(" + result + ", " + dimensions[0] + ")";
-        return result + switch (field.getType().getName()) {
-            case "int" -> ".intValueExact()";
-            case "long" -> ".longValueExact()";
-            default -> "";
+        return switch (field.getType().getName()) {
+            case "int" -> "SppMath.intExact(" + result + ")";
+            case "long" -> "SppMath.longExact(" + result + ")";
+            default -> result;
         };
     }
 

@@ -225,7 +225,7 @@ public class BusinessCalculationGenerationTest {
             var method = loader.loadClass("Fixture").getMethod("run", BigDecimal[].class);
             assertEquals(new BigDecimal("5"), method.invoke(null, (Object)new BigDecimal[]{new BigDecimal("2"), new BigDecimal("3")}));
             assertTrue(assertThrows(java.lang.reflect.InvocationTargetException.class,
-                    () -> method.invoke(null, (Object)new BigDecimal[]{new BigDecimal("2147483648")})).getCause() instanceof ArithmeticException);
+                    () -> method.invoke(null, (Object)new BigDecimal[]{new BigDecimal("2147483648")})).getCause() instanceof com.servpp.amount.AmountException);
             // a fractional element is truncated toward zero when it is bound to an int local (setScale(0, DOWN))
             assertEquals(new BigDecimal("1"), method.invoke(null, (Object)new BigDecimal[]{new BigDecimal("1.5")}));
         }

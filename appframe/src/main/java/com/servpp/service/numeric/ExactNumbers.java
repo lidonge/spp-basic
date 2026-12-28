@@ -16,8 +16,23 @@ public final class ExactNumbers {
     public static BigDecimal specification(BigDecimal value, int precision, int scale, RoundingMode rounding) {
         if (value == null) return null;
         BigDecimal represented = value.setScale(scale, rounding);
-        if (represented.precision() > precision) throw new ArithmeticException("PHYSICAL_NUMERIC_CAPACITY_EXCEEDED");
+        // A result beyond its declared precision is the caller's amount rejection, as on Spring and TypeScript.
+        if (represented.precision() > precision)
+            throw new com.servpp.amount.AmountException(com.servpp.amount.AmountException.ARITHMETIC, "precision " + precision + " exceeded");
         return represented;
+    }
+
+    /** A business number assigned to an int, long or short: outside that range it is the caller's amount rejection. */
+    public static long integral(BigDecimal value, String type) {
+        try {
+            return switch (type) {
+                case "short" -> value.shortValueExact();
+                case "int" -> value.intValueExact();
+                default -> value.longValueExact();
+            };
+        } catch (ArithmeticException outOfRange) {
+            throw new com.servpp.amount.AmountException(com.servpp.amount.AmountException.ARITHMETIC, type + " range exceeded");
+        }
     }
 
     /**
