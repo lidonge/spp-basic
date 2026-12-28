@@ -37,6 +37,7 @@ export function outcomeUnknown<T>(failure: T, detail?: string): T {
   return failure;
 }
 
+const poolTimeouts = new WeakSet<object>();
 const NETWORK = new Set([
   "ECONNREFUSED",
   "ECONNRESET",
@@ -68,7 +69,7 @@ export function classifyFailure(failure: unknown): FailureVerdict | undefined {
       return { code: OUTCOME_UNKNOWN, evidence: at, detail: unknownOutcomes.get(at) ?? nameOf(at) };
     if (!answered && !infrastructure && !(at instanceof Rejection)) {
       const code = (at as { code?: unknown }).code;
-      if (typeof code === "string" && (NETWORK.has(code) || SQLSTATE.test(code)))
+      if (poolTimeouts.has(at) || (typeof code === "string" && (NETWORK.has(code) || SQLSTATE.test(code))))
         infrastructure = at;
     }
     const cause = (at as { cause?: unknown }).cause;
@@ -114,6 +115,18 @@ export function confirmingOutcomes(dialect: Dialect): Dialect {
           get(inner, name, innerReceiver) {
             const value = Reflect.get(inner, name, innerReceiver);
             if (typeof value !== "function") return value;
+            if (name === "acquireConnection") return async () => {
+              try {
+                return await inner.acquireConnection();
+              } catch (failure) {
+                // pg-pool gives these two timeouts no code. Only trust them at checkout.
+                if (failure instanceof Error && (
+                  failure.message === "timeout exceeded when trying to connect" ||
+                  failure.message === "Connection terminated due to connection timeout"
+                )) poolTimeouts.add(failure);
+                throw failure;
+              }
+            };
             if (name !== "commitTransaction" && name !== "rollbackTransaction" && name !== "releaseConnection")
               return value.bind(inner);
             return async (connection: object) => {

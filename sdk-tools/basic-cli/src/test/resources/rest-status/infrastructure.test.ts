@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { Controller, NotFoundException, Post } from "@nestjs/common";
-import { sql } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
+import { Pool } from "pg";
 import { afterEach, expect, test, vi } from "vitest";
 import { createApp, databaseUrl, openDatabase } from "./src/bootstrap";
-import { classifyFailure, outcomeUnknown } from "./src/infrastructure";
+import { classifyFailure, confirmingOutcomes, outcomeUnknown } from "./src/infrastructure";
 import { CheckRejection, Rejection } from "./src/problem";
 import { databaseCase } from "./test/database-case";
 
@@ -316,4 +317,18 @@ test("generated envelope rejections keep their code", async () => {
       expect(JSON.parse(reply.text).error).toBe(code);
     }
   }, false, "limits");
+});
+
+test("a timed out pool checkout is unavailable even without a driver code", async () => {
+  const pool = new Pool({ connectionString: databaseUrl(), max: 1, connectionTimeoutMillis: 1000 });
+  const db = new Kysely({ dialect: confirmingOutcomes(new PostgresDialect({ pool })) });
+  const held = await pool.connect();
+  try {
+    const timeout = await sql`SELECT 1`.execute(db).catch((error: unknown) => error);
+    expect(timeout).toBeInstanceOf(Error);
+    await probeApp((address) => expectKind(address, "INFRA", () => timeout));
+  } finally {
+    held.release();
+    await db.destroy();
+  }
 });

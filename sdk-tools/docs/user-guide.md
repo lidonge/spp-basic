@@ -474,9 +474,9 @@ requests again where it used to stop at `500`; read the retry rules above.
 - TypeScript: Node network errors (`ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT` and
   the like, also inside an `AggregateError`) and PostgreSQL connection and
   shutdown states answer `503 SPP_INFRA_UNAVAILABLE` (they used to answer Nest's
-  default `500`). A failed `COMMIT` answers `503 SPP_OUTCOME_UNKNOWN`. A pool that
-  times out acquiring a connection and a connection that ends without an error
-  code are not recognised and still answer `500`.
+  default `500`). A failed `COMMIT` answers `503 SPP_OUTCOME_UNKNOWN`. A pg-pool timeout
+  while acquiring a connection answers `503 SPP_INFRA_UNAVAILABLE` even without
+  a driver code. An unclassified disconnect without a code still answers `500`.
 - TypeScript, transactions with a `fail` block: when the outcome is unknown, the
   failure answers `503 SPP_OUTCOME_UNKNOWN` even if it is a business rejection,
   with the rejection code as `detail`. This happens when work outside the local
