@@ -221,6 +221,56 @@ public class RestStatusAlignTargetsTest {
         ConcurrentSettleTsTargetTest.runPostgres(out, "rest-status", false);
     }
 
+    @Test public void typeScriptKeepsEachDomainsRejectionTable() throws Exception {
+        Path source = source("jdbc:postgresql://localhost/limits", "org.postgresql.Driver", true);
+        Path app = source.resolve("limits.app");
+        String first = Files.readString(app).replace("deploy limits;", "deploy limits; deploy secondary;")
+                .replace("expose open;", "");
+        Files.writeString(app, first);
+        Files.writeString(source.resolve("secondary.app"), first.replaceAll("application .*\n", "")
+                .replace("domain limits;", "domain secondary;").replace("ROWS(", "OTHER_ROWS(")
+                .replace("403", "422").replace("410", "418"));
+        for (String ext : List.of("spp", "phy"))
+            Files.writeString(source.resolve("secondary." + ext), Files.readString(source.resolve("limits." + ext))
+                    .replace("domain limits;", "domain secondary;"));
+        Path out = temporary.getRoot().toPath().resolve("ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                "--environment", "testing", "--out", out.toString()});
+        var paths = JSON.readTree(out.resolve("openapi.json").toFile()).path("paths");
+        for (String domain : List.of("limits", "secondary")) {
+            var responses = paths.path("/" + domain + "/place").path("post").path("responses");
+            assertTrue(responses.toString(), responses.path(domain.equals("limits") ? "403" : "422")
+                    .path("description").asText().contains("ACCOUNT_FROZEN"));
+            assertTrue(responses.toString(), responses.path(domain.equals("limits") ? "410" : "418")
+                    .path("description").asText().contains("LIMIT_EXCEEDED"));
+        }
+        Files.writeString(out.resolve("domains.test.ts"), """
+                import { expect, test } from "vitest";
+                import { createApp, databaseUrl, openDatabase } from "./src/bootstrap";
+                test("domain-specific status and fallback", async () => {
+                  const db = openDatabase(databaseUrl());
+                  const app = await createApp(db);
+                  try {
+                    await app.listen(0, "127.0.0.1");
+                    for (const [domain, frozen, limit] of [["limits", 403, 410], ["secondary", 422, 418]] as const) {
+                      for (const mode of ["frozen", "limit"]) {
+                        const reply = await fetch(await app.getUrl() + "/" + domain + "/place", {
+                          method: "POST", headers: {"content-type": "application/json"},
+                          body: JSON.stringify({code: "one", mode}),
+                        });
+                        expect(reply.status).toBe(mode === "frozen" ? frozen : limit);
+                        expect((await reply.json()).code).toBe(mode === "frozen" ? "ACCOUNT_FROZEN" : "LIMIT_EXCEEDED");
+                      }
+                    }
+                  } finally {
+                    await app.close();
+                    await db.destroy();
+                  }
+                });
+                """);
+        ConcurrentSettleTsTargetTest.runPostgres(out, "domains.test.ts", false);
+    }
+
     @Test public void typeScriptDocumentsAnUnmappedRejectionUnder400() throws Exception {
         Path out = temporary.getRoot().toPath().resolve("ts");
         Path source = source("jdbc:postgresql://localhost/limits", "org.postgresql.Driver", false);

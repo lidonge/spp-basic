@@ -220,13 +220,25 @@ final class TsNestEmitter {
             throw unsupported("multiple domains outside one LOCAL application");
     }
 
+    static Map<String, Integer> restStatuses(SppDomain domain) {
+        var statuses = InterfaceDeclarations.rejectionStatuses(domain);
+        statuses.values().removeIf(status -> status < 400 || status >= 500);
+        return statuses;
+    }
+
+    static Integer restFallback(SppDomain domain) {
+        Integer fallback = InterfaceDeclarations.fallbackStatus(domain);
+        return fallback != null && fallback >= 400 && fallback < 500 ? fallback : null;
+    }
+
     private TsOpenApi writeApplication(List<DomainOutput> parts) throws IOException, CompilationException {
         var ts = new StringBuilder("import type { Kysely } from 'kysely';\nimport type { Database } from './repository';\n");
         var providers = new ArrayList<String>();
         var controllers = new ArrayList<String>();
         var envelopes = new ArrayList<String>();
-        var statuses = new TreeMap<String, Integer>();
-        int fallback = 0;
+        // In a multi-domain project the controller owns its domain's table.
+        var statuses = parts.size() == 1 ? restStatuses(parts.getFirst().domain()) : Map.of();
+        int fallback = parts.size() == 1 ? Objects.requireNonNullElse(restFallback(parts.getFirst().domain()), 0) : 0;
         int ordinal = 0;
         for (var part : parts) {
             String suffix = Integer.toString(++ordinal);
@@ -238,17 +250,6 @@ final class TsNestEmitter {
             providers.add("{ provide: Service" + suffix + ", useFactory: () => new Service" + suffix + "(db) }");
             controllers.add("Controller" + suffix);
             envelopes.add("Envelope" + suffix);
-            for (var entry : InterfaceDeclarations.rejectionStatuses(part.domain()).entrySet()) {
-                if (entry.getValue() < 400 || entry.getValue() >= 500) continue;
-                var previous = statuses.putIfAbsent(entry.getKey(), entry.getValue());
-                if (previous != null && !previous.equals(entry.getValue()))
-                    throw unsupported("conflicting HTTP rejection status for " + entry.getKey());
-            }
-            Integer domainFallback = InterfaceDeclarations.fallbackStatus(part.domain());
-            if (domainFallback != null && domainFallback >= 400 && domainFallback < 500) {
-                if (fallback != 0 && fallback != domainFallback) throw unsupported("conflicting HTTP fallback statuses");
-                fallback = domainFallback;
-            }
         }
         ts.append("export const controllers = [").append(String.join(", ", controllers)).append("];\n")
                 .append("export const envelopeControllers = [").append(String.join(", ", envelopes)).append("];\n")
@@ -256,7 +257,7 @@ final class TsNestEmitter {
                 .append("export const rejectionStatuses = ").append(json(statuses)).append(";\n")
                 .append("export const fallbackStatus = ").append(fallback).append(";\n");
         write("src/application.ts", ts.toString());
-        return new TsOpenApi(statuses, fallback);
+        return new TsOpenApi();
     }
 
     private TsController emitDomain(DomainOutput part, ResourceRoutes.Paths paths, String service, TsOpenApi api,

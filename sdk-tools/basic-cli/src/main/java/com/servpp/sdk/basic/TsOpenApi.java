@@ -15,12 +15,8 @@ final class TsOpenApi {
     private final ObjectNode document = JsonNodeFactory.instance.objectNode().put("openapi", "3.0.3");
     private final ObjectNode paths = document.putObject("paths");
     private final ObjectNode schemas = document.putObject("components").putObject("schemas");
-    private final Map<String, Integer> statuses;
-    private final Integer fallback;
 
-    TsOpenApi(Map<String, Integer> statuses, int fallback) {
-        this.statuses = statuses;
-        this.fallback = fallback == 0 ? null : fallback;
+    TsOpenApi() {
         document.putObject("info").put("title", "S++ REST API").put("version", "1.0.0");
         var problem = object();
         for (String name : List.of("type", "title", "detail", "code", "status"))
@@ -85,7 +81,8 @@ final class TsOpenApi {
         boolean create = !projected && route.createsRoot() && method.equals("POST");
         content(responses.putObject(create ? "201" : "200").put("description", create ? "Created" : "OK"),
                 "application/json", name + "Response");
-        var errors = ApiRejections.responses(scenario, statuses, fallback);
+        var errors = ApiRejections.responses(scenario, TsNestEmitter.restStatuses(domain),
+                TsNestEmitter.restFallback(domain));
         errors.computeIfAbsent(400, ignored -> new TreeSet<>()).add("MALFORMED_REQUEST");
         errors.forEach((status, codes) -> content(responses.putObject(status.toString())
                 .put("description", codes.isEmpty() ? "Business rejection" : String.join(", ", codes)),

@@ -29,12 +29,14 @@ final class TsController {
     private final ResourceRoutes routes;
     private final ResourceRoutes.Paths paths;
     private final boolean qualified;
+    private final boolean multiple;
 
     TsController(SppDomain domain, TsRepository repository, TsScenarios scenarios, ResourceRoutes.Paths paths,
                  boolean multiple) {
         this.domain = domain;
         this.scenarios = scenarios;
         this.paths = paths;
+        this.multiple = multiple;
         this.qualified = multiple || !domain.getRuleBlock().getApplicationDeployments().isEmpty();
         routes = new ResourceRoutes(domain, repository::keys, paths, scenarios::fieldUsage);
         cycles = TsNestEmitter.referenceCycles(domain);
@@ -73,10 +75,23 @@ final class TsController {
         if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
         instantReplies(ts, "import { inputObject, inputAt, projectReply, renderLocalized, wireFact } from './wire';",
                 "import { inputObject, inputAt, renderLocalized } from './wire';\nimport { projectReply, wireFact } from './datetimes';");
-        if (cycles) ts.append("import { UseFilters } from '@nestjs/common';\n"
-                + "import { cutCycles, ReferenceCycleFilter } from './cycles';\n");
-        ts.append(cycles ? "\n@NestController()\n@UseFilters(ReferenceCycleFilter)" : "\n@NestController()").append("""
-
+        var filters = new ArrayList<String>();
+        if (multiple) {
+            var statuses = restStatuses(domain);
+            Integer fallback = restFallback(domain);
+            if (!statuses.isEmpty() || fallback != null) {
+                ts.append("import { ProblemFilter } from './problem';\n");
+                filters.add("new ProblemFilter(" + json(statuses) + ", " + Objects.requireNonNullElse(fallback, 0) + ")");
+            }
+        }
+        if (cycles) {
+            ts.append("import { cutCycles, ReferenceCycleFilter } from './cycles';\n");
+            filters.add("ReferenceCycleFilter");
+        }
+        if (!filters.isEmpty()) ts.append("import { UseFilters } from '@nestjs/common';\n");
+        ts.append("\n@NestController()\n");
+        if (!filters.isEmpty()) ts.append("@UseFilters(").append(String.join(", ", filters)).append(")\n");
+        ts.append("""
                 export class Controller {
                   constructor(@Inject(Service) private readonly service: Service) {}
                 """);
