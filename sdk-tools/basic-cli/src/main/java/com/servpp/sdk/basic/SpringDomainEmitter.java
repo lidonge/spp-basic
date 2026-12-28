@@ -2846,18 +2846,18 @@ final class SpringDomainEmitter {
         if (field.getPhysicalNumericSpecification() != null) {
             value = switch (field.getJavaType()) {
                 case "short" -> "BigDecimal.valueOf(" + value + ".shortValueExact())";
-                case "int" -> "BigDecimal.valueOf(" + value + ".intValueExact())";
-                case "long" -> "BigDecimal.valueOf(" + value + ".longValueExact())";
+                case "int" -> "BigDecimal.valueOf(SppMath.intExact(" + value + "))";
+                case "long" -> "BigDecimal.valueOf(SppMath.longExact(" + value + "))";
                 case "double" -> "BigDecimal.valueOf(SppMath.doubleExact(" + value + "))";
                 case "float" -> "new BigDecimal(Float.toString(SppMath.floatExact(" + value + ")))";
                 case "BigInteger", "java.math.BigInteger" -> "new BigDecimal(" + value + ".toBigIntegerExact())";
                 default -> value;
             };
         }
-        value += switch (logical) {
-            case "int" -> ".intValueExact()";
-            case "long" -> ".longValueExact()";
-            default -> "";
+        value = switch (logical) {
+            case "int" -> "SppMath.intExact(" + value + ")";
+            case "long" -> "SppMath.longExact(" + value + ")";
+            default -> value;
         };
         return source == null ? value : source + " == null ? null : " + value;
     }
