@@ -1486,6 +1486,14 @@ public class SpringTargetTest {
         String mapper = Files.readString(output.resolve("src/main/resources/mappers/EntryMapper.xml"));
         assertTrue(mapper.contains("FETCH FIRST 2 ROWS ONLY"));
         assertTrue(mapper.contains("IS NULL"));
+        // A read key outside the int or long range is the caller's amount rejection (400), as on native and TypeScript:
+        // no generated service converts with the raw intValueExact or longValueExact (a plain ArithmeticException is 500).
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            for (var file : files.filter(f -> f.toString().endsWith(".java") && !f.getFileName().toString().equals("SppMath.java")).toList()) {
+                String text = Files.readString(file);
+                assertFalse(file.toString(), text.contains(".intValueExact()") || text.contains(".longValueExact()"));
+            }
+        }
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 

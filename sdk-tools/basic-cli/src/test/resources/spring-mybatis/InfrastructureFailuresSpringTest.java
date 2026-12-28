@@ -439,6 +439,17 @@ class InfrastructureFailuresSpringTest {
     void onlyOutOfDomainArithmeticIsARejection() {
         var zero = assertThrows(BusinessException.class, () -> com.servpp.generated.SppMath.divide(java.math.BigDecimal.ONE, java.math.BigDecimal.ZERO));
         assertEquals("QUANTUM_AMOUNT_ARITHMETIC", zero.getMessage());
+        // A physical numeric specification or int/long range the value does not fit is the caller's rejection too,
+        // in fractional as in integer digits.
+        for (var value : List.of("1234.56", "1.234")) {
+            var wide = assertThrows(BusinessException.class,
+                    () -> com.servpp.generated.SppMath.specification(new java.math.BigDecimal(value), 5, 2));
+            assertEquals("QUANTUM_AMOUNT_ARITHMETIC", wide.getMessage());
+        }
+        assertEquals("QUANTUM_AMOUNT_ARITHMETIC", assertThrows(BusinessException.class,
+                () -> com.servpp.generated.SppMath.intExact(new java.math.BigDecimal("3000000000"))).getMessage());
+        assertEquals("QUANTUM_AMOUNT_ARITHMETIC", assertThrows(BusinessException.class,
+                () -> com.servpp.generated.SppMath.longExact(new java.math.BigDecimal("1e19"))).getMessage());
         assertThrows(ArithmeticException.class, () -> com.servpp.generated.SppMath.prefabArgument(null));
         assertThrows(ArithmeticException.class, () -> com.servpp.generated.SppMath.doubleExact(new java.math.BigDecimal("0.1234567890123456789")));
     }

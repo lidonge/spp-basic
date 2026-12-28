@@ -36,6 +36,16 @@ public class ExactNumbersTest {
                 instanceof com.servpp.amount.AmountException);
     }
 
+    /** A physical numeric specification the value does not fit, in integer or fractional digits, is the caller's rejection. */
+    @Test
+    public void aValueBeyondAPhysicalSpecificationIsTheArithmeticRejection() {
+        assertEquals(new BigDecimal("123.45"), ExactNumbers.specification(new BigDecimal("123.45"), 5, 2));
+        assertArithmeticRejection(() -> ExactNumbers.specification(new BigDecimal("1234.56"), 5, 2));
+        assertArithmeticRejection(() -> ExactNumbers.specification(new BigDecimal("1.234"), 5, 2));
+        assertArithmeticRejection(() -> ExactNumbers.specification(new BigDecimal("1.234"), 5, 2, RoundingMode.UNNECESSARY));
+        assertEquals(new BigDecimal("1.23"), ExactNumbers.specification(new BigDecimal("1.234"), 5, 2, RoundingMode.DOWN));
+    }
+
     private static void assertArithmeticRejection(Runnable division) {
         var failure = catchFailure(division);
         assertTrue(String.valueOf(failure), failure instanceof com.servpp.amount.AmountException);
