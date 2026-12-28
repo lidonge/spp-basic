@@ -505,6 +505,43 @@ TypeScript clients that checked for `INVALID_REQUEST` during decoding should che
 use the domain's status table. Date errors retain their specific codes and enums
 with `: other` still accept unknown values.
 
+#### Upgrade note: arithmetic, rejection codes and storage failures
+
+These replies changed status or code. Only the listed cases are affected.
+
+- Arithmetic on all targets: a zero divisor in `/`, `%` or a rounded division,
+  a nonpositive logarithm, `.clamp` with lo above hi and zero raised to a
+  negative power reject with `QUANTUM_AMOUNT_ARITHMETIC` (`400` unless the APP
+  maps it) in checks, calculations and quantum updates alike.
+  - Native: a division or remainder by zero used to answer
+    `500 INTERNAL_ERROR`, also through a PHY numeric adapter. It now answers
+    `400 QUANTUM_AMOUNT_ARITHMETIC`.
+  - Spring: any other `ArithmeticException` used to answer `400
+    QUANTUM_AMOUNT_ARITHMETIC`. It now answers `500 INTERNAL_ERROR`. Examples
+    are a value a physical `double` cannot represent exactly, a missing generated
+    prefab argument, and a result beyond its declared precision or the `int` or
+    `long` range. TypeScript still answers `400 QUANTUM_AMOUNT_ARITHMETIC` for a
+    result beyond its declared precision or integer range.
+- Dynamic rejection codes, native and Spring: `require(condition, row.reason)`
+  whose code is null at run time used to answer `500`. It now rejects with
+  `REJECTION_CODE_REQUIRED` (`400` unless the APP maps it), as TypeScript
+  already did.
+- TypeScript, concurrent deletes: a versioned update or delete whose row another
+  request deleted in the meantime used to answer
+  `PERSISTENCE_VERSION_CONFLICT`. It now answers `PERSISTENCE_NOT_FOUND`. Both
+  default to `400`. Clients that reload and retry on a conflict should treat this
+  code as a record that no longer exists.
+- TypeScript, storage constraints: a CHECK, NOT NULL or value-too-long failure
+  of a database write used to answer `400 INVALID_REQUEST`. It now answers
+  `500 INTERNAL_ERROR`, as native and Spring do. A duplicate key keeps its code
+  and a numeric overflow keeps `QUANTUM_AMOUNT_ARITHMETIC`. If callers must
+  receive a business rejection for such a value, state the rule in S++ with
+  `require`.
+- TypeScript projects with several domains: generation used to stop when two
+  domains gave the same rejection code a different HTTP status or fallback. It
+  now generates. The REST routes and OpenAPI document of each domain use that
+  domain's own mapping.
+
 #### Upgrade note: JSON failures inside a service
 
 On the envelope route (`POST /api/<service>`) of the native web server, a JSON
