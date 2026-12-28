@@ -132,6 +132,32 @@ public class FailureStatusAlignTargetsTest {
             ]
             """;
 
+    @Test public void aMemberCheckConstraintIsNotADuplicateKey() throws Exception {
+        Path source = source();
+        Path spp = source.resolve("limits.spp"), app = source.resolve("limits.app");
+        Files.writeString(spp, Files.readString(spp).replace("ordered by pos", "ordered by blockNo"));
+        Files.writeString(app, Files.readString(app).replace("tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }", ""));
+        String url = "jdbc:h2:mem:memberCheck;DB_CLOSE_DELAY=-1";
+        phy(source, url, "org.h2.Driver");
+        var database = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
+        NativeHttpApp.run(temporary, source, "limits.spptest", "com.servpp.generated.LimitsAppApplication", database,
+                (client, port, loader) -> {
+            try (var connection = database.getConnection(); var statement = connection.createStatement()) {
+                String links;
+                try (var tables = statement.executeQuery("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE COLUMN_NAME='SORT_KEY'")) {
+                    assertTrue(tables.next());
+                    links = tables.getString(1);
+                }
+                statement.execute("ALTER TABLE " + links + " ADD CHECK (member_key <> 'bad')");
+            }
+            var reply = EnumRequestTargetsTest.post(client, port, "/api/limits.openShelf", """
+                    {"batch":{"id":"B"},"shelf":{"code":"A","blocks":[{"blockNo":"bad","pos":1}]}}
+                    """);
+            assertEquals(reply.body(), 500, reply.statusCode());
+            assertEquals("INTERNAL_ERROR", new ObjectMapper().readTree(reply.body()).path("error").asText());
+        });
+    }
+
     @Test public void nativeEnvelopeFailures() throws Exception {
         Path source = source();
         String url = "jdbc:h2:mem:limitsHttp;DB_CLOSE_DELAY=-1";

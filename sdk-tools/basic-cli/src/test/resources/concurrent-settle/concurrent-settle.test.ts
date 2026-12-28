@@ -1,3 +1,4 @@
+import { deleteCounter, findCounter, updateCounter } from "./src/repository";
 import { outcomeUnknown } from "./src/infrastructure";
 import { Rejection } from "./src/problem";
 import { randomUUID } from "node:crypto";
@@ -36,7 +37,8 @@ function interfere(code: string, commits = 1, versionIncrement = 1) {
   let reads = 0;
   const plugin: KyselyPlugin = {
     transformQuery({ node, queryId }) {
-      if (node.kind === "SelectQueryNode" &&
+      // Interfere with the scenario read, excluding the single-key existence probe after a missed write.
+      if (node.kind === "SelectQueryNode" && (node.selections?.length ?? 0) > 1 &&
           node.from?.froms.some((table) => table.kind === "TableNode" && table.table.identifier.name === "COUNTER"))
         pending.add(queryId);
       return node;
@@ -137,3 +139,21 @@ test("an uncertain settlement is never retried as a version conflict", async () 
   expect(attempts).toBe(1);
   expect(await counterState(code)).toEqual({ HITS: "0", VERSION: "1" });
 });
+
+for (const write of [updateCounter, deleteCounter]) {
+  test(write.name + " distinguishes a deleted row from a stale revision", async () => {
+    for (const removed of [true, false]) {
+      const code = write.name + removed;
+      await open(code);
+      await db.transaction().execute(async (trx) => {
+        const counter = readCounter({ code });
+        expect(await findCounter(trx, counter)).toBe(true);
+        if (removed) await db.deleteFrom("COUNTER").where("CODE", "=", code).execute();
+        else await sql`UPDATE "COUNTER" SET spp_version = spp_version + 1 WHERE "CODE" = ${code}`.execute(db);
+        await expect(write(trx, counter)).rejects.toMatchObject({
+          code: removed ? "PERSISTENCE_NOT_FOUND" : "PERSISTENCE_VERSION_CONFLICT",
+        });
+      });
+    }
+  });
+}

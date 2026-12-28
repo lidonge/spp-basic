@@ -443,9 +443,8 @@ final class TsRepository {
                 emitRevisionCheck(ts, revisionKey, revisionExpression(table));
                 if (compare) ts.append("    const guarded = version === undefined ? checked : checked.where(sql<boolean>`${sql.ref(version.column)} = ${version.expected}`);\n");
                 ts.append("    const row = await ").append(compare ? "guarded" : "checked").append(returningRevision)
-                        .append(".executeTakeFirst();\n    if (!row) throw new Rejection(previous === null")
-                        .append(compare ? " && version === undefined" : "")
-                        .append(" ? 'PERSISTENCE_NOT_FOUND' : 'PERSISTENCE_VERSION_CONFLICT');\n")
+                        .append(".executeTakeFirst();\n")
+                        .append(missedWrite(table, "!row", compare))
                         .append("    rememberStorageRevision(value, { key, revision: row.sppRevision")
                         .append(revisionFacts).append(" });\n");
             }
@@ -460,18 +459,25 @@ final class TsRepository {
                 .append(where(table)).append(";\n");
         if (revision) {
             emitRevisionCheck(ts, revisionKey, revisionExpression(table));
-            ts.append("""
-                    const result = await checked.executeTakeFirst();
-                    if (result.numDeletedRows !== 1n)
-                      throw new Rejection(previous === null ? 'PERSISTENCE_NOT_FOUND' : 'PERSISTENCE_VERSION_CONFLICT');
-                    rememberStorageRevision(value, null);
-                    """);
+            ts.append("  const result = await checked.executeTakeFirst();\n")
+                    .append(missedWrite(table, "result.numDeletedRows !== 1n", false))
+                    .append("  rememberStorageRevision(value, null);\n");
         }
         else ts.append("  const result = await query.executeTakeFirst();\n")
                 .append("  if (result.numDeletedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n");
         if (linked) ts.append("  await deletePerformers(db, required(storageIdentity(value)));\n");
         ts.append("}\n");
         if (linked) emitPerformers(ts, table, argument);
+    }
+
+    /** A failed revision guard can mean a concurrent deletion. Only a surviving row warrants a retry. */
+    private String missedWrite(Table table, String missed, boolean compare) throws CompilationException {
+        return "    if (" + missed + ") {\n"
+                + "      const stale = (previous !== null" + (compare ? " || version !== undefined" : "") + ") && await db.selectFrom("
+                + table.name() + ").select(" + table.keys().getFirst().name() + ")\n"
+                + where(table).indent(4).stripTrailing() + ".executeTakeFirst();\n"
+                + "      throw new Rejection(stale ? 'PERSISTENCE_VERSION_CONFLICT' : 'PERSISTENCE_NOT_FOUND');\n"
+                + "    }\n";
     }
 
     private static void emitPerformers(StringBuilder ts, Table table, String argument) {
