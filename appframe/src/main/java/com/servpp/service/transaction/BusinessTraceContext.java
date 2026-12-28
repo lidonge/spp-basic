@@ -49,6 +49,7 @@ public final class BusinessTraceContext {
     }
 
     /** The invocation wrapper outside an inbound entry contributes no local level. */
+    // Key uniqueness relies on inbound entry strings being unique per attempt (they are real caller markers).
     private static boolean entersOverWrapper(Scope scope) {
         return !scope.prefix().equals(scope.outer().prefix()) && scope.outerPath().isEmpty() && scope.outer().outer() == null;
     }
