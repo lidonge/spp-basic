@@ -83,6 +83,9 @@ public final class HostedPushJava {
         rowColumns();
         coldArrays();
         orderIndexSettings();
+        // SPI 2: a quantum field's value is in the space, so its row keeps no column word (the bound row store keeps
+        // the type's other columns; the settings above are still checked as before)
+        columnFields.removeIf(SppField::isQuantum);
     }
 
     public static Source generate(SppDomain domain, String group, Map<String, Object> projection) {
@@ -330,7 +333,7 @@ public final class HostedPushJava {
                 className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
                 results, badService, splitText, methods, retirement, helpers);
         if (java.contains("@@MOVE")) throw unsupported("an unresolved quantum move mark");
-        if (typedTransfers) java = resolveTyped(java);
+        java = resolveQuantum(java);
         if (!columnFields.isEmpty()) java = resolveColumns(java);
         if (slotType != null) java = resolveSlots(java);
         String reports = this.domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.reports", "rows");
@@ -657,14 +660,52 @@ public final class HostedPushJava {
             }
             out.append("}\n");
             if (type.getRetireCondition() != null) {
-                out.append("private static boolean retirable_").append(javaName(type.getName())).append("(")
+                int from = out.length();
+                out.append("private static boolean retirable_").append(javaName(type.getName())).append("(HostedPushInvocation call, ")
                         .append(javaType(type)).append(" ").append(row).append(") {\n");
                 out.append("if (!(").append(expression(type.getRetireCondition(), scope)).append(")) return false;\n");
                 checkRemovable(out, type, row);
                 out.append("return true;\n}\n");
+                // SPI 2: a condition on quantum values reads them through the command (HostedPushRow.retirable(call))
+                if (out.indexOf("\u0004", from) >= 0) retirableReads.add(type);
             }
         }
         return out.toString();
+    }
+
+    /** Row types whose retire condition reads a quantum value (SPI 2: only through a command). */
+    private final Set<SppClass> retirableReads = new java.util.HashSet<>();
+
+    /**
+     * The row's retire test: retirable(call) reads quantum values by ordinal through the command; the call-free
+     * retirable() is kept for a condition without quantum values and refuses one with them (no read without a command).
+     */
+    private void retirableMethods(StringBuilder out, SppClass type) {
+        String name = "retirable_" + javaName(type.getName());
+        out.append("public boolean retirable(HostedPushInvocation call) { return ").append(name).append("(call, this); }\n");
+        if (retirableReads.contains(type))
+            out.append("public boolean retirable() { throw new IllegalArgumentException(\"HOSTED_QUANTUM_READ_UNSUPPORTED\"); }\n");
+        else out.append("public boolean retirable() { return ").append(name).append("(null, this); }\n");
+    }
+
+    /**
+     * SPI 2: the ordinal of each quantum field (the host opens the position and sets it through quantumOrdinal; a
+     * static-book item keeps it on its stable row, {@code s()}).
+     */
+    private void quantumOrdinals(StringBuilder out, SppClass type, boolean slots) {
+        var quantum = type.getSppFieldList().stream().filter(SppField::isQuantum).toList();
+        if (quantum.isEmpty()) return;
+        for (var field : quantum)
+            out.append(slots ? "" : "private ").append("int ").append(quantumMember(field)).append(" = HostedPushRow.NO_ORDINAL;\n");
+        String self = slots ? "s()." : "";
+        out.append("public int quantumOrdinal(int slot) { switch (slot) {\n");
+        for (var field : quantum)
+            out.append("case ").append(slot(field)).append(": return ").append(self).append(quantumMember(field)).append(";\n");
+        out.append("default: throw new IllegalArgumentException(\"PUSH_FIELD_ACCESS_INVALID\"); } }\n");
+        out.append("public void quantumOrdinal(int slot, int ordinal) { switch (slot) {\n");
+        for (var field : quantum)
+            out.append("case ").append(slot(field)).append(": ").append(self).append(quantumMember(field)).append(" = ordinal; return;\n");
+        out.append("default: throw new IllegalArgumentException(\"PUSH_FIELD_ACCESS_INVALID\"); } }\n");
     }
 
     private void statements(StringBuilder out, List<IJavaStatement> statements, LinkedHashMap<String, SppLocalVar> scope) {
@@ -2101,87 +2142,65 @@ public final class HostedPushJava {
         if (sameSlot)
             out.append(" && ").append(source).append(" != ").append(target);
         out.append(") {\n");
-        String atomic = null, refused;
-        if (integer(debit) || integer(credit)) refused = "an integer quantum field cannot be checked against its type"
-                + " range before the first credit";
-        else if (!(compact(debit) || wide(debit)) || !(compact(credit) || wide(credit)))
-            refused = "a decimal of more than 38 digits (or of no declared precision) has no 128-bit form";
-        else if (scale(debit) != scale(credit)) refused = "the two sides have different scales";
-        else {
-            refused = null;
-            if (primitive != null || exact != null) atomic = atomicMove(source, debit, target, credit, "0L", amount);
-            else {
-                // one side is a scaled word (two wide sides of one scale take transferWide), so an amount that does
-                // not fit one word cannot move: amountWord refuses it with DECIMAL_OVERFLOW, as the plain move does
-                String word = "$move" + plainMoves.size();
-                atomic = "long " + word + " = HostedPushNumbers.amountWord(" + amount + ", " + scale(debit) + ");\n"
-                        + atomicMove(source, debit, target, credit, word + " >> 63", word);
-            }
+        // SPI 2: one transfer by ordinal; the amount in units of the fields' scale (the space conserves units)
+        if (!(compact(debit) || wide(debit) || integer(debit)) || !(compact(credit) || wide(credit) || integer(credit)))
+            throw unsupported("quantum transfer " + debit.getParent().getName() + "." + debit.getName() + " -> "
+                    + credit.getParent().getName() + "." + credit.getName()
+                    + ": a decimal of more than 38 digits (or of no declared precision) has no space position");
+        if (scale(debit) != scale(credit)) {
+            unbalanced(out, debit, credit);
+            out.append("} }\n");
+            return;
         }
-        int move = plainMove(debit, credit, atomic, refused);
-        out.append("@@MOVE:").append(move).append("@@");
-        String nextDebit = "$debit" + temporary++;
-        String nextCredit = "$credit" + temporary++;
-        out.append("var ").append(nextDebit).append(" = ").append(nextQuantum(source, debit, amount, true)).append(";\n")
-                .append("var ").append(nextCredit).append(" = ").append(nextQuantum(target, credit, amount, false)).append(";\n");
-        if (compact(debit) && compact(credit)) {
-            String debitField = source + "." + member(debit);
-            String creditField = target + "." + member(credit);
-            out.append("call.beforeTransfer(").append(source).append(", ").append(slot(debit)).append(", ")
-                    .append(debitField).append(", ").append(target).append(", ").append(slot(credit)).append(", ")
-                    .append(creditField).append(");\n")
-                    .append(debitField).append(" = ").append(nextDebit).append(";\n")
-                    .append(creditField).append(" = ").append(nextCredit).append(";\n");
+        if (integer(debit) || integer(credit)) {
+            // an integer side keeps its type-range refusal: the next values from the values read (R9), as before
+            out.append("var ").append("$debit").append(temporary).append(" = ").append(nextQuantum(source, debit, amount, true))
+                    .append(";\nvar ").append("$credit").append(temporary).append(" = ").append(nextQuantum(target, credit, amount, false))
+                    .append(";\n");
+            temporary++;
+        }
+        String high, low;
+        if (primitive != null || exact != null) {
+            high = amount + " >> 63";
+            low = amount;
+        } else if (compact(debit) && compact(credit) || integer(debit) || integer(credit)) {
+            low = "$units" + temporary++;
+            out.append("long ").append(low).append(" = HostedPushNumbers.amountWord(").append(amount).append(", ")
+                    .append(scale(debit)).append(");\n");
+            high = low + " >> 63";
         } else {
-            quantumWrite(out, source, debit, nextDebit);
-            quantumWrite(out, target, credit, nextCredit);
+            String units = "$units" + temporary++;
+            out.append("var ").append(units).append(" = HostedPushNumbers.transferWideAmount(").append(amount).append(", ")
+                    .append(scale(debit)).append(");\nif (").append(units).append(" == null) HostedPushNumbers.amountWord(")
+                    .append(amount).append(", ").append(scale(debit)).append(");\n");
+            high = units + ".high()";
+            low = units + ".low()";
         }
-        out.append("@@MOVEEND:").append(move).append("@@");
+        quantumLegs(out, source, debit, target, credit, high, low);
         out.append("} }\n");
     }
 
     /**
      * A transfer between two fields the APP stores as 64-bit words: the amount is computed exactly as for
      * any fixed transfer, then narrowed to one word (DECIMAL_OVERFLOW when it does not fit), and moved by a word
-     * helper: single-word arithmetic, or one atomic word update per side when the host runs concurrent entry.
+     * helper (SPI 2: one transfer by ordinal).
      */
     private void transferWord(StringBuilder out, Address from, Address to, IExpression expression,
                               LinkedHashMap<String, SppLocalVar> scope, boolean sameSlot) {
         String source = "$source" + temporary++;
         String target = "$target" + temporary++;
         int scale = scale(from.field);
-        var ref = entryStep || sameSlot ? null : ITEM_REF.matcher(to.owner);
-        SppField refField = ref != null && ref.matches() ? slotType.getSppFieldList().get(Integer.parseInt(ref.group(2))) : null;
-        boolean atRef = refField != null && itemRefIndex(refField) >= 0 && refField.getType() == to.field.getParent()
-                && columnFields.contains(to.field) && typedTransfers && typedSide(from.field) != null
-                && ((SppClass) to.field.getParent()).getRetireCondition() == null;
-        out.append("{ var ").append(source).append(" = ").append(from.owner).append(";");
-        // hosted-performance k1: a move to a book item's cold columnar reference reads no stable row unless it falls back
-        if (!atRef) out.append(" var ").append(target).append(" = ").append(to.owner).append(";");
-        out.append("\n");
+        out.append("{ var ").append(source).append(" = ").append(from.owner).append("; var ").append(target).append(" = ")
+                .append(to.owner).append(";\n");
         String word = unwrap(expression) instanceof Reference ? rawWord(expression, scope, scale)
                 : checkedWord(expression, scope, scale);
-        if (atRef && word == null) throw unsupported("hosted.book.coldArrays: a move to " + to.field.getName() + " needs a 64-bit amount");
+        String helper = wordTransferHelper(from.field, to.field);
         if (word != null) {
             String amountWord = "$amount" + temporary++;
             out.append("long ").append(amountWord).append(" = ").append(word).append(";\n")
                     .append("if (HostedPushNumbers.transferSign(").append(amountWord).append(") != 0");
             if (sameSlot) out.append(" && ").append(source).append(" != ").append(target);
-            out.append(") {\n");
-            String helper = wordTransferHelper(from.field, to.field);
-            if (entryStep) helper = entryWordTransferHelper(from.field, to.field, helper);
-            if (atRef) {
-                String at = "$at" + temporary++;
-                out.append("@@TYPED:").append(typedSide(from.field)).append(':').append(javaType((SppClass) to.field.getParent()))
-                        .append("@@int ").append(at).append(" = ").append(ref.group(1)).append(".colRef(")
-                        .append(itemRefIndex(refField)).append(");\nif (").append(at).append(" >= 0) ")
-                        .append(atTransferHelper(from.field, to.field)).append("(call, ").append(source).append(", ").append(at)
-                        .append(", ").append(amountWord).append(");\nelse @@TYPEDEND@@");
-                out.append(helper).append("(call, ").append(source).append(", ").append(to.owner).append(", ")
-                        .append(amountWord).append(");\n} }\n");
-                return;
-            }
-            out.append(helper).append("(call, ").append(source).append(", ").append(target).append(", ")
+            out.append(") {\n").append(helper).append("(call, ").append(source).append(", ").append(target).append(", ")
                     .append(amountWord).append(");\n} }\n");
             return;
         }
@@ -2192,14 +2211,12 @@ public final class HostedPushJava {
         out.append("if (HostedPushNumbers.transferSign(").append(amount.hi).append(", ").append(amount.lo).append(") != 0");
         if (sameSlot) out.append(" && ").append(source).append(" != ").append(target);
         out.append(") {\n");
-        String helper = wordTransferHelper(from.field, to.field);
-        if (entryStep) helper = entryWordTransferHelper(from.field, to.field, helper);
         out.append(helper).append("(call, ").append(source).append(", ").append(target)
                 .append(", HostedPushNumbers.narrowWord(").append(amount.hi).append(", ").append(amount.lo)
                 .append(", Long.MAX_VALUE));\n} }\n");
     }
 
-    /** The word move of one (debit, credit) field pair: atomic on shared rows under concurrent entry, else plain. */
+    /** The word move of one (debit, credit) field pair (SPI 2: one transfer by ordinal; the caller checked the sign). */
     private String wordTransferHelper(SppField debit, SppField credit) {
         String debitType = javaType(debit.getParent());
         String creditType = javaType(credit.getParent());
@@ -2207,46 +2224,9 @@ public final class HostedPushJava {
         String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
                 + " source, " + creditType + " target, ";
         if (helpers.indexOf(declaration) >= 0) return name;
-        String from = "source." + member(debit);
-        String to = "target." + member(credit);
-        helpers.append(declaration).append("long amount) {\n")
-                .append("if (call.atomicEntry() && @@SHARED:").append(debitType).append('_').append(slot(debit))
-                .append(':').append(creditType).append('_').append(slot(credit)).append("@@) {\n")
-                .append(typedTransfer(debit, credit, from, to))
-                .append("call.atomicTransfer(source, ").append(slot(debit)).append(", target, ").append(slot(credit))
-                .append(", 0L, amount, ").append(precision(debit)).append(", ").append(precision(credit))
-                .append(", false);\nreturn;\n}\n")
-                .append("long debit = HostedPushNumbers.moveWord(").append(from).append(", amount, ").append(scale(debit))
-                .append(", ").append(limit(debit)).append(", true);\n")
-                .append("long credit = HostedPushNumbers.moveWord(").append(to).append(", amount, ").append(scale(credit))
-                .append(", ").append(limit(credit)).append(", false);\n")
-                .append("call.beforeTransfer(source, ").append(slot(debit)).append(", ").append(from).append(", target, ")
-                .append(slot(credit)).append(", ").append(to).append(");\n")
-                .append(from).append(" = debit;\n").append(to).append(" = credit;\n}\n");
-        return name;
-    }
-
-    /** The entry form of a word move, as {@link #entryTransferHelper} for wide fields (same cell selection). */
-    private String entryWordTransferHelper(SppField debit, SppField credit, String plain) {
-        String debitType = javaType(debit.getParent());
-        String creditType = javaType(credit.getParent());
-        String debitKey = debitType + "_" + slot(debit);
-        String creditKey = creditType + "_" + slot(credit);
-        entryDebits.add(debitKey);
-        if (entryCells.contains(debit.getParent().getName() + "." + debit.getName()))
-            entryDebitMembers.putIfAbsent(debitKey, member(debit));
-        if (entryCells.contains(credit.getParent().getName() + "." + credit.getName())) clearingCredits.add(creditKey);
-        entryCredits.putIfAbsent(creditKey, member(credit));
-        String name = "entry_" + plain;
-        String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
-                + " source, " + creditType + " target, ";
-        if (helpers.indexOf(declaration) >= 0) return name;
-        helpers.append(declaration).append("long amount) {\n")
-                .append("if (!call.atomicEntry()) { ").append(plain).append("(call, source, target, amount); return; }\n")
-                .append("call.atomicTransfer(source, ").append(slot(debit)).append(", target, ").append(slot(credit))
-                .append(", 0L, amount, ").append(precision(debit)).append(", ").append(precision(credit)).append(", ")
-                .append(entryCells.isEmpty() ? "" : "@@DEBITCELL:" + debitKey + "@@, ")
-                .append("@@CREDITCELL:").append(creditKey).append("@@);\n}\n");
+        helpers.append(declaration).append("long amount) {\n");
+        quantumLegs(helpers, "source", debit, "target", credit, "0L", "amount");
+        helpers.append("}\n");
         return name;
     }
 
@@ -2264,27 +2244,10 @@ public final class HostedPushJava {
         out.append("if (HostedPushNumbers.transferSign(").append(amount.hi).append(", ").append(amount.lo).append(") != 0");
         if (sameSlot) out.append(" && ").append(source).append(" != ").append(target);
         out.append(") {\n");
-        // one amount at one scale: the atomic form exists only when both sides have the scale of the amount
-        String atomic = scale(from.field) != scale(to.field) ? null
-                : atomicMove(source, from.field, target, to.field, amount.hi, amount.lo);
-        int move = plainMove(from.field, to.field, atomic, "the two sides have different scales");
-        out.append("@@MOVE:").append(move).append("@@");
-        moveLowered(out, source, from.field, new Wide(amount.hi, amount.lo, false), scale, true);
-        moveLowered(out, target, to.field, new Wide(amount.hi, amount.lo, false), scale, false);
-        out.append("@@MOVEEND:").append(move).append("@@");
+        // SPI 2: one amount at one scale moves by ordinal (the space conserves unscaled units)
+        if (scale(from.field) != scale(to.field)) unbalanced(out, from.field, to.field);
+        else quantumLegs(out, source, from.field, target, to.field, amount.hi, amount.lo);
         out.append("} }\n");
-    }
-
-    /** The atomic transfer call of one move, up to its cell or shared arguments (completed by resolveMoves). */
-    private String atomicMove(String source, SppField debit, String target, SppField credit, String high, String low) {
-        return "call.atomicTransfer(" + source + ", " + slot(debit) + ", " + target + ", " + slot(credit) + ", " + high
-                + ", " + low + ", " + precision(debit) + ", " + precision(credit) + ", ";
-    }
-
-    /** Records an inline move (atomic: its atomic call prefix, or null with the reason it has none); returns its mark. */
-    private int plainMove(SppField debit, SppField credit, String atomic, String refused) {
-        plainMoves.add(new PlainMove(entryStep, debit, credit, atomic, refused));
-        return plainMoves.size() - 1;
     }
 
     /** The "Type_slot" key of a field, as the entry transfer sets use it. */
@@ -2372,14 +2335,6 @@ public final class HostedPushJava {
         while ((at = text.indexOf(token)) >= 0) text.replace(at, at + token.length(), replacement);
     }
 
-    private String fixedQuantum(String owner, SppField field, Fixed amount, boolean debit) {
-        String current = wide(field) ? fixedCall("quantum", wideArguments(owner, field))
-                : fixedCall("word", "HostedPushNumbers.zeroWord(" + owner + "." + member(field) + ")");
-        String result = fixedCall(debit ? "subtract" : "add", current, scaled(amount, scale(field)));
-        return wide(field) ? fixedCall("checked", result, Integer.toString(precision(field)))
-                : fixedCall("narrow", result, limit(field));
-    }
-
     private String nextQuantum(String owner, SppField field, String amount, boolean debit) {
         if (compact(field))
             return "HostedPushNumbers.moveWord(" + owner + "." + member(field) + ", " + amount + ", "
@@ -2391,16 +2346,6 @@ public final class HostedPushJava {
             return convert(field, readField(owner, field) + (debit ? ".subtract(" : ".add(") + amount + ")");
         return "HostedPushNumbers.store(" + readField(owner, field) + (debit ? ".subtract(" : ".add(")
                 + amount + "), " + dimensions(field) + ", RoundingMode.UNNECESSARY)";
-    }
-
-    private void quantumWrite(StringBuilder out, String owner, SppField field, String value) {
-        if (compact(field))
-            out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(value).append(");\n");
-        else if (wide(field))
-            out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(value)
-                    .append(");\n");
-        else
-            out.append("call.writeField(").append(owner).append(", ").append(slot(field)).append(", ").append(value).append(");\n");
     }
 
     private boolean copyWideField(StringBuilder out, Address target, IExpression expr,
@@ -2796,7 +2741,6 @@ public final class HostedPushJava {
         out.append("{ var ").append(source).append(" = ").append(from.owner).append("; var ")
                 .append(target).append(" = ").append(to.owner).append(";\n");
         String transfer = wideTransferHelper(from.field, to.field, sameSlot);
-        if (entryStep) transfer = entryTransferHelper(from.field, to.field, sameSlot, transfer);
         String call = transfer + "(call, " + source + ", " + target + ", ";
         if (decimalDefault != null) {
             var lowered = nonNull(out, lower(out, node(fixedAtF(expr, scope, scale))));
@@ -2819,38 +2763,6 @@ public final class HostedPushJava {
                     .append("); else ");
         }
         out.append(call).append(expression(expr, scope)).append("); }\n");
-    }
-
-    /**
-     * The entry form of a wide transfer: concurrency-safe through the host when it asks for atomic entry, otherwise
-     * the plain helper. The credit target may be accumulated in per-thread cells when entry only ever credits it.
-     */
-    private String entryTransferHelper(SppField debit, SppField credit, boolean sameSlot, String plain) {
-        String debitType = javaType(debit.getParent());
-        String creditType = javaType(credit.getParent());
-        String debitKey = debitType + "_" + slot(debit);
-        String creditKey = creditType + "_" + slot(credit);
-        entryDebits.add(debitKey);
-        if (entryCells.contains(debit.getParent().getName() + "." + debit.getName()))
-            entryDebitMembers.putIfAbsent(debitKey, member(debit));
-        if (entryCells.contains(credit.getParent().getName() + "." + credit.getName())) clearingCredits.add(creditKey);
-        entryCredits.putIfAbsent(creditKey, member(credit));
-        String name = "entry_" + plain;
-        String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
-                + " source, " + creditType + " target, ";
-        if (helpers.indexOf(declaration) >= 0) return name;
-        helpers.append(declaration).append("long high, long low) {\n")
-                .append("if (!call.atomicEntry()) { ").append(plain).append("(call, source, target, high, low); return; }\n")
-                .append("if (HostedPushNumbers.transferSign(high, low) != 0")
-                .append(sameSlot ? " && source != target" : "").append(") call.atomicTransfer(source, ")
-                .append(slot(debit)).append(", target, ").append(slot(credit)).append(", high, low, ")
-                .append(precision(debit)).append(", ").append(precision(credit)).append(", ")
-                .append(entryCells.isEmpty() ? "" : "@@DEBITCELL:" + debitKey + "@@, ")
-                .append("@@CREDITCELL:").append(creditKey).append("@@);\n}\n");
-        if (decimalDefault == null)
-            helpers.append(declaration).append("BigDecimal decimal) { ").append(plain)
-                    .append("(call, source, target, decimal); }\n");
-        return name;
     }
 
     /**
@@ -3018,14 +2930,9 @@ public final class HostedPushJava {
         String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
                 + " source, " + creditType + " target, ";
         if (helpers.indexOf(declaration) >= 0) return name;
-        String condition = sameSlot ? " && source != target" : "";
+        // SPI 2: one transfer by ordinal into the command's legs, no read
         helpers.append(declaration).append("long high, long low) {\n");
-        helpers.append("if (call.atomicEntry() && @@SHARED:").append(javaType(debit.getParent())).append('_').append(slot(debit))
-                .append(':').append(javaType(credit.getParent())).append('_').append(slot(credit)).append("@@) {\n")
-                .append("if (HostedPushNumbers.transferSign(high, low) != 0").append(condition).append(") call.atomicTransfer(source, ")
-                .append(slot(debit)).append(", target, ").append(slot(credit)).append(", high, low, ")
-                .append(precision(debit)).append(", ").append(precision(credit)).append(", false);\nreturn;\n}\n");
-        wideMove(helpers, "source", debit, "target", credit, "high", "low", condition);
+        quantumTransfer(helpers, "source", debit, "target", credit, "high", "low", sameSlot);
         helpers.append("}\n");
         if (decimalDefault != null) return name;
         helpers.append(declaration).append("BigDecimal decimal) {\n")
@@ -3034,25 +2941,17 @@ public final class HostedPushJava {
                 .append("var amount = HostedPushNumbers.transferWideAmount(decimal, ").append(scale(debit))
                 .append(");\nif (amount != null) {\n").append(name)
                 .append("(call, source, target, amount.high(), amount.low()); return; }\n")
-                .append("var nextDebit = HostedPushNumbers.moveBeyondWide(").append(boxedWide("source", debit))
-                .append(", decimal, ").append(dimensions(debit)).append(", true);\n")
-                .append("var nextCredit = HostedPushNumbers.moveBeyondWide(").append(boxedWide("target", credit))
-                .append(", decimal, ").append(dimensions(credit)).append(", false);\n");
-        quantumWrite(helpers, "source", debit, "nextDebit");
-        quantumWrite(helpers, "target", credit, "nextCredit");
-        helpers.append("}\n");
+                // units beyond 128 bits: the old move's refusal from the values; a result that still fits
+                // has no 128-bit leg (the group limit)
+                .append("long[] sourceWords = new long[2], targetWords = new long[2];\n")
+                .append("call.quantumWide(").append(quantumOrdinal("source", debit)).append(", sourceWords);\n")
+                .append("call.quantumWide(").append(quantumOrdinal("target", credit)).append(", targetWords);\n")
+                .append("HostedPushNumbers.moveBeyondWide(HostedPushNumbers.wideWords(sourceWords[0], sourceWords[1]), decimal, ")
+                .append(dimensions(debit)).append(", true);\n")
+                .append("HostedPushNumbers.moveBeyondWide(HostedPushNumbers.wideWords(targetWords[0], targetWords[1]), decimal, ")
+                .append(dimensions(credit)).append(", false);\n")
+                .append("throw new CalcRejection(\"HOSTED_GROUP_TOTAL_LIMIT\");\n}\n");
         return name;
-    }
-
-    private void wideMove(StringBuilder out, String source, SppField debit, String target, SppField credit,
-                          String high, String low, String condition) {
-        out.append("if (HostedPushNumbers.transferSign(").append(high).append(", ").append(low).append(") != 0")
-                .append(condition).append(") {\n");
-        var nextDebit = wideMoveResult(out, source, debit, high, low, true);
-        var nextCredit = wideMoveResult(out, target, credit, high, low, false);
-        writeWide(out, source, debit, nextDebit);
-        writeWide(out, target, credit, nextCredit);
-        out.append("}\n");
     }
 
     private WideTerm wideMoveResult(StringBuilder out, String owner, SppField field, String high, String low,
@@ -3766,7 +3665,7 @@ public final class HostedPushJava {
         out.append("private static final class ").append(javaType(type)).append(" extends HostedPushRow {\n");
         if (!tracksRetirement) out.append("public boolean tracksRetirement() { return false; }\n");
         if (type.getRetireCondition() != null)
-            out.append("public boolean retirable() { return retirable_").append(javaName(type.getName())).append("(this); }\n");
+            retirableMethods(out, type);
         else if (tracksRetirement) out.append("public boolean hasLocalRetirement() { return false; }\n");
         out.append("public String storageType() { return ").append(quote(type.getName())).append("; }\n");
         out.append("private static final String[] FIELDS = {")
@@ -3777,7 +3676,9 @@ public final class HostedPushJava {
                         .collect(Collectors.joining(", ")))
                 .append("};\npublic int[] storageLinks() { return LINKS; }\n");
         columnLayout(out, type);
+        quantumOrdinals(out, type, false);
         for (var field : fields) {
+            if (field.isQuantum()) continue;
             String member = member(field);
             if (wide(field)) {
                 wideLayout(out, field, member);
@@ -3797,7 +3698,6 @@ public final class HostedPushJava {
                         .append("if (").append(member).append(" == value) { call.touchRow(this); return; } call.beforeWord(this, ")
                         .append(slot(field)).append(", ").append(member).append("); ").append(member).append(" = value; }\n");
         }
-        atomicWords(out, type, fields);
         var single = fields.stream().filter(this::freshSingle).findFirst().orElse(null);
         if (single != null)
             out.append(javaType(single.getType())).append(" ").append(freshMember(single)).append(";\n");
@@ -3805,6 +3705,7 @@ public final class HostedPushJava {
         if (single != null)
             out.append("case ").append(freshSlot(single)).append(": return ").append(freshMember(single)).append(";\n");
         for (var field : fields) {
+            if (field.isQuantum()) continue;   // in the space: the host reads it by quantumOrdinal (SPI 2)
             String member = member(field);
             String value = compact(field) || wide(field)
                     ? "HostedPushNumbers.decimal(" + wideArguments("this", field) + ", " + scale(field) + presented(field) + ")"
@@ -3812,9 +3713,10 @@ public final class HostedPushJava {
             out.append("case ").append(slot(field)).append(": return ").append(value).append(";\n");
         }
         out.append("default: throw new IllegalArgumentException(); } }\n");
-        if (fields.stream().anyMatch(field -> compact(field) || wide(field))) {
+        if (fields.stream().anyMatch(field -> !field.isQuantum() && (compact(field) || wide(field)))) {
             out.append("public int decimalWord(int slot, long[] out) { switch (slot) {\n");
             for (var field : fields) {
+                if (field.isQuantum()) continue;
                 String member = member(field);
                 if (compact(field))
                     out.append("case ").append(slot(field)).append(": if (").append(member)
@@ -3831,16 +3733,16 @@ public final class HostedPushJava {
         if (single != null)
             out.append("case ").append(freshSlot(single)).append(": ").append(freshMember(single)).append(" = (")
                     .append(javaType(single.getType())).append(") value; return;\n");
-        for (var field : fields)
+        for (var field : fields) if (!field.isQuantum())
             out.append("case ").append(slot(field)).append(": ").append(restoreAssignment("", field)).append(" return;\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
         out.append("public void restoreWord(int slot, long value) { switch (slot) {\n");
-        for (var field : fields) if (compact(field))
+        for (var field : fields) if (compact(field) && !field.isQuantum())
             out.append("case ").append(slot(field)).append(": ").append(member(field)).append(" = value; return;\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
-        if (fields.stream().anyMatch(field -> wide(field) || wideForm.contains(field))) {
+        if (fields.stream().anyMatch(field -> !field.isQuantum() && wide(field) || wideForm.contains(field))) {
             out.append("public void restoreWide(int slot, long high, long low) { switch (slot) {\n");
-            for (var field : fields) if (wide(field))
+            for (var field : fields) if (wide(field) && !field.isQuantum())
                 out.append("case ").append(slot(field)).append(": ").append(member(field)).append("_hi = high; ")
                         .append(member(field)).append("_lo = low; return;\n");
                 else if (wideForm.contains(field))
@@ -3849,7 +3751,7 @@ public final class HostedPushJava {
             for (boolean high : new boolean[]{true, false}) {
                 String part = high ? "High" : "Low";
                 out.append("public long wide").append(part).append("(int slot) { switch (slot) {\n");
-                for (var field : fields) if (wide(field))
+                for (var field : fields) if (wide(field) && !field.isQuantum())
                     out.append("case ").append(slot(field)).append(": return ").append(member(field))
                             .append(high ? "_hi" : "_lo").append(";\n");
                     else if (wideForm.contains(field))
@@ -3878,30 +3780,6 @@ public final class HostedPushJava {
     private static String wordWide(String member, boolean high) {
         String value = "{ long v = " + member + "; return v == HostedPushNumbers.ABSENT ? ";
         return value + (high ? "HostedPushNumbers.ABSENT_HIGH : v >> 63; }\n" : "0 : v; }\n");
-    }
-
-    /** CAS access to the APP's 64-bit quantum fields through constant VarHandles; none otherwise. */
-    private void atomicWords(StringBuilder out, SppClass type, List<SppField> fields) {
-        var words = fields.stream().filter(field -> field.isQuantum() && stored(field) != null).toList();
-        if (words.isEmpty()) return;
-        String row = javaType(type);
-        for (var field : words) if (!columnFields.contains(field))
-            out.append("private static final com.servpp.hosted.spi.HostedPushWords.Word W_").append(plainMember(field))
-                    .append(" = com.servpp.hosted.spi.HostedPushWords.word(new ").append(row).append("(), \"").append(member(field)).append("\");\n");
-        out.append("public boolean atomicWord(int slot) { switch (slot) {\n");
-        for (var field : words) out.append("case ").append(slot(field)).append(": return true;\n");
-        out.append("default: return false; } }\n");
-        out.append("public long wordVolatile(int slot) { switch (slot) {\n");
-        for (var field : words)
-            out.append("case ").append(slot(field)).append(": return ").append(wordAccess(field, "this")).append(".get(")
-                    .append(wordIndex(field, "this")).append(");\n");
-        out.append("default: throw new IllegalArgumentException(); } }\n");
-        out.append("public boolean casWord(int slot, long expect, long update) { switch (slot) {\n");
-        for (var field : words)
-            out.append("case ").append(slot(field)).append(": return ").append(wordAccess(field, "this")).append(".cas(")
-                    .append(wordIndex(field, "this")).append(", expect, update);\n");
-        out.append("default: throw new IllegalArgumentException(); } }\n");
-        typedWords(out, type, words);
     }
 
     private void wideLayout(StringBuilder out, SppField field, String member) {
@@ -4319,26 +4197,16 @@ public final class HostedPushJava {
 
     // ---- hosted-performance x1: typed one-pass transfers (APP hosted.atomic.typedTransfers / hosted.atomic.coalesceCredits) ----
     //
-    // Off (the default), every 64-bit move on the matching thread goes through call.atomicTransfer: the host resolves
-    // shared vs private per row at run time and applies each side through HostedPushAtomic (field handle looked up per
-    // call, bound list scanned, credits settled one by one). On, the generator decides at compile time:
-    // - matcher-private: the static book's item type (hosted.book.items element; its quantum words live in the slot
-    //   rings and only the matching thread reaches an activated item) is written in place; the undo is the old word
-    //   (call.beforeWord), exactly as the host's private path.
-    // - shared: a row type that no service creates and that has no 128-bit quantum field (rows only ever provisioned).
-    //   The row class carries static debit_/credit_ methods: the debit is one CAS through the row's constant word
-    //   handle with a branch-only precision check, logged for a rollback (call.debited); the credit is deferred
-    //   (call.creditWord) with its precision precheck against the current word.
-    // At run time call.typedTransfers() is true only on the matching thread for a command without request-frame
-    // bounds; otherwise the general path runs unchanged. Semantics are the owner's one pass: debits first, credits
-    // last, a failure re-credits the applied debits. hosted.atomic.coalesceCredits sums the deferred credits of one
-    // command per (row, field) and settles each once (credits are invisible until commit, so nothing observable moves).
+    // SPI 2: these keys chose how a quantum word moved inside the rows (CAS words, deferred credits, the
+    // reverse journal of private slot words). No quantum word stays in a row now: every transfer is one
+    // call.quantumTransfer by ordinal into the command's legs, so the keys are still read and checked as before but
+    // generate nothing for quantum fields.
 
     private static final java.util.Set<String> ATOMIC_KEYS = java.util.Set.of("hosted.atomic.typedTransfers",
             "hosted.atomic.coalesceCredits");
     private boolean typedTransfers;
     private boolean coalesceCredits;
-    /** hosted-performance hot2: APP hosted.rollback = reverse (private slot moves journaled as transfers, see typedMove). */
+    /** hosted-performance hot2: APP hosted.rollback = reverse (read and checked; SPI 2: nothing of a quantum move to journal). */
     private boolean reverseRollback;
     /** hosted-performance hot2: APP hosted.lanes.fused = true (typed lane round parts and the host's fused record path). */
     private boolean lanesFused;
@@ -4386,122 +4254,6 @@ public final class HostedPushJava {
         return value.equals("true");
     }
 
-    /** "P" for a matcher-private slot word, the row type for a shared 64-bit row, or null (general path). */
-    private String typedSide(SppField field) {
-        var type = (SppClass) field.getParent();
-        if (slotRow(type)) return slotFields.get(field) != null && slotFields.get(field).kind == 'W' ? "P" : null;
-        if (stored(field) == null || !sharedWordRow(type)) return null;
-        return javaType(type);
-    }
-
-    private boolean sharedWordRow(SppClass type) {
-        if (slotRow(type)) return false;
-        for (var field : type.getSppFieldList()) if (field.isQuantum() && stored(field) == null) return false;
-        return true;
-    }
-
-    /** The typed block of one word move helper (empty when the key is off or a side is not typed). */
-    private String typedTransfer(SppField debit, SppField credit, String from, String to) {
-        if (!typedTransfers) return "";
-        String debitSide = typedSide(debit), creditSide = typedSide(credit);
-        if (debitSide == null || creditSide == null) return "";
-        var out = new StringBuilder("@@TYPED:").append(debitSide).append(':').append(creditSide).append("@@")
-                .append("if (call.typedTransfers()) {\n");
-        typedMove(out, debit, "source", from, true);
-        typedMove(out, credit, "target", to, false);
-        return out.append("return;\n}\n@@TYPEDEND@@").toString();
-    }
-
-    private void typedMove(StringBuilder out, SppField field, String row, String word, boolean debit) {
-        var type = (SppClass) field.getParent();
-        if (slotRow(type) && reverseRollback) {
-            // hosted.rollback = reverse: the word moves in place, then the host keeps the move itself (the reverse
-            // transfer is the undo; a null word keeps its old value; a slot appended by this command keeps nothing)
-            out.append("{ long previous = ").append(word).append(";\n").append(word)
-                    .append(" = com.servpp.hosted.spi.HostedPushWords.next(previous, amount, ").append(debit).append(", ")
-                    .append(limit(field)).append(");\ncall.moved(").append(row).append(", ").append(slot(field))
-                    .append(", previous, amount, ").append(debit).append("); }\n");
-            if (debit) out.append("call.debitDone();\n");
-            return;
-        }
-        if (slotRow(type)) {
-            out.append("{ long previous = ").append(word).append(";\nlong next = com.servpp.hosted.spi.HostedPushWords.next(previous, amount, ")
-                    .append(debit).append(", ").append(limit(field)).append(");\ncall.beforeWord(").append(row).append(", ")
-                    .append(slot(field)).append(", previous);\n").append(word).append(" = next; }\n");
-            if (debit) out.append("call.debitDone();\n");
-            return;
-        }
-        out.append(javaType(type)).append('.').append(debit ? "debit_" : "credit_").append(plainMember(field))
-                .append("(call, ").append(row).append(", amount);\n");
-        if (type.getRetireCondition() != null) out.append("call.touchRow(").append(row).append(");\n");
-    }
-
-    /** Static typed debit/credit methods of a shared 64-bit row (resolved away if the type turns out to be created). */
-    private void typedWords(StringBuilder out, SppClass type, List<SppField> words) {
-        if (!typedTransfers || !sharedWordRow(type)) return;
-        String row = javaType(type);
-        out.append("@@TYPEDROW:").append(row).append("@@");
-        for (var field : words) {
-            String member = plainMember(field);
-            boolean column = columnFields.contains(field);
-            String handle = wordAccess(field, "row");
-            String index = column ? "i" : "row";
-            out.append("static void debit_").append(member).append("(HostedPushInvocation call, ").append(row)
-                    .append(" row, long amount) {\n").append(column ? "int i = row.column$;\n" : "").append("long old, next;\ndo { old = ")
-                    .append(handle).append(".get(").append(index).append("); next = com.servpp.hosted.spi.HostedPushWords.debitWord(old, amount, ")
-                    .append(limit(field)).append("); } while (!").append(handle).append(".cas(").append(index).append(", old, next));\n");
-            if (column) out.append("call.debitedColumn(").append(handle).append(".id(), i, amount);\n}\n");
-            else out.append("call.debited(row, ").append(slot(field)).append(", amount);\n}\n");
-            out.append("static void credit_").append(member).append("(HostedPushInvocation call, ").append(row)
-                    .append(" row, long amount) {\n");
-            if (column && !coldArrays)
-                out.append("int i = row.column$;\ncall.creditColumn(").append(handle).append(".id(), i, ").append(handle)
-                        .append(".get(i), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
-            else if (column) {
-                out.append("credit_").append(member).append("_at(call, row.column$, amount);\n}\n");
-                out.append("static void credit_").append(member).append("_at(HostedPushInvocation call, int i, long amount) {\n")
-                        .append("call.creditColumn(").append(handle).append(".id(), i, ").append(handle)
-                        .append(".get(i), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
-            }
-            else
-                out.append("call.creditWord(row, ").append(slot(field)).append(", W_").append(member)
-                        .append(".get(row), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
-        }
-        // the settle of a deferred typed credit: the same constant handle, no guard (no 128-bit field on this row)
-        out.append("public void settleWord(int slot, long amount, int precision) { switch (slot) {\n");
-        for (var field : words) {
-            String handle = wordAccess(field, "this"), index = wordIndex(field, "this");
-            out.append("case ").append(slot(field)).append(": { long old, next; do { old = ").append(handle)
-                    .append(".get(").append(index).append("); next = com.servpp.hosted.spi.HostedPushWords.creditWord(old, amount, ").append(limit(field))
-                    .append("); } while (!").append(handle).append(".cas(").append(index).append(", old, next)); return; }\n");
-        }
-        out.append("default: super.settleWord(slot, amount, precision); } }\n@@TYPEDROWEND@@");
-    }
-
-    /**
-     * Keeps a typed block only when each shared side is a row type no service creates (its rows are provisioned,
-     * so they are shared with the entry threads); otherwise the block is dropped and the general path stays.
-     */
-    private String resolveTyped(String text) {
-        var shared = new java.util.HashMap<String, Boolean>();
-        java.util.function.Function<String, Boolean> ok = type -> type.equals("P")
-                || shared.computeIfAbsent(type, t -> !text.contains("call.create(new " + t + "())"));
-        var out = new StringBuilder();
-        int last = 0;
-        var marker = java.util.regex.Pattern.compile("@@TYPEDROW:(\\w+)@@|@@TYPED:(\\w+):(\\w+)@@");
-        var m = marker.matcher(text);
-        while (m.find(last)) {
-            boolean row = m.group(1) != null;
-            String end = row ? "@@TYPEDROWEND@@" : "@@TYPEDEND@@";
-            int close = text.indexOf(end, m.end());
-            boolean keep = row ? ok.apply(m.group(1)) : ok.apply(m.group(2)) && ok.apply(m.group(3));
-            out.append(text, last, m.start());
-            if (keep) out.append(text, m.end(), close);
-            last = close + end.length();
-        }
-        return out.append(text.substring(last)).toString();
-    }
-
     // A bound word lives at the row's position in its store. resolveColumns lowers member tokens
     // to reads and writes. CAS, journal and snapshot paths use the same word and position.
     private final java.util.Set<SppField> columnFields = new java.util.LinkedHashSet<>();
@@ -4520,7 +4272,6 @@ public final class HostedPushJava {
     // column through call.itemRef(item, k) (the handle in the slot word, no stable-row or Position dereference); -1
     // (no handle, not typed) takes the row path.
 
-    private static final java.util.regex.Pattern ITEM_REF = java.util.regex.Pattern.compile("\u0002?(\\w+)\\.\u0001C(\\d+)\u0001");
 
     // hosted-performance k1: APP hosted.book.coldArrays = true (default false: byte-identical output). The static book item's cold
     // references to columnar rows keep their column positions in the ring-parallel cols word (set by restoreField, on
@@ -4591,32 +4342,6 @@ public final class HostedPushJava {
         return -1;
     }
 
-    /** The typed move to a column position (the target named by its position, not its row). */
-    private String atTransferHelper(SppField debit, SppField credit) {
-        String debitType = javaType(debit.getParent());
-        String creditType = javaType(credit.getParent());
-        String name = "transferAt_" + debitType + "_" + slot(debit) + "_" + creditType + "_" + slot(credit) + "_w";
-        String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType + " source, int target, ";
-        if (helpers.indexOf(declaration) >= 0) return name;
-        var out = new StringBuilder();
-        typedMove(out, debit, "source", "source." + member(debit), true);
-        helpers.append("@@TYPED:").append(typedSide(debit)).append(':').append(creditType).append("@@")
-                .append(declaration).append("long amount) {\n").append(out).append(creditType).append(".credit_")
-                .append(plainMember(credit)).append("_at(call, target, amount);\n}\n@@TYPEDEND@@");
-        return name;
-    }
-
-    /** The word handle of a 64-bit field: its column, or its row field handle. */
-    private String wordAccess(SppField field, String owner) {
-        return columnFields.contains(field) ? javaType((SppClass) field.getParent()) + ".C_" + plainMember(field)
-                : "W_" + plainMember(field);
-    }
-
-    /** The first argument of a word handle call: the position (columns) or the row. */
-    private String wordIndex(SppField field, String owner) {
-        return columnFields.contains(field) ? owner + ".column$" : owner;
-    }
-
     /** Table, columns and position of a row type with columnar fields; nothing otherwise. */
     private void columnLayout(StringBuilder out, SppClass type) {
         var columns = type.getSppFieldList().stream().filter(columnFields::contains).toList();
@@ -4679,6 +4404,142 @@ public final class HostedPushJava {
             int at = resolved.indexOf('\u0003');
             throw unsupported("row binding: unresolved column access near "
                     + resolved.substring(Math.max(0, at - 80), Math.min(resolved.length(), at + 20)).replace('\u0003', '#'));
+        }
+        return resolved;
+    }
+
+    // ---- SPI 2: quantum values by ordinal ----
+    //
+    // A quantum value lives only in the space. A row keeps the ordinal of each of its quantum fields
+    // (qord_<field>, HostedPushRow.NO_ORDINAL until the host opens it; a static-book item keeps it on its stable row).
+    // A read is the space's committed value plus the command's own net of the legs it has not sent yet
+    // (call.quantumWord / call.quantumWide). A transfer is one call.quantumTransfer by ordinal into the
+    // command's leg buffer with no pre-read: the host checks each value against the digits the
+    // generated code checked before (the precision; a stored 64-bit word declared wider than 18 digits: the word
+    // range) before any leg of the group is sent, with the same refusal (DECIMAL_OVERFLOW). The APP's quantum storage
+    // keys (64-bit storage, columns, typed transfers, atomic entry, cells) choose nothing for quantum fields any more:
+    // the width of a position stays as declared (64-bit for a compact field, else 128-bit).
+
+    private static final java.util.regex.Pattern QUANTUM_TOKEN = java.util.regex.Pattern.compile(
+            "(\u0002?[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)\\.\u0004(\\w+)#(\\d+)\u0004(_hi|_lo)?");
+
+    private String quantumToken(SppField field) {
+        return "\u0004" + javaType((SppClass) field.getParent()) + "#" + slot(field) + "\u0004";
+    }
+
+    /** The row member that keeps the ordinal of a quantum field. */
+    private static String quantumMember(SppField field) { return "qord_" + javaName(field.getName()); }
+
+    /** The ordinal of a quantum field of the row {@code owner} (a static-book item: on its stable row). */
+    private String quantumOrdinal(String owner, SppField field) {
+        String name = owner.startsWith("\u0002") ? owner.substring(1) : owner;
+        return name + (slotRow((SppClass) field.getParent()) ? ".s()." : ".") + quantumMember(field);
+    }
+
+    /** The digits argument of a side: the declared precision, flagged when the position is one 64-bit word. */
+    private String quantumDigits(SppField field) {
+        if (integer(field)) {
+            int digits = switch (field.getType().getName()) {
+                case "short" -> 5;
+                case "int" -> 10;
+                default -> 19;
+            };
+            return digits + " | HostedPushInvocation.WORD_POSITION";
+        }
+        if (compact(field)) return precision(field) + " | HostedPushInvocation.WORD_POSITION";
+        if (wide(field)) return Integer.toString(precision(field));
+        throw unsupported("quantum field " + field.getParent().getName() + "." + field.getName()
+                + ": a decimal of more than 38 digits (or of no declared precision) has no space position");
+    }
+
+    /** A transfer of (high, low) units by ordinal when the amount is not zero (and the sides differ, for one slot). */
+    private void quantumTransfer(StringBuilder out, String source, SppField debit, String target, SppField credit,
+                                 String high, String low, boolean sameSlot) {
+        out.append("if (HostedPushNumbers.transferSign(").append(high).append(", ").append(low).append(") != 0");
+        if (sameSlot) out.append(" && ").append(source).append(" != ").append(target);
+        out.append(") {\n");
+        if (scale(debit) != scale(credit)) unbalanced(out, debit, credit);
+        else quantumLegs(out, source, debit, target, credit, high, low);
+        out.append("}\n");
+    }
+
+    /** The two legs into the command's buffer; both rows are touched, as a write touched them (retirement). */
+    private void quantumLegs(StringBuilder out, String source, SppField debit, String target, SppField credit,
+                             String high, String low) {
+        out.append("call.quantumTransfer(").append(quantumOrdinal(source, debit)).append(", ")
+                .append(quantumOrdinal(target, credit)).append(", ").append(high).append(", ").append(low).append(", ")
+                .append(quantumDigits(debit)).append(", ").append(quantumDigits(credit)).append(");\n")
+                .append("call.touchRow(").append(source).append(");\ncall.touchRow(").append(target).append(");\n");
+    }
+
+    /**
+     * A transfer between two scales: the space conserves unscaled units, so the group would not balance. Refused when
+     * it runs, as the host refuses an unbalanced group (HOSTED_GROUP_UNBALANCED); generation does not refuse it.
+     */
+    private static void unbalanced(StringBuilder out, SppField debit, SppField credit) {
+        out.append("if (true) throw new IllegalArgumentException(\"HOSTED_GROUP_UNBALANCED: quantum transfer ")
+                .append(debit.getParent().getName()).append('.').append(debit.getName()).append(" -> ")
+                .append(credit.getParent().getName()).append('.').append(credit.getName()).append(" between two scales\");\n");
+    }
+
+    /**
+     * Lowers the quantum tokens of the generated text to reads by ordinal: a 64-bit position through
+     * call.quantumWord, the high and low words of a 128-bit one through quantumHigh$/quantumLow$ (call.quantumWide),
+     * an integer field boxed as its row type kept it. No generated code stores to a quantum token.
+     */
+    private String resolveQuantum(String text) {
+        var byKey = new java.util.HashMap<String, SppField>();
+        for (var type : participants.values())
+            for (var field : type.getSppFieldList())
+                if (field.isQuantum()) byKey.put(javaType(type) + "#" + slot(field), field);
+        var out = new StringBuilder();
+        var matcher = QUANTUM_TOKEN.matcher(text);
+        int last = 0;
+        boolean wideRead = false;
+        while (matcher.find()) {
+            var field = byKey.get(matcher.group(2) + "#" + matcher.group(3));
+            if (field == null) throw unsupported("an unknown quantum token " + matcher.group(2) + "#" + matcher.group(3));
+            int end = matcher.end();
+            String after = text.substring(end, Math.min(text.length(), end + 12));
+            if (after.matches("(?s)\\s*=[^=].*") || after.matches("(?s)\\s*(\\+\\+|--|[-+*/]=).*"))
+                throw unsupported("a store to quantum field " + field.getParent().getName() + "." + field.getName());
+            String ordinal = quantumOrdinal(matcher.group(1), field);
+            String part = matcher.group(4);
+            String value;
+            if (wide(field)) {
+                if (part == null) throw unsupported("a 128-bit quantum read without its word: " + field.getName());
+                value = (part.equals("_hi") ? "quantumHigh$(call, " : "quantumLow$(call, ") + ordinal + ")";
+                wideRead = true;
+            } else {
+                if (part != null) throw unsupported("a 64-bit quantum read of a word half: " + field.getName());
+                String word = "call.quantumWord(" + ordinal + ")";
+                value = !integer(field) ? word : switch (field.getType().getName()) {
+                    case "long" -> "Long.valueOf(" + word + ")";
+                    default -> "Integer.valueOf((int) " + word + ")";
+                };
+            }
+            out.append(text, last, matcher.start()).append(value);
+            last = end;
+        }
+        out.append(text.substring(last));
+        String resolved = out.toString();
+        int at = resolved.indexOf('\u0004');
+        if (at >= 0) throw unsupported("an unresolved quantum read near "
+                + resolved.substring(Math.max(0, at - 80), Math.min(resolved.length(), at + 20)).replace('\u0004', '#'));
+        if (wideRead) {
+            int close = resolved.lastIndexOf('}');
+            resolved = resolved.substring(0, close) + """
+                    private static long quantumHigh$(HostedPushInvocation call, int ordinal) {
+                        long[] words = new long[2];
+                        call.quantumWide(ordinal, words);
+                        return words[0];
+                    }
+                    private static long quantumLow$(HostedPushInvocation call, int ordinal) {
+                        long[] words = new long[2];
+                        call.quantumWide(ordinal, words);
+                        return words[1];
+                    }
+                    """ + resolved.substring(close);
         }
         return resolved;
     }
@@ -4841,6 +4702,7 @@ public final class HostedPushJava {
         Integer halfWord = null;
         for (var field : fields) {
             if (slotFields.containsKey(field) || cold.contains(field.getName()) || field.getArrayDimension() != 0) continue;
+            if (field.isQuantum()) continue;   // SPI 2: its value is in the space; the stable row keeps the ordinal
             boolean half = compact(field) && stored(field) == null && precision(field) <= 9 && !field.isQuantum();
             if (half && halfWord != null) {
                 slotFields.put(field, new SlotField('H', halfWord, 0, 0, true, null));
@@ -4864,6 +4726,9 @@ public final class HostedPushJava {
     private static String plainMember(SppField field) { return "field_" + javaName(field.getName()); }
 
     private String member(SppField field) {
+        // SPI 2: a quantum value lives only in the space; the row keeps its ordinal. Every read site names
+        // the field by a token that resolveQuantum lowers to a read by ordinal (C plus the command's net).
+        if (field.isQuantum()) return quantumToken(field);
         if (columnFields.contains(field))
             return "\u0003" + javaType((SppClass) field.getParent()) + "#" + slot(field) + "\u0003";
         if (slotType == null || field.getParent() != slotType) return plainMember(field);
@@ -4993,7 +4858,7 @@ public final class HostedPushJava {
                 .append(row).append(" s() { return cursor ? (").append(row).append(") stable() : this; }\n");
         if (!tracksRetirement) out.append("public boolean tracksRetirement() { return false; }\n");
         if (type.getRetireCondition() != null)
-            out.append("public boolean retirable() { return retirable_").append(javaName(type.getName())).append("(this); }\n");
+            retirableMethods(out, type);
         else if (tracksRetirement) out.append("public boolean hasLocalRetirement() { return false; }\n");
         out.append("public String storageType() { return ").append(quote(type.getName())).append("; }\n");
         out.append("private static final String[] FIELDS = {")
@@ -5021,10 +4886,12 @@ public final class HostedPushJava {
             if (slot.kind == 'E' || slot.kind == 'B') out.append('@').append(slot.shift).append('/').append(slot.bits);
         }
         out.append('\n');
+        quantumOrdinals(out, type, true);
         for (var field : fields) {
             var slot = slotFields.get(field);
             String member = plainMember(field);
             int index = slot(field);
+            if (field.isQuantum()) continue;
             switch (slot.kind) {
                 case 'C' -> {
                     if (wide(field)) {
@@ -5084,6 +4951,7 @@ public final class HostedPushJava {
         out.append("public Object field(int slot) { switch (slot) {\n");
         for (var field : fields) {
             var slot = slotFields.get(field);
+            if (field.isQuantum()) continue;
             String value = switch (slot.kind) {
                 case 'W', 'H' -> "HostedPushNumbers.decimal(" + slotValue(field, slot) + ", " + scale(field) + presented(field) + ")";
                 case 'I' -> SLOTS + ".boxed(" + own(slot) + ")";
@@ -5100,6 +4968,7 @@ public final class HostedPushJava {
         for (var field : fields) {
             var slot = slotFields.get(field);
             String member = plainMember(field);
+            if (field.isQuantum()) continue;
             if (slot.kind == 'W' || slot.kind == 'H' || slot.kind == 'C' && compact(field)) {
                 String value = slot.kind == 'C' ? "s()." + member : slotValue(field, slot);
                 out.append("case ").append(slot(field)).append(": { long v = ").append(value)
@@ -5127,6 +4996,7 @@ public final class HostedPushJava {
         for (var field : fields) {
             var slot = slotFields.get(field);
             String member = plainMember(field);
+            if (field.isQuantum()) continue;
             out.append("case ").append(slot(field)).append(": ");
             switch (slot.kind) {
                 case 'W' -> out.append(own(slot)).append(" = ").append(restoreField(field)).append(";");
@@ -5154,11 +5024,11 @@ public final class HostedPushJava {
             if (slot.kind == 'W') out.append("case ").append(slot(field)).append(": ").append(own(slot)).append(" = value; return;\n");
             else if (slot.kind == 'H') out.append("case ").append(slot(field)).append(": ").append(own(slot)).append(" = ").append(SLOTS)
                     .append(".withHalf(").append(own(slot)).append(", ").append(slot.high).append(", value); return;\n");
-            else if (slot.kind == 'C' && compact(field))
+            else if (slot.kind == 'C' && compact(field) && !field.isQuantum())
                 out.append("case ").append(slot(field)).append(": s().").append(plainMember(field)).append(" = value; return;\n");
         }
         out.append("default: throw new IllegalArgumentException(); } }\n");
-        var wideCold = fields.stream().filter(field -> slotFields.get(field).kind == 'C' && wide(field)).toList();
+        var wideCold = fields.stream().filter(field -> slotFields.get(field).kind == 'C' && wide(field) && !field.isQuantum()).toList();
         if (!wideCold.isEmpty()) {
             out.append("public void restoreWide(int slot, long high, long low) { var t = s(); switch (slot) {\n");
             for (var field : wideCold)
@@ -5468,8 +5338,8 @@ public final class HostedPushJava {
     /** Every generated row gets laneReset(): host metadata and every field back to a new row's values. */
     private static String laneResets(String layouts) {
         var out = new StringBuilder();
-        var field = java.util.regex.Pattern.compile("^private (?!static)([\\w.<>\\[\\]]+) (field_\\w+.*);$");
-        var slotField = java.util.regex.Pattern.compile("^(?!private |public |static )([\\w.<>\\[\\]]+) (field_\\w+.*);$");
+        var field = java.util.regex.Pattern.compile("^private (?!static)([\\w.<>\\[\\]]+) ((?:field|qord)_\\w+.*);$");
+        var slotField = java.util.regex.Pattern.compile("^(?!private |public |static )([\\w.<>\\[\\]]+) ((?:field|qord)_\\w+.*);$");
         String[] lines = layouts.split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             out.append(lines[i]).append("\n");
@@ -5744,26 +5614,6 @@ public final class HostedPushJava {
                 .append(precision(field)).append(");\n");
         out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(w.hi).append(", ")
                 .append(w.nullable ? w.hi + " == " + ABSENT_HIGH + " ? 0 : " + w.lo : w.lo).append(");\n");
-    }
-
-    /** Lowered counterpart of fixedQuantum + quantumWrite: reads the field, moves the amount, writes the result. */
-    private void moveLowered(StringBuilder out, String owner, SppField field, Wide amount, int amountScale, boolean debit) {
-        String current = wide(field) ? "quantum" : "word";
-        Node read = wide(field) ? Node.of("quantum", owner + "." + member(field) + "_hi", owner + "." + member(field) + "_lo")
-                : Node.of("word", "HostedPushNumbers.zeroWord(" + owner + "." + member(field) + ")");
-        Node moved = new Node("ref", List.of(), amount.hi, amount.lo, amount.nullable ? 1 : 0, null);
-        int shift = scale(field) - amountScale;
-        if (shift != 0) moved = new Node("scale", List.of(moved), null, null, shift, "RoundingMode.UNNECESSARY");
-        Node result = Node.of(debit ? "subtract" : "add", read, moved);
-        if (wide(field)) {
-            var w = lower(out, new Node("checked", List.of(result), null, null, precision(field), null));
-            out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(w.hi).append(", ")
-                    .append(w.lo).append(");\n");
-        } else {
-            var w = lower(out, result);
-            out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(narrowCode(w, limit(field)))
-                    .append(");\n");
-        }
     }
 
     // ---- loop body extraction: keeps generated methods below HotSpot's compile and inlining limits ----
