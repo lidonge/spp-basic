@@ -282,12 +282,13 @@ final class TsRepository {
                   return value;
                 }
 
-                // Other constraint failures (CHECK, NOT NULL, value too long) are no business rejection: they stay
-                // unclassified and answer 500 INTERNAL_ERROR, as on native and Spring.
+                // Other constraint failures (CHECK, NOT NULL, value too long, numeric value out of range at the
+                // database: 22003) are no business rejection: they stay unclassified and answer 500 INTERNAL_ERROR,
+                // as on native and Spring. Only an overflow of the declared precision is the caller's rejection
+                // (decimal.ts, before the write).
                 export function storageError(error: unknown): never {
                   if (typeof error === 'object' && error !== null && 'code' in error) {
                     if (error.code === '23505') throw new Rejection('PERSISTENCE_ALREADY_EXISTS');
-                    if (error.code === '22003') throw new Rejection('QUANTUM_AMOUNT_ARITHMETIC');
                   }
                   throw error;
                 }
