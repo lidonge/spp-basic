@@ -58,6 +58,6 @@ readonly Scenario showCrate(Batch, Pick, Crate) { findCrate by pick; }
 // insert; one that hits the owner without a find accepts them and stores none.
 Scenario saveNew(Batch, Shelf) { transaction { saveShelf; } }
 Scenario saveNewCrate(Batch, Crate) { transaction { saveCrate; } }
-// An insert-branch case with `+=` then a change is not expressible: `+=` on an owner that is not stored yet
-// is refused (STORED_COLLECTION_OWNER_REQUIRED), and on an owner inserted earlier in the same transaction native and
-// spring-mybatis refuse it too (STORED_COLLECTION_OWNER_REQUIRED / MEMBER_TRANSACTION_REQUIRED).
+// An insert-branch case with `+=` then a change: `+=` on an owner that is not stored yet
+// is refused (STORED_COLLECTION_OWNER_REQUIRED), but on an owner inserted earlier in the same transaction it is
+// accepted, because an insert marks the member list stored.
