@@ -184,7 +184,8 @@ public class FailureStatusAlignTargetsTest {
             [
               ["/api/limits.open", {"row":{"code":"bad","mode":"plain"}}],
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"K","blocks":[{"blockNo":"bad","pos":1}]}}],
-              ["/api/limits.openRack", {"batch":{"id":"B"},"rack":{"code":"K","slots":[{"slotNo":"bad","pos":1}]}}]
+              ["/api/limits.openRack", {"batch":{"id":"B"},"rack":{"code":"K","slots":[{"slotNo":"bad","pos":1}]}}],
+              ["/api/limits.open", {"row":{"code":"n1","mode":"plain","divisor":100000}}]
             ]
             """;
 
@@ -200,7 +201,25 @@ public class FailureStatusAlignTargetsTest {
             for (var column : columns)
                 statement.execute("ALTER TABLE \"" + column[0] + "\" ADD CHECK (\"" + column[1] + "\" <> 'bad')");
         }
+        narrowDivisor(connection);
         return columns.size();
+    }
+
+    /**
+     * A database-side numeric limit (SQLSTATE 22003) is technical on every target: 500 INTERNAL_ERROR, never the
+     * caller's amount rejection. ROWS.DIVISOR becomes SMALLINT, so an int the S++ type accepts overflows the column.
+     */
+    static void narrowDivisor(java.sql.Connection connection) throws SQLException {
+        String table = null, column = null;
+        try (var statement = connection.createStatement(); var found = statement.executeQuery(
+                "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = CURRENT_SCHEMA AND"
+                        + " LOWER(TABLE_NAME) = 'rows' AND LOWER(COLUMN_NAME) = 'divisor'")) {
+            if (found.next()) { table = found.getString(1); column = found.getString(2); }
+        }
+        assertTrue("ROWS.DIVISOR", table != null);
+        try (var statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE \"" + table + "\" ALTER COLUMN \"" + column + "\" SET DATA TYPE SMALLINT");
+        }
     }
 
     @Test public void nativeEnvelopeFailures() throws Exception {

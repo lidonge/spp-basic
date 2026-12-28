@@ -456,6 +456,14 @@ class InfrastructureFailuresSpringTest {
             assertTrue(columns.size() >= 3, () -> "ROWS.CODE and the two member links: " + columns.size());
             for (var column : columns)
                 statement.execute("ALTER TABLE \"" + column[0] + "\" ADD CHECK (\"" + column[1] + "\" <> 'bad')");
+            // A database-side numeric limit (22003) is technical too: ROWS.DIVISOR becomes SMALLINT (narrowDivisor).
+            String table = null, name = null;
+            try (var found = statement.executeQuery("SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE"
+                    + " TABLE_SCHEMA = CURRENT_SCHEMA AND LOWER(TABLE_NAME) = 'rows' AND LOWER(COLUMN_NAME) = 'divisor'")) {
+                if (found.next()) { table = found.getString(1); name = found.getString(2); }
+            }
+            assertTrue(table != null, "ROWS.DIVISOR");
+            statement.execute("ALTER TABLE \"" + table + "\" ALTER COLUMN \"" + name + "\" SET DATA TYPE SMALLINT");
         }
         try (var stream = getClass().getResourceAsStream("/constraint-requests.json")) {
             var mismatches = new ArrayList<String>();

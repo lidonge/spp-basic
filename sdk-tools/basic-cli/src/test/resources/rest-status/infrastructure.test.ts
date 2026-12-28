@@ -332,6 +332,12 @@ test("storage constraint failures are internal", async () => {
     expect(found.rows.length, "ROWS.CODE and the two member links").toBeGreaterThanOrEqual(3);
     for (const { table_name, column_name } of found.rows)
       await sql`ALTER TABLE ${sql.id(table_name)} ADD CHECK (${sql.id(column_name)} <> 'bad')`.execute(t.db);
+    // A database-side numeric limit (22003) is technical too: ROWS.DIVISOR becomes SMALLINT, so an int the S++ type
+    // accepts overflows the column (narrowDivisor on native and Spring).
+    const rows = found.rows.find((c) => c.table_name.toLowerCase() === "rows" && c.column_name.toLowerCase() === "code")!.table_name;
+    const divisor = await sql<{ column_name: string }>`SELECT column_name FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = ${rows} AND lower(column_name) = 'divisor'`.execute(t.db);
+    await sql`ALTER TABLE ${sql.id(rows)} ALTER COLUMN ${sql.id(divisor.rows[0].column_name)} SET DATA TYPE smallint`.execute(t.db);
     const mismatches: string[] = [];
     for (const [path, request] of cases) {
       const reply = await post(t.address, path, JSON.stringify(request));
