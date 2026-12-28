@@ -21,8 +21,8 @@ import org.junit.rules.TemporaryFolder;
 
 /**
  * Quantum moves of a unit with split entry while the host runs concurrent entry. SPI 2: every move is one
- * call.quantumTransfer by ordinal into the command's legs; no row form, no atomic form. The refusal tests below pin the
- * pre-SPI-2 generation refusals and await the pending ruling on call-outs 1 and 2 (red).
+ * call.quantumTransfer by ordinal into the command's legs; no row form, no atomic form. Refused at generation:
+ * a move between two scales, and an int or short field moved at entry of a split unit.
  * The OPEX v0.11 group with edited field declarations.
  */
 public class HostedConcurrentEntryMovesTest {
@@ -193,20 +193,49 @@ public class HostedConcurrentEntryMovesTest {
                 + "this.field_release_lo, 14);"));
     }
 
-    /** An integer quantum field moved at entry has no atomic form: the unit is refused, never left a plain write. */
-    @Test public void anIntegerQuantumFieldMovedAtEntryIsRefused() {
-        var refused = assertThrows(Exception.class, () -> generate(edits(BALANCE, "    quantum long balance;\n",
-                "    quantum decimal(32,14) qty;\n", "    quantum long qty;\n",
-                "    quantum decimal(32,14) claim;\n", "    quantum long claim;\n",
-                IMPROVEMENT, "    quantum long improvement;\n",
-                "    quantum decimal(32,14) cash;\n", "    quantum long cash;\n"), edits()));
-        assertTrue(chain(refused), chain(refused).contains("PUSH_GROUP_CODEGEN_UNSUPPORTED: quantum move Position.balance -> MarketAccount.cash under concurrent entry: an integer quantum field"));
+    private static final String[] LONG_FIELDS = {BALANCE, "    quantum long balance;\n",
+            "    quantum decimal(32,14) qty;\n", "    quantum long qty;\n",
+            "    quantum decimal(32,14) claim;\n", "    quantum long claim;\n",
+            IMPROVEMENT, "    quantum long improvement;\n",
+            "    quantum decimal(32,14) cash;\n", "    quantum long cash;\n"};
+
+    /**
+     * A {@code quantum long} field moved at entry: one transfer by ordinal of a 64-bit word
+     * position of 19 digits, like every other move; the host checks the word range before any leg is sent.
+     */
+    @Test public void aLongQuantumFieldMovedAtEntryIsOneTransferByOrdinal() throws Exception {
+        String java = generate(LONG_FIELDS, edits());
+        assertTrue(java.contains("public boolean splitEntry(String service)"));
+        assertFalse(java.contains("@@"));
+        noRowMoves(java);
+        assertTrue(java, Pattern.compile("call\\.quantumTransfer\\([^;]*\\.qord_balance, [^;]*\\.qord_cash, [^;]*, 19"
+                + Pattern.quote(WORD) + ", 19" + Pattern.quote(WORD) + "\\);").matcher(java).find());
     }
 
-    /** One amount at one scale: an entry-shared move between two scales is refused. */
+    /**
+     * An int (or short) quantum field moved at entry stays refused: the space checks a 64-bit position against digits,
+     * not against the int range, so the unit is refused, never left a plain write.
+     */
+    @Test public void anIntQuantumFieldMovedAtEntryIsRefused() {
+        String[] fields = LONG_FIELDS.clone();
+        for (int i = 1; i < fields.length; i += 2) fields[i] = fields[i].replace("quantum long", "quantum int");
+        var refused = assertThrows(Exception.class, () -> generate(fields, edits()));
+        assertTrue(chain(refused), chain(refused).contains("PUSH_GROUP_CODEGEN_UNSUPPORTED: quantum move ")
+                && chain(refused).contains(" under concurrent entry: an integer quantum field cannot be checked against its type range"));
+    }
+
+    /** One amount at one scale: a move between two scales is refused at generation, split unit. */
     @Test public void anEntrySharedMoveBetweenTwoScalesIsRefused() {
         var refused = assertThrows(Exception.class, () -> generate(edits(BALANCE, "    quantum decimal(18,10) balance;\n"), edits()));
-        assertTrue(chain(refused), chain(refused).contains("PUSH_GROUP_CODEGEN_UNSUPPORTED: quantum move Position.balance -> MarketAccount.cash under concurrent entry: the two sides have different scales"));
+        assertTrue(chain(refused), chain(refused).contains("PUSH_GROUP_CODEGEN_UNSUPPORTED: quantum transfer Position.balance -> MarketAccount.cash: the two sides have different scales"));
+    }
+
+    /** The same refusal in a unit without split entry (every SPI 2 unit; the host check is the backstop). */
+    @Test public void aMoveBetweenTwoScalesIsRefusedWithoutSplitEntryToo() {
+        var refused = assertThrows(Exception.class, () -> generate("/hosted-members/", "book", "book", "Orders",
+                edits("quantum long free;", "quantum decimal(18,2) free;", "quantum long held;", "quantum decimal(18,4) held;",
+                        "long size;", "decimal(18,2) size;"), edits()));
+        assertTrue(chain(refused), chain(refused).contains("PUSH_GROUP_CODEGEN_UNSUPPORTED: quantum transfer Account.free -> Item.held: the two sides have different scales"));
     }
 
     // ---- loop bodies: the move marks are not generated text ----
@@ -282,21 +311,24 @@ public class HostedConcurrentEntryMovesTest {
     private static final String WORDS = "decimal (18,10) as long;\n";
 
     /**
-     * The static book keeps the hot fields of its items in the words of per-level rings, and the host reaches an item
-     * there through a cursor that moves over the slots: no row object of its own for the row guard of a scaled word.
-     * A scaled-word quantum field of such an item that an entry step shares is refused, not given a wide form.
+     * The static book keeps the hot fields of its items in the words of per-level rings, but a quantum field of an
+     * item is not one of them since SPI 2: its ordinal sits on the item's stable row, and an entry move of a
+     * scaled word of such an item is one transfer by ordinal there, with no slot word and no atomic form.
      */
-    @Test public void aScaledWordOfTheStaticBookItemsMovedAtEntryIsRefused() {
-        var refused = assertThrows(Exception.class, () -> generate(edits(BALANCE, "    quantum decimal(18,14) balance;\n",
+    @Test public void aScaledWordOfTheStaticBookItemsMovedAtEntryIsOneTransferOnTheStableRow() throws Exception {
+        String java = generate(edits(BALANCE, "    quantum decimal(18,14) balance;\n",
                 "    quantum decimal(32,14) cash;\n", "    quantum decimal(18,14) cash;\n",
                 "    quantum decimal(32,14) qty;\n", "    quantum decimal(18,14) qty;\n",
                 "    quantum decimal(32,14) claim;\n", "    quantum decimal(18,14) claim;\n",
                 IMPROVEMENT, "    quantum decimal(18,14) improvement;\n"),
                 edits(WORDS, WORDS + "decimal QueueItem.budget, QueueItem.left, QueueItem.gain, QueueItem.release, OrderRequest.quantity, "
                         + "OrderRequest.budget, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, "
-                        + "Fill.sellerFee, Remainder.quantity as long(19,10);\n", RINGS, STATIC_BOOK)));
-        assertTrue(chain(refused), chain(refused).contains("PUSH_GROUP_CODEGEN_UNSUPPORTED: quantum move "));
-        assertTrue(chain(refused), chain(refused).contains(" under concurrent entry: ") && chain(refused)
-                .contains(" is held in the static book's slot rows, which have no row-guarded wide form"));
+                        + "Fill.sellerFee, Remainder.quantity as long(19,10);\n", RINGS, STATIC_BOOK));
+        assertFalse(java.contains("@@"));
+        noRowMoves(java);
+        for (String quantum : List.of("qty", "claim", "improvement"))
+            assertFalse(quantum, Pattern.compile("field_" + quantum + "\\b").matcher(java).find());
+        assertTrue(java, java.contains(".s().qord_qty"));
+        assertTrue(java, Pattern.compile("call\\.quantumTransfer\\([^;]*\\.s\\(\\)\\.qord_\\w+, [^;]*\\);").matcher(java).find());
     }
 }

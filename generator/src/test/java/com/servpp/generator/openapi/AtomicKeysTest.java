@@ -1,7 +1,6 @@
 package com.servpp.generator.openapi;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -23,6 +22,8 @@ public class AtomicKeysTest {
     private static final String LONGS = "decimal MarketAccount.cash, QueueItem.budget, QueueItem.left, QueueItem.gain, QueueItem.release, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n";
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
+    /** The domain of the last unit generated. */
+    private SppDomain domain;
 
     private String generate(String extraApp) throws Exception {
         Path root = temporary.newFolder().toPath();
@@ -36,6 +37,7 @@ public class AtomicKeysTest {
         var inspected = new AtomicReference<SppDomain>();
         GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated", null,
                 project -> inspected.set(project.getDomain("opexv11")));
+        domain = inspected.get();
         var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(inspected.get()), "groups"), "OrderBook");
         return HostedPushJava.generate(inspected.get(), "OrderBook", group).java();
     }
@@ -46,12 +48,26 @@ public class AtomicKeysTest {
         return text.toString();
     }
 
-    @Test public void offIsTheDefaultAndEachKeyChangesTheOutput() throws Exception {
+    /** The PUSH_APP_KEY_NO_EFFECT warnings of the last domain, as the generator reports them (OptionalEnhancements). */
+    private List<String> noEffect() {
+        return new OptionalEnhancements().warnings(domain).stream().filter(w -> w.startsWith("PUSH_APP_KEY_NO_EFFECT")).toList();
+    }
+
+    /**
+     * Off is the default output. Since SPI 2 the keys select nothing for quantum fields: a set key
+     * leaves the unit byte-identical and warns PUSH_APP_KEY_NO_EFFECT, one warning per set key.
+     */
+    @Test public void offIsTheDefaultAndASetKeyOnlyWarns() throws Exception {
         String plain = generate("");
+        assertEquals(List.of(), noEffect());
         assertEquals(plain, generate("hosted.atomic.typedTransfers = false;\nhosted.atomic.coalesceCredits = false;\n"));
-        String typed = generate("hosted.atomic.typedTransfers = true;\n");
-        assertNotEquals(plain, typed);
-        assertNotEquals(typed, generate("hosted.atomic.typedTransfers = true;\nhosted.atomic.coalesceCredits = true;\n"));
+        assertEquals(List.of(), noEffect());
+        assertEquals(plain, generate("hosted.atomic.typedTransfers = true;\n"));
+        assertEquals(noEffect().toString(), 1, noEffect().size());
+        assertTrue(noEffect().get(0), noEffect().get(0).startsWith("PUSH_APP_KEY_NO_EFFECT: domain=opexv11 key=hosted.atomic.typedTransfers = true: "));
+        assertEquals(plain, generate("hosted.atomic.typedTransfers = true;\nhosted.atomic.coalesceCredits = true;\n"));
+        assertEquals(noEffect().toString(), 2, noEffect().size());
+        assertTrue(noEffect().get(1), noEffect().get(1).contains(" key=hosted.atomic.coalesceCredits = true: "));
     }
 
     @Test public void coalescingNeedsTypedTransfersAndUnknownAtomicKeysAreRejected() throws Exception {

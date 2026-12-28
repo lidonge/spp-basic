@@ -10,6 +10,17 @@ its semantic guarantee. It reflects Basic `main` 8acf5691 plus the binding-hygie
 85a5891b. Key names were checked against `HostedPushJava.java` and `App.g4` on
 Basic `main`, and against the `spp.push.*` properties of the QService runtime.
 
+**SPI 2.** Since hosted SPI version 2 the space holds every quantum
+value; a row keeps only its ordinals, and every quantum move is one transfer by
+ordinal into the command's leg buffer. The keys that chose how a quantum value
+moved inside the rows (`hosted.atomic.typedTransfers`,
+`hosted.atomic.coalesceCredits`, `hosted.entry.cells`, the quantum half of
+`hosted.rollback = reverse`, quantum columns of a row binding, and static-book
+slot words for quantum fields) are still read and their preconditions still
+checked, but they select nothing for quantum fields: each one that is set warns
+`PUSH_APP_KEY_NO_EFFECT` at generation. Performance figures quoted for them
+are void until they are measured again.
+
 ## Status labels
 
 | Label | Meaning |
@@ -54,21 +65,20 @@ only.
 
 | Declaration | Values and default | Effect | Preconditions | Semantic guarantee | Status |
 | --- | --- | --- | --- | --- | --- |
-| `decimal Type.field, … as long(P,S);` | Per field. Omitted: the declared (128-bit) representation. `P ≤ 18`, or `P = 19` for the full signed long range. | Stores each named field in one 64-bit word at scale `S`. Quantum moves between two selected fields use one word update per side (CAS under concurrent entry). Rows with selected quantum fields get constant `VarHandle` word accessors. When every operand is a 64-bit value at one scale, expressions run in checked `long` arithmetic. | `S` must not exceed the declared scale. Integer digits must not exceed the declared digits. A transfer between a 64-bit side and a wide side is a generation error. | The business declaration is unchanged. A value that needs more than `S` places or more than `P` digits raises `DECIMAL_OVERFLOW`. It is never rounded. Output is presented at the declared scale. Without the declaration the output is byte-identical. | APP (main) |
+| `decimal Type.field, … as long(P,S);` | Per field. Omitted: the declared (128-bit) representation. `P ≤ 18`, or `P = 19` for the full signed long range. | Stores each named non-quantum field in one 64-bit word at scale `S`. For a quantum field it selects the position in the space: one 64-bit word at scale `S`, limit `10^P` (the full signed long range for `P = 19`); every move is one transfer by ordinal (SPI 2). When every operand is a 64-bit value at one scale, expressions run in checked `long` arithmetic. | `S` must not exceed the declared scale. Integer digits must not exceed the declared digits. A transfer between a 64-bit side and a wide side is a generation error. | The business declaration is unchanged. A value that needs more than `S` places or more than `P` digits raises `DECIMAL_OVERFLOW`. It is never rounded. Output is presented at the declared scale. Without the declaration the output is byte-identical. | APP (main) |
 
-The 64-bit declaration is the base for most keys below. Columnar rows,
-typed transfers and static-book slot words all need 64-bit quantum fields.
-
-Without the declaration, a quantum decimal of at most 18 digits is still one
-scaled word (the declared representation). Under concurrent entry its moves
-take the row guard: the debit and its bound are checked under the guard, the
-credit is applied when the command commits, and a rollback applies the inverse
-amount. The result is the same with or without `as long`; the declaration only
-replaces the guard by one CAS per side. A quantum move under concurrent entry
-that has no atomic form (an integer quantum field, two scales, or a decimal of
-more than 38 digits, or a field of the static book items without the
-declaration) is refused at generation with `PUSH_GROUP_CODEGEN_UNSUPPORTED`;
-without the push group the same S++ runs locally as before.
+Without the declaration, a quantum decimal is a 128-bit position with limit
+`10^P`. With or without it, a quantum move is one `quantumTransfer` by ordinal
+into the command's legs, with no pre-read of a decimal side: the host checks
+each leg against the same precision, with the same refusal
+(`DECIMAL_OVERFLOW`), before any leg of the group is sent. Generation refuses
+with `PUSH_GROUP_CODEGEN_UNSUPPORTED` a move between two scales (in every
+unit: the space conserves unscaled units), and in a unit with split entry an
+`int` or `short` quantum field moved at entry (the space checks a 64-bit
+position against digits, not the `int` range). A `quantum long` field is a
+64-bit word position of 19 digits; the space refuses three long values as
+positions: −2^63 and ±(2^63−1). Without the push group the same S++ runs
+locally as before.
 
 ## Static book
 
@@ -86,7 +96,8 @@ without the push group the same S++ runs locally as before.
 | (was `hosted.book.ringGrowth`) | Now set by queue `layoutRingGrowth`. | `bulk`: when a level ring doubles, the retained span of every ring-parallel array is copied with at most two bulk copies instead of slot by slot. | Static book. | Same item order and positions; stable rows rebind to the grown storage. | APP (main). **No measured gain** (hosted-performance n1: neutral within noise, also with `ringCapacity = 512`); leave off. |
 | `hosted.reconcile.fresh` | `array` (default) or `single` | `single`: the unordered "fresh" item array (OPEX `MarketAccount.fresh`) becomes one hidden slot field on the owner row. Append places the item in the slot, clear writes null, and loops over it run at most once. | Static book. Exactly one unordered item array. At most one append between clears, such as one order per command with a clear on every reconcile. | Same empty and one-item behaviour. A second append before a clear raises `PUSH_FRESH_NOT_SINGLE`. | APP (main) |
 
-**Slot layout (a generator rule, not a key).** Quantum words come first. The
+**Slot layout (a generator rule, not a key).** Since SPI 2 a quantum field of
+a book item is not in a slot word: its ordinal is on the item's stable row. The
 ring order key is at word 3. Enum codes (with no unknown wire values) and
 Boolean codes are in word 7, bits 0–7. Compact decimals of up to 9 digits are
 paired as 32-bit halves. Other compact, 64-bit and long fields follow in
@@ -96,15 +107,16 @@ declaration order. Overflow fields, text and references stay cold. With
 ## Columnar quantum rows
 
 APP can bind a participant's hosted rows to `spp.lib.LongColumnStore`. Unbound
-rows use object fields. See [hosted row bindings](app-collection-bindings.md#hosted-row-bindings)
+rows use object fields. Since SPI 2 a quantum column keeps no value (the space
+holds it): its binding warns `PUSH_APP_KEY_NO_EFFECT` and no column is kept. See [hosted row bindings](app-collection-bindings.md#hosted-row-bindings)
 for syntax, field eligibility, capacity and migration.
 
 ## Atomic transfers (typed one-pass)
 
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
 | --- | --- | --- | --- | --- | --- |
-| `hosted.atomic.typedTransfers` | `false` (default) or `true` | Emits typed code for 64-bit quantum moves on the matching thread. Matcher-private items are written in place (undo is the old word). A shared row debits with one CAS on a constant word handle and settles deferred credits with the generated `settleWord`. | Matching thread only, for commands without request-frame bounds. Shared rows are only provisioned and have no 128-bit quantum field. Otherwise the general path runs. | Same one-pass settlement, rollback and replies. Both atomic keys off: byte-identical output. | APP (main). Promoted from Experimental: generation tests, and the OPEX replay (32 cases, 129 checkpoints) with the key on gives the same state and replies. It measured neutral end-to-end (memory-bound): use it for the shorter matching-thread path, not for a speed claim. |
-| `hosted.atomic.coalesceCredits` | `false` (default) or `true` | Sums the deferred typed credits of one command per (row, field), looking among the last 8, and settles each sum with one CAS. | Needs `typedTransfers = true`; otherwise it is a generation error. | Credits stay invisible until commit. Each credit is precision-checked, and the sum is checked at settle. Same committed state and replies. | APP (main). Promoted with `typedTransfers`; same replay evidence. |
+| `hosted.atomic.typedTransfers` | `false` (default) or `true` | Emits typed code for 64-bit quantum moves on the matching thread. Matcher-private items are written in place (undo is the old word). A shared row debits with one CAS on a constant word handle and settles deferred credits with the generated `settleWord`. | Matching thread only, for commands without request-frame bounds. Shared rows are only provisioned and have no 128-bit quantum field. Otherwise the general path runs. | Same one-pass settlement, rollback and replies. Both atomic keys off: byte-identical output. | APP (main). **No effect since SPI 2** (`PUSH_APP_KEY_NO_EFFECT`): quantum moves are transfers by ordinal; the earlier measurements are void. |
+| `hosted.atomic.coalesceCredits` | `false` (default) or `true` | Sums the deferred typed credits of one command per (row, field), looking among the last 8, and settles each sum with one CAS. | Needs `typedTransfers = true`; otherwise it is a generation error. | Credits stay invisible until commit. Each credit is precision-checked, and the sum is checked at settle. Same committed state and replies. | APP (main). **No effect since SPI 2** (`PUSH_APP_KEY_NO_EFFECT`); the precondition is still checked. |
 
 ## Reports
 
@@ -122,7 +134,7 @@ for syntax, field eligibility, capacity and migration.
 | `hosted.lanes.record` | Eight word specifications, then `;` and reference names. Default: `qty,claim,price,acceptNo,acceptTs,budget,makerRate\|takerRate,side:1\|tif:3;orderId,pay,receive` | Maps the book item to eight words. A plain name is one 64-bit word, `a\|b` is two 32-bit halves, and `x:n\|y:m` is enum codes in bits. With the static book, the lane record *is* the item slot, with the level price in word 2 and lane bits in word 7, bits 8–20. | The level key and the item order key must be record words, and acceptance inputs must equal their record words. Static book: at most 3 other cold fields, and the bound book owner equals the one captured at entry. Checked on the first entry per service. Per order with `-Dspp.push.lanes.check=true`. | An order that does not fit is rolled back and takes the ordinary path. Entry values are unchanged. | Property (main): `-Dspp.push.lanes.record` |
 | `hosted.lanes.round` | `true` (default when lanes are on) or `false` | The round processes typed static-book lane records in place, with no staging or round sort. It merges lanes by (acceptTs, acceptNo, ticket), with ordinary commands as ticket boundaries. Callers note round order as they publish, so the round loop checks each lane in O(1). | Lanes on and a unit with generated lane rounds. Each lane in ticket and acceptance order. No entered or failed command waiting in the round queue. No `roundOrder` comparator. Otherwise the round sort runs. | Same round order, results and reply bytes. | **Not an APP-file key.** QService runtime key (`QServiceKeys.HOSTED_LANES_ROUND`, `-Dspp.push.lanes.round`). The Basic generator rejects it in APP. |
 | `hosted.calls.typed` | `true` (default) or `false` | Generates `laneEntry` per service: int dispatch, bind rows reused per caller thread (`laneReset`), the entry part on a reused item, and bound participants passed straight to the lane slot. No `Object[]` arguments or carry. | Lanes on. The round part never reads bind rows created at entry. This is checked per service at generation, and an ineligible service gets no typed lane. | `false` is the explicit opt-out: byte-identical to the earlier generator output. On: same entry results and replies. | APP (main); default ON; the former generator property `spp.hostedPush.typedCalls` is removed. Runtime `-Dspp.push.calls.typed` is on by default when the unit has typed lanes. |
-| `hosted.entry.cells` | `Type.field, …`. Default empty. | Debits and credits each selected clearing field through per-caller signed cells, which the matcher folds. The field is no longer one write point for every caller. | Only fields that no entry code reads and that no request frame bounds. | Same folded balance and replies under those conditions. Empty: byte-identical output. | APP. Replaces the generator property `-Dspp.hostedPush.entryCells`. Each item must be `Type.field`; another `hosted.entry.*` key is an error. A field-level binding was not chosen: it needs new APP grammar, while this is one list of existing field names with no behaviour of its own. |
+| `hosted.entry.cells` | `Type.field, …`. Default empty. | Debits and credits each selected clearing field through per-caller signed cells, which the matcher folds. The field is no longer one write point for every caller. | Only fields that no entry code reads and that no request frame bounds. | Same folded balance and replies under those conditions. Empty: byte-identical output. | APP. **No effect since SPI 2** (`PUSH_APP_KEY_NO_EFFECT`); the name checks stay. Replaces the generator property `-Dspp.hostedPush.entryCells`. Each item must be `Type.field`; another `hosted.entry.*` key is an error. A field-level binding was not chosen: it needs new APP grammar, while this is one list of existing field names with no behaviour of its own. |
 
 **Typed lane entry (a generator rule, not a key).** A nullable integer input
 that is copied whole into an integer slot word (OPEX `acceptNo`, `acceptTs`)
@@ -140,7 +152,7 @@ the word is the same.
 
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
 | --- | --- | --- | --- | --- | --- |
-| `hosted.rollback` | `journal` (default) or `reverse` | `reverse`: on the typed matching path, a move of a matcher-private slot word (OPEX `QueueItem.qty`, `claim`, `improvement`) is written in place and the host keeps the move itself (`call.moved`: slot, signed amount), not the old word. A rollback applies the reverse transfer, newest first, in the same journal as the structural entries, so ring positions are the ones at logging. A move on the order slot that the same command appended keeps nothing: undoing the append removes the slot. Shared rows are unchanged: a debit is one CAS logged for re-credit, a credit is deferred. With `hosted.reports = tuples`, a report row local (created by the same command, type without retirement, tuple-checked) is written directly, with no host write call: a rollback drops the row, so there was nothing to record (for OPEX this also drops a header load of each fill's order id). | Needs `hosted.atomic.typedTransfers = true`; otherwise a generation error. Moves only (quantum fields change only by transfers); plain field writes keep their old value. | Owner rule 12-09: rollback = reverse transfers, one pass, debits first, no pending credits. A first move into a null word keeps the null (the reverse transfer alone would leave 0). A second slot append into a ring in the same command switches the fresh-slot rule off for the rest of that command. Same committed state, replies and rollback state as `journal`. `journal`: byte-identical generator output. | APP (main) |
+| `hosted.rollback` | `journal` (default) or `reverse` | `reverse`: on the typed matching path, a move of a matcher-private slot word (OPEX `QueueItem.qty`, `claim`, `improvement`) is written in place and the host keeps the move itself (`call.moved`: slot, signed amount), not the old word. A rollback applies the reverse transfer, newest first, in the same journal as the structural entries, so ring positions are the ones at logging. A move on the order slot that the same command appended keeps nothing: undoing the append removes the slot. Shared rows are unchanged: a debit is one CAS logged for re-credit, a credit is deferred. With `hosted.reports = tuples`, a report row local (created by the same command, type without retirement, tuple-checked) is written directly, with no host write call: a rollback drops the row, so there was nothing to record (for OPEX this also drops a header load of each fill's order id). | Needs `hosted.atomic.typedTransfers = true`; otherwise a generation error. Moves only (quantum fields change only by transfers); plain field writes keep their old value. | Owner rule 12-09: rollback = reverse transfers, one pass, debits first, no pending credits. A first move into a null word keeps the null (the reverse transfer alone would leave 0). A second slot append into a ring in the same command switches the fresh-slot rule off for the rest of that command. Same committed state, replies and rollback state as `journal`. `journal`: byte-identical generator output. | APP (main). **Quantum half: no effect since SPI 2** (`PUSH_APP_KEY_NO_EFFECT`): a quantum move is a leg of the command and a rollback drops the legs. |
 | `hosted.lanes.fused` | `false` (default) or `true` | The round part of each typed lane service casts only the lane participants it reads: a participant read only in the unpublished-book branch (the ordinary path) is cast inside that branch. For OPEX this drops a cache miss per order on the trader's `Position` header. The unit reports `laneFused()`, and the host runs its fused lane-record path: per-service data resolved once, `laneResults` skipped for tuple services (a no-op there), the completion kept untyped until the report thread completes it (no header load on the matching thread), and command generations taken from one block reserved per round instead of one atomic increment per order. The round also reads one word of each cache line of the same lane's next record before it runs the current one, so the lane lines (written by the caller long before) load in parallel with the current record's work. | Typed lane rounds (`hosted.calls.typed`, lanes on). A unit without lane rounds is unchanged. | Same round order, results, replies and snapshots. Generations stay unique (the block comes from the shared counter). `false`: byte-identical generator output. | APP (main) |
 
 ## Same-row updates

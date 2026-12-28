@@ -110,7 +110,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 new org.apache.maven.plugin.logging.SystemStreamLog().warn(warning);
             if (com.servpp.lang.lint.CompilerDiagnostics.observed())
                 com.servpp.lang.lint.CompilerDiagnostics.report(new com.servpp.lang.lint.RepairDiagnostic(
-                        "SPP_OPTIONAL_ENHANCEMENT_UNAVAILABLE", "warning", "", 0, 0, warning, warning,
+                        warning.startsWith("PUSH_APP_KEY_NO_EFFECT:") ? "PUSH_APP_KEY_NO_EFFECT" : "SPP_OPTIONAL_ENHANCEMENT_UNAVAILABLE", "warning", "", 0, 0, warning, warning,
                         "Review the selected optional deployment features.", List.of(), List.of(), false));
         }
         roleStoragePlan = sppDomain.getRuleBlock().hasTransactionPolicy();

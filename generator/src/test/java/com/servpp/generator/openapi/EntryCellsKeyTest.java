@@ -1,6 +1,7 @@
 package com.servpp.generator.openapi;
 
-import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -17,11 +18,16 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-/** {@code hosted.entry.cells} is an APP key (it was the JVM property spp.hostedPush.entryCells). */
+/**
+ * {@code hosted.entry.cells} is an APP key (it was the JVM property spp.hostedPush.entryCells). Since SPI 2 it selects
+ * nothing for quantum fields (PUSH_APP_KEY_NO_EFFECT); its name checks stay.
+ */
 public class EntryCellsKeyTest {
     private static final String LONGS = "decimal MarketAccount.cash, QueueItem.budget, QueueItem.left, QueueItem.gain, QueueItem.release, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n";
 
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
+    /** The domain of the last unit generated. */
+    private SppDomain domain;
 
     private String generate(String extraApp) throws Exception {
         Path root = temporary.newFolder().toPath();
@@ -36,6 +42,7 @@ public class EntryCellsKeyTest {
         var inspected = new AtomicReference<SppDomain>();
         GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated", null,
                 project -> inspected.set(project.getDomain("opexv11")));
+        domain = inspected.get();
         var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(inspected.get()), "groups"), "OrderBook");
         return HostedPushJava.generate(inspected.get(), "OrderBook", group).java();
     }
@@ -46,9 +53,17 @@ public class EntryCellsKeyTest {
         return text.toString();
     }
 
-    @Test public void theKeySelectsEntryCellsAndTheDefaultIsEmpty() throws Exception {
+    /** The PUSH_APP_KEY_NO_EFFECT warnings of the last domain, as the generator reports them (OptionalEnhancements). */
+    private List<String> noEffect() {
+        return new OptionalEnhancements().warnings(domain).stream().filter(w -> w.startsWith("PUSH_APP_KEY_NO_EFFECT")).toList();
+    }
+
+    /** The default is empty; since SPI 2 a set key leaves the unit byte-identical and warns PUSH_APP_KEY_NO_EFFECT. */
+    @Test public void theKeyIsReadButOnlyWarns() throws Exception {
         String plain = generate("");
-        assertNotEquals(plain, generate("hosted.entry.cells = MarketAccount.cash, Position.balance;\n"));
+        assertFalse(noEffect().toString(), noEffect().stream().anyMatch(w -> w.contains("key=hosted.entry.cells")));
+        assertEquals(plain, generate("hosted.entry.cells = MarketAccount.cash, Position.balance;\n"));
+        assertEquals(noEffect().toString(), 1, noEffect().stream().filter(w -> w.contains(" key=hosted.entry.cells: ")).count());
     }
 
     @Test public void malformedNamesAndUnknownEntryKeysAreRejected() throws Exception {

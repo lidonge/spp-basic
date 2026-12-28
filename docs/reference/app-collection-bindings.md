@@ -145,12 +145,11 @@ With no such binding the generated unit is byte-identical to before.
 ### Record mapping rule (general, type-based)
 
 The record of a queue element has 8 words. Fields map to words by type, the same for any element type:
-1. quantum fields first;
-2. the queue's order key next;
-3. small enums and booleans packed as codes in one word;
-4. compact decimals (at most 9 digits) as int halves;
-5. every other field in declaration order;
-6. a field that does not fit, or is named in `layoutCold`, stays on the item's stable row.
+1. the queue's order key first (quantum fields are not record words since SPI 2: their ordinals stay on the item's stable row);
+2. small enums and booleans packed as codes in one word;
+3. compact decimals (at most 9 digits) as int halves;
+4. every other field in declaration order;
+5. a field that does not fit, or is named in `layoutCold`, stays on the item's stable row.
 
 Decimals use their 64-bit storage (`decimal ... as long(P,S)`). The rule never refers to a field or business name; `layoutCold`
 is the only per-field hint and is an opaque parameter.
@@ -186,13 +185,19 @@ and `capacity` (positive `int`); a missing, unknown or invalid parameter fails i
 The compiler checks what only it can: each column is a scalar quantum decimal with explicit 64-bit storage, and the
 static ladder slot type cannot also bind its rows.
 
+**SPI 2.** Since hosted SPI version 2 the space holds every quantum value and a row keeps only its ordinals,
+so a quantum column keeps nothing: the binding is still read and checked as above, but no column is kept for a quantum
+field, a binding of quantum columns only creates no store, and each such binding warns `PUSH_APP_KEY_NO_EFFECT` at
+generation. The unit is byte-identical to the unit without the binding. The text below describes the store contract for
+non-quantum columns when they are admitted; any performance figure quoted for quantum columns is void until measured again.
+
 The row holds a `char` position up to capacity 65536 and an `int` above that. A full store fails with
 `PUSH_ROW_COLUMNS_FULL`. Unreachable rows release their positions through the hosted cleaner. A reused position starts
 with every word absent.
 
 Install the provider alongside the row-store API on the host. The class must be admitted by the host's bytecode policy.
 The generated unit carries only the descriptor string `cls;key=value;...`; the host builds the store with `LongRowStore.create(descriptor)`. A key must not contain `;` or `=`, a value must not contain `;`. The unit gets a column handle for each field.
-The host uses those handles for atomic transfers, rollback, snapshot and restore.
+The host uses those handles for rollback, snapshot and restore (quantum moves are transfers by ordinal in the space since SPI 2).
 
 Existing APP files must replace `hosted.rows.layout`, `hosted.rows.columns` and
 `hosted.rows.capacity` with one binding per type. For the former object layout,

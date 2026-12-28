@@ -58,6 +58,7 @@ final class OptionalEnhancements {
             String implementation = rules.getTechnicalServices().implementations().get(name).className();
             warnings.add(warning(domain, name, OPTIONAL_SERVICES.get(implementation)));
         }
+        warnings.addAll(com.servpp.lang.models.app.expr.HostedPushJava.appKeyWarnings(domain));
         return warnings;
     }
 

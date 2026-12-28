@@ -18,6 +18,8 @@ import org.junit.rules.TemporaryFolder;
 /** APP {@code bind Type.field implementation "cls" { k: "v"; }}: syntax, generated interface, and the default staying identical. */
 public class CollectionBindingTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
+    /** The domain of the last unit generated. */
+    private SppDomain domain;
 
     private static final String BOUND = """
             bind BookQueue.items implementation "spp.lib.MonotonicFifoRing" { capacity: "64"; };
@@ -48,8 +50,14 @@ public class CollectionBindingTest {
         var inspected = new AtomicReference<SppDomain>();
         GeneratorUtil.execute(source.toFile(), output.resolve("yaml").toFile(), output.resolve("java").toFile(), "generated", null,
                 project -> inspected.set(project.getDomain("opexv11")));
+        domain = inspected.get();
         var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(inspected.get()), "groups"), "OrderBook");
         return HostedPushJava.generate(inspected.get(), "OrderBook", group).java();
+    }
+
+    /** The PUSH_APP_KEY_NO_EFFECT warnings of the last domain, as the generator reports them (OptionalEnhancements). */
+    private List<String> noEffect() {
+        return new OptionalEnhancements().warnings(domain).stream().filter(w -> w.startsWith("PUSH_APP_KEY_NO_EFFECT")).toList();
     }
 
     @Test public void boundCollectionsGetAGeneratedInterfaceAndBoundHelpers() throws Exception {
@@ -132,29 +140,40 @@ public class CollectionBindingTest {
     private static final String ROWS =
             "bind Position rows implementation \"spp.lib.LongColumnStore\" { columns: \"balance\"; capacity: \"65536\"; };";
 
-    @Test public void rowBindingInstantiatesTheSelectedStore() throws Exception {
+    /**
+     * A row binding is still read and checked, but since SPI 2 a quantum column keeps no value (the space holds it):
+     * a binding of quantum columns only instantiates no store, leaves the unit byte-identical and
+     * warns PUSH_APP_KEY_NO_EFFECT.
+     */
+    @Test public void aRowBindingOfQuantumColumnsOnlyWarns() throws Exception {
         Path source = tuned(false);
         Path app = source.resolve("opexv11.app");
         String initial = Files.readString(app);
-        assertFalse(hosted(source, temporary.newFolder().toPath()).contains("HostedPushColumns.Table T$"));
+        String plain = hosted(source, temporary.newFolder().toPath());
+        assertFalse(plain.contains("HostedPushColumns.Table T$"));
+        assertEquals(List.of(), noEffect());
         for (String implementation : List.of("spp.lib.LongColumnStore", "com.servpp.generator.openapi.OtherRowStore")) {
             Files.writeString(app, initial + ROWS.replace("spp.lib.LongColumnStore", implementation));
             String unit = hosted(source, temporary.newFolder().toPath());
-            assertTrue(unit.contains("HostedPushColumns.table(\"Position\", \"" + implementation + ";columns=balance;capacity=65536\")"));
-            assertTrue(unit.contains("char column$"));
+            assertEquals(plain, unit);
+            assertFalse(unit.contains("HostedPushColumns.table("));
+            assertEquals(noEffect().toString(), 1, noEffect().size());
+            assertTrue(noEffect().get(0), noEffect().get(0).startsWith("PUSH_APP_KEY_NO_EFFECT: domain=opexv11 row binding Position columns balance: "));
         }
     }
 
-    @Test public void rowBindingsKeepFieldsAndCapacityLocalToEachType() throws Exception {
+    /** One warning per row binding whose quantum columns are dropped; no column of either is kept. */
+    @Test public void eachRowBindingOfQuantumColumnsWarnsOnce() throws Exception {
         Path source = tuned(false);
         Path app = source.resolve("opexv11.app");
+        String plain = hosted(source, temporary.newFolder().toPath());
         String items = ROWS.replace("Position", "QueueItem").replace("balance", "qty,claim").replace("65536", "65537");
         Files.writeString(app, Files.readString(app) + ROWS + items);
         String unit = hosted(source, temporary.newFolder().toPath());
-        assertTrue(unit.contains("char column$ = (char) T$.allocate(this)"));
-        assertTrue(unit.contains("int column$ = (int) T$.allocate(this)"));
-        for (String field : List.of("balance", "qty", "claim"))
-            assertTrue(unit.contains("T$.column(\"" + field + "\")"));
+        assertEquals(plain, unit);
+        assertFalse(unit.contains("column$"));
+        assertEquals(noEffect().toString(), 2, noEffect().size());
+        assertTrue(noEffect().toString(), noEffect().get(1).contains(" row binding QueueItem columns qty,claim: "));
     }
 
     @Test public void invalidRowBindingsAndRemovedKeysAreRejected() throws Exception {
