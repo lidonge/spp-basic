@@ -9,8 +9,7 @@ import org.junit.Test;
 
 /**
  * Entries with another serial nested in a request attempt. A second entry of the same inner serial from the same
- * outer position continues the inner count, so its markers never repeat the first entry's; the first entry keeps
- * exactly the markers it had before (they are persisted as parts of settlement and call keys).
+ * outer position continues the inner count. A different outer branch has its own path and count.
  */
 public class BusinessTraceContextNestedEntryTest {
     private static String next() { return BusinessTraceContext.nextOccurrence("x"); }
@@ -37,19 +36,14 @@ public class BusinessTraceContextNestedEntryTest {
         assertEquals(seen, innerTwice());
     }
 
-    /**
-     * Guard: the first entry from each outer position keeps the marker it has today, also when two positions (here a
-     * bound branch and the root) each enter INNER once. Telling those apart would change the marker of a branch that
-     * is the only one to enter, so this shape is a known limit, not changed here.
-     */
-    @Test public void firstEntriesFromOtherOuterPositionsKeepTheirMarkers() {
+    @Test public void outerBranchQualifiesTheFirstInnerEntry() {
         List<String> seen = new ArrayList<>();
         BusinessTraceContext.execute("OUTER", () -> {
             BusinessTraceContext.bind(() -> BusinessTraceContext.execute("INNER", () -> seen.add(next()))).run();
             BusinessTraceContext.execute("INNER", () -> seen.add(next()));
             return null;
         });
-        assertEquals(List.of("#0", "#0"), seen);
+        assertEquals(List.of("0~#0", "#0"), seen);
     }
 
     /** Guard: the outer count is untouched by inner entries. */
@@ -85,17 +79,20 @@ public class BusinessTraceContextNestedEntryTest {
     /** Two inbound calls of one request (entries "#0" and "#1") never number alike; the second one carries its entry. */
     @Test public void twoInboundCallsOfOneRequestNumberApart() {
         List<String> first = inbound("#0"), second = inbound("#1");
-        assertEquals(List.of("#0", "#1", "#0", "0#0"), first);
+        assertEquals(List.of("#0", "#1", "~(REQ)~#0", "0#0"), first);
         assertEquals(List.of("#1@#0", "#1@#1", "#1@#0", "#1@0#0"), second);
         for (String marker : second) assertEquals(false, first.contains(marker));
     }
 
-    /** Guard: no entry marker, a blank one or "#0" numbers exactly as the plain entry does today. */
+    /**
+     * Guard: no entry marker, a blank one or "#0" numbers like the plain entry. Without an entry the wrapper cannot be
+     * told from an enclosing serial, so a serial entered inside the request names it as an intermediate serial.
+     */
     @Test public void noEntryMarkerOrTheFirstOneNumbersAsBefore() {
         List<String> plain = inbound(null);
         assertEquals(plain, inbound(""));
         assertEquals(plain, inbound("#0"));
-        assertEquals(List.of("#0", "#1", "#0", "0#0"), plain);
+        assertEquals(List.of("#0", "#1", "~(REQ)~#0", "0#0"), plain);
     }
 
     /** Guard: an enclosing scope of the same serial is reused; the entry marker does not split it. */
@@ -113,5 +110,26 @@ public class BusinessTraceContextNestedEntryTest {
     @Test public void entryMarkersChain() {
         String marker = BusinessTraceContext.execute("REQ", "#1@#0", BusinessTraceContextNestedEntryTest::next);
         assertEquals("#1@#0@#0", marker);
+    }
+
+    @Test public void inboundPrefixSkipsTheInvocationWrapperButKeepsLocalBranches() {
+        String marker = BusinessTraceContext.execute("invocation", () ->
+                BusinessTraceContext.execute("REQ", "mid.left/#0", () -> {
+                    var seen = new ArrayList<String>();
+                    BusinessTraceContext.bind(() -> BusinessTraceContext.execute("INNER", () -> seen.add(next()))).run();
+                    return seen.getFirst();
+                }));
+        assertEquals("mid.left/#0@0~#0", marker);
+    }
+
+    @Test public void returningToAnInnerSerialAfterOtherEntriesContinuesOnlyWithinThisAttempt() {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            BusinessTraceContext.execute("OUTER", () -> {
+                assertEquals("#0", BusinessTraceContext.execute("INNER", BusinessTraceContextNestedEntryTest::next));
+                BusinessTraceContext.execute("OTHER", BusinessTraceContextNestedEntryTest::next);
+                assertEquals("#1", BusinessTraceContext.execute("INNER", BusinessTraceContextNestedEntryTest::next));
+                return null;
+            });
+        }
     }
 }

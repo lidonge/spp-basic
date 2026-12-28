@@ -38,7 +38,7 @@ import org.junit.Test;
 /**
  * Settlement keys of the contexts that settle on their own within one request: roots, NESTED frames, roots of a nested
  * entry of another serial, roots of inbound calls, roots in bound branches. Each settles under a key of its own; a
- * repeated request derives the same keys; the first settling context keeps the bare serial; a reversal (in process, or
+ * repeated request derives the same keys; an ordinary first local root keeps the bare serial; a reversal (in process, or
  * rebuilt from the committed payload) names the key its original settled under.
  */
 public class MultiRootSettleKeyShapesTest {
@@ -77,8 +77,13 @@ public class MultiRootSettleKeyShapesTest {
 
     /** Books a transfer on the context's own boundary and settles it. */
     private static TransactionContext settle(SettlementQuantumAccessAdapter adapter, TransactionContext context, String from, String to) {
+        return settle(adapter, context, from, to, BigDecimal.TEN);
+    }
+
+    private static TransactionContext settle(SettlementQuantumAccessAdapter adapter, TransactionContext context,
+                                             String from, String to, BigDecimal change) {
         QuantumEntanglementBoundary boundary = context.getQuantumEntanglementBoundary();
-        BigDecimal change = BigDecimal.TEN, before = new BigDecimal("100");
+        BigDecimal before = new BigDecimal("100");
         boundary.addRecord(new QuantumConservationRecord("g", "Account.balance", from, before, change.negate(), before.subtract(change)));
         boundary.addRecord(new QuantumConservationRecord("g", "Account.balance", to, before, change, before.add(change)));
         adapter.commit(context, boundary);
@@ -227,7 +232,7 @@ public class MultiRootSettleKeyShapesTest {
         var first = nestedKeys(false);
         assertEquals(first, nestedKeys(false));
         assertEquals(first, nestedKeys(true));
-        assertEquals("INNER#0>#0", first.get(0));
+        assertEquals("INNER#0~#0", first.get(0));
         assertEquals("INNER", first.get(1));
         assertEquals(first.toString(), first.size(), new HashSet<>(first).size());
     }
@@ -465,7 +470,7 @@ public class MultiRootSettleKeyShapesTest {
             BusinessTraceContext.execute("INNER", () -> settle(adapter, root(), "C", "D"));
             return null;
         });
-        assertEquals("INNER", service.keys().get(0));
+        assertEquals(List.of("INNER", "INNER##1"), service.keys());
         assertNotEquals(service.keys().get(0), service.keys().get(1));
     }
 
@@ -473,11 +478,112 @@ public class MultiRootSettleKeyShapesTest {
     @Test public void rootsOfTwoInboundCallsSettleApart() {
         Recording service = new Recording();
         var adapter = adapter(service);
-        for (String entry : new String[] {"#0", "#1"})
+        for (String entry : new String[] {"#0", "#1", "mid.op/#0", "mid.op/#1"})
             BusinessTraceContext.execute("invocation:" + entry, () ->
                     BusinessTraceContext.execute("REQ-IN", entry, () -> settle(adapter, root(), "A", "B")));
-        assertEquals("REQ-IN", service.keys().get(0));
+        assertEquals(List.of("REQ-IN", "REQ-IN##1@#0", "REQ-IN#mid.op/#0@#0", "REQ-IN#mid.op/#1@#0"), service.keys());
         assertNotEquals(service.keys().get(0), service.keys().get(1));
+    }
+
+    private List<SettlementCommand> nestedBranches(String serial, boolean alphaFirst, boolean sameAccounts, int secondAmount) {
+        var commands = new SettlementCommand[4];
+        var first = new CountDownLatch(1);
+        BusinessTraceContext.execute("OUTER", () -> {
+            var tasks = new ArrayList<Future<?>>();
+            for (int index : List.of(0, 1)) {
+                boolean goesFirst = (index == 0) == alphaFirst;
+                Runnable branch = BusinessTraceContext.bind(() -> {
+                    if (!goesFirst) await(first);
+                    try {
+                        for (int visit : List.of(0, 1)) {
+                            commands[index * 2 + visit] = BusinessTraceContext.execute(serial, () -> {
+                                Recording service = new Recording();
+                                var context = timedRoot();
+                                boolean ab = index == 0 || sameAccounts;
+                                settle(adapter(service), context, ab ? "A" : "C", ab ? "B" : "D",
+                                        BigDecimal.valueOf(index == 0 ? 10 : secondAmount));
+                                return service.commands.getFirst();
+                            });
+                        }
+                    } finally {
+                        if (goesFirst) first.countDown();
+                    }
+                });
+                tasks.add(pool.submit(branch));
+            }
+            try {
+                for (var task : tasks) task.get(10, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+            return null;
+        });
+        return List.of(commands);
+    }
+
+    @Test public void parallelFirstEntriesKeepSeparateSettlementKeysAcrossRetries() {
+        var keys = nestedBranches("INNER", true, false, 10).stream().map(SettlementCommand::key).toList();
+        assertEquals(keys, nestedBranches("INNER", false, false, 10).stream().map(SettlementCommand::key).toList());
+        for (var command : nestedBranches("OTHER", true, false, 10)) assertFalse(keys.contains(command.key()));
+        assertNotEquals(keys.get(0), keys.get(1));
+        assertNotEquals(keys.get(2), keys.get(3));
+        assertEquals(List.of("INNER#0~#0", "INNER#0~#1", "INNER#1~#0", "INNER#1~#1"),
+                keys.stream().map(SettlementKey::requestKey).toList());
+        assertEquals("alpha then beta, two entries each " + keys, 4, new HashSet<>(keys).size());
+    }
+
+    @Test public void outerAndInnerBindingsKeepTheirSettlementLevel() {
+        List<String> keys = new ArrayList<>();
+        Runnable draw = () -> keys.add(root().getSettleKey("commerce"));
+        Runnable enter = () -> BusinessTraceContext.execute("INNER", () -> { draw.run(); return null; });
+        BusinessTraceContext.execute("OUTER", () -> {
+            enter.run();
+            BusinessTraceContext.bind(enter).run();
+            BusinessTraceContext.execute("INNER", () -> { BusinessTraceContext.bind(draw).run(); return null; });
+            BusinessTraceContext.bind(() -> BusinessTraceContext.execute("MIDDLE", () -> {
+                BusinessTraceContext.bind(enter).run();
+                enter.run();
+                return null;
+            })).run();
+            return null;
+        });
+        assertEquals(List.of("INNER", "INNER#0~#0", "INNER#0#0", "INNER#1~(MIDDLE)0~#0", "INNER#1~(MIDDLE)~#0"), keys);
+        assertEquals(keys.toString(), 5, new HashSet<>(keys).size());
+    }
+
+    private void bookNestedBranches(int amount) throws java.sql.SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        var journal = new JournalQuantumSettlement(store);
+        var adapter = new SettlementQuantumAccessAdapter(journal, "commerce", DEFINITIONS, 0);
+        var accounts = List.of("A", "B");
+        for (String id : accounts) adapter.provisionObject(id, Map.of("Account.balance", 100));
+        var commands = nestedBranches("INNER", true, true, amount);
+        var retry = nestedBranches("INNER", false, true, amount);
+        for (int i : List.of(0, 2)) assertEquals(commands.get(i), retry.get(i));
+        var before = balances(store, accounts);
+        assertEquals(List.of(100, 100), before);
+        var first = journal.settle(commands.get(0));
+        var second = journal.settle(commands.get(2));
+        var after = balances(store, accounts);
+        assertEquals(first, journal.settle(retry.get(0)));
+        assertEquals(second, journal.settle(retry.get(2)));
+        assertEquals(after, balances(store, accounts));
+        var changed = nestedBranches("INNER", true, true, 7).get(2);
+        var forced = new SettlementCommand(commands.get(0).key(), Optional.empty(), changed.resourceName(),
+                changed.shape(), changed.mutations(), changed.transfers(), changed.requestTimeMicros());
+        assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", journal.settle(forced).failureReason().orElseThrow().code());
+        assertEquals(after, balances(store, accounts));
+        assertEquals(Outcome.SUCCESS, first.outcome());
+        assertEquals("second " + second + ", balances after retry " + after, Outcome.SUCCESS, second.outcome());
+        assertEquals("balances after both entries and after retry", List.of(90 - amount, 110 + amount), after);
+    }
+
+    @Test public void equalTransfersOnSeparateOuterBranchesBothBookOnce() throws java.sql.SQLException {
+        bookNestedBranches(10);
+    }
+
+    @Test public void unequalTransfersOnSeparateOuterBranchesBothBookOnce() throws java.sql.SQLException {
+        bookNestedBranches(7);
     }
 
     // ---- an over-long key is refused before anything is written ----
@@ -509,6 +615,128 @@ public class MultiRootSettleKeyShapesTest {
                 assertEquals("SETTLEMENT_KEY_TOO_LONG", response.failureReason().orElseThrow().code());
                 assertEquals(Outcome.NOT_RECEIVED, journal.query(command.key()).outcome());
             }
+        }
+    }
+
+    @Test public void aContextKeepsItsFirstKeyWithoutDrawingInAnotherNamespace() {
+        BusinessTraceContext.execute("R", () -> {
+            assertEquals("R", root().getSettleKey("one"));
+            var context = root();
+            assertEquals("R##1", context.getSettleKey("one"));
+            assertEquals("R##1", context.getSettleKey("two"));
+            assertEquals("R", root().getSettleKey("two"));
+            return null;
+        });
+    }
+
+    private static TransactionContext timedRoot() {
+        return new TransactionContext(Map.of("accounting", TransactionMode.QUANTUM)) {
+            @Override public java.util.OptionalLong requestTimeMicros() {
+                return java.util.OptionalLong.of(123456789L);
+            }
+        };
+    }
+
+    private static TransactionContext payment(String serial, String entry, int amount) {
+        return BusinessTraceContext.execute(serial, entry, () ->
+                settle(adapter(new Recording()), timedRoot(), "A", "B", BigDecimal.valueOf(amount)));
+    }
+
+    private static SettlementCommand forward(SettlementQuantumAccessAdapter adapter, TransactionContext context) {
+        return adapter.command(Operation.SETTLE, context, context.getQuantumEntanglementBoundary()).orElseThrow();
+    }
+
+    private static SettlementCommand restoredReversal(SettlementQuantumAccessAdapter adapter, TransactionContext context) {
+        String payload = QuantumBoundaryPayloadCodec.encode(context).orElseThrow();
+        assertTrue(payload.contains("\"version\":1"));
+        var restored = QuantumBoundaryPayloadCodec.decode(payload, new InMemoryQuantumJournalStore());
+        var reversal = adapter.command(Operation.REVERSE, restored.context(), restored.boundary()).orElseThrow();
+        assertEquals(Optional.of(context.drawnSettleKey()), reversal.originalRequestKey());
+        assertEquals(context.drawnSettleKey() + ":reversal", reversal.key().requestKey());
+        return reversal;
+    }
+
+    @Test public void inboundPairsBookOncePerPathAndReverseIndependently() throws java.sql.SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        var journal = new JournalQuantumSettlement(store);
+        var adapter = new SettlementQuantumAccessAdapter(journal, "commerce", DEFINITIONS);
+        var accounts = List.of("A", "B");
+        for (String id : accounts) adapter.provisionObject(id, Map.of("Account.balance", 100));
+        int serial = 0;
+        for (var pair : List.of(
+                List.of("mid.left/#0", "mid.right/#0"),
+                List.of("shop.pay/mid.left/#0@#0", "shop.pay/mid.right/#0@#0"),
+                // Separate and shared caller identities both produce these entries.
+                List.of("shop.pay/left.run/#0@#0", "shop.pay/right.run/#0@#0"),
+                List.of("", "origin.back/mid.forward/#0@#0"),
+                List.of("shop.pay/#0", "shop.pay/origin.back/mid.forward/#0@#0@#0"))) {
+            for (int amount : List.of(10, 7)) {
+                String trace = "R" + serial++;
+                var a = payment(trace, pair.getFirst(), 10);
+                var b = payment(trace, pair.getLast(), amount);
+                for (var context : List.of(a, b)) {
+                    var command = forward(adapter, context);
+                    var result = journal.settle(command);
+                    assertEquals(Outcome.SUCCESS, result.outcome());
+                    assertEquals(Optional.of("commerce/" + command.key().requestKey()), result.receipt());
+                    var retry = context == a ? payment(trace, pair.getFirst(), 10) : payment(trace, pair.getLast(), amount);
+                    assertEquals(result, journal.settle(forward(adapter, retry)));
+                }
+                assertEquals(List.of(90 - amount, 110 + amount), balances(store, accounts));
+                var changed = forward(adapter, payment(trace, pair.getFirst(), 7));
+                assertEquals("IDEMPOTENCY_PAYLOAD_MISMATCH", journal.settle(changed).failureReason().orElseThrow().code());
+                var second = restoredReversal(adapter, b);
+                assertEquals(Outcome.SUCCESS, journal.reverse(second).outcome());
+                assertEquals(Outcome.SUCCESS, journal.reverse(second).outcome());
+                assertEquals(List.of(90, 110), balances(store, accounts));
+                assertEquals(Outcome.SUCCESS, journal.reverse(restoredReversal(adapter, a)).outcome());
+                assertEquals(List.of(100, 100), balances(store, accounts));
+            }
+        }
+    }
+
+    @Test public void theJournalBudgetsTheEntirePathAndReversal() throws java.sql.SQLException {
+        var store = new JdbcQuantumJournalStore(database.open());
+        var journal = new JournalQuantumSettlement(store);
+        var accounts = List.of("A", "B");
+        var adapter = new SettlementQuantumAccessAdapter(journal, "commerce", DEFINITIONS);
+        for (String id : accounts) adapter.provisionObject(id, Map.of("Account.balance", 100));
+        for (int extra : List.of(0, 1)) {
+            checkLength(journal, store, "commerce", payment("S".repeat(110 + extra), null, 10), extra);
+            checkLength(journal, store, "commerce", payment("S".repeat(95 + extra), "shop.pay/#0", 10), extra);
+            checkLength(journal, store, "commerce", payment("S".repeat(83 + extra), "shop.pay/mid.left/#0@#0", 10), extra);
+            checkLength(journal, store, "commerce", payment("S".repeat(82 + extra), "shop.pay/mid.right/#0@#0", 10), extra);
+            checkLength(journal, store, "commerce", payment("S".repeat(65 + extra),
+                    "shop.pay/origin.back/mid.forward/#0@#0@#0", 10), extra);
+            checkLength(journal, store, "commerce.long", payment("#\\" + "S".repeat(85 + extra), "shop.pay/#10", 10), extra);
+            BusinessTraceContext.execute("OUTER", () -> {
+                BusinessTraceContext.bind(() -> checkLength(journal, store, "commerce",
+                        payment("N".repeat(105 + extra), null, 10), extra)).run();
+                return null;
+            });
+            assertEquals(List.of(100, 100), balances(store, accounts));
+        }
+    }
+
+    private static void checkLength(JournalQuantumSettlement journal, JdbcQuantumJournalStore store,
+                                    String namespace, TransactionContext context, int extra) {
+        var adapter = new SettlementQuantumAccessAdapter(journal, namespace, DEFINITIONS);
+        var command = forward(adapter, context);
+        var reverse = restoredReversal(adapter, context);
+        assertEquals(COLUMN + extra, (namespace + "/" + reverse.key().requestKey()).length());
+        var result = journal.settle(command);
+        if (extra == 0) {
+            assertEquals(Outcome.SUCCESS, result.outcome());
+            assertEquals(Outcome.SUCCESS, journal.reverse(reverse).outcome());
+            assertEquals(Outcome.SUCCESS, journal.reverse(reverse).outcome());
+            assertEquals(Outcome.SUCCESS, journal.query(reverse.key()).outcome());
+        } else {
+            assertEquals(Outcome.BUSINESS_FAILED, result.outcome());
+            var reason = result.failureReason().orElseThrow();
+            assertEquals("SETTLEMENT_KEY_TOO_LONG", reason.code());
+            assertEquals("journal transaction id of 129 characters exceeds 128", reason.message());
+            assertTrue(store.findByTransactionId(namespace + "/" + command.key().requestKey()).isEmpty());
+            assertEquals(Outcome.NOT_RECEIVED, journal.query(command.key()).outcome());
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.servpp.service.transaction;
 
+import java.util.ArrayDeque;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -10,8 +11,7 @@ public final class BusinessTraceContext {
      * One request attempt: the root {@link #execute} of a serial, or an entry with another serial nested in it
      * ({@code outer}, entered at {@code outerPath} of it). Nested entries of the same serial and bound branches share it,
      * and so do later entries of the same other serial from the same outer position ({@code inner}), which count on.
-     * {@code prefix} qualifies every marker of the scope: empty, or an entry marker and "@" (see
-     * {@link #execute(String, String, Supplier)}).
+     * The prefix carries the incoming service path. Each outerPath stores one serial's local branch path.
      */
     private record Scope(String serial, Scope outer, String outerPath, String prefix,
                          ConcurrentHashMap<String, AtomicInteger> counters, ConcurrentHashMap<String, Scope> inner) {
@@ -34,38 +34,55 @@ public final class BusinessTraceContext {
     }
 
     /**
-     * A deterministic occurrence marker of {@code identity} in the current root scope: the bound-branch path plus the
-     * number of earlier occurrences of {@code identity} on that path ("#0", "#1", "1#0", "1.0#2", ...). Branches are
-     * numbered in bind order, so the markers of a repeated attempt are the same whatever the scheduling. A scope
-     * entered under an entry marker other than "#0" prefixes it and "@" ("#1@#0"); the local part never holds "@".
-     * Null without a scope.
+     * A stable marker for this identity, or null outside a scope. Bind order determines the branch path.
+     * Dots separate binds within a serial, "~" separates the levels of enclosing serials and ">" marks a return to
+     * an ancestor. A level entered from an intermediate serial (neither the outermost scope nor the current one)
+     * names that serial in parentheses, e.g. "(MIDDLE)0". The incoming path precedes the local path and occurrence
+     * number, e.g. "shop.pay/#0@1~0.0#2". Calls, hosted pushes and settlements all use this one marker.
      */
     public static String nextOccurrence(String identity) {
         Position position = CURRENT.get();
         if (position == null) return null;
         int n = position.scope().counters().computeIfAbsent(position.path() + "#" + identity, key -> new AtomicInteger()).getAndIncrement();
-        return position.scope().prefix() + position.path() + "#" + n;
+        Scope scope = position.scope();
+        return scope.prefix() + ancestors(scope) + position.path() + "#" + n;
     }
 
-    /** A nested settlement also belongs to the branch that entered its serial. Keep call markers unchanged. */
-    static String nextSettlementOccurrence(String namespace) {
-        String marker = nextOccurrence("settle:" + namespace);
-        if (marker == null) return null;
-        for (Scope scope = CURRENT.get().scope(); scope.outer() != null; scope = scope.outer()) {
-            if (!scope.outerPath().isEmpty()) marker = scope.outerPath() + ">" + marker;
-            // Each intermediate scope has its own counters, even when entered at the root.
-            // Lengths distinguish a serial containing separators from a longer chain of entries.
-            Scope outer = scope.outer();
-            if (outer.outer() != null) {
-                String serial = outer.serial();
-                marker = serial.length() + ":" + serial + ">" + marker;
-                if (!outer.prefix().equals(scope.prefix())) {
-                    String prefix = outer.prefix();
-                    marker = "@" + prefix.length() + ":" + prefix + ">" + marker;
-                }
+    /** The invocation wrapper outside an inbound entry contributes no local level. */
+    private static boolean entersOverWrapper(Scope scope) {
+        return !scope.prefix().equals(scope.outer().prefix()) && scope.outerPath().isEmpty() && scope.outer().outer() == null;
+    }
+
+    private static String ancestors(Scope scope) {
+        if (scope.outer() == null) return "";
+        var levels = new ArrayDeque<String>();
+        boolean qualified = false;
+        for (Scope s = scope; s.outer() != null && !entersOverWrapper(s); s = s.outer()) {
+            Scope outer = s.outer();
+            String level = s.outerPath();
+            // Each intermediate scope has its own counters, even when entered at its root: name it, so that entries
+            // through different serials never number alike. Escaping keeps a serial from standing for structure.
+            if (outer.outer() != null && !entersOverWrapper(outer)) {
+                String name = escape(outer.serial());
+                if (!outer.prefix().equals(s.prefix())) name += "@" + escape(outer.prefix());
+                level = "(" + name + ")" + level;
             }
+            levels.addFirst(level);
+            qualified |= !level.isEmpty();
         }
-        return marker;
+        // Preserve empty levels between branches and the current serial, e.g. "1~~#0".
+        return qualified ? String.join("~", levels) + "~" : "";
+    }
+
+    /** Percent-escape the characters with a meaning in markers and request serials. */
+    private static String escape(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if ("%()~#@/\\>:".indexOf(c) >= 0) out.append('%').append(String.format("%02X", (int) c));
+            else out.append(c);
+        }
+        return out.toString();
     }
 
     /**
@@ -85,10 +102,9 @@ public final class BusinessTraceContext {
     }
 
     /**
-     * As {@link #execute(String, Supplier)}, for a scope entered on behalf of a caller elsewhere (an inbound domain
-     * call): {@code entry} is the caller's occurrence marker of this entry. A new scope entered under a marker other
-     * than "#0" prefixes its markers with it, so two entries of one request never number alike; without a marker, or
-     * under "#0", the scope numbers exactly as before. An enclosing scope of the same serial ignores it.
+     * A qualified entry such as "shop.pay/#0" prefixes occurrences with "shop.pay/#0@" even on
+     * the first call. A missing, blank or bare "#0" entry inherits the current prefix. An enclosing
+     * scope of the same serial is always reused.
      */
     public static <T> T execute(String globalSerialNumber, String entry, Supplier<T> action) {
         Position previous = CURRENT.get();

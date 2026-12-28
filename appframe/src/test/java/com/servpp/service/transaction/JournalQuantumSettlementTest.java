@@ -513,4 +513,27 @@ public class JournalQuantumSettlementTest {
         assertEquals(0, value("A").compareTo(new BigDecimal("100")));
         assertEquals(0, value("B").compareTo(new BigDecimal("5")));
     }
+
+    @Test public void overlongRetryIsRefusedEvenWhenItsOldReceiptStillExists() throws SQLException {
+        var old = command("old", null, "10", null);
+        assertEquals(Outcome.SUCCESS, journal.settle(old).outcome());
+        var retry = command("x".repeat(117), null, "10", null);
+        // Model a legacy receipt whose forward id fits but leaves no room for reversal.
+        try (var connection = store.getDataSource().getConnection();
+             var sql = connection.prepareStatement(
+                     "update quantum_journal set transaction_id=?, request_fingerprint=? where transaction_id=?")) {
+            sql.setString(1, "ns/" + retry.key().requestKey());
+            sql.setString(2, SettlementRequestFingerprint.of(retry));
+            sql.setString(3, "ns/old");
+            assertEquals(2, sql.executeUpdate());
+        }
+        assertEquals(Outcome.SUCCESS, journal.query(retry.key()).outcome());
+        var result = journal.settle(retry);
+        assertEquals(Outcome.BUSINESS_FAILED, result.outcome());
+        assertEquals("SETTLEMENT_KEY_TOO_LONG", result.failureReason().orElseThrow().code());
+        assertEquals(Outcome.SUCCESS, journal.query(retry.key()).outcome());
+        assertEquals(2, store.findAll().size());
+        assertEquals(0, value("A").compareTo(BigDecimal.valueOf(90)));
+        assertEquals(0, value("B").compareTo(BigDecimal.valueOf(15)));
+    }
 }

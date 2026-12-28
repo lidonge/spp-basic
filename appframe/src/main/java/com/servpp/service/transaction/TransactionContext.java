@@ -149,13 +149,10 @@ public class TransactionContext {
     static final String REVERSAL_SUFFIX = ":reversal";
 
     /**
-     * The request key this context settles under at a settlement service of {@code namespace}, and its reversal names:
-     * drawn at the first settlement command built for the context (a context that never settles takes no number), then
-     * the same for every resend and for the reversal. Derived from the trace only: without a serial the context id;
-     * with one, {@link #settleKey(String, String)} of the serial and the occurrence marker
-     * ({@link BusinessTraceContext#nextSettlementOccurrence}) of this settlement in the request attempt, so the first context
-     * that settles keeps an unreserved plain serial and a repeated attempt derives the same keys in the same order. For the
-     * settlement adapters of the runtime; {@link #getTraceId()} keeps its meaning.
+     * The first settlement command draws an occurrence for its namespace. The context keeps that key
+     * for all resends and reversals. Empty contexts take no number. Without a serial the key is the context
+     * id. Otherwise {@link #settleKey(String, String)} combines the serial and its occurrence in this attempt.
+     * {@link #getTraceId()} remains independent of the settlement path.
      */
     public synchronized String getSettleKey(String namespace) {
         if (settleKey == null) {
@@ -163,7 +160,7 @@ public class TransactionContext {
             else {
                 // A marker of another request's scope would number this one: none outside its own scope.
                 String marker = BusinessTraceContext.currentGlobalSerialNumber().filter(globalSerialNumber::equals).isPresent()
-                        ? BusinessTraceContext.nextSettlementOccurrence(namespace == null ? "" : namespace) : null;
+                        ? BusinessTraceContext.nextOccurrence("settle:" + (namespace == null ? "" : namespace)) : null;
                 settleKey = settleKey(globalSerialNumber, marker);
             }
         }
@@ -176,7 +173,8 @@ public class TransactionContext {
     }
 
     /**
-     * A first occurrence ("#0" or absent) keeps the serial when it has no hash or backslash and
+     * Only an absent marker or the entire marker "#0" qualifies as first. Both "s/#0@#0" and "0~#0"
+     * identify distinct paths. A first occurrence keeps the serial when it has no hash or backslash and
      * does not end in the reversal suffix. Otherwise escape hashes and backslashes with a backslash,
      * then append '#' and the marker. The first unescaped '#' separates the serial from the marker.
      */

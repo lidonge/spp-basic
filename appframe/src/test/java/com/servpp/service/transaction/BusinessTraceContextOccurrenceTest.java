@@ -193,4 +193,44 @@ public class BusinessTraceContextOccurrenceTest {
         assertEquals("T", BusinessTraceContext.execute(" T ".trim(), () -> BusinessTraceContext.currentGlobalSerialNumber().orElseThrow()));
         assertTrue(BusinessTraceContext.currentGlobalSerialNumber().isEmpty());
     }
+
+    @Test public void enteringAnotherSerialAndReturningToAnAncestorUseDistinctPaths() {
+        var seen = new ArrayList<String>();
+        for (boolean reenter : List.of(false, true)) {
+            BusinessTraceContext.execute(reenter ? "INNER" : "OUTER", () -> {
+                BusinessTraceContext.bind(() -> BusinessTraceContext.execute(reenter ? "OTHER" : "INNER", () -> {
+                    BusinessTraceContext.bind(() -> BusinessTraceContext.execute("INNER", () -> seen.add(next()))).run();
+                    return null;
+                })).run();
+                return null;
+            });
+        }
+        assertEquals(List.of("0~0#0", "0>0#0"), seen);
+    }
+
+    /** Entries through different intermediate serials never share a marker, for calls as for settlements. */
+    @Test public void intermediateSerialsNameTheirLevel() {
+        var seen = new ArrayList<String>();
+        BusinessTraceContext.execute("OUTER", () -> {
+            for (String middle : List.of("MIDDLE", "OTHER", "A:B~C(1)#@/\\>%"))
+                BusinessTraceContext.execute(middle, () -> BusinessTraceContext.execute("INNER", () -> seen.add(next())));
+            BusinessTraceContext.execute("INNER", () -> seen.add(next()));
+            BusinessTraceContext.execute("MIDDLE", () -> {
+                BusinessTraceContext.bind(() -> BusinessTraceContext.execute("INNER", () -> seen.add(next()))).run();
+                return null;
+            });
+            return null;
+        });
+        assertEquals(List.of("~(MIDDLE)~#0", "~(OTHER)~#0", "~(A%3AB%7EC%281%29%23%40%2F%5C%3E%25)~#0", "#0",
+                "~(MIDDLE)0~#0"), seen);
+        for (String marker : seen) assertTrue(marker, marker.indexOf(':') < 0);
+    }
+
+    /** An intermediate serial entered under another call prefix keeps that prefix in its level. */
+    @Test public void anIntermediatePrefixIsKeptWhenAnEntryReplacesIt() {
+        String marker = BusinessTraceContext.execute("OUTER", () -> BusinessTraceContext.execute("X",
+                () -> BusinessTraceContext.execute("MIDDLE", "a.b/#0", () -> BusinessTraceContext.execute("INNER", "c.d/#1",
+                        BusinessTraceContextOccurrenceTest::next))));
+        assertEquals("c.d/#1@~(X@)~(MIDDLE@a.b%2F%230%40)~#0", marker);
+    }
 }
