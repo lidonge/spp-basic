@@ -66,6 +66,7 @@ final class TsController {
                 import * as model from './model';
                 import { Service } from './service';
                 import { randomUUID } from 'node:crypto';
+                import { decodeRequest } from './problem';
                 import { inputObject, inputAt, projectReply, renderLocalized, wireFact } from './wire';
 
                 """);
@@ -90,7 +91,7 @@ final class TsController {
                 import { Body, Controller as NestController, HttpCode, Inject, Post, UseFilters } from '@nestjs/common';
                 import * as model from './model';
                 import { Service } from './service';
-                import { EnvelopeFilter, withEnvelopeParticipants } from './problem';
+                import { decodeRequest, EnvelopeFilter, withEnvelopeParticipants } from './problem';
                 import { inputAt, inputObject, wireFact } from './wire';
                 import { randomUUID } from 'node:crypto';
 
@@ -159,7 +160,7 @@ final class TsController {
         if (!formats.isEmpty()) args.add("@Headers('accept-language') language?: string");
         ts.append(String.join(", ", args)).append(") {\n");
         if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
-        if (!endpoint.input().isEmpty()) ts.append("    const fields = inputObject(input);\n");
+        if (!endpoint.input().isEmpty()) ts.append("    const fields = decodeRequest(() => inputObject(input));\n");
         ts.append(cutsReply(scenario) ? "    const result = cutCycles(await this.service." : "    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
         for (var participant : parameters(scenario)) {
             if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass model)
@@ -170,7 +171,7 @@ final class TsController {
                 ts.append("      ").append(decodeParticipant(participant, value)).append(",\n");
                 continue;
             }
-            ts.append("      model.read").append(participant.getType().getName()).append("({\n");
+            ts.append("      decodeRequest(() => model.read").append(participant.getType().getName()).append("({\n");
             var through = new ArrayList<ResourceRoutes.RestFact>();
             for (var fact : endpoint.pathFacts()) {
                 if (fact.participant() != participant) continue;
@@ -189,7 +190,7 @@ final class TsController {
             }
             for (var head : heads)
                 ts.append("        ").append(head.getName()).append(": ").append(throughValue(through, head, 0, null)).append(",\n");
-            ts.append(TsNestEmitter.hasParticipantArrays(model) ? "      }, true),\n" : "      }),\n");
+            ts.append(TsNestEmitter.hasParticipantArrays(model) ? "      }, true)),\n" : "      })),\n");
         }
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append(cutsReply(scenario) ? "    ));\n" : "    );\n");
@@ -255,7 +256,7 @@ final class TsController {
             String name = quote(entry.name());
             String value = switch (entry.kind()) {
                 case "path", "query" -> entry.kind() + "[" + name + "]";
-                case "body" -> "inputAt(body, " + json(entry.name().split("\\.")) + ")";
+                case "body" -> "inputAt(fields, " + json(entry.name().split("\\.")) + ")";
                 case "generate" -> "randomUUID()";
                 default -> throw unsupported("APP payload input " + entry.kind());
             };
@@ -274,6 +275,7 @@ final class TsController {
                 .append(quote(path.replaceAll("\\{([^}]+)}", ":$1"))).append(")\n  @HttpCode(200)\n  async ")
                 .append(handler).append("(").append(String.join(", ", args)).append(") {\n");
         if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
+        if (sources.contains("body")) ts.append("    const fields = decodeRequest(() => inputObject(body));\n");
         var arguments = new ArrayList<String>();
         int index = 0;
         for (var participant : parameters(scenario)) {
@@ -287,8 +289,8 @@ final class TsController {
                 String value = "$value" + index++;
                 ts.append("    const ").append(value).append(" = ").append(entry.getValue()).append(";\n");
                 ts.append("    if (").append(value).append(" !== undefined) ").append(input)
-                        .append("[").append(quote(field.getName())).append("] = ")
-                        .append(TsNestEmitter.decode(field, value, "model.", "true")).append(";\n");
+                        .append("[").append(quote(field.getName())).append("] = decodeRequest(() => ")
+                        .append(TsNestEmitter.decode(field, value, "model.", "true")).append(");\n");
             }
         }
         ts.append(cutsReply(scenario) ? "    const result = cutCycles(await this.service." : "    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
@@ -359,7 +361,7 @@ final class TsController {
     }
 
     private static String decodeParticipant(SppLocalVar participant, String value) throws CompilationException {
-        return TsNestEmitter.decode(participant, value, "model.", "true");
+        return "decodeRequest(() => " + TsNestEmitter.decode(participant, value, "model.", "true") + ")";
     }
 
     private void emitEnvelope(StringBuilder ts, SppScenario scenario, boolean qualified) throws CompilationException {
@@ -367,7 +369,7 @@ final class TsController {
         ts.append("\n  @Post(").append(quote(qualified ? domain.getName() + "." + name : name))
                 .append(")\n  @HttpCode(200)\n  async ").append(name).append("(@Body() input: unknown");
         if (TsRequests.context(scenario)) ts.append(", ").append(INGRESS_ARGS);
-        ts.append(") {\n    const fields = inputObject(input);\n");
+        ts.append(") {\n    const fields = decodeRequest(() => inputObject(input));\n");
         if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
         ts.append("    const participants = {\n");
         for (var param : parameters(scenario)) {
@@ -388,7 +390,7 @@ final class TsController {
                     case "callMode" -> "'REMOTE'";
                     case "callOrigin" -> "context.origin";
                     default -> {
-                        String supplied = "model.inputString(inputAt(input, ['AppHeader', " + quote(field.getName()) + "]))";
+                        String supplied = "decodeRequest(() => model.inputString(inputAt(input, ['AppHeader', " + quote(field.getName()) + "])))";
                         yield field.getName().equals(header.getPreferredUniqueIdempotencyFieldName())
                                 ? "(" + supplied + "?.trim() || " + quote(name + ":") + " + randomUUID())" : supplied;
                     }

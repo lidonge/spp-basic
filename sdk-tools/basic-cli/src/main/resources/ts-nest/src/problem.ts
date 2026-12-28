@@ -22,6 +22,16 @@ export class MalformedRequest extends Rejection {
   constructor() { super("MALFORMED_REQUEST"); }
 }
 
+/** Shared readers also decode stored facts. Only input conversion is a malformed request. */
+export function decodeRequest<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof Rejection && error.code === "INVALID_REQUEST") throw new MalformedRequest();
+    throw error;
+  }
+}
+
 /** A declared check rejection has a known business outcome. */
 export class CheckRejection extends Rejection {}
 
@@ -89,7 +99,7 @@ function sendProblem(response: Response, instance: string, status: number, code:
 }
 
 // Express parses JSON before Nest selects a controller. Only an active envelope POST
-// keeps Nest's parser response, since an APP domain can also be named "api".
+// receives an envelope, since an APP domain can also be named "api".
 export function malformedJson(envelopes: Type[]): ErrorRequestHandler {
   return (error, request, response, next) => {
     if (error.type !== "entity.parse.failed") return next(error);
@@ -104,7 +114,11 @@ export function malformedJson(envelopes: Type[]): ErrorRequestHandler {
           return path === `/${prefix}/${route}`.toLowerCase();
         });
       });
-      if (envelope) return next(error);
+      if (envelope) {
+        response.statusCode = 400;
+        response.json({ error: "MALFORMED_REQUEST" });
+        return;
+      }
     }
     sendProblem(response, request.path, 400, "MALFORMED_REQUEST");
   };

@@ -86,6 +86,8 @@ class RestStatusSpringTest {
             MATRIX.append("MATRIX|spring|" + path + "|bad-json|" + reply.getStatus() + "|" + reply.getContentAsString() + "\n");
             java.nio.file.Files.writeString(java.nio.file.Path.of("target/rest-status-matrix.txt"), MATRIX.toString());
             assertEquals(400, reply.getStatus(), path + " " + reply.getContentAsString());
+            assertEquals("MALFORMED_REQUEST", json.readTree(reply.getContentAsString())
+                    .path(path.startsWith("/api/") ? "error" : "code").asText());
         }
     }
 

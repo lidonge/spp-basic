@@ -86,8 +86,7 @@ final class TsOpenApi {
         content(responses.putObject(create ? "201" : "200").put("description", create ? "Created" : "OK"),
                 "application/json", name + "Response");
         var errors = ApiRejections.responses(scenario, statuses, fallback);
-        errors.computeIfAbsent(statuses.getOrDefault("INVALID_REQUEST", fallback == null ? 400 : fallback),
-                ignored -> new TreeSet<>()).add("INVALID_REQUEST");
+        errors.computeIfAbsent(400, ignored -> new TreeSet<>()).add("MALFORMED_REQUEST");
         errors.forEach((status, codes) -> content(responses.putObject(status.toString())
                 .put("description", codes.isEmpty() ? "Business rejection" : String.join(", ", codes)),
                 "application/problem+json", "Problem"));

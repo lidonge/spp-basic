@@ -10,6 +10,8 @@ test("an unknown enum code and bad json are client errors on both routes", async
       const inputs = [
         ["unknown-enum", '{"item":{"kind":"NOPE"},"kind":"NOPE"}'],
         ["bad-json", '{"kind":'],
+        ["wrong-type", '{"item":{"count":"bad"},"count":"bad"}'],
+        ["wrong-array", '{"item":{"lines":{}},"lines":{}}'],
       ];
       for (const [route, path] of routes) {
         for (const [input, body] of inputs) {
@@ -21,6 +23,7 @@ test("an unknown enum code and bad json are client errors on both routes", async
           const text = await reply.text();
           console.log(`MATRIX|ts|${route}|${input}|${reply.status}|${text}`);
           expect(reply.status, `${route} ${input} ${text}`).toBe(400);
+          expect(JSON.parse(text)[route === "rest" ? "code" : "error"]).toBe("MALFORMED_REQUEST");
           if (route === "rest" && input === "bad-json") {
             expect(reply.headers.get("content-type")).toContain("application/problem+json");
             expect(JSON.parse(text)).toEqual({

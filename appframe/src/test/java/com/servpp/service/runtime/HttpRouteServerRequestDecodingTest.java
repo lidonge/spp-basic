@@ -223,6 +223,8 @@ public class HttpRouteServerRequestDecodingTest {
         var response = post("{\"kind\":\"NOPE\"}");
         assertFalse(response.body(), response.body().contains("com.fasterxml"));
         assertFalse(response.body(), response.body().contains("line:"));
+        assertFalse(response.body(), response.body().contains("NOPE"));
+        assertFalse(post("{\"count\":\"private-input\"}").body().contains("private-input"));
     }
 
     @Test public void anOpenEnumStillAcceptsAnUnknownCode() throws Exception {

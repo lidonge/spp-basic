@@ -7018,16 +7018,12 @@ final class SpringDomainEmitter {
                     + (localized ? ", language" : "") + ");");
             line(java, 1, "}");
             boolean dates = domain.usesDateTime() || instantModels || dateModels;
-            if (dates || participantArrays || scenario.getServiceBody().getSppLocalVarList().stream()
-                    .anyMatch(SppParameter::isParticipantCollection)) {
-                // Keep the envelope error shape for a rejected participant element or invalid Date or DateTime.
-                line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)");
-                line(java, 1, "public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> unreadable(Exception unreadable) {");
-                if (dates) line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
-                String code = dates ? "code == null ? \"MALFORMED_REQUEST\" : code" : "\"MALFORMED_REQUEST\"";
-                line(java, 2, "return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(\"error\", " + code + "));");
-                line(java, 1, "}");
-            }
+            line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)");
+            line(java, 1, "public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> unreadable(Exception unreadable) {");
+            if (dates) line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
+            String code = dates ? "code == null ? \"MALFORMED_REQUEST\" : code" : "\"MALFORMED_REQUEST\"";
+            line(java, 2, "return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(\"error\", " + code + "));");
+            line(java, 1, "}");
             line(java, 0, "}");
         }
         project.javaFile(pkg, controller, java.toString());

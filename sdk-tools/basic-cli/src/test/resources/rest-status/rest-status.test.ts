@@ -59,6 +59,7 @@ test("an unreadable body is malformed and the envelope route answers 400 with th
         const reply = await post(t.address, path, '{"mode":');
         console.log(`MATRIX|ts|${path}|bad-json|${reply.status}|${reply.text}`);
         expect(reply.status, `${path} ${reply.text}`).toBe(400);
+        expect(JSON.parse(reply.text)[path.startsWith("/api/") ? "error" : "code"]).toBe("MALFORMED_REQUEST");
       }
       const envelope = await post(t.address, "/api/limits.open", JSON.stringify({ row: { code: "e1", mode: "limit" } }));
       console.log(`MATRIX|ts|envelope|limit|${envelope.status}|${envelope.text}`);

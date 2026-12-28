@@ -495,6 +495,16 @@ scenario rejection with the exception text; Spring and TypeScript: a 500); it no
 no longer accept a number, an array, a timed or an offset Date as a request Date; TypeScript narrows the year to four
 digits. Known limitation: a computed Date beyond year 9999 prints as `+10000-01-01`, which a request cannot send back.
 
+#### Upgrading clients that handle malformed requests
+
+Malformed JSON and unknown codes for closed enums now return HTTP 400 with
+`MALFORMED_REQUEST` in the envelope's `error` field or the REST problem's `code` field.
+TypeScript clients that checked for `INVALID_REQUEST` during decoding should check for
+`MALFORMED_REQUEST` instead. Neither the APP fallback nor an explicit
+`@rejectionStatus(INVALID_REQUEST)` changes this response. Business rejections still
+use the domain's status table. Date errors retain their specific codes and enums
+with `: other` still accept unknown values.
+
 #### Upgrade note: JSON failures inside a service
 
 On the envelope route (`POST /api/<service>`) of the native web server, a JSON

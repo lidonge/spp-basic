@@ -119,10 +119,7 @@ public final class HttpRouteServer implements AutoCloseable {
                 var invalid = SppDateTimeJson.rejection(undecodable);
                 if (invalid != null) { json(exchange, 400, Map.of("error", invalid.code(), "detail", invalid.getFailureReason())); return; }
                 // the caller's body cannot be decoded (bad JSON, unknown enum code, wrong type): retrying the same body is pointless
-                Throwable root = undecodable;
-                while (root.getCause() != null && root.getCause() != root) root = root.getCause();
-                json(exchange, 400, Map.of("error", "MALFORMED_REQUEST",
-                        "detail", root.getMessage() == null ? root.getClass().getSimpleName() : root.getMessage()));
+                json(exchange, 400, Map.of("error", "MALFORMED_REQUEST", "detail", "Cannot decode request body"));
                 return;
             }
             String requestedLocale = exchange.getRequestHeaders().getFirst("Accept-Language");
