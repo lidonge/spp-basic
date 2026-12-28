@@ -90,18 +90,22 @@ public class FailureStatusAlignTargetsTest {
         for (String name : List.of("limits.spp", "limits.spptest", "limits.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
         Path rules = source.resolve("limits.spp");
         Files.writeString(rules, Files.readString(rules)
-                .replace("String mode;", "String mode; Rej reason;")
+                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; long big;")
                 .replace("atomic check gate(Row) {", """
                         atomic check gate(Row) {
                             require(row.mode != "dynamic", row.reason);
                             require(row.mode != "carith" || 100 / row.divisor > 0, Rej.LIMIT_EXCEEDED);
                             require(row.mode != "crem" || 100 % row.divisor >= 0, Rej.LIMIT_EXCEEDED);
                             require(row.mode != "cround" || (100 / row.divisor).roundHalfUp(0) > 0, Rej.LIMIT_EXCEEDED);
+                            if (row.mode == "cprec") { decimal(5,2) wide = row.divisor * 1000; require(wide > 0, Rej.LIMIT_EXCEEDED); }
+                            if (row.mode == "clong") { long huge = row.divisor * 100000000000000000; require(huge > 0, Rej.LIMIT_EXCEEDED); }
                         """)
                 .replace("if (row.mode == \"arith\") { row.amount = 100 / row.divisor; }", """
                         if (row.mode == "arith") { row.amount = 100 / row.divisor; }
                             if (row.mode == "rem") { row.amount = 100 % row.divisor; }
                             if (row.mode == "round") { row.amount = (100 / row.divisor).roundHalfUp(0); }
+                            if (row.mode == "prec") { row.small = row.divisor * 1000; }
+                            if (row.mode == "long") { row.big = row.divisor * 100000000000000000; }
                         """));
         // Store request members through the owner's built-in insert, as in the stored-collection suites.
         Files.writeString(source.resolve("limits.spp"), """
@@ -162,6 +166,10 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.open", {"row":{"code":"r2","mode":"crem","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"r3","mode":"round","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"r4","mode":"cround","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"o1","mode":"prec","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"o2","mode":"cprec","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"o3","mode":"long","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"o4","mode":"clong","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.movePot", {"pot":{"code":"P1"},"row":{"code":"u1","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
