@@ -434,6 +434,15 @@ class InfrastructureFailuresSpringTest {
         }
     }
 
+    /** Out-of-domain operands are the caller's rejection; other arithmetic failures stay internal ones. */
+    @Test
+    void onlyOutOfDomainArithmeticIsARejection() {
+        var zero = assertThrows(BusinessException.class, () -> com.servpp.generated.SppMath.divide(java.math.BigDecimal.ONE, java.math.BigDecimal.ZERO));
+        assertEquals("QUANTUM_AMOUNT_ARITHMETIC", zero.getMessage());
+        assertThrows(ArithmeticException.class, () -> com.servpp.generated.SppMath.prefabArgument(null));
+        assertThrows(ArithmeticException.class, () -> com.servpp.generated.SppMath.doubleExact(new java.math.BigDecimal("0.1234567890123456789")));
+    }
+
     /** A CHECK constraint refusing a write is unclassified: 500 INTERNAL_ERROR, as native (constraint-requests.json). */
     @Test
     void storageConstraintFailuresAreInternal() throws Exception {

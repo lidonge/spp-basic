@@ -80,14 +80,14 @@ public final class SppMath {
 
     public static BigDecimal prefabIntermediate(BigDecimal value) {
         if (value.precision() > 100 || Math.abs((long) value.scale()) > 100)
-            throw new ArithmeticException("Prefab intermediate exceeds 100 digits");
+            throw arithmetic("Prefab intermediate exceeds 100 digits");
         return value;
     }
 
     public static int prefabPlaces(BigDecimal value) {
-        int places = value.intValueExact();
-        if (places < 0 || places > 100) throw new ArithmeticException("Prefab rounding places must be in 0..100");
-        return places;
+        if (value.signum() < 0 || value.compareTo(BigDecimal.valueOf(100)) > 0 || value.stripTrailingZeros().scale() > 0)
+            throw arithmetic("Prefab rounding places must be an integer in 0..100");
+        return value.intValueExact();
     }
 
     public static BigDecimal divide(BigDecimal dividend, BigDecimal divisor) {
@@ -98,6 +98,16 @@ public final class SppMath {
             int integerDigits = Math.max(1, (dividend.precision() - dividend.scale()) - (divisor.precision() - divisor.scale()) + 1);
             return dividend.divide(divisor, new MathContext(Math.max(34, integerDigits + 19), RoundingMode.HALF_EVEN));
         }
+    }
+
+    public static BigDecimal divideRounded(BigDecimal dividend, BigDecimal divisor, int places, RoundingMode mode) {
+        if (divisor.signum() == 0) throw arithmetic("division by zero");
+        return dividend.divide(divisor, places, mode);
+    }
+
+    public static BigDecimal remainder(BigDecimal dividend, BigDecimal divisor) {
+        if (divisor.signum() == 0) throw arithmetic("division by zero");
+        return dividend.remainder(divisor);
     }
 
     public static BigDecimal power(BigDecimal base, BigDecimal exponent) {

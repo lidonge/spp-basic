@@ -6533,18 +6533,7 @@ final class SpringDomainEmitter {
         line(java, 1, "/** " + sourceDoc(atomic, atomic.getFuncName()) + " */");
         line(java, 1, "public void " + identifier(atomic.getFuncName())
                 + "(" + String.join(", ", parameters) + ") {");
-        var body = new StringBuilder();
-        if (atomic.getServiceType() == calculate) {
-            line(body, 2, "try {");
-            body.append(emitted.indent(4));
-            line(body, 2, "} catch (ArithmeticException $arithmetic) {");
-            line(body, 3, "var $failure = new BusinessException(\"QUANTUM_AMOUNT_ARITHMETIC\");");
-            line(body, 3, "$failure.initCause($arithmetic);");
-            line(body, 3, "throw $failure;");
-            line(body, 2, "}");
-        } else {
-            body.append(emitted);
-        }
+        var body = new StringBuilder(emitted);
         hostSettlement(body, atomic);
         emitTrace(java, atomic, body);
         line(java, 1, "}");

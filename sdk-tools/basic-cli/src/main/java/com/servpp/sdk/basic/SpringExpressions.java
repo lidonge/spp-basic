@@ -226,7 +226,7 @@ final class SpringExpressions {
             Integer scale = field.getDeclaredRoundingMode() != null || dimensions == null
                     ? field.getDeclaredNumericScale() : Integer.valueOf(dimensions[1]);
             if (scale != null && !"UNNECESSARY".equals(mode))
-                result = decimal(divide.getLeft()) + ".divide(" + decimal(divide.getRight()) + ", " + scale + ", RoundingMode." + mode + ")";
+                result = "SppMath.divideRounded(" + decimal(divide.getLeft()) + ", " + decimal(divide.getRight()) + ", " + scale + ", RoundingMode." + mode + ")";
         }
         if (number && Set.of("short", "int", "long", "BigInteger").contains(field.getType().getName())
                 && usesTextNumber(right))
@@ -316,7 +316,7 @@ final class SpringExpressions {
             case "+" -> left + ".add(" + right + ")";
             case "-" -> left + ".subtract(" + right + ")";
             case "*" -> left + ".multiply(" + right + ")";
-            case "%" -> left + ".remainder(" + right + ")";
+            case "%" -> "SppMath.remainder(" + left + ", " + right + ")";
             case "/" -> "SppMath.divide(" + left + ", " + right + ")";
             default -> throw unsupported("decimal operator " + operator);
         };
@@ -696,7 +696,7 @@ final class SpringExpressions {
             String operator = operation.getOperation().getOperator();
             if (operator.equals("(")) return round(name, operation.getRight(), places);
             if (operator.equals("/"))
-                return checkedPrefab(decimal(operation.getLeft()) + ".divide(" + decimal(operation.getRight())
+                return checkedPrefab("SppMath.divideRounded(" + decimal(operation.getLeft()) + ", " + decimal(operation.getRight())
                         + ", " + scale + ", RoundingMode." + mode + ")");
         }
         return checkedPrefab(decimal(number) + ".setScale(" + scale + ", RoundingMode." + mode + ")");

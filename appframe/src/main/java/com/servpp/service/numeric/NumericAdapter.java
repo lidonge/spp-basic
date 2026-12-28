@@ -19,12 +19,14 @@ public interface NumericAdapter<T> {
     default T max(T a, T b) { return compare(a, b) >= 0 ? a : b; }
 
     default T divideRounded(T a, T b, int places, RoundingMode mode) {
+        if (compare(b, literal("0")) == 0) throw ExactNumbers.divisionByZero();
         return round(divide(a, b), places, mode);
     }
 
     /** Adapters with exact quotients can inherit this. Others can provide a
      * 34-significant-digit quotient or a decimal codec for the fallback. */
     default T divideIntermediate(T a, T b) {
+        if (compare(b, literal("0")) == 0) throw ExactNumbers.divisionByZero();
         try {
             return divide(a, b);
         } catch (ArithmeticException nonExact) {

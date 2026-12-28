@@ -1517,7 +1517,7 @@ public class SpringTargetTest {
         var rules = Files.readString(output.resolve("src/main/java/com/servpp/generated/amounts/BusinessRules.java"))
                 .replaceAll("\\s+", "");
         assertTrue(rules, rules.contains("setAmount(SppMath.capacity(SppMath.decimal(amounts.getInput()).setScale(5,RoundingMode.DOWN),8))"));
-        assertTrue(rules, rules.contains(".divide(newBigDecimal(\"2\"),5,RoundingMode.DOWN)"));
+        assertTrue(rules, rules.contains("SppMath.divideRounded(SppMath.decimal(amounts.getInput()),newBigDecimal(\"2\"),5,RoundingMode.DOWN)"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 

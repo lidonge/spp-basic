@@ -95,6 +95,13 @@ public class FailureStatusAlignTargetsTest {
                         atomic check gate(Row) {
                             require(row.mode != "dynamic", row.reason);
                             require(row.mode != "carith" || 100 / row.divisor > 0, Rej.LIMIT_EXCEEDED);
+                            require(row.mode != "crem" || 100 % row.divisor >= 0, Rej.LIMIT_EXCEEDED);
+                            require(row.mode != "cround" || (100 / row.divisor).roundHalfUp(0) > 0, Rej.LIMIT_EXCEEDED);
+                        """)
+                .replace("if (row.mode == \"arith\") { row.amount = 100 / row.divisor; }", """
+                        if (row.mode == "arith") { row.amount = 100 / row.divisor; }
+                            if (row.mode == "rem") { row.amount = 100 % row.divisor; }
+                            if (row.mode == "round") { row.amount = (100 / row.divisor).roundHalfUp(0); }
                         """));
         // Store request members through the owner's built-in insert, as in the stored-collection suites.
         Files.writeString(source.resolve("limits.spp"), """
@@ -151,6 +158,10 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.open", {"row":{"code":"d2","mode":"dynamic","reason":"ACCOUNT_FROZEN"}}, "ACCOUNT_FROZEN"],
               ["/api/limits.open", {"row":{"code":"a1","mode":"arith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"c1","mode":"carith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"r1","mode":"rem","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"r2","mode":"crem","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"r3","mode":"round","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.open", {"row":{"code":"r4","mode":"cround","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.movePot", {"pot":{"code":"P1"},"row":{"code":"u1","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
@@ -235,6 +246,14 @@ public class FailureStatusAlignTargetsTest {
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--tests", source.toString(),
                 "--environment", "testing", "--out", out.toString()});
         assertTrue("the resolver is emitted", Files.exists(out.resolve("src/main/java/com/servpp/generated/InfrastructureFailures.java")));
+        // Only the operator rejects out-of-domain arithmetic (SppMath); no generated service catches other
+        // ArithmeticExceptions (representation, generator defects) to turn them into a business rejection.
+        try (var files = Files.walk(out.resolve("src/main/java"))) {
+            var services = files.filter(f -> f.toString().endsWith(".java") && !f.getFileName().toString().startsWith("Spp")).toList();
+            assertTrue(services.toString(), services.stream().anyMatch(f -> f.getFileName().toString().equals("BusinessRules.java")));
+            for (var file : services)
+                assertTrue(file.toString(), !Files.readString(file).contains("catch (ArithmeticException"));
+        }
         var failures = sharedFailures();
         Path resources = Files.createDirectories(out.resolve("src/test/resources"));
         Files.writeString(resources.resolve("envelope-requests.json"), REQUESTS);

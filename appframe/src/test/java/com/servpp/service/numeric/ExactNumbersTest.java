@@ -18,7 +18,37 @@ public class ExactNumbersTest {
         assertEquals(quotient, new DecimalNumericAdapter().divideIntermediate(numerator, denominator));
         BigDecimal exact = new BigDecimal("123456789012345678901234567890123456789.00");
         assertEquals(exact, ExactNumbers.divide(exact, BigDecimal.ONE));
-        assertThrows(ArithmeticException.class, () -> ExactNumbers.divide(numerator, BigDecimal.ZERO));
+        assertArithmeticRejection(() -> ExactNumbers.divide(numerator, BigDecimal.ZERO));
+    }
+
+    /** A zero divisor is the caller's QUANTUM_AMOUNT_ARITHMETIC on every division and remainder path. */
+    @Test
+    public void aZeroDivisorIsTheArithmeticRejection() {
+        var adapter = new DecimalNumericAdapter();
+        assertArithmeticRejection(() -> ExactNumbers.divideRounded(BigDecimal.ONE, BigDecimal.ZERO, 2, RoundingMode.DOWN));
+        assertArithmeticRejection(() -> ExactNumbers.remainder(BigDecimal.ONE, new BigDecimal("0.00")));
+        assertArithmeticRejection(() -> adapter.divideIntermediate(BigDecimal.ONE, BigDecimal.ZERO));
+        assertArithmeticRejection(() -> adapter.divideRounded(BigDecimal.ONE, BigDecimal.ZERO, 2, RoundingMode.DOWN));
+        assertArithmeticRejection(() -> adapter.remainder(BigDecimal.ONE, BigDecimal.ZERO));
+        assertEquals(new BigDecimal("1"), ExactNumbers.remainder(new BigDecimal("7"), new BigDecimal("3")));
+        // A physical representation failure is no caller rejection.
+        assertFalse(catchFailure(() -> ExactNumbers.doubleExact(new BigDecimal("0.1234567890123456789")))
+                instanceof com.servpp.amount.AmountException);
+    }
+
+    private static void assertArithmeticRejection(Runnable division) {
+        var failure = catchFailure(division);
+        assertTrue(String.valueOf(failure), failure instanceof com.servpp.amount.AmountException);
+        assertEquals(com.servpp.amount.AmountException.ARITHMETIC, ((com.servpp.amount.AmountException) failure).code());
+    }
+
+    private static RuntimeException catchFailure(Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException failure) {
+            return failure;
+        }
+        throw new AssertionError("no failure");
     }
 
     @Test

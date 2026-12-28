@@ -1101,6 +1101,7 @@ public final class NumericJavaRenderer {
     private String arithmetic(String operator, String left, String right) {
         if ("^".equals(operator)) return MATH + ".power(" + left + ", " + right + ")";
         if ("/".equals(operator)) return NUMBERS + ".divide(" + left + ", " + right + ")";
+        if ("%".equals(operator)) return NUMBERS + ".remainder(" + left + ", " + right + ")";
         String method = arithmeticMethod(operator);
         return "(" + left + ")." + method + "(" + right + ")";
     }

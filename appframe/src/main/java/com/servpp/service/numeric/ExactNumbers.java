@@ -20,9 +20,17 @@ public final class ExactNumbers {
         return represented;
     }
 
+    /**
+     * A zero divisor is the caller's arithmetic rejection (QUANTUM_AMOUNT_ARITHMETIC), as on Spring and TypeScript.
+     * Other ArithmeticExceptions (physical representation) stay internal failures.
+     */
+    static com.servpp.amount.AmountException divisionByZero() {
+        return new com.servpp.amount.AmountException(com.servpp.amount.AmountException.ARITHMETIC, "division by zero");
+    }
+
     /** Keeps terminating quotients exact and evaluates repeating quotients at decimal128 precision. */
     public static BigDecimal divide(BigDecimal dividend, BigDecimal divisor) {
-        if (divisor.signum() == 0) throw new ArithmeticException(com.servpp.amount.AmountException.ARITHMETIC);
+        if (divisor.signum() == 0) throw divisionByZero();
         try {
             return dividend.divide(divisor);
         } catch (ArithmeticException nonExact) {
@@ -34,8 +42,13 @@ public final class ExactNumbers {
 
     /** One rounding: the quotient is computed directly at the target scale. */
     public static BigDecimal divideRounded(BigDecimal dividend, BigDecimal divisor, int places, RoundingMode mode) {
-        if (divisor.signum() == 0) throw new ArithmeticException(com.servpp.amount.AmountException.ARITHMETIC);
+        if (divisor.signum() == 0) throw divisionByZero();
         return dividend.divide(divisor, places, mode);
+    }
+
+    public static BigDecimal remainder(BigDecimal dividend, BigDecimal divisor) {
+        if (divisor.signum() == 0) throw divisionByZero();
+        return dividend.remainder(divisor);
     }
 
     /** A numeric with no value (an unset field) is zero, as a null field counts as 0 in a sum. */
