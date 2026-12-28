@@ -116,7 +116,9 @@ public class OpexV011RuntimeTest {
         var pushed = HostedPushJava.generate(domain, "OrderBook", groupProjection).java();
         assertTrue(pushed.contains("class Row_QueueItem extends HostedPushRow"));
         assertTrue(pushed.contains("private Array<Row_QueueItem> field_items"));
-        assertTrue(pushed.contains("private long field_qty_hi = HostedPushNumbers.ABSENT_HIGH, field_qty_lo;"));
+        // SPI 2: the row keeps the ordinal of a quantum field, its value is in the space
+        assertTrue(pushed.contains("private int qord_qty = HostedPushRow.NO_ORDINAL;"));
+        assertFalse(pushed.contains("field_qty_hi") || pushed.contains("field_qty_lo"));
         assertTrue(pushed.contains("field_acceptNo") && !pushed.contains("field_priority"));
         assertTrue(pushed.contains("HostedPushNumbers.productHigh("));
         assertTrue(pushed.contains(".field_bids.range("));
@@ -217,15 +219,15 @@ public class OpexV011RuntimeTest {
     @Test public void postfixAbsGeneratesTheHostedCodeOfTheFunctionForm() throws Exception {
         String java = generateOrderBook(null);
         assertFalse(java, java.contains("CalcNumbers") || java.contains("unscaledValue"));
-        var start = Pattern.compile("long \\$q(\\d+) = local_incoming\\.field_qty_hi;").matcher(java);
+        var start = Pattern.compile("long \\$q(\\d+) = quantumHigh\\$\\(call, local_incoming\\.qord_qty\\);").matcher(java);
         assertTrue(start.find());
         int first = Integer.parseInt(start.group(1));
         String absolute = String.join("\n",
                 "long local_need_hi, local_need_lo;",
                 "{",
-                "long $q%1$d = local_incoming.field_qty_hi;",
+                "long $q%1$d = quantumHigh$(call, local_incoming.qord_qty);",
                 "long $h%2$d = $q%1$d == HostedPushNumbers.ABSENT_HIGH ? 0 : $q%1$d; "
-                        + "long $l%3$d = $q%1$d == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
+                        + "long $l%3$d = $q%1$d == HostedPushNumbers.ABSENT_HIGH ? 0 : quantumLow$(call, local_incoming.qord_qty);",
                 "boolean $n%4$d = $h%2$d < 0;",
                 "long $h%5$d = $n%4$d ? HostedPushNumbers.negateHighChecked($h%2$d, $l%3$d) : $h%2$d; "
                         + "long $l%6$d = $n%4$d ? -$l%3$d : $l%3$d;",

@@ -20,9 +20,9 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * Quantum moves of a unit with split entry while the host runs concurrent entry: a move of an entry-shared field that
- * is not a 64-bit word on both sides nor wide on both sides at one scale (a scaled-word decimal without APP 64-bit
- * storage) gets the row-guarded atomic form next to its plain form; a shape without an atomic form is refused.
+ * Quantum moves of a unit with split entry while the host runs concurrent entry. SPI 2: every move is one
+ * call.quantumTransfer by ordinal into the command's legs; no row form, no atomic form. The refusal tests below pin the
+ * pre-SPI-2 generation refusals and await the pending ruling on call-outs 1 and 2 (red).
  * The OPEX v0.11 group with edited field declarations.
  */
 public class HostedConcurrentEntryMovesTest {
@@ -95,57 +95,55 @@ public class HostedConcurrentEntryMovesTest {
         return text.toString();
     }
 
-    /** Position.balance decimal(18,14): a scaled word moved by the fixed-point (c) form. */
-    @Test public void aScaledWordMovedAtEntryHasTheAtomicFormAndItsRowTheWideForm() throws Exception {
+    /** No quantum move has an atomic or row form any more: SPI 2 moves by ordinal into the command's legs. */
+    private static void noRowMoves(String java) {
+        for (String form : List.of("atomicEntry", "atomicTransfer", "beforeTransfer", "typedTransfers()", "casWord", "creditWord"))
+            assertFalse(form, java.contains(form));
+    }
+
+    private static final String WORD = " | HostedPushInvocation.WORD_POSITION";
+
+    /** Position.balance decimal(18,14): a scaled word moved at entry is one transfer by ordinal (SPI 2). */
+    @Test public void aScaledWordMovedAtEntryIsOneTransferByOrdinal() throws Exception {
         String java = generate(edits(BALANCE, "    quantum decimal(18,14) balance;\n"), edits());
         assertTrue(java.contains("public boolean splitEntry(String service)"));
         assertFalse(java.contains("@@"));
         assertFalse("the hosted class policy refuses new ArithmeticException", java.contains("new ArithmeticException"));
+        noRowMoves(java);
         for (String entry : List.of("private static Object[] entry_recordSell(", "private static HostedPushRow laneentry_recordSell(")) {
             String body = method(java, entry);
-            assertTrue(entry, body.contains("if (!call.atomicEntry()) {\n"));
-            assertTrue(entry, body.contains(", 2, $target") && body.contains(", 15, $h"));
-            assertTrue(entry, Pattern.compile("call\\.atomicTransfer\\(\\$source\\d+, 2, \\$target\\d+, 15, \\$h\\d+, \\$l\\d+, 18, 32, false\\);")
-                    .matcher(body).find());
+            assertTrue(entry + body, Pattern.compile("call\\.quantumTransfer\\(\\$source\\d+\\.qord_balance, \\$target\\d+\\.qord_qty, \\$h\\d+, \\$l\\d+, 18"
+                    + Pattern.quote(WORD) + ", 32\\);\ncall\\.touchRow\\(\\$source\\d+\\);\ncall\\.touchRow\\(\\$target\\d+\\);").matcher(body).find());
         }
-        // every plain move of the field sits next to an atomic form: entry steps and the round (扎帐) alike
-        int moves = count(java, Pattern.compile("\\$(source|target)\\d+\\.write_field_balance\\(call, "));
-        assertEquals(moves, count(java, INLINE_ATOMIC));
-        assertEquals(java, count(java, "if (call.atomicEntry() && true) {\ncall.atomicTransfer($source"), count(java, INLINE_ATOMIC) - count(java, "if (!call.atomicEntry()) {\n"));
         String row = row(java, "Row_Position");
-        assertTrue(row, row.contains("public long wideLow(int slot) { switch (slot) {\ncase 2: { long v = field_balance; return v == HostedPushNumbers.ABSENT ? 0 : v; }"));
-        assertTrue(row, row.contains("case 2: field_balance = HostedPushNumbers.narrowWord(high, low, Long.MAX_VALUE); return;"));
-        assertFalse(row, row.contains("atomicWord") || row.contains("field_balance_lo") || row.contains("field_balance_hi"));
+        assertTrue(row, row.contains("private int qord_balance = HostedPushRow.NO_ORDINAL;"));
+        assertTrue(row, row.contains("public int quantumOrdinal(int slot) { switch (slot) {\ncase 2: return qord_balance;"));
+        assertFalse(row, row.contains("field_balance") || row.contains("wideLow") || row.contains("atomicWord"));
     }
 
-    /**
-     * QueueItem.improvement decimal(18,14) as well: only the round moves it, always paired with an entry-shared field
-     * (market.cash, Position.balance). Its row needs the wide form too, or every such atomic move fails.
-     */
-    @Test public void theOtherSideOfARoundMoveOfAnEntrySharedFieldHasTheWideFormToo() throws Exception {
+    /** QueueItem.improvement decimal(18,14) as well: its moves at the round are transfers by ordinal; its row keeps the ordinal. */
+    @Test public void theOtherSideOfARoundMoveIsATransferByOrdinalToo() throws Exception {
         String java = generate(edits(BALANCE, "    quantum decimal(18,14) balance;\n",
                 IMPROVEMENT, "    quantum decimal(18,14) improvement;\n"), edits());
+        noRowMoves(java);
         String row = row(java, "Row_QueueItem");
-        assertTrue(row, row.contains("case 17: { long v = field_improvement; return v == HostedPushNumbers.ABSENT ? 0 : v; }"));
-        assertTrue(java, Pattern.compile("if \\(call\\.atomicEntry\\(\\) && true\\) \\{\ncall\\.atomicTransfer\\(\\$source\\d+, 17, \\$target\\d+, 2, ")
-                .matcher(java).find());
+        assertTrue(row, row.contains("private int qord_improvement = HostedPushRow.NO_ORDINAL;"));
+        assertFalse(row, row.contains("field_improvement"));
+        assertTrue(java, Pattern.compile("call\\.quantumTransfer\\(\\$?\\w+\\.qord_improvement, \\$?\\w+\\.qord_balance, [^;]*, 18"
+                + Pattern.quote(WORD) + ", 18" + Pattern.quote(WORD) + "\\);").matcher(java).find());
     }
 
-    /** No APP decimal default: the moves take the decimal (d) form; the amount reaches the atomic form as one word. */
-    @Test public void theDecimalMovesWithoutDefaultHaveTheAtomicFormToo() throws Exception {
+    /** No APP decimal default: the decimal (d) form computes the amount as before and moves it by ordinal. */
+    @Test public void theDecimalMovesWithoutDefaultAreTransfersByOrdinalToo() throws Exception {
         String java = generate(edits(BALANCE, "    quantum decimal(18,14) balance;\n",
                 IMPROVEMENT, "    quantum decimal(18,14) improvement;\n"), edits(DEFAULT, ""));
         assertFalse(java.contains("@@"));
         assertFalse("the hosted class policy refuses new ArithmeticException", java.contains("new ArithmeticException"));
+        noRowMoves(java);
         String body = method(java, "private static Object[] entry_recordSell(");
-        assertTrue(body, body.contains("if (!call.atomicEntry()) {\n"));
-        assertTrue(body, Pattern.compile("long (\\$move\\d+) = HostedPushNumbers\\.amountWord\\(\\$amount\\d+, 14\\);\n"
-                + "call\\.atomicTransfer\\(\\$source\\d+, 2, \\$target\\d+, 15, \\1 >> 63, \\1, 18, 32, false\\);").matcher(body).find());
-        int moves = count(java, Pattern.compile("\\$(source|target)\\d+\\.write_field_(balance|improvement)\\(call, \\$(debit|credit)"))
-                + count(java, Pattern.compile("call\\.beforeTransfer\\(\\$source\\d+, 17, "));
-        assertEquals(java, moves, count(java, INLINE_ATOMIC));
-        String row = row(java, "Row_QueueItem");
-        assertTrue(row, row.contains("case 17: { long v = field_improvement; return v == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : v >> 63; }"));
+        assertTrue(body, Pattern.compile("call\\.quantumTransfer\\(\\$source\\d+\\.qord_balance, \\$target\\d+\\.qord_qty, ").matcher(body).find());
+        assertFalse(java, java.contains("write_field_balance") || java.contains("write_field_improvement"));
+        assertTrue(row(java, "Row_QueueItem").contains("private int qord_improvement = HostedPushRow.NO_ORDINAL;"));
     }
 
     @Test public void wideSumsUseTheLargerDisplayScaleWithoutDuplicatingTheOperands() throws Exception {
@@ -245,10 +243,10 @@ public class HostedConcurrentEntryMovesTest {
     // ---- what stays as it was ----
 
     /**
-     * A split unit: an inline move whose two fields no entry step moves keeps its plain form, next to the atomic forms
-     * of the moves that do share fields. Two new compact fields of the queue item, moved only by the round.
+     * A split unit: an inline move whose two fields no entry step moves is a transfer by ordinal like every other
+     * (SPI 2). Two new compact fields of the queue item, moved only by the round.
      */
-    @Test public void anInlineMoveOfFieldsNoEntryStepMovesHasNoAtomicForm() throws Exception {
+    @Test public void anInlineMoveOfFieldsNoEntryStepMovesIsATransferByOrdinal() throws Exception {
         String java = generate(edits(IMPROVEMENT, IMPROVEMENT + "    quantum decimal(18,14) spareA;\n    quantum decimal(18,14) spareB;\n",
                 "                    ask.qty -> bid.qty : q;\n",
                 "                    ask.qty -> bid.qty : q;\n                    bid.spareA -> bid.spareB : q;\n"),
@@ -256,25 +254,24 @@ public class HostedConcurrentEntryMovesTest {
                         "    attribute QueueItem.improvement;\n    attribute QueueItem.spareA;\n    attribute QueueItem.spareB;\n"));
         assertTrue(java.contains("public boolean splitEntry(String service)"));
         assertFalse(java.contains("@@"));
-        assertTrue(java, java.contains("call.atomicTransfer("));   // the moves of the entry-shared fields have theirs
-        assertTrue(java, java.contains(".write_field_spareA(call, HostedPushNumbers.narrowWord("));
-        assertTrue(java, java.contains(".write_field_spareB(call, HostedPushNumbers.narrowWord("));
-        assertFalse(java, Pattern.compile("atomicTransfer\\(\\$\\w+, (18|19), |atomicTransfer\\(\\$\\w+, \\d+, \\$\\w+, (18|19), ").matcher(java).find());
+        noRowMoves(java);
+        assertTrue(java, Pattern.compile("call\\.quantumTransfer\\(\\$?\\w+\\.qord_spareA, \\$?\\w+\\.qord_spareB, [^;]*, 18"
+                + Pattern.quote(WORD) + ", 18" + Pattern.quote(WORD) + "\\);").matcher(java).find());
+        assertFalse(java, java.contains("write_field_spareA") || java.contains("write_field_spareB"));
     }
 
     /**
-     * A unit without split entry, though a scheduled step follows the entry step: nothing runs concurrently with the
-     * entry thread, so the entry step's inline move is generated as before, without any atomic form.
+     * A unit without split entry, though a scheduled step follows the entry step: the entry step's inline move is a
+     * transfer by ordinal, without any atomic form.
      */
-    @Test public void aUnitWithoutSplitEntryKeepsTheInlineMovesOfItsEntryStepAsTheyWere() throws Exception {
+    @Test public void aUnitWithoutSplitEntryMovesItsEntryStepByOrdinal() throws Exception {
         String java = generate("/hosted-members/", "book", "book", "Orders",
                 edits("quantum long free;", "quantum decimal(18,2) free;", "quantum long held;", "quantum decimal(18,2) held;",
                         "long size;", "decimal(18,2) size;"), edits());
         assertFalse(java.contains("@@"));
         assertFalse(java, java.contains("splitEntry"));
-        assertFalse(java, java.contains("atomicEntry"));
-        assertFalse(java, java.contains("atomicTransfer"));
-        assertTrue(java, java.contains("call.beforeTransfer("));
+        noRowMoves(java);
+        assertTrue(java, java.contains("call.quantumTransfer("));
     }
 
     private static final String RINGS = "bind BookQueue.items : ring;\nbind MarketAccount.bids : ring;\nbind MarketAccount.asks : ring;\nbind MarketAccount.fresh : ring;\n";
