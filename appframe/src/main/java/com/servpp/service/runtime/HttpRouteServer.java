@@ -146,10 +146,6 @@ public final class HttpRouteServer implements AutoCloseable {
             }
         } catch (Exception failure) {
             var verdict = FailureClassification.verdict(failure);
-            if (verdict.kind() != FailureClassification.Kind.OUTCOME_UNKNOWN && referenceCycle(failure)) {
-                json(exchange, 500, Map.of("error", com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE));
-                return;
-            }
             switch (verdict.kind()) {
                 case OUTCOME_UNKNOWN -> outcomeUnknown(exchange, failure);
                 case INFRA_UNAVAILABLE -> {
@@ -158,7 +154,10 @@ public final class HttpRouteServer implements AutoCloseable {
                             "detail", rootType(failure), "retry", "same-request-key"));
                 }
                 case REQUEST_FAILED -> json(exchange, 400, Map.of("error", verdict.rejectionCode()));
-                case INTERNAL_FAILURE -> internalFailure(exchange, failure);
+                case INTERNAL_FAILURE -> {
+                    if (referenceCycle(failure)) json(exchange, 500, Map.of("error", com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE));
+                    else internalFailure(exchange, failure);
+                }
             }
         }
     }
@@ -295,10 +294,9 @@ public final class HttpRouteServer implements AutoCloseable {
         switch (verdict.kind()) {
             case OUTCOME_UNKNOWN -> unavailable(exchange, FailureClassification.OUTCOME_UNKNOWN, failure);
             case INFRA_UNAVAILABLE -> unavailable(exchange, FailureClassification.INFRA_UNAVAILABLE, failure);
-            case REQUEST_FAILED, INTERNAL_FAILURE -> {
+            case REQUEST_FAILED -> problem(exchange, operation.catalog().statusOf(verdict.rejectionCode()), verdict.rejectionCode());
+            case INTERNAL_FAILURE -> {
                 if (referenceCycle(failure)) problem(exchange, 500, com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE);
-                else if (verdict.kind() == FailureClassification.Kind.REQUEST_FAILED)
-                    problem(exchange, operation.catalog().statusOf(verdict.rejectionCode()), verdict.rejectionCode());
                 else internalFailure(exchange, failure);
             }
         }

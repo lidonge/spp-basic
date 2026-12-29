@@ -1,5 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { answerUnavailable, classifyFailure } from "./infrastructure";
 
 // Emitted only for a domain where a model lies on a reference cycle of its participant facts. While
 // a scenario runs, a.peer = b; b.peer = a is allowed. A reply cuts the cycle where it closes, as on
@@ -71,7 +72,9 @@ export function requireAcyclic<T>(value: T): T {
 /** Envelope routes (/api/...) answer {"error": code}, resource routes a problem detail; status 500. */
 @Catch(ReferenceCycle)
 export class ReferenceCycleFilter implements ExceptionFilter {
-  catch(_error: ReferenceCycle, host: ArgumentsHost) {
+  catch(error: ReferenceCycle, host: ArgumentsHost) {
+    const verdict = classifyFailure(error);
+    if (verdict) return answerUnavailable(verdict, host);
     const http = host.switchToHttp();
     const response = http.getResponse<Response>();
     if (http.getRequest<Request>().path.startsWith("/api/")) {
