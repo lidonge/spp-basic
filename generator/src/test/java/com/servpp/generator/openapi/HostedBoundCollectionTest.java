@@ -85,7 +85,10 @@ public class HostedBoundCollectionTest {
         }
         String unit = HostedPushJava.generate(inspected.get(), "Orders", group).java();
         assertTrue(unit.contains("HostedPushNumbers.zero(HostedPushNumbers.decimal("));
-        assertTrue(unit.contains(".longValueExact()"));
+        // a quantum long side carries TYPE_RANGE and the generated code no longer computes its next value
+        assertTrue(unit, unit.contains("19 | HostedPushInvocation.WORD_POSITION | HostedPushInvocation.TYPE_RANGE"));
+        assertFalse("no next-value check of a long side", java.util.regex.Pattern.compile(
+                "\\.(add|subtract)\\(\\$amount\\d+\\)\\)\\.longValueExact\\(\\)").matcher(unit).find());
     }
 
     private static String chain(Throwable failure) {
