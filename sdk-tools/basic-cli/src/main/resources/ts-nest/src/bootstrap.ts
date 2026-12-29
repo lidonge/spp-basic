@@ -42,6 +42,7 @@ export async function createApp(
   testControllers: Type[] = [],
   webAssets?: string,
 ) {
+  /* check APP indexes */
   @Module({
     controllers: envelope
       ? [...controllers, ...envelopeControllers, ...testControllers]

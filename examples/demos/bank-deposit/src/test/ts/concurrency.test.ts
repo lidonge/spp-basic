@@ -170,7 +170,7 @@ for (const [name, changeReceipt] of [
     const changeFee = (fee: string) =>
       bank.test.db
         .updateTable("CASH_DEPOSITS")
-        .set({ FEE: fee, SPP_VERSION: sql<string>`"SPP_VERSION" + 1` })
+        .set({ FEE: fee, spp_version: sql<string>`spp_version + 1` })
         .where("DEPOSITNUMBER", "=", String(number))
         .executeTakeFirstOrThrow();
     let intervening: Facts | undefined;

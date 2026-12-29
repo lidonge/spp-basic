@@ -48,7 +48,7 @@ final class RepositoryQueries {
         String orderSql = order.isEmpty() ? "" : " order by " + order.entrySet().stream()
                 .map(column -> "p." + identifier(column.getKey()) + (column.getValue() ? " desc" : ""))
                 .collect(Collectors.joining(", "));
-        String revision = table.versioned() ? ", p." + identifier(AppDdlCatalog.Table.VERSION_COLUMN)
+        String revision = table.versioned() ? ", p." + AppDdlCatalog.Table.VERSION_COLUMN
                 : ", (select s.revision_token from " + TableOps.SNAPSHOT_TABLE + " s where s.object_type = ? and " + match + ")";
         var projected = new ArrayList<String>();
         for (var column : table.columns()) projected.add("p." + identifier(column.name()));

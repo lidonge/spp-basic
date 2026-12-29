@@ -143,7 +143,7 @@ public class DbTable implements IContainer, INamedObject {
     }
 
     public String getSqlVersionColumn() {
-        return SqlIdentifiers.render(com.servpp.service.runtime.AppDdlCatalog.Table.VERSION_COLUMN);
+        return com.servpp.service.runtime.AppDdlCatalog.Table.VERSION_COLUMN;
     }
 
     public String getSqlTableName() {

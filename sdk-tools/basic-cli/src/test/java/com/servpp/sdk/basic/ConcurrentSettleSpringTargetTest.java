@@ -50,6 +50,20 @@ public class ConcurrentSettleSpringTargetTest {
         return Files.readString(out.resolve("src/main/java/com/servpp/generated/tally/" + name + "Service.java"));
     }
 
+    @Test public void anonymousIndexesKeepTheOldOrdinalOnlyForUpgradeDetection() throws Exception {
+        Path input = source(null);
+        Path app = input.resolve("tally.app");
+        Files.writeString(app, Files.readString(app).replace("index byOpen(Counter.open, Counter.code);",
+                "index byOpen(Counter.open, Counter.code); index(Counter.hits, Counter.code);"));
+        Path out = build(input);
+        String ddl = Files.readString(out.resolve("src/main/resources/schema.sql"));
+        assertTrue(ddl, ddl.contains("CREATE INDEX \"COUNTER_IDX_HITS_CODE\" ON \"COUNTER\""));
+        assertFalse(ddl, ddl.contains("IDX_COUNTER_2"));
+        String startup = Files.readString(out.resolve("src/main/java/com/servpp/generated/Application.java"));
+        assertTrue(startup, startup.contains("'IDX_COUNTER_2'"));
+        assertTrue(startup, startup.contains("'COUNTER_IDX_HITS_CODE'"));
+    }
+
     @Test public void optimisticStepsReplayWithinTheDefaultBudget() throws Exception {
         Path out = build(source(null));
         String keyed = service(out, "SettleKeyed");

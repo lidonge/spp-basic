@@ -47,7 +47,7 @@ function interfere(code: string, commits = 1, versionIncrement = 1) {
       if (pending.delete(queryId) && ++reads <= commits) {
         // Commit a competing write after the SELECT result, before the scenario sees it.
         await sql`UPDATE "COUNTER" SET "HITS" = "HITS" + 100, "VERSION" = "VERSION" + ${versionIncrement},
-            "SPP_VERSION" = "SPP_VERSION" + 1 WHERE "CODE" = ${code}`.execute(db);
+            spp_version = spp_version + 1 WHERE "CODE" = ${code}`.execute(db);
       }
       return result;
     },
@@ -149,7 +149,7 @@ for (const write of [updateCounter, deleteCounter]) {
         const counter = readCounter({ code });
         expect(await findCounter(trx, counter)).toBe(true);
         if (removed) await db.deleteFrom("COUNTER").where("CODE", "=", code).execute();
-        else await sql`UPDATE "COUNTER" SET "SPP_VERSION" = "SPP_VERSION" + 1 WHERE "CODE" = ${code}`.execute(db);
+        else await sql`UPDATE "COUNTER" SET spp_version = spp_version + 1 WHERE "CODE" = ${code}`.execute(db);
         await expect(write(trx, counter)).rejects.toMatchObject({
           code: removed ? "PERSISTENCE_NOT_FOUND" : "PERSISTENCE_VERSION_CONFLICT",
         });

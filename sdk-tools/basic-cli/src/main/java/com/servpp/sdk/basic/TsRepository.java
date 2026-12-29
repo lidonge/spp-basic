@@ -1,12 +1,8 @@
 package com.servpp.sdk.basic;
 
-import static com.servpp.service.runtime.AppDdlCatalog.RoleStorage.*;
-
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.BlankPolicy;
 import com.servpp.sdk.CompilationException;
-import com.servpp.service.repository.SqlIdentifiers;
-import com.servpp.service.runtime.AppDdlCatalog;
 
 import java.io.IOException;
 import java.util.*;
@@ -19,7 +15,6 @@ import com.servpp.sdk.basic.SpringDomainEmitter.Column;
 import com.servpp.sdk.basic.SpringDomainEmitter.Table;
 
 final class TsRepository {
-    private static final String VERSION = SqlIdentifiers.render(AppDdlCatalog.Table.VERSION_COLUMN);
     private final SppDomain domain;
     private final Map<String, Table> tables = new LinkedHashMap<>();
     private final Map<String, Set<String>> versionPaths = new HashMap<>();
@@ -57,7 +52,7 @@ final class TsRepository {
     private final Set<String> snapshotTables = new HashSet<>();
 
     private boolean versioned(Table table) { return !table.hasQuantum() && !snapshotTables.contains(table.model().getName()); }
-    private String revisionExpression(Table table) { return snapshotTables.contains(table.model().getName()) ? "xmin::text" : VERSION + "::text"; }
+    private String revisionExpression(Table table) { return snapshotTables.contains(table.model().getName()) ? "xmin::text" : "spp_version::text"; }
 
     /** A DateTime column: TIMESTAMP(3) WITH TIME ZONE, read as epoch milliseconds computed by PostgreSQL. */
     static boolean instant(Column column) {
@@ -198,16 +193,16 @@ final class TsRepository {
                 columns.add("  CHECK (" + length + " <= " + textLength(column) + ")");
             }
             if (table.performer() != null) columns.add("  " + table.performer().column() + " TEXT");
-            // Row version: the default concurrency control.
-            if (versioned(table)) columns.add("  " + VERSION + " BIGINT NOT NULL DEFAULT 0");
+            // Row version: the default concurrency control; every update is `spp_version = spp_version + 1 where ... and spp_version = ?`.
+            if (versioned(table)) columns.add("  spp_version BIGINT NOT NULL DEFAULT 0");
             columns.add("  PRIMARY KEY (" + table.keys().stream().map(Column::name).collect(Collectors.joining(", ")) + ")");
             ddl.append("CREATE TABLE ").append(table.name()).append(" (\n")
                     .append(String.join(",\n", columns)).append("\n);\n\n");
             if (table.relationships() != null)
                 ddl.append("CREATE TABLE ").append(table.relationships().table()).append(" (\n")
-                        .append("  " + ROLE_TYPE + " VARCHAR(255) NOT NULL,\n  " + ROLE_ID + " VARCHAR(2048) NOT NULL,\n")
-                        .append("  " + PERFORMER_TYPE + " VARCHAR(255) NOT NULL,\n  " + PERFORMER_KEY + " TEXT NOT NULL,\n")
-                        .append("  PRIMARY KEY (" + ROLE_TYPE + ", " + ROLE_ID + ", " + PERFORMER_TYPE + ")\n);\n\n");
+                        .append("  role_type VARCHAR(255) NOT NULL,\n  role_id VARCHAR(2048) NOT NULL,\n")
+                        .append("  performer_type VARCHAR(255) NOT NULL,\n  performer_key TEXT NOT NULL,\n")
+                        .append("  PRIMARY KEY (role_type, role_id, performer_type)\n);\n\n");
             for (var index : table.indexes()) {
                 ddl.append(index.unique() ? "CREATE UNIQUE INDEX " : "CREATE INDEX ").append(index.name())
                         .append(" ON ").append(table.name()).append(" (").append(String.join(", ", index.columns()))
@@ -216,6 +211,8 @@ final class TsRepository {
         }
         return ddl.toString();
     }
+
+    java.util.stream.Stream<Table> mappedTables() { return tables.values().stream(); }
 
     List<String> relationNames() {
         var names = new ArrayList<String>();
@@ -239,12 +236,12 @@ final class TsRepository {
             }
             if (table.performer() != null)
                 database.append("    ").append(table.performer().column()).append(": string | null;\n");
-            if (versioned(table)) database.append("    ").append(VERSION).append(": import('kysely').Generated<string>;\n");
+            if (versioned(table)) database.append("    spp_version: import('kysely').Generated<string>;\n");
             database.append("  };\n");
             if (table.relationships() != null)
                 database.append("  ").append(table.relationships().table()).append(": {\n")
-                        .append("    " + ROLE_TYPE + ": string;\n    " + ROLE_ID + ": string;\n")
-                        .append("    " + PERFORMER_TYPE + ": string;\n    " + PERFORMER_KEY + ": string;\n  };\n");
+                        .append("    role_type: string;\n    role_id: string;\n")
+                        .append("    performer_type: string;\n    performer_key: string;\n  };\n");
         }
         return database.toString();
     }
@@ -444,7 +441,7 @@ final class TsRepository {
             if (table.performer() != null)
                 ts.append("      ").append(table.performer().column()).append(": ").append(performerJson(table))
                         .append("(value.").append(table.performer().property()).append("),\n");
-            if (revision && versioned(table)) ts.append("      ").append(VERSION).append(": sql<string>`").append(VERSION).append(" + 1`,\n");
+            if (revision && versioned(table)) ts.append("      spp_version: sql<string>`spp_version + 1`,\n");
             ts.append("    })\n").append(where(table)).append(";\n");
             if (revision) {
                 emitRevisionCheck(ts, revisionKey, revisionExpression(table));
@@ -492,25 +489,25 @@ final class TsRepository {
         String role = quote(table.model().getName());
         ts.append("\nasync function readPerformers").append(argument).append(", id: string) {\n")
                 .append("  const links = await db.selectFrom(").append(relation).append(").selectAll()\n")
-                .append("    .where(" + ROLE_TYPE + ", '=', ").append(role).append(").where(" + ROLE_ID + ", '=', id).execute();\n");
+                .append("    .where('role_type', '=', ").append(role).append(").where('role_id', '=', id).execute();\n");
         for (var link : table.relationships().links()) {
             String local = "$link_" + link.property();
-            ts.append("  const ").append(local).append(" = links.find((link) => link[" + PERFORMER_TYPE + "] === ").append(quote(link.slot()))
+            ts.append("  const ").append(local).append(" = links.find((link) => link.performer_type === ").append(quote(link.slot()))
                     .append(");\n  value.").append(link.property()).append(" = ").append(local)
                     .append(" ? model.read").append(link.type()).append("({ ").append(link.key()).append(": ")
-                    .append(local).append("[" + PERFORMER_KEY + "] }) : null;\n");
+                    .append(local).append(".performer_key }) : null;\n");
         }
         ts.append("}\n\nasync function insertPerformers").append(argument).append(", id: string) {\n");
         for (var link : table.relationships().links()) {
             String local = "$key_" + link.property();
             ts.append("  const ").append(local).append(" = value.").append(link.property()).append("?.")
                     .append(link.key()).append(";\n  if (").append(local).append(" != null) await db.insertInto(")
-                    .append(relation).append(").values({ " + ROLE_TYPE + ": ").append(role).append(", " + ROLE_ID + ": id, " + PERFORMER_TYPE + ": ")
-                    .append(quote(link.slot())).append(", " + PERFORMER_KEY + ": ").append(local).append(" }).execute();\n");
+                    .append(relation).append(").values({ role_type: ").append(role).append(", role_id: id, performer_type: ")
+                    .append(quote(link.slot())).append(", performer_key: ").append(local).append(" }).execute();\n");
         }
         ts.append("}\n\nasync function deletePerformers(db: Kysely<Database>, id: string) {\n")
-                .append("  await db.deleteFrom(").append(relation).append(").where(" + ROLE_TYPE + ", '=', ").append(role)
-                .append(").where(" + ROLE_ID + ", '=', id).execute();\n}\n");
+                .append("  await db.deleteFrom(").append(relation).append(").where('role_type', '=', ").append(role)
+                .append(").where('role_id', '=', id).execute();\n}\n");
     }
 
     private void writeKeys(StringBuilder ts, Table table) throws CompilationException {

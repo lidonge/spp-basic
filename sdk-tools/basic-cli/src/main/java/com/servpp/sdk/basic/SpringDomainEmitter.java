@@ -1131,7 +1131,27 @@ final class SpringDomainEmitter {
         return field.getType().getName() + shape + "JsonHandler";
     }
 
-    record Index(String name, boolean unique, List<String> columns) { }
+    record Index(String name, String legacyName, boolean unique, List<String> columns) { }
+
+    Stream<Table> mappedTables() { return tables.values().stream(); }
+
+    // Only validated APP identifiers enter these literals. Match the table too, including its
+    // visibility on the PostgreSQL search path, so a neighbour's schema cannot block startup.
+    static String legacyIndexRows(Stream<Table> tables) {
+        return tables.flatMap(table -> table.indexes().stream().map(index ->
+                "('" + table.name().replace("\"", "") + "', '" + index.legacyName() + "', '"
+                        + index.name().replace("\"", "") + "')")).collect(Collectors.joining(", "));
+    }
+
+    static String postgresLegacyIndexes(String rows) {
+        return "select old_name, new_name from (values " + rows + ") as expected(tbl, old_name, new_name)"
+                + " join pg_catalog.pg_class t on t.relname = tbl::name"
+                + " join pg_catalog.pg_index i on i.indrelid = t.oid"
+                + " join pg_catalog.pg_class x on x.oid = i.indexrelid and x.relname = old_name::name"
+                + " where pg_catalog.pg_table_is_visible(t.oid) and old_name::name <> new_name::name";
+    }
+
+    static final String INDEX_UPGRADE_NOTE = "See sdk-tools/docs/user-guide.md#upgrade-note-app-schema-names";
 
     record InlinePerformer(String property, String type, String column) {
         String handler() { return type + "JsonHandler"; }
@@ -1341,7 +1361,10 @@ final class SpringDomainEmitter {
                 indexedColumns.addAll(parts);
             }
             String suffix = index.declaredName(table);
-            indexes.add(new Index(sqlIdentifier(table.getName() + "_" + suffix), index.isUnique(), indexedColumns));
+            String oldSuffix = Objects.toString(index.getName(), Integer.toString(indexes.size() + 1));
+            indexes.add(new Index(sqlIdentifier(table.getName() + "_" + suffix),
+                    SqlIdentifiers.physicalName("idx_" + table.getName() + "_" + oldSuffix),
+                    index.isUnique(), indexedColumns));
         }
         boolean mergeUpdates = updateMergeTables.contains(table.getName());
         // An APP key never makes the same S++ fail to compile: with an external quantum store the quantum columns of an

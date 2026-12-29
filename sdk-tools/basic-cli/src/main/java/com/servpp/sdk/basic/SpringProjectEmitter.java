@@ -86,6 +86,41 @@ final class SpringProjectEmitter {
         return this;
     }
 
+    // Inspect the data source before Spring's optional schema.sql initializer can run.
+    private String indexUpgradeCheck() {
+        String rows = SpringDomainEmitter.legacyIndexRows(emitters.values().stream().flatMap(SpringDomainEmitter::mappedTables));
+        if (rows.isEmpty()) return "";
+        String h2 = "select old_name, new_name from (values " + rows + ") as expected(tbl, old_name, new_name)"
+                + " join information_schema.indexes on table_name = tbl and index_name = old_name"
+                + " where table_schema = current_schema";
+        return """
+
+                    @org.springframework.context.annotation.Bean
+                    static org.springframework.beans.factory.config.BeanPostProcessor checkAppIndexes() {
+                        return new org.springframework.beans.factory.config.BeanPostProcessor() {
+                            @Override public Object postProcessAfterInitialization(Object bean, String name) {
+                                if (!(bean instanceof javax.sql.DataSource source)) return bean;
+                                try (var connection = source.getConnection(); var statement = connection.createStatement()) {
+                                    String query = switch (connection.getMetaData().getDatabaseProductName()) {
+                                        case "PostgreSQL" -> "%s";
+                                        case "H2" -> "%s";
+                                        default -> null;
+                                    };
+                                    if (query == null) return bean;
+                                    try (var indexes = statement.executeQuery(query)) {
+                                        if (indexes.next()) throw new IllegalStateException("Legacy APP index " + indexes.getString(1)
+                                                + " must be renamed to " + indexes.getString(2) + ". %s");
+                                    }
+                                } catch (java.sql.SQLException failure) {
+                                    throw new IllegalStateException("Cannot check APP index names", failure);
+                                }
+                                return bean;
+                            }
+                        };
+                    }
+                """.formatted(SpringDomainEmitter.postgresLegacyIndexes(rows), h2, SpringDomainEmitter.INDEX_UPGRADE_NOTE);
+    }
+
     /** Records a mapped table for a {@link TargetEmitExtension}; Community output does not depend on it. */
     void recordTable(TargetEmitExtension.Table table) {
         manifestTables.add(table);
@@ -483,10 +518,10 @@ final class SpringProjectEmitter {
                     public static void main(String[] args) {
                         SpringApplication.run(Application.class, args);
                     }
-                }
+                %s}
                 """.formatted(multiDomain
                         ? "(nameGenerator = org.springframework.context.annotation.FullyQualifiedAnnotationBeanNameGenerator.class)"
-                        : ""));
+                        : "", indexUpgradeCheck()));
         resource("application.properties", """
                 spring.datasource.generate-unique-name=true
                 spring.sql.init.mode=embedded

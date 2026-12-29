@@ -46,7 +46,8 @@ public class RoleCompositionGenerationTest {
         assertEquals(Set.of("Buyer","Goods"),new HashSet<>(catalog.roleStorage().get("CartLine").performers().stream().map(AppDdlCatalog.Performer::type).toList()));
         assertEquals("example.shop.model.Buyer",catalog.roleStorage().get("CartLine").performers().stream().filter(actor -> actor.type().equals("Buyer")).findFirst().orElseThrow().javaType());
         String sql = Files.readString(root.resolve("yaml/sql/ddl.sql"));
-        assertTrue(sql,sql.contains("CART_LINE_PLAYERS"));
+        assertTrue(sql,sql.contains("create table \"CART_LINE_PLAYERS\" (role_type "));
+        assertTrue(sql,sql.contains("primary key(role_type, role_id, performer_type)"));
         assertTrue(sql,sql.contains("\"SPP_PERFORMER_PRODUCT\""));
         assertTrue(sql,sql.contains("\"ROLEID\""));
         String mapper = Files.readString(root.resolve("java/example/shop/model/MapperIntrinsicToCartLine.java"));

@@ -139,8 +139,19 @@ final class TsNestEmitter {
             part.files().write("src/rules.ts", part.scenarios().rules());
         }
         write("openapi.json", api.render());
+        String indexes = SpringDomainEmitter.legacyIndexRows(repositories.values().stream().flatMap(TsRepository::mappedTables));
+        String check = indexes.isEmpty() ? "" : """
+                  const { sql } = await import("kysely");
+                  const legacy = await sql<{ old_name: string; new_name: string }>`%s`.execute(db);
+                  for (const index of legacy.rows)
+                    throw new Error(`Legacy APP index ${index.old_name} must be renamed to ${index.new_name}. %s`);
+                """.formatted(SpringDomainEmitter.postgresLegacyIndexes(indexes), SpringDomainEmitter.INDEX_UPGRADE_NOTE);
+        String bootstrap = template("src/bootstrap.ts").replace("\r\n", "\n");
+        String marker = "  /* check APP indexes */\n";
+        if (!bootstrap.contains(marker)) throw new IllegalStateException("Missing APP index check in bootstrap.ts");
+        write("src/bootstrap.ts", bootstrap.replace(marker, check));
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
-                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/infrastructure.ts", "src/wire.ts", "src/dates.ts", "src/text.ts", "src/collections.ts"))
+                "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/infrastructure.ts", "src/wire.ts", "src/dates.ts", "src/text.ts", "src/collections.ts"))
             copy(file);
         if (testCount > 0) {
             copy("src/provider-fakes.ts");
@@ -645,9 +656,13 @@ final class TsNestEmitter {
     }
 
     private void copy(String file) throws IOException {
+        write(file, template(file));
+    }
+
+    private String template(String file) throws IOException {
         try (var contents = TsNestEmitter.class.getResourceAsStream("/ts-nest/" + file)) {
             if (contents == null) throw new IOException("Missing ts-nest template " + file);
-            write(file, new String(contents.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            return new String(contents.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         }
     }
 

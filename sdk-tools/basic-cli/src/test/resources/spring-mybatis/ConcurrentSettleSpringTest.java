@@ -49,6 +49,25 @@ class ConcurrentSettleSpringTest {
         }
     }
 
+    @Test void legacyIndexStopsStartupBeforeSchemaInitialization() throws Exception {
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:h2:mem:legacyIndex", "sa", "");
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE COUNTER (CODE VARCHAR PRIMARY KEY, FLAG BOOLEAN)");
+            statement.execute("CREATE INDEX IDX_COUNTER_BYOPEN ON COUNTER (FLAG, CODE)");
+            var application = new org.springframework.boot.builder.SpringApplicationBuilder(com.servpp.generated.Application.class)
+                    .web(org.springframework.boot.WebApplicationType.NONE);
+            var failure = org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> {
+                try (var ignored = application.run("--spring.datasource.url=jdbc:h2:mem:legacyIndex",
+                        "--spring.sql.init.mode=always")) {
+                    org.junit.jupiter.api.Assertions.fail("Legacy index was accepted");
+                }
+            });
+            Throwable cause = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(failure);
+            assertTrue(cause.getMessage().contains("IDX_COUNTER_BYOPEN") && cause.getMessage().contains("user-guide.md"),
+                    cause.toString());
+        }
+    }
+
     @Test void conflictingCommitIsReplayedOnce() {
         counters("R");
         keyed.settleKeyed(counter("R"), tick("R"));

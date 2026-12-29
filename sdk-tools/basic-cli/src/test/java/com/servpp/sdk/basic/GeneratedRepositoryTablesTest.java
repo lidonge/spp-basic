@@ -215,7 +215,7 @@ public class GeneratedRepositoryTablesTest {
             assertTrue(ddl, ddl.contains("create table " + render(table) + " ("));
             assertTrue(ddl, ddl.contains("constraint " + render("pk_" + table) + " primary key"));
         }
-        assertTrue(ddl, ddl.contains(render("spp_version") + " BIGINT NOT NULL DEFAULT 0"));
+        assertTrue(ddl, ddl.contains("spp_version BIGINT NOT NULL DEFAULT 0"));
         assertTrue(ddl, ddl.contains(render("blockNo") + " VARCHAR"));
         assertTrue(ddl, ddl.contains("primary key (" + render("SPP_OWNER") + "," + render("pos") + ")"));
         assertTrue(ddl, ddl.contains("create index " + render("RackRows_byZone") + " on "
@@ -250,6 +250,17 @@ public class GeneratedRepositoryTablesTest {
                 assertTrue(racks.updateVersioned(connection, row.id(), value, 7L));
                 assertEquals("8", queryString("select spp_version from \"RACKROWS\" where \"SITE\"='A'"));
             }
+        });
+    }
+
+    @Test public void nativeStartupRefusesAParallelVersionColumnOnPostgres() throws Exception {
+        inPostgresSchema(() -> {
+            loadTables(exportRacks(), "racks", "RacksTables");
+            sql("create table \"RACKROWS\" (\"SPP_VERSION\" bigint not null)");
+            var failure = assertThrows(IllegalStateException.class, () -> TableOps.createTables(source, tables));
+            assertTrue(failure.getMessage(), failure.getMessage().contains("user-guide.md"));
+            assertEquals(1, count("select count(*) from information_schema.columns where table_schema=current_schema()"
+                    + " and table_name='RACKROWS'"));
         });
     }
 
@@ -308,15 +319,15 @@ public class GeneratedRepositoryTablesTest {
         String otherSchema = "other_schema_" + UUID.randomUUID().toString().replace("-", "");
         try {
             sql("create schema " + otherSchema);
-            sql("create table " + otherSchema + ".\"EVIDENCE\" (code varchar(50) primary key, \"SPP_VERSION\" bigint default 0 not null)");
-            sql("create view " + otherSchema + ".\"FACTS\" as select code, \"SPP_VERSION\" from " + otherSchema + ".\"EVIDENCE\"");
+            sql("create table " + otherSchema + ".\"EVIDENCE\" (code varchar(50) primary key, spp_version bigint default 0 not null)");
+            sql("create view " + otherSchema + ".\"FACTS\" as select code, spp_version from " + otherSchema + ".\"EVIDENCE\"");
             sql("drop table \"EVIDENCE\"");
             sql("drop table \"FACTS\"");
             sql("create table \"EVIDENCE\" (code varchar(50) primary key)");   // old table: no version column
 
             TableOps.createTables(source, subject);
 
-            sql("insert into \"EVIDENCE\" (code, \"SPP_VERSION\") values ('mine', 3)");   // upgraded although another schema has the column
+            sql("insert into \"EVIDENCE\" (code, spp_version) values ('mine', 3)");   // upgraded although another schema has the column
             try (var connection = source.getConnection();
                  var indexes = connection.getMetaData().getIndexInfo(connection.getCatalog(), connection.getSchema(), "FACTS", false, false)) {
                 boolean found = false;
@@ -339,15 +350,15 @@ public class GeneratedRepositoryTablesTest {
         sql("drop table \"FACTS\"");
         sql("create table LEGACY_EVIDENCE (code varchar(50) primary key, revision bigint not null)");
         sql("insert into LEGACY_EVIDENCE values ('external', 7)");
-        sql("create view \"EVIDENCE\" as select code, revision as \"SPP_VERSION\" from LEGACY_EVIDENCE");
-        sql("create view \"FACTS\" as select code, revision as \"SPP_VERSION\" from LEGACY_EVIDENCE");
+        sql("create view \"EVIDENCE\" as select code, revision as spp_version from LEGACY_EVIDENCE");
+        sql("create view \"FACTS\" as select code, revision as spp_version from LEGACY_EVIDENCE");
 
         // the view that declares an index is not supported as an APP table: still a loud failure (only EVIDENCE has none)
         assertThrows(IllegalStateException.class, () -> TableOps.createTables(source, subject));
         var evidenceOnly = subject.stream().filter(table -> table.name().equals("EVIDENCE")).toList();
         TableOps.createTables(source, evidenceOnly);   // no ALTER on the existing view
         try (var connection = source.getConnection(); var statement = connection.createStatement();
-             var rows = statement.executeQuery("select \"SPP_VERSION\" from \"EVIDENCE\" where code = 'external'")) {
+             var rows = statement.executeQuery("select spp_version from \"EVIDENCE\" where code = 'external'")) {
             assertTrue(rows.next());
             assertEquals(7L, rows.getLong(1));
         }
@@ -362,7 +373,7 @@ public class GeneratedRepositoryTablesTest {
         sql("drop table \"EVIDENCE\"");
         sql("create table \"EVIDENCE\" (code varchar(50) primary key)");
         TableOps.createTables(source, subject);
-        sql("insert into \"EVIDENCE\" (code, \"SPP_VERSION\") values ('upgraded', 2)");
+        sql("insert into \"EVIDENCE\" (code, spp_version) values ('upgraded', 2)");
 
         // a relation that lacks the column and cannot be altered still fails loudly
         sql("drop table \"EVIDENCE\"");

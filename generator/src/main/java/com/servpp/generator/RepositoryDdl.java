@@ -58,7 +58,7 @@ public final class RepositoryDdl {
             String nullable = column.nullable() || table.primaryKeys().contains(column.name()) ? "" : " not null";
             definitions.add(columnName + " " + sqlType(column) + nullable);
         }
-        if (table.versioned()) definitions.add(SqlIdentifiers.render(AppDdlCatalog.Table.VERSION_COLUMN) + " bigint default 0 not null");
+        if (table.versioned()) definitions.add(AppDdlCatalog.Table.VERSION_COLUMN + " bigint default 0 not null");
         var role = catalog.roleStorage().get(table.businessType());
         if (role != null && role.performerTable().isBlank())
             for (var performer : role.performers())
