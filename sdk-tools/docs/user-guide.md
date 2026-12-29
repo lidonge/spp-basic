@@ -509,6 +509,10 @@ with `: other` still accept unknown values.
 
 These replies changed status or code. Only the listed cases are affected.
 
+- [Request decimals](#decimal-declarations-and-rounding) that overflow now
+  return `400 QUANTUM_AMOUNT_ARITHMETIC` before a write. Previously a database
+  write could fail with `500 INTERNAL_ERROR`. Replies now show the rounded
+  value when a request supplies extra fractional digits.
 - Arithmetic on all targets: a zero divisor in `/`, `%` or a rounded division,
   a nonpositive logarithm, `.clamp` with lo above hi and zero raised to a
   negative power reject with `QUANTUM_AMOUNT_ARITHMETIC` (`400` unless the APP
@@ -615,13 +619,19 @@ quantum attributes and calculation locals. The supported modes are `DOWN`,
 `DOWN` truncates toward zero, `UP` rounds away from zero, `CEILING` rounds
 toward positive infinity and `FLOOR` rounds toward negative infinity.
 
-**Upgrade note.** Native, Spring and TypeScript HTTP endpoints now round each
-request decimal once to its declared scale before running the scenario. The
-default mode is `DOWN`, so `decimal(5,2)` turns `1.234` into `1.23`.
-With `decimal(5,2,HALF_UP)`, `1.235` becomes `1.24`. The rounded value is
-checked against the declared precision. If it exceeds that precision, the
-request returns HTTP 400 with `QUANTUM_AMOUNT_ARITHMETIC` before any write.
-An omitted nullable decimal stays null.
+**Upgrade note.** Native, Spring and TypeScript HTTP endpoints round and check
+request fields declared with decimal precision and scale before running the
+scenario. This includes list elements and values mapped by `@payload` from
+the path, query or body. Bare `decimal` is unchanged. An omitted nullable
+decimal stays null.
+
+As with assignment, the default mode is `DOWN` at the effective scale.
+For example, `decimal(5,2)` turns `1.239` into `1.23`. If PHY replaces that
+type with `decimal(10,4)`, the same field accepts `12345.67899` and stores
+`12345.6789`. An explicit rounding mode keeps the declared scale, so
+`decimal(5,2,HALF_UP)` rounds `1.235` to `1.24`. After rounding once, the
+endpoint checks the effective precision. Overflow returns HTTP 400 with
+`QUANTUM_AMOUNT_ARITHMETIC` before any write.
 
 Write division as `a / b`. Repeating decimal quotients use 34 significant
 digits in intermediate calculations. Ordinary and compound assignments
