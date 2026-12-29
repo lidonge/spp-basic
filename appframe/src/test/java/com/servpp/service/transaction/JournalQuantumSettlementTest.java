@@ -114,6 +114,26 @@ public class JournalQuantumSettlementTest {
     }
 
     @Test
+    public void reversalReceiptBelongsToOneOriginalEvenForEqualPayments() {
+        for (String key : List.of("s1", "s2"))
+            assertEquals(Outcome.SUCCESS, journal.settle(command(key, null, "10", null)).outcome());
+        var first = command("R", "s1", "10", null);
+        assertEquals(Outcome.SUCCESS, journal.reverse(first).outcome());
+        var reopened = new JournalQuantumSettlement(new JdbcQuantumJournalStore(store.getDataSource()));
+        assertEquals(Outcome.SUCCESS, reopened.reverse(first).outcome());
+        var refused = reopened.reverse(command("R", "s2", "10", null));
+        assertEquals(Outcome.BUSINESS_FAILED, refused.outcome());
+        assertEquals("QUANTUM_REVERSAL_RETRY_MISMATCH", refused.failureReason().orElseThrow().code());
+        assertTrue(refused.receipt().isEmpty());
+        assertEquals(90, value("A").intValueExact());
+        assertEquals(15, value("B").intValueExact());
+        assertEquals(6, store.findAll().size());
+        assertEquals(Outcome.SUCCESS, reopened.reverse(command("R2", "s2", "10", null)).outcome());
+        assertEquals(100, value("A").intValueExact());
+        assertEquals(5, value("B").intValueExact());
+    }
+
+    @Test
     public void reversesWithForwardDeltasAndRetriesIdempotently() {
         journal.settle(command("s1", null, "10", null));
         SettlementCommand reversal = command("s1:reversal", "s1", "10", null);
