@@ -690,7 +690,7 @@ final class TsNestEmitter {
         }
     }
 
-    private void copy(String file) throws IOException {
+    void copy(String file) throws IOException {
         write(file, template(file));
     }
 

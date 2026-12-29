@@ -27,7 +27,10 @@ final class TsMembers {
                 if (field.memberStorage() != null) definitions.add(field.memberStorage());
         layouts = definitions.stream().sorted(Comparator.comparing(MemberStorage::links)).toList();
         for (var layout : layouts) {
-            if (domain.boundCollection(layout.array()) != null)
+            var binding = domain.boundCollection(layout.array());
+            if (binding != null && (!binding.params().isEmpty()
+                    || !binding.implementation().matches("spp[.]lib[.][A-Za-z][A-Za-z0-9]*")
+                    || TsMembers.class.getResource("/ts-nest/src/" + binding.implementation().replace('.', '/') + ".ts") == null))
                 throw unsupported("APP collection implementation on " + layout.array().getParent().getName()
                         + "." + layout.array().getName());
             var member = repository.table(layout.element().getName());
@@ -240,6 +243,17 @@ final class TsMembers {
                 const memberImages = new WeakMap<object, { key: string; image: string }>();
 
                 """);
+        var imports = new TreeSet<String>();
+        for (var layout : layouts) {
+            var binding = domain.boundCollection(layout.array());
+            if (binding != null) imports.add(binding.implementation());
+        }
+        for (String implementation : imports) {
+            String module = implementation.replace('.', '/');
+            project.copy("src/" + module + ".ts");
+            ts.insert(0, "import { " + implementation.substring(implementation.lastIndexOf('.') + 1)
+                    + " } from './" + module + "';\n");
+        }
         var imaged = new HashSet<String>();
         for (var layout : layouts) {
             var member = repository.table(layout.element().getName());
@@ -257,6 +271,15 @@ final class TsMembers {
             String links = layout.links().toLowerCase(Locale.ROOT);
             String rows = "Selectable<repository.Database[" + table + "]>";
             if (!member.hasQuantum()) rows += " & { sppRevision: string }";
+            var binding = domain.boundCollection(layout.array());
+            String queue = "queue" + owner + "_" + field;
+            if (binding != null) {
+                String implementation = binding.implementation();
+                ts.append("function ").append(queue).append("(items: model.").append(type).append("[] | null) {\n")
+                        .append("  return new ").append(implementation.substring(implementation.lastIndexOf('.') + 1))
+                        .append("(items, item => String(item.").append(layout.key())
+                        .append("), item => item.").append(layout.order()).append(", ").append(layout.numeric()).append(");\n}\n\n");
+            }
             ts.append("export async function ").append(load(layout))
                     .append("(db: Kysely<repository.Database>, owner: model.").append(owner).append(") {\n")
                     .append("  const id = ").append(ownerKey(layout, "owner")).append(";\n")
@@ -272,7 +295,9 @@ final class TsMembers {
                     .append("    repository.hydrate").append(type).append("(value, row);\n")
                     .append(writesBack(layout) ? "    remember" + type + "(value);\n" : "")
                     .append(scoped ? "    enterMemberScope(null, value, scope);\n" : "")
-                    .append("    return value;\n  });\n  markStoredMembers(owner.").append(field).append(");\n}\n\n");
+                    .append("    return value;\n  });\n")
+                    .append(binding == null ? "" : "  owner." + field + " = " + queue + "(owner." + field + ").values();\n")
+                    .append("  markStoredMembers(owner.").append(field).append(");\n}\n\n");
             if (writesBack(layout) && imaged.add(type)) {
                 ts.append("function image").append(type).append("(value: model.").append(type).append("): string {\n")
                         .append("  return JSON.stringify([");
@@ -385,10 +410,12 @@ final class TsMembers {
                         .append("      if ((error as { code?: unknown }).code === '23505') throw new Rejection('MEMBER_WRITE_FAILED');\n")
                         .append("      throw error;\n    }\n")
                         .append("    rememberStoredMember(value);\n");
-            ts
-                    .append("    owner.").append(field).append(" = orderMembers(owner.").append(field)
-                    .append(", value, (item) => item.").append(layout.order()).append(", ").append(layout.numeric()).append(");\n")
-                    .append("    markStoredMembers(owner.").append(field).append(");\n")
+            if (binding != null)
+                ts.append("    owner.").append(field).append(" = ").append(queue).append("(owner.").append(field)
+                        .append(").insert(value);\n");
+            else ts.append("    owner.").append(field).append(" = orderMembers(owner.").append(field)
+                    .append(", value, (item) => item.").append(layout.order()).append(", ").append(layout.numeric()).append(");\n");
+            ts.append("    markStoredMembers(owner.").append(field).append(");\n")
                     .append("    return;\n  }\n")
                     .append("  const removed = await sql`DELETE FROM ").append(links)
                     .append(" WHERE owner_key = ${id} AND member_key = ${key}`.execute(trx);\n")
@@ -398,10 +425,13 @@ final class TsMembers {
                 ts.append("  if (!decimal(row.rows[0][").append(column.name()).append("]).isZero())\n")
                         .append("    throw new Rejection('QUANTUM_REMOVE_NONZERO');\n");
             }
-            ts.append("  owner.").append(field).append(" = (owner.").append(field)
+            if (binding != null)
+                ts.append("  owner.").append(field).append(" = ").append(queue).append("(owner.").append(field)
+                        .append(").remove(value);\n");
+            else ts.append("  owner.").append(field).append(" = (owner.").append(field)
                     .append(" ?? []).filter((item) => String(item.").append(layout.key()).append(") !== String(value.")
-                    .append(layout.key()).append("));\n")
-                    .append("  markStoredMembers(owner.").append(field).append(");\n");
+                    .append(layout.key()).append("));\n");
+            ts.append("  markStoredMembers(owner.").append(field).append(");\n");
             if (scoped) {
                 // Only this instance's own links can still reference its row.
                 String ownerColumn = member.column(SpringDomainEmitter.OWNER_PROPERTY).name();
