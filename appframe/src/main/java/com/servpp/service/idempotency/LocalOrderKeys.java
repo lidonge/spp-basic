@@ -54,13 +54,14 @@ public final class LocalOrderKeys {
             }
         }
 
-        private void replay(Receipt receipt) {
+        private boolean replay(Receipt receipt) {
             Reply original = receipt.failedReply.get();
             if (original == null || !original.caller.equals(caller) || !original.serial.equals(serial)
-                    || !original.operation.equals(operation) || !java.util.Arrays.equals(original.input, input)) return;
+                    || !original.operation.equals(operation) || !java.util.Arrays.equals(original.input, input)) return false;
             participants = original.participants;
             result = original.result;
             replayed = true;
+            return true;
         }
 
         public void failed(Throwable failure) {
@@ -142,8 +143,9 @@ public final class LocalOrderKeys {
             Ring ring = ring(source);
             Receipt hit = ring.find(key, action);
             if (hit != null) {
-                if (now < hit.until && Reply.CURRENT.isBound()) Reply.CURRENT.get().replay(hit);
-                return Claim.stop(now >= hit.until ? "REQUEST_EXPIRED" : duplicate);
+                if (now >= hit.until) return Claim.stop("REQUEST_EXPIRED");
+                if (Reply.CURRENT.isBound() && Reply.CURRENT.get().replay(hit)) return Claim.stop("success");
+                return Claim.stop(duplicate);
             }
             // A single pending slot serializes actions on one order, even across JVMs.
             try (var c = connection(source)) {
