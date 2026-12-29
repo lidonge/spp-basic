@@ -476,6 +476,8 @@ public final class BusinessCalculationValidator {
         String name = local.getType().getName();
         if (Set.of("Date", "DateTime", "String", "char", "boolean").contains(name) || NumericBinding.isNumeric(name)) return false;
         value = BlankLiteral.unwrap(value);
+        if (value instanceof ConditionalExpression choice)
+            return endpointOfParticipant(choice.getWhenTrue(), local) || endpointOfParticipant(choice.getWhenFalse(), local);
         if (value instanceof CalculationReference copy && copy.checkedRoot() && !copy.getValue().contains(".")) return true;
         if (value instanceof ArrayExpression array) {
             var chain = CollectionChain.of(array);
