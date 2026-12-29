@@ -22,6 +22,9 @@ public final class WorkspaceIndex {
     private static final Set<String> EXCLUDED = Set.of(".git", "target", "node_modules");
     private final Path workspace;
     private final List<Path> roots;
+    private final Path requestedWorkspace;
+    /** Client-sent URI of each opened file, keyed by its real path; other files use the requested workspace form. */
+    private final Map<Path, String> clientUris = new HashMap<>();
     private final String physicalProfile;
     private final Map<Path, SourceDocument> documents = new LinkedHashMap<>();
     private final Map<Path, Integer> openVersions = new HashMap<>();
@@ -32,6 +35,7 @@ public final class WorkspaceIndex {
     }
 
     public WorkspaceIndex(Path workspace, List<String> sourceRoots, String physicalProfile) throws IOException {
+        this.requestedWorkspace = workspace.toAbsolutePath().normalize();
         this.workspace = workspace.toRealPath();
         this.physicalProfile = physicalProfile;
         List<Path> checked = new ArrayList<>();
@@ -113,19 +117,21 @@ public final class WorkspaceIndex {
         projects.remove(rootFor(file));
         documents.remove(file);
         if (bytes > MAX_TOTAL_BYTES) throw new IOException("Editor index exceeds source size limits.");
-        documents.put(file, new SourceDocument(file.toUri().toString(), version, text));
+        clientUris.put(file, uri);
+        documents.put(file, new SourceDocument(uri, version, text));
     }
 
     public void close(String uri) throws IOException {
         Path file = checkedFile(uri);
         openVersions.remove(file);
+        clientUris.remove(file);
         projects.remove(rootFor(file));
         documents.remove(file);
         if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) documents.put(file, read(file));
     }
 
     List<String> openUris() {
-        return openVersions.keySet().stream().map(path -> path.toUri().toString()).toList();
+        return openVersions.keySet().stream().map(this::clientUri).toList();
     }
 
     public ProjectAnalysis project(String uri) throws IOException {
@@ -139,7 +145,13 @@ public final class WorkspaceIndex {
         return List.copyOf(result);
     }
 
-    public String canonicalUri(String uri) throws IOException { return checkedFile(uri).toUri().toString(); }
+    public String canonicalUri(String uri) throws IOException { return clientUri(checkedFile(uri)); }
+
+    /** The URI clients see for a real path: as the client sent it, else under the workspace path as requested. */
+    private String clientUri(Path file) {
+        String sent = clientUris.get(file);
+        return sent != null ? sent : requestedWorkspace.resolve(workspace.relativize(file)).toUri().toString();
+    }
 
     private ProjectAnalysis analyze(Path sourceRoot) {
         return new ProjectAnalysis(documents.entrySet().stream().filter(entry -> entry.getKey().startsWith(sourceRoot))
@@ -150,13 +162,14 @@ public final class WorkspaceIndex {
         projects.clear();
         documents.clear();
         openVersions.clear();
+        clientUris.clear();
     }
 
     private SourceDocument read(Path file) throws IOException {
         try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             byte[] bytes = input.readNBytes(SourceDocument.MAX_BYTES + 1);
             if (bytes.length > SourceDocument.MAX_BYTES) throw new IOException("Source exceeds the 1 MiB editor limit.");
-            return new SourceDocument(file.toUri().toString(), 0, new String(bytes, StandardCharsets.UTF_8));
+            return new SourceDocument(clientUri(file), 0, new String(bytes, StandardCharsets.UTF_8));
         }
     }
 
@@ -164,6 +177,9 @@ public final class WorkspaceIndex {
         URI parsed = URI.create(uri);
         if (!"file".equals(parsed.getScheme())) throw new IOException("Only filesystem sources are supported.");
         Path file = Path.of(parsed).toAbsolutePath().normalize();
+        // Look up by real path: a client may reach the workspace through a directory link.
+        if (!file.startsWith(workspace) && file.startsWith(requestedWorkspace))
+            file = workspace.resolve(requestedWorkspace.relativize(file));
         rootFor(file);
         if (!sourceFile(file) || excluded(file)) throw new IOException("Not an indexed S++ source.");
         checkComponents(file);
