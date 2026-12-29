@@ -299,10 +299,10 @@ final class TsScenarios {
             if (statement instanceof ConditionalBlock branch) {
                 var expressions = new TsExpressions(scenario);
                 ts.append(indent).append("if (").append(expressions.scenarioCondition(branch.getCondition(), identities)).append(") {\n");
-                emitSteps(ts, scenario, branch.getThenStatements(), indent + "  ", transactional, identities, db, null);
+                emitSteps(ts, scenario, branch.getThenStatements(), indent + "  ", transactional, identities, db, completion);
                 if (!branch.getElseStatements().isEmpty()) {
                     ts.append(indent).append("} else {\n");
-                    emitSteps(ts, scenario, branch.getElseStatements(), indent + "  ", transactional, identities, db, null);
+                    emitSteps(ts, scenario, branch.getElseStatements(), indent + "  ", transactional, identities, db, completion);
                 }
                 ts.append(indent).append("}\n");
                 continue;
@@ -350,7 +350,7 @@ final class TsScenarios {
             if (statement instanceof ExecuteBlock group && group.getScenarioType() == serial) {
                 var children = group.getSppServiceCallList();
                 if (containsScopedCheck(children)) throw unsupported("scoped check in serial block in " + name);
-                emitSteps(ts, scenario, children, indent, transactional, identities, db, null);
+                emitSteps(ts, scenario, children, indent, transactional, identities, db, completion);
                 continue;
             }
             if (!(statement instanceof SppServiceCall call))
@@ -371,11 +371,11 @@ final class TsScenarios {
                             .append(indent).append("    if (!($failure instanceof Rejection)) throw $failure;\n")
                             .append(indent).append("    $passed = false;\n").append(indent).append("  }\n")
                             .append(indent).append("  if ($passed) {\n");
-                    emitSteps(ts, scenario, body, indent + "    ", transactional, identities, db, null);
+                    emitSteps(ts, scenario, body, indent + "    ", transactional, identities, db, completion);
                     ts.append(indent).append("  }\n").append(indent).append("}\n");
                     continue;
                 } else throw unsupported("call guard in " + name);
-                emitSteps(ts, scenario, body, indent + "  ", transactional, identities, db, null);
+                emitSteps(ts, scenario, body, indent + "  ", transactional, identities, db, completion);
                 ts.append(indent).append("}\n");
                 continue;
             }
