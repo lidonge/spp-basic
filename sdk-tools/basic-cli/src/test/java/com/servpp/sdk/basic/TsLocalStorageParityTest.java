@@ -114,6 +114,43 @@ public class TsLocalStorageParityTest {
         runOnPostgres(emit(source, source, "testing"));
     }
 
+    @Test public void ordinaryInsert() throws Exception {
+        insert(false);
+    }
+
+    @Test public void durableInsert() throws Exception {
+        insert(true);
+    }
+
+    private void insert(boolean background) throws Exception {
+        Path source = SpringTargetTest.numberedTickets(temporary);
+        Files.writeString(source.resolve("tickets.spptest"), """
+                domain transfercase;
+                application transferApp;
+                test "ticket is stored" scenario register {
+                    request { ticket = { code = "T1"; title = "one" } }
+                    expect accepted;
+                    expect Ticket "T1".title == "one";
+                }
+                """);
+        if (background) {
+            Path phy = source.resolve("tickets.phy");
+            Files.writeString(phy, Files.readString(phy).replace("phy {", """
+                    phy {
+                        technical service background {
+                            implementation: "com.servpp.service.technical.DurableAsyncService";
+                            config fsync = "${spp.async.fsync:true}";
+                        }
+                    """));
+            Files.writeString(source.resolve("tickets.app"), """
+                    technical services { background; }
+                    intercept issue { before: background; }
+                    """, java.nio.file.StandardOpenOption.APPEND);
+        }
+        Path output = emit(source, source, "develop");
+        runOnPostgres(output);
+    }
+
     private Path emit(Path source, Path tests, String environment) throws Exception {
         Path output = temporary.getRoot().toPath().resolve("nest");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),

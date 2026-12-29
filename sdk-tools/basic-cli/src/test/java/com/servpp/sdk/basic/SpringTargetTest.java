@@ -289,7 +289,7 @@ public class SpringTargetTest {
         }
     }
 
-    private Path numberedTickets() throws Exception {
+    static Path numberedTickets(TemporaryFolder temporary) throws Exception {
         Path source = temporary.newFolder("tickets").toPath();
         Files.writeString(source.resolve("tickets.phy"), """
                 domain transfercase;
@@ -319,7 +319,7 @@ public class SpringTargetTest {
     }
 
     @Test public void explicitNumberedInsertAssignsBeforeKeyValidation() throws Exception {
-        Path source = numberedTickets();
+        Path source = numberedTickets(temporary);
         Path output = temporary.getRoot().toPath().resolve("tickets-out");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(), "--out", output.toString()});
         try (var files = Files.walk(output)) {
@@ -331,7 +331,7 @@ public class SpringTargetTest {
     }
 
     @Test public void namedBeforeCanOwnAnExplicitPersistenceCall() throws Exception {
-        Path source = numberedTickets();
+        Path source = numberedTickets(temporary);
         Path phy = source.resolve("tickets.phy");
         Files.writeString(phy, Files.readString(phy).replace("phy {", """
                 phy {
