@@ -19,10 +19,26 @@ final class TsTrace {
     }
 
     static boolean enabled(SppService service) {
-        return !service.getTechnicalBindings().isEmpty();
+        return !service.getTechnicalBindings().isEmpty() && !durable(service);
+    }
+
+    static boolean durable(SppService service) {
+        return com.servpp.lang.models.app.TechnicalServices.canProceed(service)
+                && "com.servpp.service.technical.DurableAsyncService".equals(
+                        service.getTechnicalBindings().getFirst().implementation().className());
+    }
+
+    static String name(SppService service) {
+        return quote(service.getDeclaringDomain().getName() + "." + service.getFuncName());
     }
 
     static void validate(SppService service) throws CompilationException {
+        if (durable(service)) {
+            var config = service.getTechnicalBindings().getFirst().implementation().configuration();
+            if (!Set.of("fsync").containsAll(config.keySet()))
+                throw unsupported("durable insert configuration on " + service.getFuncName());
+            return;
+        }
         for (var binding : service.getTechnicalBindings()) {
             if (!"com.servpp.service.technical.InvocationTraceService".equals(binding.implementation().className())
                     || !Set.of("before", "after", "failure").contains(binding.phase())
@@ -36,6 +52,6 @@ final class TsTrace {
     static String arguments(SppService service) {
         var hooks = service.getTechnicalBindings().stream().map(binding -> List.of(binding.phase(),
                 binding.implementation().configuration().getOrDefault("logger", "spp.invocations"))).toList();
-        return quote(service.getDeclaringDomain().getName() + "." + service.getFuncName()) + ", " + json(hooks);
+        return name(service) + ", " + json(hooks);
     }
 }

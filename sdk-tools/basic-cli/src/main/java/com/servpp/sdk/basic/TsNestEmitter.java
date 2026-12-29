@@ -116,7 +116,15 @@ final class TsNestEmitter {
         for (var part : parts) pathHelper |= TsScenarios.usesPaths(services.get(part.domain().getName())) || TsScenarios.usesPaths(part.scenarios().rules());
         if (pathHelper) copy("src/paths.ts");
         if (multiple) write("src/repository.ts", database.append("}\n").toString());
-        var api = writeApplication(parts);
+        var bindings = new ArrayList<String>();
+        for (var part : parts) {
+            for (var unit : new TreeMap<>(part.domain().getMapsOfClass()).values()) {
+                if (unit instanceof SppService service && service.isReal() && TsTrace.durable(service))
+                    bindings.add(part.repository().durableBinding(service));
+            }
+        }
+        boolean durable = !bindings.isEmpty();
+        var api = writeApplication(parts, bindings);
         var paths = new ResourceRoutes.Paths();
         paths.preferDeclared(ordered.values());
         int testCount = 0;
@@ -149,13 +157,31 @@ final class TsNestEmitter {
         String bootstrap = template("src/bootstrap.ts").replace("\r\n", "\n");
         String marker = "  /* check APP indexes */\n";
         if (!bootstrap.contains(marker)) throw new IllegalStateException("Missing APP index check in bootstrap.ts");
-        write("src/bootstrap.ts", bootstrap.replace(marker, check));
+        bootstrap = bootstrap.replace(marker, check);
+        if (durable) {
+            bootstrap = "import { configureInserts } from './durable-inserts';\n" + bootstrap
+                    .replace("return new Kysely<Database>({", "const db = new Kysely<Database>({")
+                    .replace("  });\n}", "  });\n  configureInserts(db, connectionString, schema);\n  return db;\n}");
+        }
+        write("src/bootstrap.ts", bootstrap);
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
                 "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/infrastructure.ts", "src/wire.ts", "src/dates.ts", "src/text.ts", "src/collections.ts"))
-            copy(file);
+            if (durable && file.equals("tsconfig.json")) {
+                write(file, template(file).replace("\"strict\": true,", "\"strict\": true,\n    \"allowJs\": true,"));
+            } else copy(file);
+        if (durable) {
+            copy("src/durable-inserts.ts");
+            copy("src/insert-worker.cjs");
+        }
         if (testCount > 0) {
             copy("src/provider-fakes.ts");
-            copy("test/database-case.ts");
+            if (durable) {
+                String test = "test/database-case.ts";
+                write(test, "import { awaitInserts, isolateInserts } from '../src/durable-inserts';\n" + template(test)
+                        .replace("  let app:", "  const cleanup = isolateInserts(db);\n  let app:")
+                        .replace("    await db.destroy();", "    cleanup();\n      await db.destroy();")
+                        .replace("    this.response = {", "    await awaitInserts(this.db);\n    this.response = {"));
+            } else copy("test/database-case.ts");
             copy("vitest.config.ts");
             write("test/fixture-defaults.ts", TsTestEmitter.fixtureDefaults(ordered));
             write("test/controllers.ts", testControllers.append("export const testControllers = [")
@@ -242,7 +268,7 @@ final class TsNestEmitter {
         return fallback != null && fallback >= 400 && fallback < 500 ? fallback : null;
     }
 
-    private TsOpenApi writeApplication(List<DomainOutput> parts) throws IOException, CompilationException {
+    private TsOpenApi writeApplication(List<DomainOutput> parts, List<String> bindings) throws IOException, CompilationException {
         var ts = new StringBuilder("import type { Kysely } from 'kysely';\nimport type { Database } from './repository';\n");
         var providers = new ArrayList<String>();
         var controllers = new ArrayList<String>();
@@ -261,6 +287,10 @@ final class TsNestEmitter {
             providers.add("{ provide: Service" + suffix + ", useFactory: () => new Service" + suffix + "(db) }");
             controllers.add("Controller" + suffix);
             envelopes.add("Envelope" + suffix);
+        }
+        if (!bindings.isEmpty()) {
+            ts.append("import { DurableInserts } from './durable-inserts';\n");
+            providers.add("{ provide: DurableInserts, useValue: new DurableInserts(db, [" + String.join(", ", bindings) + "]) }");
         }
         ts.append("export const controllers = [").append(String.join(", ", controllers)).append("];\n")
                 .append("export const envelopeControllers = [").append(String.join(", ", envelopes)).append("];\n")
@@ -282,6 +312,8 @@ final class TsNestEmitter {
                 write("src/" + name + ".ts", "export * from '../../" + name + "';\n");
         if (TsRequests.needed(domain) && domain.usesDateTime()) requestsWithInstants();
         else if (TsRequests.needed(domain)) copy("src/requests.ts");
+        if (namespaced() && service.contains("await appendInsert("))
+            write("src/durable-inserts.ts", "export * from '../../durable-inserts';\n");
         if (TsTrace.enabled(domain)) copy("src/trace.ts");
         if (referenceCycles(domain)) copy("src/cycles.ts");
         if (namespaced() && repository.members().present())
@@ -659,7 +691,7 @@ final class TsNestEmitter {
         write(file, template(file));
     }
 
-    private String template(String file) throws IOException {
+    private static String template(String file) throws IOException {
         try (var contents = TsNestEmitter.class.getResourceAsStream("/ts-nest/" + file)) {
             if (contents == null) throw new IOException("Missing ts-nest template " + file);
             return new String(contents.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);

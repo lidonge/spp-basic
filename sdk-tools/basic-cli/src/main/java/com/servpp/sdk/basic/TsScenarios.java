@@ -100,6 +100,8 @@ final class TsScenarios {
         if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult))
             ts.insert(0, "import { transactionOutcome, newResultInfo } from './outcome';\n");
         for (var scenario : scenarios) emitScenario(ts, scenario);
+        if (ts.indexOf("await appendInsert(") >= 0)
+            ts.insert(0, "import { appendInsert } from './durable-inserts';\n");
         if (ts.indexOf(" + uuid7()") >= 0) ts.insert(0, "import { uuid7 } from './numbers';\n");
         if (ts.indexOf("await optimisticStep(") >= 0)
             ts.insert(0, "import { optimisticStep } from './retry';\nimport { checkpointParticipants } from './wire';\n");
@@ -666,7 +668,9 @@ final class TsScenarios {
                 ts.append(merged).append(indent).append("}\n");
                 return;
             }
-            ts.append(line).append("await repository_").append(owner).append(".").append(verb).append(model.getName())
+            if (TsTrace.durable(provider))
+                peer.emitDetached(ts, line, provider, table, argument, "repository_" + owner);
+            else ts.append(line).append("await repository_").append(owner).append(".").append(verb).append(model.getName())
                     .append("(").append(executor).append(", ").append(argument)
                     .append(verb.equals("find") && transactional ? ", true" : "").append(");\n");
             if (verb.equals("find") && !provider.getRoleHydrations().isEmpty())
@@ -710,7 +714,9 @@ final class TsScenarios {
                         missing += " || " + value + ".trim() === ''";
                     ts.append(line).append("if (").append(missing).append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
                 }
-                ts.append(line).append("await repository_").append(owner).append(".").append(operation)
+                if (TsTrace.durable(provider))
+                    peer.emitDetached(ts, line, provider, table, argument, "repository_" + owner);
+                else ts.append(line).append("await repository_").append(owner).append(".").append(operation)
                         .append(table.model().getName()).append("(trx, ").append(argument).append(");\n");
                 if (target.getArrayDimension() == 1) ts.append(inside).append("}\n");
             }
@@ -884,7 +890,9 @@ final class TsScenarios {
                         .append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
             }
             boolean upsertWritten = false;
-            if (version != null) {
+            if (TsTrace.durable(callee)) {
+                emitDetached(ts, line, callee, table, argument, "repository");
+            } else if (version != null) {
                 emitVersionedWrite(ts, line, call, table, version, argument);
             } else {
                 boolean alternate = operation.equals("upsert") || operation.equals("insertIfAbsent");
@@ -1010,6 +1018,10 @@ final class TsScenarios {
             return;
         }
         if ("insert".equals(verb)) emitBusinessNumbers(ts, indent, callee, table, parameter, 0);
+        if (TsTrace.durable(callee)) {
+            emitDetached(ts, indent, callee, table, parameter, "repository");
+            return;
+        }
         ts.append(indent);
         if (identified)
             ts.append(identityFlag(argument.getName())).append(" = ");
@@ -1107,6 +1119,23 @@ final class TsScenarios {
     private static boolean convertsPlayedFact(SppField origin, SppField fact, boolean sameDomain) {
         return origin != null && fact != null && origin.getType() != fact.getType()
                 && SpringDomainEmitter.sameNamedModel(origin, fact, sameDomain);
+    }
+
+    private void emitDetached(StringBuilder ts, String line, SppService service, SpringDomainEmitter.Table table,
+                              String argument, String module) throws CompilationException {
+        if (service.isImplicitParticipantCrud()) {
+            ts.append(line).append("if (").append(argument).append(" == null) throw new Rejection('PERSISTENCE_MISSING_TARGET');\n");
+            for (var key : table.keys()) {
+                String value = TsRepository.fact(argument, key.property());
+                String missing = repository.keyValue(table, key, value) + " == null";
+                if ("String".equals(key.field().getType().getName()) && repository.blankKey(table, key) == null)
+                    missing += " || " + value + ".trim() === ''";
+                ts.append(line).append("if (").append(missing).append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
+            }
+        }
+        ts.append(line).append("await appendInsert(this.db, ").append(TsTrace.name(service)).append(", ")
+                .append(module).append(".insertValues").append(table.model().getName()).append("(").append(argument)
+                .append("));\n");
     }
 
     private static void emitBusinessNumbers(StringBuilder ts, String indent, SppService callee,

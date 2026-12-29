@@ -19,6 +19,18 @@ final class TsRepository {
     private final Map<String, Table> tables = new LinkedHashMap<>();
     private final Map<String, Set<String>> versionPaths = new HashMap<>();
     private final TsMembers members;
+    private final Set<String> detached = new HashSet<>();
+
+    String durableBinding(SppService service) throws CompilationException {
+        String model = TsScenarios.parameters(service).getFirst().getType().getName();
+        var table = table(model);
+        if (table == null || table.hasQuantum() || table.relationships() != null || members.stores(table.model())
+                || table.column(SpringDomainEmitter.OWNER_PROPERTY) != null)
+            throw unsupported("detached insert requires an ordinary row on " + service.getFuncName());
+        detached.add(model);
+        String policy = service.getTechnicalBindings().getFirst().implementation().configuration().get("fsync");
+        return "{ name: " + TsTrace.name(service) + ", table: " + table.name() + ", fsync: " + json(policy) + " }";
+    }
 
     TsRepository(SppDomain domain) throws CompilationException {
         this.domain = domain;
@@ -355,6 +367,11 @@ final class TsRepository {
         // columns still reports whether insertIfAbsent inserted its row.
         boolean reportUpsert = !sharedMembers.isEmpty() && !linked;
         boolean reports = reportUpsert || storedMember && !table.ordinary().isEmpty() && !linked;
+        if (detached.contains(model)) {
+            ts.append("export function insertValues").append(model).append("(value: model.").append(model).append(") {\n");
+            insertValues(ts, table);
+            ts.append("    return values;\n}\n\n");
+        }
         ts.append("export async function insert").append(model).append(argument)
                 .append(", mode: 'insert' | 'insertIfAbsent' | 'upsert' = 'insert')").append(reports ? ": Promise<boolean>" : "").append(" {\n")
                 .append(reports ? "  let inserted = true;\n" : "")
@@ -364,16 +381,12 @@ final class TsRepository {
                     .append("    const id = storageIdentity(value) ?? randomUUID();\n")
                     .append("    rememberStorageIdentity(value, id);\n");
         }
-        writeKeys(ts, table);
-        ts.append("    const values = {\n");
-        for (var column : table.columns()) {
-            boolean required = column.required() || table.keys().contains(column);
-            ts.append("      ").append(column.name()).append(": ").append(encode(table, column, required)).append(",\n");
+        if (detached.contains(model)) {
+            ts.append("    const values = insertValues").append(model).append("(value);\n");
+        } else {
+            insertValues(ts, table);
         }
-        if (table.performer() != null)
-            ts.append("      ").append(table.performer().column()).append(": ").append(performerJson(table))
-                    .append("(value.").append(table.performer().property()).append("),\n");
-        ts.append("    };\n    const query = db.insertInto(").append(table.name()).append(").values(values);\n");
+        ts.append("    const query = db.insertInto(").append(table.name()).append(").values(values);\n");
         // A linked table accepts only a plain insert (guard above), so mode is already narrowed to 'insert':
         // comparing it with 'upsert' or 'insertIfAbsent' again is TS2367 under strict tsc.
         if (linked) ts.append("    {\n      const insert = query;\n");
@@ -508,6 +521,19 @@ final class TsRepository {
         ts.append("}\n\nasync function deletePerformers(db: Kysely<Database>, id: string) {\n")
                 .append("  await db.deleteFrom(").append(relation).append(").where('role_type', '=', ").append(role)
                 .append(").where('role_id', '=', id).execute();\n}\n");
+    }
+
+    private void insertValues(StringBuilder ts, Table table) throws CompilationException {
+        writeKeys(ts, table);
+        ts.append("    const values = {\n");
+        for (var column : table.columns()) {
+            boolean required = column.required() || table.keys().contains(column);
+            ts.append("      ").append(column.name()).append(": ").append(encode(table, column, required)).append(",\n");
+        }
+        if (table.performer() != null)
+            ts.append("      ").append(table.performer().column()).append(": ").append(performerJson(table))
+                    .append("(value.").append(table.performer().property()).append("),\n");
+        ts.append("    };\n");
     }
 
     private void writeKeys(StringBuilder ts, Table table) throws CompilationException {
