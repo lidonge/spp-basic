@@ -4,7 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.generated.Application;
+import com.servpp.generated.InfrastructureFailures;
+import com.servpp.generated.SppReferenceCycles;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,6 +32,20 @@ class LoopCycleSpringTest {
 
     private MvcResult post(String path, String request) throws Exception {
         return http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path).contentType("application/json").content(request)).andReturn();
+    }
+
+    @Test void unknownOutcomePrecedesStoredCycleOnBothRoutes() throws Exception {
+        var failure = new TransactionSystemException("rollback failed", new SppReferenceCycles.Refused());
+        for (String path : new String[] { "/api/probe", "/probe" }) {
+            var request = new MockHttpServletRequest("POST", path);
+            var response = new MockHttpServletResponse();
+            new InfrastructureFailures().resolveException(request, response, null, failure);
+            assertEquals(503, response.getStatus());
+            assertEquals("1", response.getHeader("Retry-After"));
+            var body = json.readTree(response.getContentAsString());
+            assertEquals("SPP_OUTCOME_UNKNOWN", body.path(path.startsWith("/api/") ? "error" : "code").asText());
+            assertEquals("same-request-key", body.path("retry").asText());
+        }
     }
 
     @Test void cutAfterCommit() throws Exception {

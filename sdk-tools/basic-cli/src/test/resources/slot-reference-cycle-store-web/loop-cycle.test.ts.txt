@@ -1,6 +1,10 @@
 // On ts-nest: the mark committed before the facts formed a cycle stays and the reply cuts the cycle (200);
 // a participant whose stored facts refer back to it is refused inside the transaction with PARTICIPANT_REFERENCE_CYCLE
 // (500) and nothing is stored.
+import { Controller, Post, UseFilters } from '@nestjs/common';
+import { createApp, databaseUrl, openDatabase } from '../src/bootstrap';
+import { ReferenceCycle, ReferenceCycleFilter } from '../src/cycles';
+import { outcomeUnknown } from '../src/infrastructure';
 import { expect, test } from 'vitest';
 import { sql } from 'kysely';
 import { databaseCase } from './database-case';
@@ -28,4 +32,29 @@ test("a participant whose stored facts refer back to it is refused and not store
     const rows = await sql<{ count: string }>`SELECT COUNT(*) AS count FROM "BOOK" WHERE "CODE" = 'k9'`.execute(t.db);
     expect(Number(rows.rows[0].count)).toBe(0);
   }, false, "loop");
+});
+
+test("an unknown outcome takes precedence over a stored cycle on both routes", async () => {
+  class Probe {
+    fail() { throw outcomeUnknown(new ReferenceCycle()); }
+  }
+  Post(["api/probe", "probe"])(Probe.prototype, "fail", Object.getOwnPropertyDescriptor(Probe.prototype, "fail")!);
+  UseFilters(ReferenceCycleFilter)(Probe);
+  Controller()(Probe);
+  const db = openDatabase(databaseUrl());
+  const app = await createApp(db, true, [Probe]);
+  try {
+    await app.listen(0, "127.0.0.1");
+    for (const path of ["/api/probe", "/probe"]) {
+      const response = await fetch(await app.getUrl() + path, { method: "POST" });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      const body = await response.json();
+      expect(body[path.startsWith("/api/") ? "error" : "code"]).toBe("SPP_OUTCOME_UNKNOWN");
+      expect(body.retry).toBe("same-request-key");
+    }
+  } finally {
+    await app.close();
+    await db.destroy();
+  }
 });
