@@ -240,8 +240,9 @@ final class TsSettlement {
                 int to = memberLeg(ts, inner, "$to", plan, transfer.destination(), members);
                 if (from != to) throw unsupported("different balance scales in " + service.getFuncName());
                 ts.append(inner).append("$legs.push($from, $to);\n")
+                        .append(inner).append("const $amount = ").append(expressions.decimal(transfer.amount())).append(";\n")
                         .append(inner).append("$steps.push(() => $settlement.stage($from, $to, ").append(from)
-                        .append(", ").append(expressions.decimal(transfer.amount())).append("));\n")
+                        .append(", $amount));\n")
                         .append(line).append("}\n");
             } else if (statement instanceof CalculationRule branch) {
                 if (plan != null && SpringDomainEmitter.readsQuantum(service, branch.getCondition()))
