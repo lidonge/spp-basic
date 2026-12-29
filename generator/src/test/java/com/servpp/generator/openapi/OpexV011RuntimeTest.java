@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import org.apache.maven.plugin.MojoFailureException;
 import org.junit.Rule;
 import org.junit.Test;
@@ -216,16 +217,21 @@ public class OpexV011RuntimeTest {
     @Test public void postfixAbsGeneratesTheHostedCodeOfTheFunctionForm() throws Exception {
         String java = generateOrderBook(null);
         assertFalse(java, java.contains("CalcNumbers") || java.contains("unscaledValue"));
+        var start = Pattern.compile("long \\$q(\\d+) = local_incoming\\.field_qty_hi;").matcher(java);
+        assertTrue(start.find());
+        int first = Integer.parseInt(start.group(1));
         String absolute = String.join("\n",
                 "long local_need_hi, local_need_lo;",
                 "{",
-                "long $q79 = local_incoming.field_qty_hi;",
-                "long $h80 = $q79 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q79; long $l81 = $q79 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
-                "boolean $n82 = $h80 < 0;",
-                "long $h83 = $n82 ? HostedPushNumbers.negateHighChecked($h80, $l81) : $h80; long $l84 = $n82 ? -$l81 : $l81;",
-                "HostedPushNumbers.checkWideHigh($h83, $l84, 32);",
-                "local_need_hi = $h83; local_need_lo = $l84;",
-                "}");
+                "long $q%1$d = local_incoming.field_qty_hi;",
+                "long $h%2$d = $q%1$d == HostedPushNumbers.ABSENT_HIGH ? 0 : $q%1$d; "
+                        + "long $l%3$d = $q%1$d == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
+                "boolean $n%4$d = $h%2$d < 0;",
+                "long $h%5$d = $n%4$d ? HostedPushNumbers.negateHighChecked($h%2$d, $l%3$d) : $h%2$d; "
+                        + "long $l%6$d = $n%4$d ? -$l%3$d : $l%3$d;",
+                "HostedPushNumbers.checkWideHigh($h%5$d, $l%6$d, 32);",
+                "local_need_hi = $h%5$d; local_need_lo = $l%6$d;",
+                "}").formatted(first, first + 1, first + 2, first + 3, first + 4, first + 5);
         assertTrue(java, java.contains(absolute));
     }
 

@@ -982,16 +982,19 @@ public final class HostedPushJava {
             return;
         }
         boolean selection = compound == null && field != null && optionalSelection(right);
+        boolean zeroCopy = compound == null && field != null && defaultsToZero(field) && optionalCopy(right);
         if (decimalDefault != null && field != null && (compact(field) || wide(field)) && !selection) {
             String word = wide(field) ? null : stored(field) != null
                     ? checkedAssignment(target, right, compound, scope, scale(field))
                     : compound == null && wordScale() != null && (unwrap(right) instanceof Reference || wordLiteral(unwrap(right)) != null)
                     ? wordValue(right, scope, scale(field)) : null;
             if (word != null) {
+                if (zeroCopy) word = "HostedPushNumbers.zeroWord(" + word + ")";
                 writeWord(out, address, field, "HostedPushNumbers.fitWord(" + word + ", " + limit(field) + ")");
                 return;
             }
-            var assigned = fixedAssignmentF(target, right, compound, scope, scale(field));
+            var assigned = zeroCopy ? scaledF(fixed(right, scope, true), scale(field))
+                    : fixedAssignmentF(target, right, compound, scope, scale(field));
             out.append("{\n");
             if (wide(field)) writeWideLowered(out, address.owner, field, assigned);
             else writeWord(out, address, field, narrowCode(lower(out, node(assigned)), limit(field)));
@@ -1011,6 +1014,7 @@ public final class HostedPushJava {
                     String left = units(target, scope, scale(local), false);
                     value = "(" + left + " " + compound + " " + value + ")";
                 }
+                if (zeroCopy) value = "HostedPushNumbers.zeroWord(" + value + ")";
                 writeWord(out, address, local, "HostedPushNumbers.fitWord(" + value + ", " + limit(local) + ")");
                 return;
             }
@@ -1027,9 +1031,13 @@ public final class HostedPushJava {
         if (!selection && field != null && compound == null && integer(field) && !"short".equals(field.getType().getName())) {
             var source = numericField(unwrap(right), scope);
             if (source != null && field.getType().getName().equals(source.field.getType().getName())) {
+                String value = source.owner + "." + member(source.field);
+                if (zeroCopy)
+                    value = value + " == null ? " + ("long".equals(field.getType().getName()) ? "0L" : "0") + " : " + value;
+                else if (!source.field.isNullableNumeric())
+                    value = "Objects.requireNonNull(" + value + ")";
                 out.append("call.writeField(").append(address.owner).append(", ").append(slot(field))
-                        .append(", Objects.requireNonNull(").append(source.owner).append(".")
-                        .append(member(source.field)).append("));\n");
+                        .append(", ").append(value).append(");\n");
                 return;
             }
         }
@@ -1043,6 +1051,7 @@ public final class HostedPushJava {
                     || assignAbsoluteWideField(out, address, right, scope))) return;
         }
         String value = selection && field.isNullableNumeric() ? selectionCopy(right, scope) : expression(right, scope);
+        if (zeroCopy) value = "HostedPushNumbers.zero(" + value + ", " + declaredScale(field) + ")";
         if (local.getArrayDimension() == 1) {
             if ("+".equals(compound) || "-".equals(compound)) {
                 if ("+".equals(compound)) out.append(append(address, value)).append("\n");
@@ -1846,6 +1855,15 @@ public final class HostedPushJava {
         return arithmetic(operator, a, b);
     }
 
+    /** A plain field read can pass absence through the selected arm of a conditional. */
+    private static boolean optionalCopy(IExpression expression) {
+        var read = unwrap(expression);
+        if (read instanceof ConditionalExpression choice)
+            return optionalCopy(choice.getWhenTrue()) || optionalCopy(choice.getWhenFalse());
+        return read instanceof CalculationReference ref && ref.collectionMember == null
+                && ref.field instanceof SppField field && field.isNullableNumeric();
+    }
+
     private Address numericField(IExpression expression, LinkedHashMap<String, SppLocalVar> scope) {
         if (!(expression instanceof CalculationReference ref) || ref.collectionMember != null
                 || !(ref.field instanceof SppField field) || field.getArrayDimension() != 0 || !numeric(field.getType())) return null;
@@ -2373,7 +2391,8 @@ public final class HostedPushJava {
         if (source.field != null) {
             if (!wide(source.field) || scale(source.field) != scale(field)) return false;
             String path = source.owner + "." + member(source.field);
-            String high = source.field.isQuantum() ? normalizedWideHigh(source) : path + "_hi";
+            String high = source.field.isQuantum() || source.field.isNullableNumeric() && defaultsToZero(field)
+                    ? "HostedPushNumbers.zeroWideHigh(" + path + "_hi)" : path + "_hi";
             String low = path + "_lo";
             writeWide(out, target.owner, field, new WideTerm(checkedFieldHigh(high, low, field), low, scale(field)));
             return true;
@@ -2496,6 +2515,10 @@ public final class HostedPushJava {
     }
 
     private Fixed fixed(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        return fixed(expr, scope, false);
+    }
+
+    private Fixed fixed(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, boolean zeroCopy) {
         expr = unwrap(expr);
         String literal = switch (expr) {
             case Literal value -> value.getValue();
@@ -2530,8 +2553,8 @@ public final class HostedPushJava {
                         : Node.of("word", address.owner));
             } else {
                 var field = address.field;
-                // An unset numeric field reads 0 (a quantum position, or a plain field not declared nullable).
-                boolean zero = defaultsToZero(field);
+                // A required destination also reads a missing optional source as zero on a plain copy.
+                boolean zero = zeroCopy || defaultsToZero(field);
                 if (wide(field)) return new Fixed(fixedCall(zero ? "quantum" : "words",
                         wideArguments(address.owner, field)), scale(field),
                         Node.of(zero ? "quantum" : "words", address.owner + "." + member(field) + "_hi",
@@ -2547,8 +2570,8 @@ public final class HostedPushJava {
             }
         }
         if (expr instanceof ConditionalExpression choice) {
-            var yes = fixed(choice.getWhenTrue(), scope);
-            var no = fixed(choice.getWhenFalse(), scope);
+            var yes = fixed(choice.getWhenTrue(), scope, zeroCopy);
+            var no = fixed(choice.getWhenFalse(), scope, zeroCopy);
             int common = Math.max(yes.scale, no.scale);
             String condition = expression(choice.getCondition(), scope);
             return new Fixed("(" + condition + " ? " + scaled(yes, common)
