@@ -46,7 +46,6 @@ final class TsScenarios {
     private final Set<String> ruleProviderImports = new TreeSet<>();
     private final Set<SppCompilationUnit> playedFactTypes = new LinkedHashSet<>();
     private Map<String, TsScenarios> peers;
-    private boolean orderKeysInProject;
 
     TsScenarios(SppDomain domain, TsRepository repository, TsRoles roles) {
         this.domain = domain;
@@ -73,7 +72,6 @@ final class TsScenarios {
     void configure(Map<String, TsScenarios> peers, boolean providerFakes) {
         this.peers = peers;
         roles.enableProviderFakes(providerFakes);
-        orderKeysInProject = peers.values().stream().flatMap(peer -> peer.all().stream()).anyMatch(TsOrderKeys::bound);
     }
 
     String emit() throws CompilationException {
@@ -365,8 +363,6 @@ final class TsScenarios {
                     ts.append(indent).append("if (").append(identityFlag(call.getIdentityTarget())).append(") {\n");
                 } else if (call.getCallee() != null && call.getCallee().getServiceType() == check && !call.isBreaksTransaction()) {
                     guarded.add(call);
-                    // A previous unguarded call may have registered the rule without its check marker.
-                    rules.remove(call.getCallee());
                     ts.append(indent).append("{\n").append(indent).append("  let $passed = true;\n")
                             .append(indent).append("  try {\n");
                     emitSteps(ts, scenario, List.of(call), indent + "    ", transactional, identities, db, null);
@@ -1481,8 +1477,7 @@ final class TsScenarios {
                 String value = code instanceof EnumValue member ? quote(member.getValue())
                         : "(" + expressions.value(code) + " ?? 'REJECTION_CODE_REQUIRED')";
                 ts.append(indent).append("if (").append(expressions.rejectedWhen(requirement.getCondition()))
-                        .append(orderKeysInProject || guarded.stream().anyMatch(call -> call.getCallee() == rule)
-                                ? ") throw new CheckRejection(" : ") throw new Rejection(")
+                        .append(") throw new CheckRejection(")
                         .append(value).append(");\n");
             } else if (statement instanceof AssignExpression assignment && (rule.getServiceType() == calculate
                     || assignment.getLeft() instanceof CalculationReference reference && reference.local)) {
