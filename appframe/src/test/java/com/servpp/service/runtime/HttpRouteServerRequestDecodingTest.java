@@ -449,6 +449,18 @@ public class HttpRouteServerRequestDecodingTest {
         return body;
     }
 
+    @Test public void theRestRouteDistinguishesAnUnusableResultFromTransportFailure() throws Exception {
+        var io = new IOException("bad reply");
+        serviceFailure = new IllegalStateException("REMOTE_DOMAIN_RESULT_UNUSABLE: x", io);
+        assertInternalError("/probe", send("/probe"));
+        com.servpp.service.transaction.TransactionOutcomes.record(serviceFailure,
+                com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN);
+        serviceCalls = 0;
+        assertRestUnavailable(serviceFailure, "SPP_OUTCOME_UNKNOWN");
+        serviceCalls = 0;
+        assertRestUnavailable(new IllegalStateException("transport", io), "SPP_INFRA_UNAVAILABLE");
+    }
+
     @Test public void theRestRouteAnswersAnInfrastructureFailure503() throws Exception {
         var body = assertRestUnavailable(new IllegalStateException("x",
                 new java.sql.SQLException("Connection to db.internal:5432 refused, url jdbc:postgresql://db.internal/shop", "08001")),
@@ -496,6 +508,17 @@ public class HttpRouteServerRequestDecodingTest {
         assertInternalNotRetryable(unusable);
         serviceCalls = 0;
         assertInternalError("/probe", send("/probe"));
+    }
+
+    @Test public void aStoredCycleDoesNotHideAnInfrastructureFailureOnEitherRoute() throws Exception {
+        var cycle = new IllegalStateException(com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE);
+        serviceFailure = new IllegalStateException("rollback", new IOException("connection lost", cycle));
+        var envelope = send("/api/probe");
+        assertEquals(envelope.body(), 503, envelope.statusCode());
+        assertEquals("1", envelope.headers().firstValue("Retry-After").orElse(null));
+        assertEquals("SPP_INFRA_UNAVAILABLE", new ObjectMapper().readTree(envelope.body()).path("error").asText());
+        serviceCalls = 0;
+        assertRestUnavailable(serviceFailure, "SPP_INFRA_UNAVAILABLE");
     }
 
     @Test public void aStoredCycleKeepsItsCodeUnlessTheOutcomeIsUnknown() throws Exception {
