@@ -90,7 +90,7 @@ public class FailureStatusAlignTargetsTest {
         for (String name : List.of("limits.spp", "limits.spptest", "limits.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
         Path rules = source.resolve("limits.spp");
         Files.writeString(rules, Files.readString(rules)
-                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; long big;")
+                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; decimal(5,2,HALF_UP) rounded; decimal(5,2)? optional; long big;")
                 .replace("atomic check gate(Row) {", """
                         atomic check gate(Row) {
                             require(row.mode != "dynamic", row.reason);
@@ -182,6 +182,17 @@ public class FailureStatusAlignTargetsTest {
             ]
             """;
 
+    /** Request, then the expected rejection or the fields to check in both the reply and the stored row. */
+    private static final String DECIMAL_REQUESTS = """
+            [
+              [{"row":{"code":"p1","mode":"plain","small":12345.67}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              [{"row":{"code":"p2","mode":"plain","small":1.234}}, {"small":"1.23","optional":null}],
+              [{"row":{"code":"p3","mode":"plain","small":-1.239,"rounded":1.235}}, {"small":"-1.23","rounded":"1.24"}],
+              [{"row":{"code":"p4","mode":"plain","rounded":999.995}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              [{"row":{"code":"p5","mode":"plain","optional":"1.239"}}, {"optional":"1.23"}]
+            ]
+            """;
+
     /**
      * Writes a database CHECK constraint refuses: a contract row, a member of a system-wide key (Shelf.blocks) and a
      * member of an owner-scoped array (Rack.slots). A storage constraint is no tagged business rejection, so every
@@ -250,6 +261,34 @@ public class FailureStatusAlignTargetsTest {
                 assertEquals(reply.body(), code, json.readTree(reply.body()).path("error").asText());
             }
             try (var connection = database.getConnection()) {
+                var mismatches = new java.util.ArrayList<String>();
+                for (var cell : json.readTree(DECIMAL_REQUESTS)) {
+                    var reply = EnumRequestTargetsTest.post(client, port, "/api/limits.open", cell.get(0).toString());
+                    String code = cell.at("/0/row/code").asText();
+                    var expected = cell.get(1);
+                    var body = json.readTree(reply.body());
+                    System.out.println("MATRIX|native|decimal|" + code + "|" + reply.statusCode() + "|" + body);
+                    try (var statement = connection.prepareStatement("SELECT * FROM ROWS WHERE CODE = ?")) {
+                        statement.setString(1, code);
+                        try (var row = statement.executeQuery()) {
+                            if (expected.isTextual()) {
+                                if (reply.statusCode() != 400 || !expected.equals(body.get("error")) || row.next())
+                                    mismatches.add(code + " rejected without a write");
+                            } else if (reply.statusCode() != 200 || !row.next()) {
+                                mismatches.add(code + " accepted and stored");
+                            } else {
+                                for (var field : expected.properties()) {
+                                    String name = field.getKey();
+                                    String value = field.getValue().asText(null);
+                                    if (!java.util.Objects.equals(value, body.at("/participants/row/" + name).asText(null))
+                                            || !java.util.Objects.equals(value, row.getString(name)))
+                                        mismatches.add(code + " " + name + " expected " + value);
+                                }
+                            }
+                        }
+                    }
+                }
+                assertEquals(List.of(), mismatches);
                 assertTrue("ROWS.CODE and the two member links", constraintDdl(connection) >= 3);
             }
             for (var cell : json.readTree(CONSTRAINT_REQUESTS)) {
@@ -292,6 +331,7 @@ public class FailureStatusAlignTargetsTest {
         var failures = sharedFailures();
         Path resources = Files.createDirectories(out.resolve("src/test/resources"));
         Files.writeString(resources.resolve("envelope-requests.json"), REQUESTS);
+        Files.writeString(resources.resolve("decimal-requests.json"), DECIMAL_REQUESTS);
         Files.writeString(resources.resolve("constraint-requests.json"), CONSTRAINT_REQUESTS);
         try (var stream = new ObjectOutputStream(Files.newOutputStream(resources.resolve("failure-vectors.ser")))) {
             stream.writeObject(failures);
@@ -316,6 +356,7 @@ public class FailureStatusAlignTargetsTest {
         assertTrue(bootstrap, bootstrap.contains("new InfrastructureFilter(app.getHttpAdapter())"));
         assertTrue(bootstrap, bootstrap.contains("dialect: confirmingOutcomes(new PostgresDialect("));
         Files.writeString(out.resolve("envelope-requests.json"), REQUESTS);
+        Files.writeString(out.resolve("decimal-requests.json"), DECIMAL_REQUESTS);
         Files.writeString(out.resolve("constraint-requests.json"), CONSTRAINT_REQUESTS);
         Files.writeString(out.resolve("failure-vectors.json"), new ObjectMapper().writeValueAsString(nativeVerdicts(sharedFailures())));
         Files.copy(FIXTURE.resolve("infrastructure.test.ts"), out.resolve("infrastructure.test.ts"));

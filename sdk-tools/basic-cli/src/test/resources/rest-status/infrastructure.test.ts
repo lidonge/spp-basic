@@ -319,6 +319,35 @@ test("generated envelope rejections keep their code", async () => {
   }, false, "limits");
 });
 
+test("request decimals use the declared type", async () => {
+  const cases: Array<[{ row: { code: string } }, string | Record<string, string | null>]> = JSON.parse(
+    readFileSync(new URL("./decimal-requests.json", import.meta.url), "utf8"),
+  );
+  await databaseCase(async (t) => {
+    for (const [request, expected] of cases) {
+      const reply = await post(t.address, "/api/limits.open", JSON.stringify(request));
+      const code = request.row.code;
+      console.log(`MATRIX|ts|decimal|${code}|${reply.status}|${reply.text}`);
+      const body = JSON.parse(reply.text);
+      const { rows } = await sql<Record<string, string | null>>`
+        SELECT * FROM "ROWS" WHERE "CODE" = ${code}`.execute(t.db);
+      if (typeof expected === "string") {
+        expect.soft(reply.status, code).toBe(400);
+        expect.soft(body.error, code).toBe(expected);
+        expect.soft(body.participants, code).toBeUndefined();
+        expect.soft(rows, code).toEqual([]);
+      } else {
+        expect.soft(reply.status, code).toBe(200);
+        expect.soft(rows, code).toHaveLength(1);
+        for (const [name, value] of Object.entries(expected)) {
+          expect.soft(body.participants?.row[name], code).toBe(value === null ? null : Number(value));
+          expect.soft(rows[0]?.[name.toUpperCase()], code).toBe(value);
+        }
+      }
+    }
+  }, false, "limits");
+});
+
 // A CHECK constraint refusing a write is no tagged business rejection: 500 INTERNAL_ERROR, as native and Spring.
 test("storage constraint failures are internal", async () => {
   const cases: Array<[string, unknown]> = JSON.parse(

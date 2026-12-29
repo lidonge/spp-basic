@@ -434,6 +434,40 @@ class InfrastructureFailuresSpringTest {
         }
     }
 
+    @Test
+    void requestDecimalsUseTheDeclaredType() throws Exception {
+        try (var stream = getClass().getResourceAsStream("/decimal-requests.json");
+             var connection = dataSource.getConnection();
+             var statement = connection.prepareStatement("SELECT * FROM ROWS WHERE CODE = ?")) {
+            var mismatches = new ArrayList<String>();
+            for (var cell : json.readTree(stream)) {
+                var reply = send("/api/limits.open", cell.get(0).toString());
+                String code = cell.at("/0/row/code").asText();
+                var expected = cell.get(1);
+                var body = json.readTree(reply.getContentAsString());
+                System.out.println("MATRIX|spring|decimal|" + code + "|" + reply.getStatus() + "|" + body);
+                statement.setString(1, code);
+                try (var row = statement.executeQuery()) {
+                    if (expected.isTextual()) {
+                        if (reply.getStatus() != 400 || !expected.equals(body.get("error")) || row.next())
+                            mismatches.add(code + " rejected without a write");
+                    } else if (reply.getStatus() != 200 || !row.next()) {
+                        mismatches.add(code + " accepted and stored");
+                    } else {
+                        for (var field : expected.properties()) {
+                            String name = field.getKey();
+                            String value = field.getValue().asText(null);
+                            if (!java.util.Objects.equals(value, body.at("/participants/row/" + name).asText(null))
+                                    || !java.util.Objects.equals(value, row.getString(name)))
+                                mismatches.add(code + " " + name + " expected " + value);
+                        }
+                    }
+                }
+            }
+            assertEquals(List.of(), mismatches);
+        }
+    }
+
     /** Out-of-domain operands are the caller's rejection; other arithmetic failures stay internal ones. */
     @Test
     void onlyOutOfDomainArithmeticIsARejection() {
