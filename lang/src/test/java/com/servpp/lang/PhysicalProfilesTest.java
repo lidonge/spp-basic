@@ -1,6 +1,8 @@
 package com.servpp.lang;
 
 import com.servpp.lang.general.PhysicalProfiles;
+import com.servpp.lang.models.SppCompilationUnit;
+import com.servpp.lang.models.SppParameter;
 import com.servpp.lang.models.SppProject;
 import java.nio.file.Files;
 import org.junit.Test;
@@ -17,6 +19,14 @@ public class PhysicalProfilesTest {
         assertTrue(PhysicalProfiles.isQualified("domain.dev.phy"));
         assertFalse(PhysicalProfiles.isQualified("shared.phy"));
     }
+    @Test public void bareDecimalUsesOnlyAnExplicitPhysicalRequestSize() {
+        var field = new SppParameter(new SppCompilationUnit("decimal"), "amount");
+        assertNull(field.requestDecimalDimensions());
+        field.setPhysicalNumericSpecification("decimal(10,4)");
+        assertArrayEquals(new int[]{10, 4}, field.requestDecimalDimensions());
+        assertEquals(java.math.RoundingMode.DOWN, field.roundingModeOrDown());
+    }
+
     @Test public void numericOverrideUsesOnlyAnExplicitAdapter() throws Exception {
         var source = Files.createTempFile("numeric-overrides", ".phy");
         try {

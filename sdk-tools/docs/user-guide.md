@@ -641,8 +641,8 @@ toward positive infinity and `FLOOR` rounds toward negative infinity.
 **Upgrade note.** Native, Spring and TypeScript HTTP endpoints round and check
 request fields declared with decimal precision and scale before running the
 scenario. This includes list elements and values mapped by `@payload` from
-the path, query or body. Bare `decimal` is unchanged. An omitted nullable
-decimal stays null.
+the path, query or body. Bare `decimal` is unchanged unless PHY supplies
+a precision and scale. An omitted nullable decimal stays null.
 
 As with assignment, the default mode is `DOWN` at the effective scale.
 For example, `decimal(5,2)` turns `1.239` into `1.23`. If PHY replaces that

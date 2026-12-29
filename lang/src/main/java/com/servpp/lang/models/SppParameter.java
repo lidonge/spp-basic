@@ -26,10 +26,12 @@ public class SppParameter {
         declaredRoundingMode = mode;
     }
     public RoundingMode getDeclaredRoundingMode() { return declaredRoundingMode; }
-    /** Only a sized declaration opts in. As in assignment, an explicit mode keeps its declared scale. */
+    /** A sized PHY decimal also applies to bare decimals. An explicit mode keeps its declared scale. */
     public int[] requestDecimalDimensions() {
         int[] declared = NumericBinding.dimensions(getDeclaredNumericSpecification());
-        if (declared == null || physicalNumericSpecification == null) return declared;
+        if (physicalNumericSpecification == null) return declared;
+        if (declared == null && !"BigDecimal".equals(NumericBinding.canonical(getDeclaredNumericSpecification())))
+            return null;
         int[] physical = NumericBinding.dimensions(physicalNumericSpecification);
         if (physical == null) return declared;
         return declaredRoundingMode == null ? physical : new int[]{physical[0], declared[1]};
