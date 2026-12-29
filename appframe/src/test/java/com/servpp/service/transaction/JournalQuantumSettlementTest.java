@@ -19,6 +19,7 @@ import com.servpp.service.quantum.settlement.SettlementResponse.Outcome;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -111,6 +112,44 @@ public class JournalQuantumSettlementTest {
         assertEquals("QUANTUM_REVERSAL_RETRY_MISMATCH", refused.failureReason().orElseThrow().code());
         assertEquals(88, value("A").intValueExact());
         assertEquals(17, value("B").intValueExact());
+    }
+
+    @Test
+    public void legacyReversalWithoutOriginalFingerprintRefusesRetryWithoutChangingTheJournal() throws SQLException {
+        assertEquals(Outcome.SUCCESS, journal.settle(command("s1", null, "10", null)).outcome());
+        var reversal = command("s1:reversal", "s1", "10", null);
+        assertEquals(Outcome.SUCCESS, journal.reverse(reversal).outcome());
+        // Model a 26.12.5 receipt by clearing only the original transaction fingerprint.
+        try (var connection = store.getDataSource().getConnection(); var sql = connection.createStatement()) {
+            assertEquals(1, sql.executeUpdate("""
+                    update quantum_journal set request_fingerprint = null
+                    where transaction_id = 'ns/s1:reversal' and request_fingerprint is not null
+                    """));
+        }
+        var before = journalRows();
+        assertEquals(4, before.size());
+        var reopened = new JournalQuantumSettlement(new JdbcQuantumJournalStore(store.getDataSource()));
+        var refused = reopened.reverse(reversal);
+        assertEquals(Outcome.BUSINESS_FAILED, refused.outcome());
+        assertEquals("QUANTUM_REVERSAL_RETRY_MISMATCH", refused.failureReason().orElseThrow().code());
+        assertTrue(refused.receipt().isEmpty());
+        assertEquals(100, value("A").intValueExact());
+        assertEquals(5, value("B").intValueExact());
+        assertEquals(before, journalRows());
+    }
+
+    private List<List<Object>> journalRows() throws SQLException {
+        var rows = new ArrayList<List<Object>>();
+        try (var connection = store.getDataSource().getConnection(); var sql = connection.createStatement();
+             var result = sql.executeQuery("select * from quantum_journal order by transaction_id, sequence_no")) {
+            int columns = result.getMetaData().getColumnCount();
+            while (result.next()) {
+                var row = new ArrayList<Object>(columns);
+                for (int column = 1; column <= columns; column++) row.add(result.getObject(column));
+                rows.add(row);
+            }
+        }
+        return rows;
     }
 
     @Test

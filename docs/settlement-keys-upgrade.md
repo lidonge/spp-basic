@@ -28,6 +28,8 @@ An ordinary first local settlement keeps its serial. For other keys, escape each
 
 A reversal uses `<key>:reversal`. A trimmed serial ending in `:reversal` uses the encoded form even on its first local settlement, so `REQ:reversal` becomes `REQ:reversal##0`. If upgrading from a version that used the bare suffix, a retry can book again. Existing journal rows are left intact. If a reversal encounters a conflicting old forward receipt, it returns `BUSINESS_FAILED` with `QUANTUM_REVERSAL_RETRY_MISMATCH`. Review the affected rows manually.
 
+The native JDBC journal in 26.12.5 wrote `REVERSE` receipts without a fingerprint of the original transaction. Retrying such a receipt after upgrading returns `BUSINESS_FAILED` with `QUANTUM_REVERSAL_RETRY_MISMATCH` because the journal cannot verify which transaction the receipt reversed. The reversal is already booked. **Do not resend it with a new key.** Check the original transaction against the journal.
+
 Committed boundary payloads remain at version 1. They carry `settleKey` when it differs from the trace id. A reversal uses the stored key or, when the field is absent, the original trace id. Older readers that predate this field may reject such payloads. Community Spring and TypeScript applications settle in local database transactions and do not use these native keys.
 
 ## Length and retry limits
