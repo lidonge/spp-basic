@@ -7,12 +7,12 @@ import { databaseCase } from "./database-case";
 test("a failure releasing the committed connection does not invite another payment", async () => {
   await databaseCase(async (t) => {
     await sql`INSERT INTO "LEDGER_ACCOUNTS" VALUES ('from',20), ('via',0), ('to',0)`.execute(t.db);
-    const pay = () => fetch(t.address + "/api/netting.payThroughTransit", {
+    const pay = (serial = "payment-1") => fetch(t.address + "/api/netting.payThroughTransit", {
       method: "POST",
       headers: {
         "content-type": "application/json",
         cookie: "spp-client=12345678-1234-1234-1234-123456789012",
-        "X-SPP-Request-Serial": "payment-1",
+        "X-SPP-Request-Serial": serial,
       },
       body: JSON.stringify({
         source: { accountCode: "from" }, transit: { accountCode: "via" },
@@ -32,10 +32,20 @@ test("a failure releasing the committed connection does not invite another payme
     expect(result.replayed).toBe(true);
     expect(Number(result.participants.source.balance)).toBe(13);
     expect(Number(result.participants.destination.balance)).toBe(7);
+    const duplicate = await pay("payment-2");
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toMatchObject({ replayed: true });
+    // Age the duplicate window past its 30 seconds, keeping both one-day serials alive.
+    await sql`UPDATE "SPP_REQUEST_OUTCOMES" SET expires_at = expires_at - INTERVAL '35 seconds'`.execute(t.db);
+    const afterWindow = await pay("payment-2");
+    expect(afterWindow.status).toBe(200);
+    const replay = await afterWindow.json();
     const balances = await sql<{ balance: number }>`SELECT "BALANCE"::int AS balance
       FROM "LEDGER_ACCOUNTS" ORDER BY "ACCOUNTCODE"`.execute(t.db);
     expect(balances.rows.map(row => row.balance)).toEqual([13, 7, 0]);
     await t.journal(2);
+    expect(replay.replayed).toBe(true);
+    expect(Number(replay.participants.source.balance)).toBe(13);
     const text = await first.text();
     expect(first.status, text).toBe(503);
     expect(JSON.parse(text)).toMatchObject({ error: "SPP_OUTCOME_UNKNOWN", retry: "same-request-key" });

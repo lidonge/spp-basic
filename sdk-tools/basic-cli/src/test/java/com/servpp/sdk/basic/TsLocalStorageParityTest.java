@@ -16,10 +16,27 @@ public class TsLocalStorageParityTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void aPaymentIsReplayedAfterConnectionCleanupFails() throws Exception {
+        paymentSuite(false);
+    }
+
+    @Test public void aBusinessReplayReservesTheNewSerialBeyondTheWindow() throws Exception {
+        paymentSuite(true);
+    }
+
+    private void paymentSuite(boolean scoped) throws Exception {
         Path fixture = Path.of("src/test/resources/ts-local-settlement");
         Path source = temporary.newFolder().toPath();
         for (String name : List.of("netting.spp", "netting.app"))
             Files.copy(fixture.resolve(name), source.resolve(name));
+        if (scoped) {
+            Path file = source.resolve("netting.spp");
+            Files.writeString(file, Files.readString(file)
+                    .replace("Scenario payThroughTransit", """
+                            Enum Rej { BAD }
+                            atomic check positive(Payment) { require(payment.amount > 0, Rej.BAD); }
+                            Scenario payThroughTransit""")
+                    .replace("    transaction {", "    positive;\n    transaction {"));
+        }
         Files.writeString(source.resolve("netting.phy"), Files.readString(fixture.resolve("netting.phy"))
                 .replace("jdbc:h2:mem:netting;DB_CLOSE_DELAY=-1", "jdbc:postgresql://localhost/netting")
                 .replace("org.h2.Driver", "org.postgresql.Driver"));
