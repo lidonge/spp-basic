@@ -2,6 +2,7 @@ package com.servpp.lang.general.app;
 
 import com.servpp.lang.general.NameUtil;
 import com.servpp.lang.general.expr.IJavaExprHandler;
+import com.servpp.lang.models.ScenarioLoopRules;
 import com.servpp.lang.models.SppCompilationUnit;
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppService;
@@ -92,8 +93,12 @@ public interface IServicesHandler extends IApplicationHandler, IJavaExprHandler 
                 String diagnostic = getAntlrFile() + ":" + token.getLine() + ":" + (token.getCharPositionInLine() + 1)
                         + " [require-enum] Declare an enum member for the rejection code.";
                 if (ctx.StringLiteral() != null) {
-                    requireStatement.setMessage(ctx.StringLiteral().getText());
-                    getSppDomian().addMigrationDiagnostic("require-enum", diagnostic);
+                    String literal = ctx.StringLiteral().getText();
+                    requireStatement.setMessage(literal);
+                    if (ScenarioLoopRules.reservedRejectionLiteral(literal))
+                        getSppDomian().addAppParseError(getAntlrFile() + ":" + token.getLine() + ":"
+                                + (token.getCharPositionInLine() + 1) + " uses reserved error code " + ScenarioLoopRules.BOUND_EXCEEDED + ".");
+                    else getSppDomian().addMigrationDiagnostic("require-enum", diagnostic);
                 } else getSppDomian().addAppParseError(diagnostic);
             }
             else requireStatement = new RequireStatement(null, member);

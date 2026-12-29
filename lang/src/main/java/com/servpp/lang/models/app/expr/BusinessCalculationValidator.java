@@ -181,7 +181,9 @@ public final class BusinessCalculationValidator {
                 if (require.getRejectionCode() != null && !enumCode(require.getRejectionCode())) {
                     String hint = "A named rejection code must be a scalar enum value. Declare an enum member.";
                     if (require.getRejectionCode() instanceof Literal literal && literal.getValue().startsWith("\"")) {
-                        rule("require-enum", require.sourceLocation, hint);
+                        if (ScenarioLoopRules.reservedRejectionLiteral(literal.getValue()))
+                            error(require.sourceLocation + " uses reserved error code " + ScenarioLoopRules.BOUND_EXCEEDED + ".");
+                        else rule("require-enum", require.sourceLocation, hint);
                     } else {
                         error(require.sourceLocation + " [require-enum] " + hint);
                     }

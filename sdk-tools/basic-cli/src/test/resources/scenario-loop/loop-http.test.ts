@@ -4,6 +4,16 @@ import { databaseCase } from "./test/database-case";
 
 const batch = { id: "B", lines: Array.from({ length: 21 }, () => ({ account: "A1", amount: 1 })) };
 
+test("the declared REST status applies to a loop refusal", async () => {
+  await databaseCase(async ({ address }) => {
+    const response = await fetch(address + "/shelves/positive", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ lines: batch.lines }),
+    });
+    expect(await response.json()).toMatchObject({ code: "SCENARIO_LOOP_BOUND_EXCEEDED", status: 422 });
+    expect(response.status).toBe(422);
+  }, false, "shelves");
+});
+
 test("a failed rollback overrides the loop refusal on PostgreSQL", async () => {
   const createDriver = PostgresDialect.prototype.createDriver;
   const rollback = vi.fn().mockRejectedValue(new Error("rollback failed"));

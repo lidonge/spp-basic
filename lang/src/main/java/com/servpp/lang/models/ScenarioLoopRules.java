@@ -37,6 +37,12 @@ public final class ScenarioLoopRules {
      */
     public static final String BOUND_EXCEEDED = "SCENARIO_LOOP_BOUND_EXCEEDED";
 
+    /** Both parsers pass the quoted token, including escapes, for a legacy require code. */
+    public static boolean reservedRejectionLiteral(String literal) {
+        String value = literal.substring(1, literal.length() - 1);
+        return BOUND_EXCEEDED.equals(org.apache.commons.lang3.StringEscapeUtils.unescapeJava(value));
+    }
+
     public static List<String> validate(SppDomain domain) {
         List<String> errors = new ArrayList<>();
         for (var unit : domain.getMapsOfClass().values())

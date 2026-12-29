@@ -55,10 +55,10 @@ public class ScenarioLoopTsTargetTest {
             assertTrue("timed out: " + command, process.waitFor(5, TimeUnit.MINUTES));
             assertEquals(Files.readString(log), 0, process.exitValue());
         }
-        // vitest ran the shared suite (27 cases without the serial placement); the summary goes to the build log
+        // The 27 shared cases and two HTTP cases run without the serial placement.
         String text = Files.readString(log);
         text.lines().filter(line -> line.contains("Tests") && line.contains("passed"))
                 .forEach(line -> System.out.println("[scenario-loop ts-nest on PostgreSQL] " + line.replaceAll("\u001B\\[[0-9;]*m", "").strip()));
-        assertTrue(text, text.contains("28 passed"));
+        assertTrue(text, text.contains("29 passed"));
     }
 }

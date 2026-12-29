@@ -111,6 +111,43 @@ public class ScenarioLoopTest {
         }
     }
 
+    @Test public void migrationWarningsCannotAllowAReservedRejectionLiteral() throws Exception {
+        String property = "spp.rule.require-enum";
+        String previous = System.getProperty(property);
+        try {
+            System.setProperty(property, "warning");
+            var missing = new java.util.ArrayList<String>();
+            for (String code : List.of(ScenarioLoopRules.BOUND_EXCEEDED, "\\123CENARIO_LOOP_BOUND_EXCEEDED")) {
+                String body = "{ require(slot.amount > 0, \"" + code + "\"); }";
+                var spp = rejectionFixture("atomic check verifyItem(ItemInput slot) " + body);
+                if (!reserved(spp.validateAppDeclarations(), ".spp")) missing.add("SPP " + code);
+
+                var app = rejectionFixture("atomic check verifyItem(ItemInput slot);");
+                var file = temporary.newFolder().toPath().resolve("loops.app");
+                Files.writeString(file, "domain loops; services { verifyItem " + body + " }");
+                new AppCompiler(file.toFile(), app.getProject()).compile();
+                if (!reserved(app.validateAppDeclarations(), ".app")) missing.add("APP " + code);
+            }
+            assertEquals(List.of(), missing);
+        } finally {
+            if (previous == null) System.clearProperty(property);
+            else System.setProperty(property, previous);
+        }
+    }
+
+    private SppDomain rejectionFixture(String service) throws Exception {
+        var file = temporary.newFolder().toPath().resolve("loops.spp");
+        Files.writeString(file, "domain loops; Role ItemInput { int amount; } " + service);
+        var project = new SppProject();
+        new SppCompiler(file.toFile(), project).compile();
+        return project.getDomain("loops");
+    }
+
+    private static boolean reserved(List<String> errors, String extension) {
+        return errors.stream().anyMatch(error -> error.contains(extension)
+                && error.contains("reserved") && error.contains(ScenarioLoopRules.BOUND_EXCEEDED));
+    }
+
     @Test public void minimalLoopConstBoundAndFieldHeader() throws Exception {
         accepted(loop(CHECKED_BODY));
         accepted(scenario("for (slot : slots, max MAXIMUM_ITEMS) {\n" + CHECKED_BODY + "}"));
