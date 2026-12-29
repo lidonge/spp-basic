@@ -13,6 +13,7 @@ import com.servpp.service.repository.TestWriteRule;
 import com.servpp.service.repository.TestWriteSession;
 import com.servpp.service.repository.RowValues;
 import com.servpp.service.repository.TableOps;
+import static com.servpp.service.repository.SqlIdentifiers.render;
 import com.servpp.service.runtime.AppDdlCatalog;
 import com.servpp.service.runtime.ParticipantIdentity;
 import com.servpp.service.transaction.DeclaredTransactionContext;
@@ -113,6 +114,17 @@ public class GeneratedRepositoryTablesTest {
                 snapshotConcurrency ? "transactions { mode: LOCAL; resource: vaultResource; }" : ""));
         var output = temporary.newFolder().toPath().resolve("out");
         Main.run(new String[]{"generate", "--source", input.toString(), "--output", output.toString()});
+        loadTables(output, "vault", "VaultTables");
+        source = new DriverManagerJdbcDataSource("org.h2.Driver",
+                "jdbc:h2:mem:generated_tables_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1;QUERY_STATISTICS=TRUE", null, null);
+        TableOps.createTables(source, tables);
+        try (var stream = Files.newInputStream(appDdl(output))) {
+            catalog = AppDdlCatalog.fromProperties(stream);
+        }
+        return repository();
+    }
+
+    private void loadTables(Path output, String domain, String className) throws Exception {
         var classes = temporary.newFolder().toPath();
         var arguments = new ArrayList<>(List.of("-d", classes.toString()));
         try (var files = Files.walk(output.resolve("src/main/java"))) {
@@ -122,16 +134,10 @@ public class GeneratedRepositoryTablesTest {
         loader = new URLClassLoader(new URL[]{classes.toUri().toURL()}, getClass().getClassLoader());
         previousLoader = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(loader);
-        source = new DriverManagerJdbcDataSource("org.h2.Driver",
-                "jdbc:h2:mem:generated_tables_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1;QUERY_STATISTICS=TRUE", null, null);
-        @SuppressWarnings("unchecked") var generated = (List<TableOps>) loader.loadClass("com.servpp.generated.vault.repo.VaultTables")
-                .getMethod("tables").invoke(loader.loadClass("com.servpp.generated.vault.repo.VaultTables").getConstructor().newInstance());
+        var type = loader.loadClass("com.servpp.generated." + domain + ".repo." + className);
+        @SuppressWarnings("unchecked") var generated = (List<TableOps>) type.getMethod("tables")
+                .invoke(type.getConstructor().newInstance());
         tables = generated;
-        TableOps.createTables(source, tables);
-        try (var stream = Files.newInputStream(appDdl(output))) {
-            catalog = AppDdlCatalog.fromProperties(stream);
-        }
-        return repository();
     }
 
     private static Path appDdl(Path output) throws Exception {
@@ -154,9 +160,16 @@ public class GeneratedRepositoryTablesTest {
 
     /** Runs a scenario on PostgreSQL (a throw-away schema of SPP_TS_TEST_DATABASE_URL); skipped when it is not set. */
     private void onPostgres(Scenario scenario) throws Exception {
+        generate(false);
+        inPostgresSchema(() -> {
+            TableOps.createTables(source, tables);
+            scenario.run();
+        });
+    }
+
+    private void inPostgresSchema(Scenario scenario) throws Exception {
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         org.junit.Assume.assumeTrue("SPP_TS_TEST_DATABASE_URL not set", url != null);
-        generate(false);
         var uri = java.net.URI.create(url);
         String jdbc = "jdbc:postgresql://" + uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort()) + uri.getPath();
         String schema = "vc_" + UUID.randomUUID().toString().replace("-", "");
@@ -168,7 +181,6 @@ public class GeneratedRepositoryTablesTest {
             statement.execute("create schema " + schema);
         }
         try {
-            TableOps.createTables(source, tables);
             scenario.run();
         } finally {
             try (var connection = new DriverManagerJdbcDataSource("org.postgresql.Driver", jdbc, user, password).getConnection();
@@ -176,6 +188,69 @@ public class GeneratedRepositoryTablesTest {
                 statement.execute("drop schema " + schema + " cascade");
             }
         }
+    }
+
+    // Keep the Shelf foreign key and let the compiler infer SPP_BLOCK for Shelf.blocks.
+    private Path exportRacks() throws Exception {
+        Path fixture = Path.of("src/test/resources/openshelf-fk-single");
+        Path input = temporary.newFolder().toPath();
+        Files.copy(fixture.resolve("racks.spp"), input.resolve("racks.spp"));
+        Files.copy(fixture.resolve("racks.phy"), input.resolve("racks.phy"));
+        Files.writeString(input.resolve("racks.app"), Files.readString(fixture.resolve("racks.app"))
+                .replace("table RACKS(Rack) { primarykey(Rack.site); }",
+                        "table RackRows(Rack) { primarykey(Rack.site); index byZone(Rack.zone); }")
+                .replace("tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }", ""));
+        Path output = temporary.newFolder().toPath().resolve("out");
+        Main.run(new String[]{"generate", "--source", input.toString(), "--environment", "develop", "--output", output.toString()});
+        return output;
+    }
+
+    @Test public void exportedDdlUsesRenderedIdentifiers() throws Exception {
+        String ddl = Files.readString(exportRacks().resolve("openapi/sql/racks/ddl.sql"));
+        for (String table : List.of("RackRows", "SHELVES", "SPP_BLOCK")) {
+            assertTrue(ddl, ddl.contains("drop table " + render(table) + ";"));
+            assertTrue(ddl, ddl.contains("create table " + render(table) + " ("));
+            assertTrue(ddl, ddl.contains("constraint " + render("pk_" + table) + " primary key"));
+        }
+        assertTrue(ddl, ddl.contains(render("spp_version") + " BIGINT NOT NULL DEFAULT 0"));
+        assertTrue(ddl, ddl.contains(render("blockNo") + " VARCHAR"));
+        assertTrue(ddl, ddl.contains("primary key (" + render("SPP_OWNER") + "," + render("pos") + ")"));
+        assertTrue(ddl, ddl.contains("create index " + render("idx_RackRows_byZone") + " on "
+                + render("RackRows") + " (" + render("zone") + ")"));
+        assertTrue(ddl, ddl.contains("constraint " + render("fk_SHELVES_0") + " foreign key ("
+                + render("rack_site") + ") references " + render("RackRows") + " (" + render("site") + ")"));
+    }
+
+    @Test public void nativeTablesUseTheExportedSchemaOnPostgres() throws Exception {
+        inPostgresSchema(() -> {
+            Path output = exportRacks();
+            loadTables(output, "racks", "RacksTables");
+            String ddl = Files.readString(output.resolve("openapi/sql/racks/ddl.sql"));
+            // Fresh schema: omit only the destructive reset statements.
+            sql(ddl.replaceAll("(?m)^drop table .+;$", ""));
+            // Seed the actual exported relations, even if PostgreSQL folded their names.
+            String rack = queryString("select quote_ident(tablename) from pg_tables where schemaname=current_schema() and upper(tablename)='RACKROWS'");
+            String block = queryString("select quote_ident(tablename) from pg_tables where schemaname=current_schema() and upper(tablename)='SPP_BLOCK'");
+            sql("insert into " + rack + " values (0, 'A', 'east', 10)");
+            sql("insert into " + block + " values (0, 'A', 'B1', 1, 7)");
+            TableOps.createTables(source, tables);
+            for (String name : List.of("RACKROWS", "SHELVES", "SPP_BLOCK")) {
+                assertEquals(name, 1, count("select count(*) from pg_tables where schemaname=current_schema() and upper(tablename)='" + name + "'"));
+            }
+            assertEquals(1, count("select count(*) from pg_indexes where schemaname=current_schema() and tablename='RACKROWS' and indexdef like '%(\"ZONE\")'"));
+            try (var connection = source.getConnection()) {
+                var racks = tables.stream().filter(t -> t.businessType().equals("Rack")).findFirst().orElseThrow();
+                var blocks = tables.stream().filter(t -> t.businessType().equals("Block")).findFirst().orElseThrow();
+                var row = racks.allRows(connection).getFirst();
+                assertEquals("east", row.columns().get("zone"));
+                assertEquals("B1", blocks.allRows(connection).getFirst().columns().get("blockNo"));
+                Object value = racks.create();
+                racks.populate(row, value);
+                set(value, "zone", "west");
+                assertTrue(racks.updateVersioned(connection, row.id(), value, 0L));
+                assertEquals("1", racks.allRows(connection).getFirst().revision());
+            }
+        });
     }
 
     @Test public void versionColumnUpgradeIsSkippedWhenTheColumnAlreadyExistsOnPostgres() throws Exception {
