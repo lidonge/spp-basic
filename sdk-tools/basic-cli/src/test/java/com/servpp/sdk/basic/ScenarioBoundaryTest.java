@@ -214,6 +214,16 @@ public class ScenarioBoundaryTest {
         check("either branch can select a missing participant", dir, "racks", cases.toString());
     }
 
+    @Test public void directDivisionRoundsHalfDownByMagnitude() throws Throwable {
+        Path dir = withCalculation("shelf.money = shelf.small / shelf.qtyNon;");
+        Path rules = dir.resolve("racks.spp");
+        Files.writeString(rules, Files.readString(rules).replace("decimal(15,2) money;", "decimal(5,2,HALF_DOWN) money;"));
+        check("HALF_DOWN rounds above half away from zero and ties toward zero", dir, "racks",
+                shelfRead("typesRead", "P", "small = 2; qtyNon = 3", "", true, "expect reply.shelf.money == 0.67;")
+                + shelfRead("typesRead", "N", "small = -2; qtyNon = 3", "", true, "expect reply.shelf.money == -0.67;")
+                + shelfRead("typesRead", "T", "small = 1; qtyNon = 8", "", true, "expect reply.shelf.money == 0.12;"));
+    }
+
     @Test public void durationDivisorBeyondSignedMilliseconds() throws Throwable {
         check("match the Java rejection for a divisor beyond signed milliseconds", instants(), "instants", """
                 test "divisor overflows when scaled to milliseconds" scenario spanStamp {
