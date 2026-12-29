@@ -151,6 +151,16 @@ public class TsLocalStorageParityTest {
         runOnPostgres(output);
     }
 
+    @Test public void unhostedGroupRunsTheSameLocalTransfers() throws Exception {
+        Path fixture = Path.of("src/test/resources/take-quantum-skip");
+        Path source = temporary.newFolder().toPath();
+        for (String name : List.of("model.spp", "ledger.phy"))
+            Files.copy(fixture.resolve(name), source.resolve(name));
+        Files.writeString(source.resolve("ledger.app"), Files.readString(fixture.resolve("ledger.app"))
+                + "\npush group Payments services move;\n");
+        runOnPostgres(emit(source, fixture, "develop"));
+    }
+
     private Path emit(Path source, Path tests, String environment) throws Exception {
         Path output = temporary.getRoot().toPath().resolve("nest");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
