@@ -295,12 +295,17 @@ export async function coordinateLocal<T>(
         locked.push(claim);
       }
 
+      const pending: Claim[] = [];
       for (const claim of claims) {
         const replay = await findOutcome(connection, claim);
         if (replay !== undefined) {
+          const result = decode(JSON.parse(replay));
+          // A business-key hit also completes the new serial for its own retention period.
+          for (const missed of pending) await saveOutcome(connection, missed, replay);
           context.replayed = true;
-          return decode(JSON.parse(replay));
+          return result;
         }
+        pending.push(claim);
       }
 
 // @coordinated
