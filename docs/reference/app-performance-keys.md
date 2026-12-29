@@ -174,8 +174,8 @@ transaction through raw JDBC can only observe writes already flushed.
 
 ## Concurrency control of APP-mapped tables (`concurrency`)
 
-Default: every APP-mapped table carries a version column `"SPP_VERSION"` (`bigint not null default 0`,
-created with the table). A write is one statement, `UPDATE ... SET ..., "SPP_VERSION" = "SPP_VERSION" + 1 WHERE key AND "SPP_VERSION" = ?`;
+Default: every APP-mapped table carries a version column `spp_version` (`bigint not null default 0`,
+created with the table). A write is one statement, `UPDATE ... SET ..., spp_version = spp_version + 1 WHERE key AND spp_version = ?`;
 zero rows gives `PERSISTENCE_VERSION_CONFLICT` (or `PERSISTENCE_NOT_FOUND` when the row is gone). An upsert of an object that
 was not read overwrites under the row lock without the version condition. The lock read no longer joins `spp_object_snapshot`
 and no snapshot image is written for the row: a locked read-modify-write is lock read, versioned update, commit.
@@ -196,36 +196,58 @@ and its snapshot and rewrites the snapshot (3 more); an insert writes the snapsh
 elsewhere 2, a rewrite that matches nothing and an insert). The snapshot read under the lock is reused by the rest of the
 same update, and an inserted snapshot is not read back.
 
-Targets: native (this key); Spring keeps its revision column `SPP_REVISION`; the TypeScript target uses `"SPP_VERSION"`
+Targets: native (this key); Spring keeps its revision column `SPP_REVISION`; the TypeScript target uses `spp_version`
 and, for `concurrency: snapshot` tables, PostgreSQL's own `xmin`, which every writer advances.
 
 ### Upgrading PostgreSQL schemas
 
-The exported `ddl.sql` now uses quoted upper-case APP identifiers. Before starting the new
-runtime, stop writers and rename the lower-case tables, columns, constraints and indexes
-from older exports to the exact names in the new script. If both cases exist, reconcile
-their rows first. The export contains `DROP TABLE` statements, so use it only as a reference
-for an existing database.
+Before upgrading, back up the database, stop writers and compare the objects
+in the application schema with the newly generated SQL. Use `ddl.sql` for
+native and `schema.sql` for Spring and TypeScript. Treat these scripts as
+references on an existing database. The export includes `DROP TABLE`.
 
-For example, for a table with a named index, run the applicable renames in one transaction.
+**Existing runtime columns.** Native and TypeScript keep the unquoted
+`spp_version` counter. Spring keeps its separate `"SPP_REVISION"` token.
+All three keep `role_type`, `role_id`, `performer_type` and `performer_key`
+unquoted in performer-link tables. PostgreSQL stores these unquoted names
+in lower case and H2 normally stores them in upper case. Leave these columns
+and existing native indexes in place.
+
+**Spring and TypeScript indexes.** Startup stops on a legacy APP index.
+Check the table, uniqueness and ordered columns against the new definition.
+Rename each matching index in the application schema before restarting.
+For example, a named index now uses the table name and declared suffix.
+An anonymous index uses the paths, replacing the former declaration number.
+
+```sql
+BEGIN;
+ALTER INDEX "IDX_COUNTER_BYOPEN" RENAME TO "COUNTER_BYOPEN";
+ALTER INDEX "IDX_PRODUCT_2" RENAME TO "PRODUCT_IDX_KIND_LABEL";
+COMMIT;
+```
+
+For persistent H2 deployments use the corresponding `ALTER INDEX` renames.
+Check the generated names even when the columns already have the right case.
+
+**Older unquoted exports.** PostgreSQL may have folded table, business column,
+constraint and index names to lower case. Rename only the affected objects
+to the exact spellings in the new export before starting native. For example,
+a table created by an older export may need these changes.
 
 ```sql
 BEGIN;
 ALTER TABLE pocket RENAME TO "POCKET";
 ALTER TABLE "POCKET" RENAME COLUMN account TO "ACCOUNT";
-ALTER TABLE "POCKET" RENAME COLUMN spp_version TO "SPP_VERSION";
 ALTER TABLE "POCKET" RENAME CONSTRAINT pk_pocket TO "PK_POCKET";
 ALTER INDEX idx_pocket_byaccount RENAME TO "POCKET_BYACCOUNT";
 COMMIT;
 ```
 
-For an already quoted native table, rename the old `spp_version` column to
-`"SPP_VERSION"`. Apply the same column renames to
-performer-link tables (`"ROLE_TYPE"`, `"ROLE_ID"`, `"PERFORMER_TYPE"`, `"PERFORMER_KEY"`).
-Use the generated `schema.sql` for Spring and TypeScript deployments. For an
-older Spring or TypeScript schema, also rename indexes such as `"IDX_POCKET_BYACCOUNT"`
-to `"POCKET_BYACCOUNT"`. H2 with its default identifier folding already uses upper-case
-column names.
+If both old and new names exist, stop and reconcile the data and definitions
+before any rename. Native also refuses an unexpected quoted `"SPP_VERSION"`
+counter on PostgreSQL. If that is the only version column, confirm it holds
+the correct revisions and rename it to `spp_version`. If both columns exist,
+verify the authoritative revision for each row before resolving the duplicate.
 
 ## Row caches of APP-mapped tables (`readCache`)
 

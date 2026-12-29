@@ -408,6 +408,25 @@ Use the same route and request bytes. Eviction or restart can leave only the
 configured duplicate response. An order key alone does not guarantee durable
 transport replay.
 
+#### Upgrade note: APP schema names
+
+The exported `ddl.sql` now quotes APP table and business column names in upper
+case, as the native runtime does. Existing native databases need no renames.
+Keep `spp_version` and the four performer-link columns unquoted. Spring keeps
+its own `"SPP_REVISION"` column.
+
+**Spring and TypeScript deployments with older APP indexes must rename them
+before restarting.** Startup stops if it finds a legacy index and reports its
+old and new names. Compare the existing definitions with the new `schema.sql`,
+including anonymous indexes. For example, rename `"IDX_COUNTER_BYOPEN"` to
+`"COUNTER_BYOPEN"`. No index migration is needed for tables without APP indexes.
+
+If you originally loaded an older export on PostgreSQL, check for lower-case
+table and business column names before starting the application. The export
+contains `DROP TABLE` statements. Never rerun it on a populated database.
+See the [schema upgrade steps](../../docs/reference/app-performance-keys.md#upgrading-postgresql-schemas)
+for SQL examples and how to handle conflicting names.
+
 #### Upgrade note: unclassified service failures now answer 500
 
 The native envelope route (`POST /api/<service>`) used to return `400` with the
@@ -720,7 +739,7 @@ keyword, because the keyword keeps its meaning where a type or a declaration is 
 The generated code escapes the name for the target language and quotes it for SQL: the Java and TypeScript emitters
 keep a keyword-named field reachable (`getConst()`), generated locals carry a `$local_` prefix, and a column named
 `limit`, `order`, `group`, `user` or `value` is created and queried as a quoted upper-case identifier on H2 and
-PostgreSQL. Names that are not SQL reserved words are written unquoted, as before.
+PostgreSQL. The same quoting applies to other APP business columns.
 
 A field named `id`, `version`, `rowKey`, `rowId`, `requestId`, `recordId` or ending in `Id`/`ID` without
 `business("...")` produces the warning `SPP_TECHNICAL_FIELD_NAME`; it never fails the build. Add the business meaning
