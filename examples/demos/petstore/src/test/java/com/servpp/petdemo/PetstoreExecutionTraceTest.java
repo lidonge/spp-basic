@@ -95,6 +95,29 @@ class PetstoreExecutionTraceTest {
         }
     }
 
+    @Test void nativeRunnerReleasesCompletedRequests(@TempDir Path directory) throws Exception {
+        String property = "spp.test.trace.directory";
+        String previous = System.getProperty(property);
+        System.setProperty(property, directory.toString());
+        try (var test = SppTestRun.functional("fixture.spptest", "Repeated requests", "petshop", "petstore", null)) {
+            for (int i = 0; i < 12; i++) {
+                test.request("receiveShopStock", Map.of("goods", Map.of("sku", "CAT-001"),
+                        "stockReceiptAgreement", Map.of("quantity", 0)));
+                test.expectRejected("INVALID_QUANTITY");
+            }
+            var field = SppTestRun.class.getDeclaredField("requestTraces");
+            field.setAccessible(true);
+            var history = (List<?>) field.get(test);
+            assertEquals(0, history.stream().filter(SppTrace.class::isInstance).count());
+            test.finish();
+            var failure = assertThrows(SppTestFailure.class, test::expectAccepted);
+            assertTrue(failure.getMessage().contains("matched the passing trace through request 12"), failure::getMessage);
+        } finally {
+            if (previous == null) System.clearProperty(property);
+            else System.setProperty(property, previous);
+        }
+    }
+
     @Test void aFailedNativeAssertionComparesWithTheLastPassingTrace(@TempDir Path directory) {
         String property = "spp.test.trace.directory";
         String previous = System.getProperty(property);

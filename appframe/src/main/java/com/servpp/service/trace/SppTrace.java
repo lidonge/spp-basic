@@ -48,6 +48,10 @@ public record SppTrace(int version, String id, List<Step> steps) {
         }
     }
 
+    public boolean truncated() {
+        return steps.stream().anyMatch(step -> step.type().equals("truncated"));
+    }
+
     public String format() {
         var output = new StringBuilder("S++ trace ").append(id);
         for (int index = 0; index < steps.size(); index++) {

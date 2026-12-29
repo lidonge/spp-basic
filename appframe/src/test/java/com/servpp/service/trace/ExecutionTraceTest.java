@@ -40,6 +40,23 @@ public class ExecutionTraceTest {
         }
     }
 
+    @Test public void repeatedParticipantSnapshotsHaveBoundedRetention() {
+        var participant = java.util.Collections.nCopies(8192, 1000L);
+        try (var capture = ExecutionTrace.captureForTest()) {
+            for (int i = 0; i < 64; i++) {
+                try (var scope = ExecutionTrace.enter(SCENARIO.sppTraceSite(), new Object[]{participant})) {
+                    // Each service sees the same collection at entry and exit.
+                }
+            }
+            var trace = capture.trace();
+            long retained = trace.steps().stream()
+                    .filter(step -> step.facts().path("argument1").isArray()).count();
+            assertTrue("retained snapshots: " + retained, retained <= 32);
+            assertTrue(trace.truncated());
+            assertEquals("truncated", trace.steps().getLast().type());
+        }
+    }
+
     @Test public void boundWorkersKeepTheirParentIdAndSubmissionOrder() throws Exception {
         try (var trace = ExecutionTrace.capture()) {
             ExecutionTrace.scenario(SCENARIO, new Object[0], () -> {

@@ -27,30 +27,45 @@ final class SppTestTraceBaseline {
         path = directory.resolve("expected").resolve(digest(String.join("\u0000", identity)) + ".json");
     }
 
-    String compare(List<SppTrace> actual) {
+    String compare(List<Path> actual, SppTrace lastTrace) {
         if (!Files.isRegularFile(path)) return "No passing trace baseline for this test case.";
-        try {
-            List<SppTrace> expected = mapper.readerForListOf(SppTrace.class)
-                    .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(path.toFile());
+        boolean truncated = false;
+        try (var expected = mapper.readerFor(SppTrace.class)
+                .with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).<SppTrace>readValues(path.toFile())) {
             for (int index = 0; index < actual.size(); index++) {
                 int request = index + 1;
-                if (index >= expected.size()) return "First divergence at request " + request + " (no expected request).";
-                var difference = TraceDiff.first(expected.get(index), actual.get(index));
+                if (!expected.hasNextValue()) return "First divergence at request " + request + " (no expected request).";
+                Path file = actual.get(index);
+                if (file == null && request != actual.size()) return "Trace unavailable for request " + request + ".";
+                var trace = request == actual.size() ? lastTrace : SppTrace.read(file);
+                var difference = TraceDiff.first(expected.nextValue(), trace);
                 if (difference.isPresent()) return "Request " + request + "\n" + difference.orElseThrow().format();
+                truncated |= trace.truncated();
             }
+            if (truncated) return "Recorded steps matched through request " + actual.size() + " (trace truncated).";
             return "Execution matched the passing trace through request " + actual.size() + ".";
         } catch (IOException failure) {
             return "Could not read passing S++ trace baseline: " + failure.getMessage();
         }
     }
 
-    void save(List<SppTrace> traces) {
+    void save(List<Path> traces) {
         if (traces.isEmpty()) return;
         try {
             Files.createDirectories(path.getParent());
             Path staged = Files.createTempFile(path.getParent(), "spp-", ".tmp");
             try {
-                mapper.writeValue(staged.toFile(), traces);
+                // The exported files already contain one complete JSON object each.
+                try (var out = Files.newOutputStream(staged)) {
+                    out.write('[');
+                    for (int index = 0; index < traces.size(); index++) {
+                        if (index > 0) out.write(',');
+                        Path file = traces.get(index);
+                        if (file == null) throw new IOException("Trace unavailable for request " + (index + 1));
+                        Files.copy(file, out);
+                    }
+                    out.write(']');
+                }
                 Files.move(staged, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } finally { Files.deleteIfExists(staged); }
         } catch (IOException failure) {

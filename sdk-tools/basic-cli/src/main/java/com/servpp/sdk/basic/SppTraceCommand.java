@@ -18,7 +18,8 @@ final class SppTraceCommand {
             var expected = SppTrace.read(Path.of(arguments[2]));
             var actual = SppTrace.read(Path.of(arguments[3]));
             var difference = TraceDiff.first(expected, actual);
-            report.println(difference.map(TraceDiff.Difference::format).orElse("S++ traces match."));
+            String match = actual.truncated() ? "Recorded S++ steps match (trace truncated)." : "S++ traces match.";
+            report.println(difference.map(TraceDiff.Difference::format).orElse(match));
             return difference.isPresent() ? 1 : 0;
         } catch (IOException | IllegalArgumentException failure) {
             report.println("Could not compare S++ traces. " + failure.getMessage());

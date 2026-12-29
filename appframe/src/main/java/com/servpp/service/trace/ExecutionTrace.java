@@ -52,14 +52,49 @@ public final class ExecutionTrace {
     }
 
     private static final class Run {
+        // Count both steps and their facts. One participant can contain thousands of rows.
+        private static final int TEST_BUDGET = 262_144;
         final String id;
         final Level level;
         final Node root = new Node(null);
+        private final boolean bounded;
+        private int remaining = TEST_BUDGET;
+        private volatile boolean truncated;
+        private SppTrace.Step outcome;
         final Map<Throwable, SppFailure> failures = new IdentityHashMap<>();
         final Map<String, SppFailure> rejections = new HashMap<>();
         volatile SppFailure reported;
 
-        Run(String id, Level level) { this.id = id; this.level = level; }
+        Run(String id, Level level, boolean bounded) {
+            this.id = id;
+            this.level = level;
+            this.bounded = bounded;
+        }
+
+        Node add(Node parent, SppTrace.Step step) {
+            if (!bounded) return parent.add(step);
+            return retain(parent, step);
+        }
+
+        private synchronized Node retain(Node parent, SppTrace.Step step) {
+            if (!truncated && --remaining >= 0 && (step == null || fits(step.facts())))
+                return parent.add(step);
+            if (!truncated) {
+                truncated = true;
+                parent.add(step(null, "truncated", step == null ? "" : step.location(),
+                        facts("reason", "Native test trace budget exceeded")));
+            }
+            if (step != null && step.type().equals("outcome")) outcome = step;
+            return parent;
+        }
+
+        private boolean fits(JsonNode value) {
+            // Charge long strings as well as container entries and scalar nodes.
+            remaining -= 1 + (value.isTextual() ? value.textValue().length() / 64 : 0);
+            if (remaining < 0) return false;
+            for (var child : value) if (!fits(child)) return false;
+            return true;
+        }
 
         synchronized SppFailure failure(Throwable failure, Cursor cursor) {
             var seen = java.util.Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
@@ -95,13 +130,18 @@ public final class ExecutionTrace {
         private boolean closed;
 
         private Capture(String id, Level level) {
-            run = new Run(id, level);
+            this(id, level, false);
+        }
+
+        private Capture(String id, Level level, boolean bounded) {
+            run = new Run(id, level, bounded);
             CURRENT.set(new Cursor(run, run.root, null, "", null));
         }
 
         public SppTrace trace() {
             var steps = new ArrayList<SppTrace.Step>();
             run.root.collect(steps);
+            if (run.outcome != null) steps.add(run.outcome);
             return new SppTrace(1, run.id, steps);
         }
 
@@ -141,6 +181,11 @@ public final class ExecutionTrace {
     /** Captures one test or request without depending on application log configuration. */
     public static Capture capture() { return new Capture(UUID.randomUUID().toString(), Level.FULL); }
 
+    /** Native tests keep a bounded prefix and the scenario outcome for each request. */
+    public static Capture captureForTest() {
+        return new Capture(UUID.randomUUID().toString(), Level.FULL, true);
+    }
+
     public static Capture receive(String id, Level level) {
         if (id == null || !id.matches("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) return null;
         return new Capture(id, level);
@@ -164,14 +209,20 @@ public final class ExecutionTrace {
         return cursor != null && cursor.run().level == Level.FULL;
     }
 
+    private static boolean recording() {
+        var cursor = CURRENT.get();
+        return cursor != null && cursor.run().level == Level.FULL && !cursor.run().truncated;
+    }
+
     public static void append(SppTrace peer) {
         var cursor = CURRENT.get();
-        if (enabled() && peer != null && cursor.run().id.equals(peer.id())) {
-            Node child = cursor.node().add(null);
+        if (recording() && peer != null && cursor.run().id.equals(peer.id())) {
+            Node child = cursor.run().add(cursor.node(), null);
             for (var step : peer.steps()) {
+                if (!recording()) break;
                 if (step.location().isEmpty() && !location(cursor).isEmpty())
                     step = new SppTrace.Step(step.type(), step.service(), step.kind(), location(cursor), step.facts());
-                child.add(step);
+                cursor.run().add(child, step);
             }
         }
     }
@@ -223,7 +274,8 @@ public final class ExecutionTrace {
         if (cursor == null || (cursor.frame() != null && cursor.frame().site() == site)) return Scope.INACTIVE;
         String location = site.source().isEmpty() ? location(cursor) : TraceSite.location(site.source());
         var frame = new Frame(site, location, arguments == null ? new Object[0] : arguments, cursor.frame(), cursor.callSite());
-        Node node = enabled() ? cursor.node().add(step(frame, "enter", location, participants(frame))) : cursor.node();
+        Node node = recording() ? cursor.run().add(cursor.node(), step(frame, "enter", location, participants(frame)))
+                : cursor.node();
         CURRENT.set(new Cursor(cursor.run(), node, frame, "", null));
         return new Scope(cursor, frame, node);
     }
@@ -247,9 +299,9 @@ public final class ExecutionTrace {
             } else {
                 var cursor = CURRENT.get();
                 var details = cursor.run().failure(failure, cursor);
-                if (enabled()) {
+                if (recording()) {
                     String location = details.frames().isEmpty() ? frame.location() : details.frames().getLast().location();
-                    node.add(step(frame, "error", location, facts("message", message(failure))));
+                    cursor.run().add(node, step(frame, "error", location, facts("message", message(failure))));
                 }
             }
         }
@@ -257,7 +309,7 @@ public final class ExecutionTrace {
         @Override public void close() {
             if (frame == null) return;
             try {
-                if (enabled()) node.add(step(frame, "exit", frame.location(), participants(frame)));
+                if (recording()) previous.run().add(node, step(frame, "exit", frame.location(), participants(frame)));
             } finally { restore(previous); }
         }
     }
@@ -274,7 +326,7 @@ public final class ExecutionTrace {
     public static Runnable bind(Runnable action) {
         var cursor = CURRENT.get();
         if (cursor == null) return action;
-        var branch = new Cursor(cursor.run(), enabled() ? cursor.node().add(null) : cursor.node(),
+        var branch = new Cursor(cursor.run(), recording() ? cursor.run().add(cursor.node(), null) : cursor.node(),
                 cursor.frame(), cursor.callSite(), cursor.decision());
         return () -> {
             var previous = CURRENT.get();
@@ -288,7 +340,7 @@ public final class ExecutionTrace {
         var cursor = CURRENT.get();
         if (cursor == null || cursor.run().level == Level.OFF) return result;
         String location = TraceSite.location(source);
-        if (enabled()) event(type, location, facts("passed", result, "expression", text));
+        if (recording()) event(type, location, facts("passed", result, "expression", text));
         if (type.equals("require") || type.equals("check")) {
             var decision = result ? null : new Decision(location, text);
             CURRENT.set(new Cursor(cursor.run(), cursor.node(), cursor.frame(), cursor.callSite(), decision));
@@ -305,11 +357,11 @@ public final class ExecutionTrace {
     }
 
     public static void choice(String source, String label) {
-        if (enabled()) event("branch", TraceSite.location(source), facts("case", label));
+        if (recording()) event("branch", TraceSite.location(source), facts("case", label));
     }
 
     public static void query(String target, Object keys, int rowCount) {
-        if (!enabled()) return;
+        if (!recording()) return;
         var cursor = CURRENT.get();
         if (cursor.frame() == null) return;
         event("query", "", facts("participant", target, "keys", keys, "rows", rowCount));
@@ -317,12 +369,12 @@ public final class ExecutionTrace {
 
     /** A typed key read of the generated direct path: one query step, rows by the identity the read confirmed. */
     public static void directRead(String target, Object participant) {
-        if (enabled()) query(target, java.util.List.of(), com.servpp.service.runtime.ParticipantIdentity.isIdentified(participant) ? 1 : 0);
+        if (recording()) query(target, java.util.List.of(), com.servpp.service.runtime.ParticipantIdentity.isIdentified(participant) ? 1 : 0);
     }
 
     public static void transfer(String source, String from, String to, Object amount,
                                 Object fromBefore, Object fromAfter, Object toBefore, Object toAfter) {
-        if (enabled()) event("transfer", TraceSite.location(source), facts("from", from, "to", to, "amount", amount,
+        if (recording()) event("transfer", TraceSite.location(source), facts("from", from, "to", to, "amount", amount,
                 "fromBefore", fromBefore, "fromAfter", fromAfter, "toBefore", toBefore, "toAfter", toAfter));
     }
 
@@ -336,7 +388,7 @@ public final class ExecutionTrace {
         Frame frame = cursor.frame();
         if (frame == null && cursor.callSite().isEmpty()) return;
         String source = location.isEmpty() && frame != null ? frame.location() : location;
-        cursor.node().add(step(frame, type, source, facts));
+        cursor.run().add(cursor.node(), step(frame, type, source, facts));
     }
 
     private static SppTrace.Step step(Frame frame, String type, String location, JsonNode facts) {

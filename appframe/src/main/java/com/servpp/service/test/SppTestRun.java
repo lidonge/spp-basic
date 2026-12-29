@@ -60,7 +60,7 @@ public final class SppTestRun implements AutoCloseable {
     private SppTrace lastTrace;
     private Path lastTracePath;
     private SppFailure lastSppFailure;
-    private final List<SppTrace> requestTraces = new ArrayList<>();
+    private final List<Path> requestTraces = new ArrayList<>();
     private SppTestTraceBaseline traceBaseline;
     private JsonNode reply;
     private final Map<String, JsonNode> namedReplies = new HashMap<>();
@@ -499,7 +499,7 @@ public final class SppTestRun implements AutoCloseable {
         lastTrace = null;
         lastTracePath = null;
         lastSppFailure = null;
-        try (var capture = ExecutionTrace.capture()) {
+        try (var capture = ExecutionTrace.captureForTest()) {
             try {
                 executeRequest(qualified, request, atomic);
                 for (var service : app.application.services().values())
@@ -508,8 +508,8 @@ public final class SppTestRun implements AutoCloseable {
             } finally {
                 lastSppFailure = capture.failure();
                 lastTrace = capture.trace();
-                requestTraces.add(lastTrace);
                 saveTrace();
+                requestTraces.add(lastTracePath);
             }
         } catch (SppTestFailure failure) {
             failure.appendDiagnostics(traceReport());
@@ -532,7 +532,7 @@ public final class SppTestRun implements AutoCloseable {
     private String traceReport() {
         if (lastTrace == null) return "";
         String stack = lastSppFailure == null ? "" : "\n" + lastSppFailure.format(Boolean.getBoolean("spp.test.javaFrames"));
-        return stack + "\n" + traceBaseline.compare(requestTraces) + "\n" + lastTrace.format()
+        return stack + "\n" + traceBaseline.compare(requestTraces, lastTrace) + "\n" + lastTrace.format()
                 + (lastTracePath == null ? "" : "\n  Trace file " + lastTracePath);
     }
 

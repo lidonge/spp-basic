@@ -568,6 +568,13 @@ always captures a trace and writes a `*.spptrace.json` file under
 trace. Open a trace file in S++ Tools for VS Code and follow a step's source
 link. Paths resolve from the module's S++ source root, normally `src/main/spp`.
 
+Native tests bound each request's trace by counting steps, JSON values and
+long strings. If the next step exceeds the limit, the trace records a
+`truncated` step at that location, stops taking snapshots and still records
+the scenario outcome. Comparisons cover the recorded steps. The limit applies
+to test diagnostics only. Each request gets a fresh budget, and the runner
+keeps earlier requests on disk when building or comparing a passing baseline.
+
 Events carry S++ service names, source locations, participant values at
 entry and exit, branch and check outcomes, repository keys and row counts,
 and quantum transfer amounts and balance changes. A transfer event
