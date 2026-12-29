@@ -1686,23 +1686,25 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         if (type.getType() == null) {
             Schema value = isArray ? new Schema() : prop;
             String physicalType = field.getPhysicalJavaType();
+            var dimensions = field.requestDecimalDimensions();
             if (field.getNumericAdapter() != null || "java.math.BigInteger".equals(physicalType)) {
                 value.setType("number");
                 value.setFormat(numericFormat(field.getJavaType()));
                 value.addExtension("x-spp-java-type", field.getJavaType());
-                if ("java.math.BigInteger".equals(physicalType))
+                if (dimensions == null && "java.math.BigInteger".equals(physicalType))
                     prop.addExtension("x-field-extra-annotation", "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.servpp.service.numeric.ExactIntegerDeserializer.class)");
             } else if ("java.math.BigDecimal".equals(physicalType) || "decimal".equals(type.getName()) && physicalType == null) {
                 value.setType("number");
-                var dimensions = field.requestDecimalDimensions();
-                if (dimensions != null)
-                    prop.addExtension("x-field-extra-annotation", "@com.servpp.service.runtime.SppDateJson.Decimal(precision = "
-                            + dimensions[0] + ", scale = " + dimensions[1] + ", mode = java.math.RoundingMode."
-                            + field.roundingModeOrDown() + ")");
             } else {
                 String effectiveType = physicalType == null ? type.getName() : physicalType;
                 value.setType(IFileGenerator.toOpenAPIPrimaryType(effectiveType));
                 value.setFormat("float".equals(effectiveType) ? "float" : IFileGenerator.toOpenAPITypeFormat(effectiveType));
+            }
+            if (dimensions != null) {
+                String adapter = field.getNumericAdapter() == null ? "" : ", adapter = " + field.getNumericAdapter() + ".class";
+                prop.addExtension("x-field-extra-annotation", "@com.servpp.service.runtime.SppDateJson.Decimal(precision = "
+                        + dimensions[0] + ", scale = " + dimensions[1] + ", mode = java.math.RoundingMode."
+                        + field.roundingModeOrDown() + adapter + ")");
             }
             if (isArray) {
                 value.setNullable(true);

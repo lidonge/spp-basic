@@ -71,14 +71,21 @@ final class PayloadEmit {
             };
             out.append("        var ").append(value).append(" = ").append(source).append(";\n");
             String type = boxed(field.getType().getType() == null ? field.getJavaType() : modelType(service, field.getType()));
-            String parameter = field.getArrayDimension() == 0 ? type + ".class"
-                    : "new com.fasterxml.jackson.core.type.TypeReference<java.util.List<" + type + ">>() {}";
+            String decimal = field.javaRequestDecimalArguments();
+            String inputType = decimal == null ? type : "java.math.BigDecimal";
+            String parameter = field.getArrayDimension() == 0 ? inputType + ".class"
+                    : "new com.fasterxml.jackson.core.type.TypeReference<java.util.List<" + inputType + ">>() {}";
             String node = body ? value : "json.getNodeFactory().textNode(" + value + ")";
             String decoded = "json.readValue(" + node + ".traverse(json), " + parameter + ")";
             // A mapped field is decoded directly, outside the model's Jackson setter.
-            String decimal = field.javaRequestDecimalArguments();
-            if (decimal != null && "java.math.BigDecimal".equals(type)) {
+            if (decimal != null) {
+                String adapter = field.getNumericAdapter();
                 String helper = "com.servpp.service.numeric.ExactNumbers.specification(";
+                if (adapter != null || !type.equals(inputType)) {
+                    helper = "com.servpp.service.runtime.SppDateJson.requestDecimal(";
+                    if (adapter == null) adapter = "com.servpp.service.numeric.DecimalNumericAdapter";
+                    decimal += ", " + type + ".class, " + adapter + ".class";
+                }
                 decoded = field.getArrayDimension() == 0 ? helper + decoded + ", " + decimal + ")"
                         : decoded + ".stream().map(item -> " + helper + "item, " + decimal + ")).collect(java.util.stream.Collectors.toList())";
             }

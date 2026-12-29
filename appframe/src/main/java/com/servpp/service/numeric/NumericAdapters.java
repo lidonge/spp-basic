@@ -8,9 +8,12 @@ public final class NumericAdapters {
     private NumericAdapters() { }
 
     /** The Java compiler verifies the adapter type; construction errors are PHY failures. */
-    @SuppressWarnings("unchecked")
     public static <T, A extends NumericAdapter<T>> A get(Class<A> type) {
-        return (A) ADAPTERS.computeIfAbsent(type, key -> {
+        return type.cast(resolve(type));
+    }
+
+    public static NumericAdapter<?> resolve(Class<? extends NumericAdapter<?>> type) {
+        return ADAPTERS.computeIfAbsent(type, key -> {
             try { return type.getConstructor().newInstance(); }
             catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("Cannot construct PHY numeric adapter " + type.getName(), e);

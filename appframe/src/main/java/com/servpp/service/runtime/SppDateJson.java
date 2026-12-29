@@ -11,7 +11,14 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.module.SimpleModule;
+import com.servpp.service.numeric.DecimalNumericAdapter;
+import com.servpp.service.numeric.ExactNumbers;
+import com.servpp.service.numeric.NumericAdapter;
+import com.servpp.service.numeric.NumericAdapters;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 
 /**
@@ -26,7 +33,25 @@ public final class SppDateJson {
     public @interface Decimal {
         int precision();
         int scale();
-        java.math.RoundingMode mode();
+        RoundingMode mode();
+        Class<? extends NumericAdapter<?>> adapter() default DecimalNumericAdapter.class;
+    }
+
+    /** Check the original decimal before any physical conversion can discard digits. */
+    public static <T> T requestDecimal(BigDecimal input, int precision, int scale, RoundingMode mode,
+                                       Class<T> target, Class<? extends NumericAdapter<?>> adapter) {
+        BigDecimal value = ExactNumbers.specification(input, precision, scale, mode);
+        if (value == null) return null;
+        if (adapter != DecimalNumericAdapter.class)
+            return target.cast(NumericAdapters.resolve(adapter).literal(value.toPlainString()));
+        if (target == BigDecimal.class) return target.cast(value);
+        if (target == BigInteger.class) return target.cast(value.toBigIntegerExact());
+        if (target == Long.class) return target.cast(ExactNumbers.integral(value, "long"));
+        if (target == Integer.class) return target.cast((int) ExactNumbers.integral(value, "int"));
+        if (target == Short.class) return target.cast((short) ExactNumbers.integral(value, "short"));
+        if (target == Double.class) return target.cast(ExactNumbers.doubleExact(value));
+        if (target == Float.class) return target.cast(ExactNumbers.floatExact(value));
+        throw new IllegalArgumentException("Unsupported physical decimal type " + target.getName());
     }
 
     private static Object decimalConverter(Annotated member, boolean elements) {
@@ -36,9 +61,10 @@ public final class SppDateJson {
         var property = member instanceof AnnotatedMethod method && method.getParameterCount() == 1
                 ? method.getParameterType(0) : member.getType();
         if (property.isContainerType() != elements) return null;
-        return new com.fasterxml.jackson.databind.util.StdConverter<java.math.BigDecimal, java.math.BigDecimal>() {
-            @Override public java.math.BigDecimal convert(java.math.BigDecimal value) {
-                return com.servpp.service.numeric.ExactNumbers.specification(value, type.precision(), type.scale(), type.mode());
+        Class<?> target = (elements ? property.getContentType() : property).getRawClass();
+        return new com.fasterxml.jackson.databind.util.StdConverter<BigDecimal, Object>() {
+            @Override public Object convert(BigDecimal value) {
+                return requestDecimal(value, type.precision(), type.scale(), type.mode(), target, type.adapter());
             }
         };
     }

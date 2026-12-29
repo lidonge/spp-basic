@@ -22,6 +22,93 @@ import static org.junit.Assert.assertTrue;
 public class NativeScenarioRequestTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void legacyBigDecimalIsRejectedBeforeRequestGeneration() throws Exception {
+        var source = temporary.newFile("amounts.spp").toPath();
+        Files.writeString(source, "domain amounts; Contract Input { BigDecimal(5,2) amount; }");
+        var compiler = new com.servpp.lang.SppCompiler(source.toFile(), new com.servpp.lang.models.SppProject());
+        var failure = org.junit.Assert.assertThrows(java.io.IOException.class, compiler::parse);
+        assertTrue(failure.getMessage(), failure.getMessage().contains("BigDecimal: write decimal"));
+    }
+
+    @Test public void nativeDecodesPhysicalDecimalRequests() throws Exception {
+        var source = temporary.newFolder().toPath();
+        Files.writeString(source.resolve("amounts.spp"), """
+                domain amounts;
+                Contract Input short input {
+                    decimal(5,2) standard;
+                    decimal(5,2,HALF_UP) custom;
+                    decimal(5,0) whole;
+                    decimal(5,0) large;
+                }
+                Enum Refusal { INVALID }
+                atomic check validate(Input) { require(input.standard >= 0, Refusal.INVALID); }
+                readonly Scenario inspect(Input) { validate(input); }
+                readonly Scenario mapped(Input) { validate(input); }
+                """);
+        Files.writeString(source.resolve("amounts.app"), """
+                domain amounts;
+                application amountsApp { environment testing { deploy amounts; } }
+                scope { local { validate; inspect; mapped; } }
+                @parameter(path="mapped", method="POST")
+                @payload(request="input.standard=body.standard, input.custom=body.custom, input.whole=body.whole, input.large=body.large",
+                         response="standard=input.standard, custom=input.custom, whole=input.whole, large=input.large")
+                { mapped; }
+                web { expose inspect; expose mapped; }
+                """);
+        Files.writeString(source.resolve("amounts.phy"), """
+                domain amounts;
+                phy { environment testing {
+                    numeric {
+                        override Input.custom with java.lang.String using %s.TextAdapter;
+                        override Input.whole with long;
+                        override Input.large with BigInteger;
+                    }
+                } }
+                """.formatted(getClass().getName()));
+        Files.writeString(source.resolve("amounts.spptest"), """
+                domain amounts;
+                application amountsApp;
+                test "accept input" scenario inspect { request { input = { standard = 1 } } expect accepted; }
+                """);
+        NativeHttpApp.run(temporary, source, "amounts.spptest", "com.servpp.generated.AmountsAppApplication",
+                (client, port, loader) -> {
+            var json = new com.fasterxml.jackson.databind.ObjectMapper();
+            for (String path : List.of("/api/amounts.inspect", "/amounts/mapped")) {
+                boolean envelope = path.startsWith("/api/");
+                for (String field : List.of("standard", "custom", "whole", "large")) {
+                    String data = "{\"" + field + "\":1.235}";
+                    var reply = EnumRequestTargetsTest.post(client, port, path, envelope ? "{\"input\":" + data + "}" : data);
+                    assertEquals(reply.body(), 200, reply.statusCode());
+                    var body = json.readTree(reply.body());
+                    var value = (envelope ? body.at("/participants/input") : body).path(field);
+                    String expected = switch (field) {
+                        case "standard" -> "1.23";
+                        case "custom" -> "encoded:1.24";
+                        default -> "1";
+                    };
+                    assertEquals(path + " " + field, expected, value.asText());
+
+                    data = "{\"" + field + "\":100000}";
+                    reply = EnumRequestTargetsTest.post(client, port, path, envelope ? "{\"input\":" + data + "}" : data);
+                    assertEquals(reply.body(), 400, reply.statusCode());
+                    assertEquals("QUANTUM_AMOUNT_ARITHMETIC", json.readTree(reply.body()).path(envelope ? "error" : "code").asText());
+                }
+            }
+        });
+    }
+
+    public static final class TextAdapter implements com.servpp.service.numeric.NumericAdapter<String> {
+        public String literal(String value) { return "encoded:" + value; }
+        public String add(String a, String b) { throw new UnsupportedOperationException(); }
+        public String subtract(String a, String b) { throw new UnsupportedOperationException(); }
+        public String multiply(String a, String b) { throw new UnsupportedOperationException(); }
+        public String divide(String a, String b) { throw new UnsupportedOperationException(); }
+        public String remainder(String a, String b) { throw new UnsupportedOperationException(); }
+        public String negate(String value) { throw new UnsupportedOperationException(); }
+        public int compare(String a, String b) { throw new UnsupportedOperationException(); }
+        public String round(String value, int places, java.math.RoundingMode mode) { throw new UnsupportedOperationException(); }
+    }
+
     @Test public void calculationMetadataIncludesDateAndIndexedMemberOperands() throws Throwable {
         var source = temporary.newFolder().toPath();
         Files.writeString(source.resolve("members.spp"), """
