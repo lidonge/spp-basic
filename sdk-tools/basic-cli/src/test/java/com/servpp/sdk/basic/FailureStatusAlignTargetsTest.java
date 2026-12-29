@@ -124,6 +124,10 @@ public class FailureStatusAlignTargetsTest {
                 Entity Pot { String code; quantum decimal(15,2) free; quantum decimal(5,2) held; }
                 quantum update shiftPot(Pot, Row) { pot.free -> pot.held : 100 / row.divisor; }
                 Scenario movePot(Pot, Row) { transaction { insertPot; shiftPot bounds { pot.free: [null, null]; pot.held: [null, null]; }; } }
+                quantum update shiftPot2(Pot, Row) { pot.free -> pot.held : 100 / row.divisor; pot.held -> pot.free : 1; }
+                Scenario movePot2(Pot, Row) { transaction { insertPot; shiftPot2 bounds { pot.free: [null, null]; pot.held: [null, null]; }; } }
+                Scenario movePot3(Pot, Row) { transaction { insertPot; shiftPot bounds { pot.free: [null, null]; pot.held: [null, 500]; }; } }
+                Scenario movePot4(Pot, Row) { transaction { insertPot; shiftPot2 bounds { pot.free: [null, null]; pot.held: [null, 500]; }; } }
                 """, java.nio.file.StandardOpenOption.APPEND);
         Path app = source.resolve("limits.app");
         Files.writeString(app, Files.readString(app)
@@ -132,8 +136,8 @@ public class FailureStatusAlignTargetsTest {
                         tables entities { table SHELVES(Shelf) { primarykey(Shelf.code); } table POTS(Pot) { primarykey(Pot.code); } table RACKS(Rack) { primarykey(Rack.code); } }
                         tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }
                         tables contracts""")
-                .replace("open; place;", "open; place; openShelf; addBlock; movePot; openRack; addSlot;")
-                .replace("expose open;", "expose open; expose openShelf; expose movePot; expose openRack;"));
+                .replace("open; place;", "open; place; openShelf; addBlock; movePot; movePot2; movePot3; movePot4; openRack; addSlot;")
+                .replace("expose open;", "expose open; expose openShelf; expose movePot; expose movePot2; expose movePot3; expose movePot4; expose openRack;"));
         return source;
     }
 
@@ -171,7 +175,10 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.open", {"row":{"code":"o3","mode":"long","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"o4","mode":"clong","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.movePot", {"pot":{"code":"P1"},"row":{"code":"u1","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
-              ["/api/limits.movePot", {"pot":{"code":"Q1","free":1000,"held":999},"row":{"code":"u2","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"]
+              ["/api/limits.movePot", {"pot":{"code":"Q1","free":1000,"held":999},"row":{"code":"u2","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.movePot2", {"pot":{"code":"Q2","free":1000,"held":999},"row":{"code":"u3","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.movePot3", {"pot":{"code":"Q3","free":1000,"held":999},"row":{"code":"u4","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.movePot4", {"pot":{"code":"Q4","free":1000,"held":999},"row":{"code":"u5","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
 
