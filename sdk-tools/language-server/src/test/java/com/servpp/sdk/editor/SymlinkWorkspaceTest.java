@@ -71,4 +71,58 @@ public class SymlinkWorkspaceTest {
             assertEquals("Extra", outline.get(0).getRight().getChildren().get(0).getName());
         }
     }
+
+    @Test public void keepsTheSpellingTheClientUsedForAnOpenFileAndForgetsItOnClose() throws Exception {
+        Path real = temporary.newFolder("real2").toPath();
+        Path link = temporary.getRoot().toPath().resolve("link2");
+        Files.createSymbolicLink(link, real);
+        Path opened = link.resolve("src/main/spp/a.spp");
+        Path other = link.resolve("src/main/spp/b.spp");
+        Files.createDirectories(opened.getParent());
+        Files.writeString(opened, "domain shop; Role Account { int balance; }");
+        String otherText = "domain shop; Scenario run(Account) { }";
+        Files.writeString(other, otherText);
+        String workspaceForm = opened.toUri().toString();
+        String singleSlash = "file:" + opened.toUri().getRawPath();
+        assertNotEquals(workspaceForm, singleSlash);
+        String otherUri = other.toUri().toString();
+        var position = new Position(0, otherText.indexOf("Account"));
+        var published = java.util.Collections.synchronizedList(new java.util.ArrayList<PublishDiagnosticsParams>());
+        try (var server = new EditorServer()) {
+            server.connect(new org.eclipse.lsp4j.services.LanguageClient() {
+                @Override public void publishDiagnostics(PublishDiagnosticsParams p) { published.add(p); }
+                @Override public void telemetryEvent(Object o) { }
+                @Override public void showMessage(MessageParams m) { }
+                @Override public CompletableFuture<MessageActionItem> showMessageRequest(ShowMessageRequestParams p) { return null; }
+                @Override public void logMessage(MessageParams m) { }
+            });
+            var initialize = new InitializeParams();
+            initialize.setWorkspaceFolders(List.of(new WorkspaceFolder(link.toUri().toString(), "test")));
+            server.initialize(initialize).get(10, TimeUnit.SECONDS);
+
+            server.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(singleSlash, "spp", 1,
+                    "domain shop; Role Account { int balance; }")));
+            var params = new ReferenceParams(new TextDocumentIdentifier(otherUri), position, new ReferenceContext(true));
+            var uris = server.references(params).get(10, TimeUnit.SECONDS).stream().map(Location::getUri).toList();
+            assertTrue(uris.toString(), uris.contains(singleSlash));
+            assertTrue(uris.toString(), uris.contains(otherUri));
+            assertFalse(uris.toString(), uris.contains(workspaceForm));
+            assertTrue(published.stream().anyMatch(p -> p.getUri().equals(singleSlash)));
+            assertTrue(published.stream().noneMatch(p -> p.getUri().equals(workspaceForm)));
+
+            server.didClose(new DidCloseTextDocumentParams(new TextDocumentIdentifier(singleSlash)));
+            uris = server.references(params).get(10, TimeUnit.SECONDS).stream().map(Location::getUri).toList();
+            assertTrue(uris.toString(), uris.contains(workspaceForm));
+            assertFalse(uris.toString(), uris.contains(singleSlash));
+
+            published.clear();
+            server.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(workspaceForm, "spp", 1,
+                    "domain shop; Role Account { int balance; }")));
+            uris = server.references(params).get(10, TimeUnit.SECONDS).stream().map(Location::getUri).toList();
+            assertTrue(uris.toString(), uris.contains(workspaceForm));
+            assertFalse(uris.toString(), uris.contains(singleSlash));
+            assertTrue(published.stream().anyMatch(p -> p.getUri().equals(workspaceForm)));
+            assertTrue(published.stream().noneMatch(p -> p.getUri().equals(singleSlash)));
+        }
+    }
 }
