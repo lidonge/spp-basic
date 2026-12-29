@@ -224,6 +224,35 @@ public class GeneratedRepositoryTablesTest {
                 + render("rack_site") + ") references " + render("RackRows") + " (" + render("site") + ")"));
     }
 
+    @Test public void nativeStartupKeepsExistingPostgresRevisions() throws Exception {
+        inPostgresSchema(() -> {
+            loadTables(exportRacks(), "racks", "RacksTables");
+            tables.forEach(table -> table.attach(null, "snapshots"));
+            // Freeze the old runtime layout independently of the DDL under test.
+            sql("""
+                    create table "RACKROWS" ("SITE" varchar(50) primary key, "ZONE" varchar(50),
+                        "CAP" bigint, spp_version bigint default 0 not null);
+                    create index "RACKROWS_BYZONE" on "RACKROWS" ("ZONE");
+                    insert into "RACKROWS" values ('A', 'east', 10, 7), ('B', 'north', 11, 9);
+                    """);
+            TableOps.createTables(source, tables);
+            assertEquals(1, count("select count(*) from information_schema.columns where table_schema=current_schema()"
+                    + " and table_name='RACKROWS' and lower(column_name)='spp_version'"));
+            assertEquals(2, count("select count(*) from pg_indexes where schemaname=current_schema() and tablename='RACKROWS'"));
+            try (var connection = source.getConnection()) {
+                var racks = tables.stream().filter(t -> t.businessType().equals("Rack")).findFirst().orElseThrow();
+                var rows = racks.allRows(connection);
+                assertEquals(List.of("7", "9"), rows.stream().map(row -> row.revision()).sorted().toList());
+                var row = rows.stream().filter(r -> "7".equals(r.revision())).findFirst().orElseThrow();
+                Object value = racks.create();
+                racks.populate(row, value);
+                set(value, "zone", "west");
+                assertTrue(racks.updateVersioned(connection, row.id(), value, 7L));
+                assertEquals("8", queryString("select spp_version from \"RACKROWS\" where \"SITE\"='A'"));
+            }
+        });
+    }
+
     @Test public void nativeTablesUseTheExportedSchemaOnPostgres() throws Exception {
         inPostgresSchema(() -> {
             Path output = exportRacks();

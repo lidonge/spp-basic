@@ -157,3 +157,38 @@ for (const write of [updateCounter, deleteCounter]) {
     }
   });
 }
+
+test("startup refuses a legacy index and keeps the existing row revisions through the rename", async () => {
+  const { createApp, openDatabase } = await import("./src/bootstrap");
+  const legacy = schema + "_legacy";
+  await admin.query("CREATE SCHEMA " + legacy);
+  const previous = openDatabase(database!, legacy);
+  try {
+    await sql.raw(`
+      CREATE TABLE "COUNTER" ("CODE" VARCHAR PRIMARY KEY, "OPEN" BOOLEAN, "VERSION" BIGINT,
+          "HITS" BIGINT, spp_version BIGINT NOT NULL DEFAULT 0);
+      CREATE INDEX "IDX_COUNTER_BYOPEN" ON "COUNTER" ("OPEN", "CODE");
+      INSERT INTO "COUNTER" VALUES ('A', true, 2, 10, 7), ('B', true, 3, 15, 9);
+    `).execute(previous);
+    await expect(createApp(previous)).rejects.toThrow(/IDX_COUNTER_BYOPEN.*user-guide.md/);
+    const layout = async () => (await sql`SELECT
+      (SELECT count(*)::int FROM information_schema.columns WHERE table_schema=current_schema()
+        AND table_name='COUNTER' AND lower(column_name)='spp_version') AS versions,
+      (SELECT count(*)::int FROM pg_indexes WHERE schemaname=current_schema() AND tablename='COUNTER') AS indexes,
+      array_agg(spp_version::text ORDER BY "CODE") AS revisions FROM "COUNTER"`.execute(previous)).rows[0];
+    expect(await layout()).toEqual({ versions: 1, indexes: 2, revisions: ["7", "9"] });
+    await sql`ALTER INDEX "IDX_COUNTER_BYOPEN" RENAME TO "COUNTER_BYOPEN"`.execute(previous);
+    const app = await createApp(previous);
+    try {
+      const row = readCounter({ code: "A" });
+      expect(await findCounter(previous, row)).toBe(true);
+      await updateCounter(previous, row);
+      expect(await layout()).toEqual({ versions: 1, indexes: 2, revisions: ["8", "9"] });
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await previous.destroy();
+    await admin.query("DROP SCHEMA IF EXISTS " + legacy + " CASCADE");
+  }
+});
