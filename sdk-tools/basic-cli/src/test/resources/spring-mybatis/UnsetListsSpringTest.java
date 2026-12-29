@@ -52,6 +52,8 @@ class UnsetListsSpringTest {
     @Test void omittedAndExplicitCollectionsStayDistinctOnBothRoutes() throws Exception {
         for (String path : List.of("/api/unset.sumUp", "/unset/sum-up")) {
             String bag = path.startsWith("/api/") ? "/participants/bag" : "/bag";
+            var rounded = reply(path, "{\"bag\":{\"marks\":[1.239,null]}}").at(bag);
+            assertEquals(json.readTree("[1.23,null]"), rounded.path("marks"), path);
             for (String value : List.of("null", "[]", "[null]")) {
                 String request = """
                         {"bag":{"marks":%1$s,"crates":[{"placed":%1$s},{}]}}
