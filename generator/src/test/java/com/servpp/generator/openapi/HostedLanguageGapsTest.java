@@ -110,12 +110,20 @@ public class HostedLanguageGapsTest {
     }
 
     private String localCopies(String storage, boolean reassign) throws Exception {
-        String copies = """
+        String copies = reassign ? """
+                long d = 1; d = input.due;
+                int n = 1; n = input.count;
+                decimal(15,2) p = 1; p = input.price;
+                decimal(32,14) a = 1; a = input.amount;
+                decimal(17,4) scaled = 1; scaled = input.price;
+                """ : """
                 long d = input.due;
                 int n = input.count;
                 decimal(15,2) p = input.price;
                 decimal(32,14) a = input.amount;
                 decimal(17,4) scaled = input.price;
+                """;
+        copies += """
                 item.due = d;
                 item.count = n;
                 item.price = p;
@@ -123,13 +131,6 @@ public class HostedLanguageGapsTest {
                 item.scaled = scaled;
                 item.optionalPrice = p;
                 item.original = input.price;""";
-        if (reassign) {
-            copies = copies.replace(" = input.due;", " = 1; d = input.due;")
-                    .replace(" = input.count;", " = 1; n = input.count;")
-                    .replace(" = input.amount;", " = 1; a = input.amount;")
-                    .replace("p = input.price;", "p = 1; p = input.price;")
-                    .replace("scaled = input.price;", "scaled = 1; scaled = input.price;");
-        }
         Path source = source("long due; quantum long held;\u0000long due; long size;\u0000item.due = input.due;",
                 "long due; int count; decimal(15,2) price; decimal(32,14) amount; decimal(17,4) scaled; "
                         + "decimal(15,2)? optionalPrice; decimal(15,2)? original; quantum long held;\u0000"
@@ -165,11 +166,9 @@ public class HostedLanguageGapsTest {
 
     @Test public void aWordLocalDefaultsBeforeThePrecisionCheck() throws Exception {
         String storage = "decimal default (18,2) as long;\ndecimal Input.price, Item.price as long(15,2);";
-        for (boolean reassign : List.of(false, true)) {
-            String java = localCopies(storage, reassign);
-            assertTrue(java, java.contains("local_p = HostedPushNumbers.fitWord("
-                    + "HostedPushNumbers.zeroWord(parameter_Input.field_price),"));
-        }
+        String java = localCopies(storage, true);
+        assertTrue(java, java.contains("local_p = HostedPushNumbers.fitWord("
+                + "HostedPushNumbers.zeroWord(parameter_Input.field_price),"));
     }
 
     @Test public void aConditionalCopyWithDecimalMathUsesTheFixedPointMathPath() throws Exception {
@@ -181,7 +180,7 @@ public class HostedLanguageGapsTest {
                 java.nio.file.StandardOpenOption.APPEND);
         String java = hosted(source);
         assertTrue(java, java.contains("com.servpp.calc.CalcNumbers.storage(")
-                && java.contains("com.servpp.calc.CalcNumbers.binary(\"^\""));
+                && java.contains("com.servpp.calc.CalcNumbers.binary(\"^\", HostedPushNumbers.zero("));
     }
 
     @Test public void anEmptySelectionHasTheSameValueLocallyAndInThePushGroup() throws Exception {

@@ -758,6 +758,7 @@ public final class HostedPushJava {
                 flatLocals = false;
                 String name = variable(control.local.getName(), true);
                 var local = control.local.getArrayDimension() == 0 ? localStorage(control, scope) : control.local;
+                boolean zeroCopy = zeroCopy(local, control.condition);
                 if (control.local.getArrayDimension() == 1) {
                     String element = javaType(control.local.getType());
                     out.append("LocalArray<").append(element).append("> ").append(name)
@@ -774,14 +775,15 @@ public final class HostedPushJava {
                             ? wordValue(control.condition, scope, wordScale()) : null;
                     if (word != null) {
                         format = new DecimalRepresentation(19, wordScale(), false);
-                        out.append("long ").append(name).append(" = ").append(word).append(";\n");
+                        out.append("long ").append(name).append(" = ").append(copyWord(word, zeroCopy)).append(";\n");
                     } else if (control.condition != null) {
+                        var initial = fixedAtF(control.condition, scope, format.scale(), zeroCopy);
                         if (format.wide()) {
                             out.append("long ").append(name).append("_hi, ").append(name).append("_lo;\n{\n");
-                            storeLoweredPair(out, fixedAtF(control.condition, scope, format.scale()), format, name);
+                            storeLoweredPair(out, initial, format, name);
                             out.append("}\n");
                         } else {
-                            String stored = storeLowered(out, fixedAtF(control.condition, scope, format.scale()), format);
+                            String stored = storeLowered(out, initial, format);
                             out.append("long ").append(name).append(" = ").append(stored).append(";\n");
                         }
                     } else {
@@ -799,9 +801,9 @@ public final class HostedPushJava {
                     out.append(compact ? "long" : javaType(local.getType())).append(" ").append(name);
                     if (control.condition != null) {
                         String value = compact ? units(control.condition, scope, scale(local), true) : null;
-                        if (value != null) value = "HostedPushNumbers.fitWord(" + value + ", " + limit(local) + ")";
+                        if (value != null) value = "HostedPushNumbers.fitWord(" + copyWord(value, zeroCopy) + ", " + limit(local) + ")";
                         else {
-                            value = expression(control.condition, scope);
+                            value = copyValue(expression(control.condition, scope), zeroCopy, declaredScale(local));
                             value = compact ? word(local, value, rounding(local)) : convert(local, value);
                         }
                         out.append(" = ").append(value);
@@ -962,19 +964,22 @@ public final class HostedPushJava {
             compound = change.getOperation().getOperator();
             right = change.getRight();
         }
+        boolean zeroCopy = compound == null && zeroCopy(local, right);
         var fixedLocal = fixedLocals.get(local);
         if (field == null && fixedLocal != null) {
             String word = fixedLocal.wide() ? null : checkedAssignment(target, right, compound, scope, fixedLocal.scale());
             if (word != null) {
+                word = copyWord(word, zeroCopy);
                 out.append(address.owner).append(" = ").append(fixedLocal.precision() > 18 ? word
                         : "HostedPushNumbers.fitWord(" + word + ", 1" + "0".repeat(fixedLocal.precision()) + "L)").append(";\n");
                 return;
             }
             out.append("{\n");
+            var assigned = fixedAssignmentF(target, right, compound, scope, fixedLocal.scale(), zeroCopy);
             if (fixedLocal.wide()) {
-                storeLoweredPair(out, fixedAssignmentF(target, right, compound, scope, fixedLocal.scale()), fixedLocal, address.owner);
+                storeLoweredPair(out, assigned, fixedLocal, address.owner);
             } else {
-                String stored = storeLowered(out, fixedAssignmentF(target, right, compound, scope, fixedLocal.scale()), fixedLocal);
+                String stored = storeLowered(out, assigned, fixedLocal);
                 out.append(address.owner).append(" = ").append(stored).append(";\n");
             }
             out.append("}\n");
@@ -982,19 +987,17 @@ public final class HostedPushJava {
             return;
         }
         boolean selection = compound == null && field != null && optionalSelection(right);
-        boolean zeroCopy = compound == null && field != null && defaultsToZero(field) && optionalCopy(right);
         if (decimalDefault != null && field != null && (compact(field) || wide(field)) && !selection) {
             String word = wide(field) ? null : stored(field) != null
                     ? checkedAssignment(target, right, compound, scope, scale(field))
                     : compound == null && wordScale() != null && (unwrap(right) instanceof Reference || wordLiteral(unwrap(right)) != null)
                     ? wordValue(right, scope, scale(field)) : null;
             if (word != null) {
-                if (zeroCopy) word = "HostedPushNumbers.zeroWord(" + word + ")";
+                word = copyWord(word, zeroCopy);
                 writeWord(out, address, field, "HostedPushNumbers.fitWord(" + word + ", " + limit(field) + ")");
                 return;
             }
-            var assigned = zeroCopy ? scaledF(fixed(right, scope, true), scale(field))
-                    : fixedAssignmentF(target, right, compound, scope, scale(field));
+            var assigned = fixedAssignmentF(target, right, compound, scope, scale(field), zeroCopy);
             out.append("{\n");
             if (wide(field)) writeWideLowered(out, address.owner, field, assigned);
             else writeWord(out, address, field, narrowCode(lower(out, node(assigned)), limit(field)));
@@ -1014,7 +1017,7 @@ public final class HostedPushJava {
                     String left = units(target, scope, scale(local), false);
                     value = "(" + left + " " + compound + " " + value + ")";
                 }
-                if (zeroCopy) value = "HostedPushNumbers.zeroWord(" + value + ")";
+                value = copyWord(value, zeroCopy);
                 writeWord(out, address, local, "HostedPushNumbers.fitWord(" + value + ", " + limit(local) + ")");
                 return;
             }
@@ -1051,7 +1054,7 @@ public final class HostedPushJava {
                     || assignAbsoluteWideField(out, address, right, scope))) return;
         }
         String value = selection && field.isNullableNumeric() ? selectionCopy(right, scope) : expression(right, scope);
-        if (zeroCopy) value = "HostedPushNumbers.zero(" + value + ", " + declaredScale(field) + ")";
+        value = copyValue(value, zeroCopy, declaredScale(local));
         if (local.getArrayDimension() == 1) {
             if ("+".equals(compound) || "-".equals(compound)) {
                 if ("+".equals(compound)) out.append(append(address, value)).append("\n");
@@ -1852,7 +1855,25 @@ public final class HostedPushJava {
         }
         if (!numericExpression(left) || !numericExpression(right))
             throw unsupported("non-numeric " + operator + " (" + left.getExpr() + ", " + right.getExpr() + ")");
+        if ("^".equals(operator)) {
+            a = copyValue(a, optionalCopy(left), 0);
+            b = copyValue(b, optionalCopy(right), 0);
+        }
         return arithmetic(operator, a, b);
+    }
+
+    /** A plain numeric destination reads an optional source as zero, including at local declaration. */
+    private static boolean zeroCopy(SppLocalVar target, IExpression source) {
+        return source != null && target.getArrayDimension() == 0 && numeric(target.getType())
+                && (!(target instanceof SppField field) || defaultsToZero(field)) && optionalCopy(source);
+    }
+
+    private static String copyWord(String value, boolean zeroCopy) {
+        return zeroCopy ? "HostedPushNumbers.zeroWord(" + value + ")" : value;
+    }
+
+    private static String copyValue(String value, boolean zeroCopy, int scale) {
+        return zeroCopy ? "HostedPushNumbers.zero(" + value + ", " + scale + ")" : value;
     }
 
     /** A plain field read can pass absence through the selected arm of a conditional. */
@@ -1897,7 +1918,8 @@ public final class HostedPushJava {
         String name = hostedName(function);
         if (com.servpp.amount.DecimalMath.arity(name) >= 0)
             return "com.servpp.calc.CalcNumbers.math(" + quote(name)
-                    + args.stream().map(arg -> ", " + expression(arg, scope)).collect(Collectors.joining()) + ")";
+                    + args.stream().map(arg -> ", " + copyValue(expression(arg, scope), optionalCopy(arg), 0))
+                    .collect(Collectors.joining()) + ")";
         if (List.of("abs", "min", "max").contains(name))
             return "(" + expression(args.getFirst(), scope) + ")." + name + "("
                     + (args.size() == 1 ? "" : expression(args.get(1), scope)) + ")";
@@ -2452,14 +2474,9 @@ public final class HostedPushJava {
                 : fixedCall("narrow", value, "1" + "0".repeat(format.precision()) + "L");
     }
 
-    private String fixedAssignment(Reference target, IExpression right, String compound,
-                                   LinkedHashMap<String, SppLocalVar> scope, int scale) {
-        return fixedAssignmentF(target, right, compound, scope, scale).code;
-    }
-
     private Fixed fixedAssignmentF(Reference target, IExpression right, String compound,
-                                   LinkedHashMap<String, SppLocalVar> scope, int scale) {
-        if (compound == null) return fixedAtF(right, scope, scale);
+                                   LinkedHashMap<String, SppLocalVar> scope, int scale, boolean zeroCopy) {
+        if (compound == null) return fixedAtF(right, scope, scale, zeroCopy);
         if (containsDecimalMath(right))
             return fixedDecimal(arithmetic(compound, expression(target, scope), expression(right, scope)), scale);
         var left = fixed(target, scope);
@@ -2472,16 +2489,20 @@ public final class HostedPushJava {
     }
 
     private Fixed fixedAtF(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale) {
+        return fixedAtF(expr, scope, scale, false);
+    }
+
+    private Fixed fixedAtF(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale, boolean zeroCopy) {
         if (containsDecimalMath(expr)) {
             String square = exactSquare(unwrap(expr), scope, scale);
             if (square != null) return new Fixed(fixedCall("word", square), scale, Node.of("integral", square));
-            return fixedDecimal(expression(expr, scope), scale);
+            return fixedDecimal(copyValue(expression(expr, scope), zeroCopy, scale), scale);
         }
         if (unwrap(expr) instanceof IOperationExpression op && op.getLeft() != null) {
             return scaledF(fixedBinary(op.getOperation().getOperator(), fixed(op.getLeft(), scope),
                     fixed(op.getRight(), scope), scale), scale);
         }
-        return scaledF(fixed(expr, scope), scale);
+        return scaledF(fixed(expr, scope, zeroCopy), scale);
     }
 
     private String exactSquare(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale) {
@@ -2683,7 +2704,7 @@ public final class HostedPushJava {
             value = roundUpWide(calculation, function, scope);
         }
         if (value == null) return false;
-        String fallback = expression(initializer, scope);
+        String fallback = copyValue(expression(initializer, scope), zeroCopy(local, initializer), declaredScale(local));
         boolean variableScale = value.preferredScale != null;
         wideLocals.put(local, new WideLocal(value.scale, variableScale));
         out.append("BigDecimal ").append(name).append(" = null; long ").append(name)
@@ -2698,7 +2719,7 @@ public final class HostedPushJava {
         var calculation = new StringBuilder();
         var storage = wideLocals.get(local);
         var value = compound == null ? wideAmountTerm(calculation, right, scope) : null;
-        String fallback = expression(right, scope);
+        String fallback = copyValue(expression(right, scope), compound == null && zeroCopy(local, right), declaredScale(local));
         if (compound != null) fallback = arithmetic(compound, expression(target, scope), fallback);
         if (value == null || value.scale != storage.scale || (!storage.variableScale && value.preferredScale != null))
             wideLocalFallback(out, name, fallback);
