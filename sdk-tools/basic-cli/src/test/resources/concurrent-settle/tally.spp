@@ -18,6 +18,7 @@ atomic update saveAll(Counter[]);
 atomic update saveEvent(Event);
 atomic query readCounter(Counter);
 atomic query readEvent(Event);
+atomic query readEntries(Event[]);
 atomic query lockCounters(Counter[]);
 atomic query findOpen(Tick, Counter);
 atomic query findFlagged(Tick, Counter);

@@ -27,6 +27,7 @@ class ConcurrentSettleSpringTest {
     static final java.util.concurrent.atomic.AtomicInteger INTERFERE = new java.util.concurrent.atomic.AtomicInteger(1);
 
     private static final java.util.concurrent.atomic.AtomicInteger LOOP_READS = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger ENTRY_READS = new java.util.concurrent.atomic.AtomicInteger();
 
     @org.springframework.boot.test.context.TestConfiguration
     static class Interference {
@@ -35,12 +36,16 @@ class ConcurrentSettleSpringTest {
                 org.springframework.beans.factory.ObjectProvider<JdbcTemplate> jdbc) {
             return new org.springframework.beans.factory.config.BeanPostProcessor() {
                 @Override public Object postProcessAfterInitialization(Object bean, String name) {
-                    if (!(bean instanceof CounterMapper mapper)) return bean;
-                    return java.lang.reflect.Proxy.newProxyInstance(CounterMapper.class.getClassLoader(), new Class<?>[]{CounterMapper.class},
+                    Class<?> type = bean instanceof CounterMapper ? CounterMapper.class : bean instanceof EventMapper ? EventMapper.class : null;
+                    if (type == null) return bean;
+                    return java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
                             (proxy, method, arguments) -> {
                                 Object result;
-                                try { result = method.invoke(mapper, arguments); }
+                                try { result = method.invoke(bean, arguments); }
                                 catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
+                                if (method.getName().equals("selectReadEntries") && ENTRY_READS.incrementAndGet() == 3)
+                                    assertEquals(1, jdbc.getObject().update("UPDATE \"EVENT\" SET \"VERSION\" = 2,"
+                                            + " \"SPP_REVISION\" = 'other' WHERE \"ID\" = 'entry2'"));
                                 if (method.getName().equals("selectReadCounter") && "R".equals(arguments[0]) && INTERFERE.getAndDecrement() > 0)
                                     jdbc.getObject().update("UPDATE \"COUNTER\" SET \"HITS\" = \"HITS\" + 100, \"VERSION\" = \"VERSION\" + 1,"
                                             + " \"SPP_REVISION\" = 'other' WHERE \"CODE\" = 'R'");
@@ -113,7 +118,25 @@ class ConcurrentSettleSpringTest {
         }
     }
 
-    @Test void scenarioLoopReplaysOnH2(@Autowired SettleLoopService service) throws Exception {
+    private static void verifyEntries(JdbcTemplate jdbc, SettleEntriesService service) {
+        ENTRY_READS.set(0);
+        var events = new ArrayList<Event>();
+        for (int i = 1; i <= 3; i++) {
+            var event = new Event(); event.setId("entry" + i); events.add(event);
+            jdbc.update("INSERT INTO \"EVENT\" (\"ID\", \"STATE\", \"VERSION\") VALUES (?, 'NEW', 1)", event.getId());
+        }
+        var tick = new Tick(); tick.setAmount(0L);
+        var reply = service.settleEntries(tick, events);
+        assertEquals(6, ENTRY_READS.get());
+        assertEquals(3L, reply.tick().getAmount());
+        assertEquals(List.of(2L, 3L, 2L), reply.events().stream().map(Event::getVersion).toList());
+        assertEquals(List.of("HELD:2", "HELD:3", "HELD:2"),
+                jdbc.query("SELECT \"STATE\", \"VERSION\" FROM \"EVENT\" WHERE \"ID\" LIKE 'entry%' ORDER BY \"ID\"",
+                        (row, index) -> row.getString(1) + ":" + row.getLong(2)));
+    }
+
+    @Test void scenarioLoopReplaysOnH2(@Autowired SettleLoopService service, @Autowired SettleEntriesService entries) throws Exception {
+        verifyEntries(db, entries);
         verifyLoop(db, service);
     }
 
@@ -134,6 +157,7 @@ class ConcurrentSettleSpringTest {
                         "--spring.datasource.username=" + user[0],
                         "--spring.datasource.password=" + (user.length == 2 ? user[1] : ""),
                         "--spring.sql.init.mode=always")) {
+            verifyEntries(context.getBean(JdbcTemplate.class), context.getBean(SettleEntriesService.class));
             verifyLoop(context.getBean(JdbcTemplate.class), context.getBean(SettleLoopService.class));
         } finally {
             admin.execute("DROP SCHEMA " + schema + " CASCADE");

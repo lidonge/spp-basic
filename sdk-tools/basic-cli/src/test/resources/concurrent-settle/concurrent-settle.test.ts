@@ -118,6 +118,39 @@ test("a scenario loop commits each item once after replay", async () => {
   if (!disabled) expect(replay).toEqual(control);
 });
 
+test("the second versioned write inside the loop conflicts", async () => {
+  const events = [1, 2, 3].map(i => readEvent({ id: "entry" + i }));
+  for (const event of events)
+    await service.raise(readEvent({ id: event.id, state: "NEW", version: 1 }), readTick({}));
+  let reads = 0;
+  const pending = new Set<object>();
+  const executor = db.withPlugin({
+    transformQuery({ node, queryId }) {
+      if (node.kind === "SelectQueryNode" && (node.selections?.length ?? 0) > 1 &&
+          node.from?.froms.some(table => table.kind === "TableNode" && table.table.identifier.name === "EVENT"))
+        pending.add(queryId);
+      return node;
+    },
+    async transformResult({ queryId, result }) {
+      if (pending.delete(queryId) && ++reads === 3)
+        await sql`UPDATE "EVENT" SET "VERSION" = 2, spp_version = spp_version + 1 WHERE "ID" = 'entry2'`.execute(db);
+      return result;
+    },
+  });
+  const call = new Service(executor).settleEntries(readTick({ amount: 0 }), events);
+  if (disabled) await expect(call).rejects.toMatchObject({ code: "PERSISTENCE_VERSION_CONFLICT" });
+  else {
+    const reply = await call;
+    expect(String(reply.tick.amount)).toBe("3");
+    expect(reply.events.map(event => String(event.version))).toEqual(["2", "3", "2"]);
+  }
+  const stored = await db.selectFrom("EVENT").select(["STATE", "VERSION"])
+    .where("ID", "like", "entry%").orderBy("ID").execute();
+  expect(stored).toEqual((disabled ? ["1", "2", "1"] : ["2", "3", "2"])
+    .map(VERSION => ({ STATE: disabled ? "NEW" : "HELD", VERSION })));
+  expect(reads).toBe(disabled ? 3 : 6);
+});
+
 test("the budget bounds how many competing commits a step can replay", async () => {
   const code = "exhaustion";
   await open(code);

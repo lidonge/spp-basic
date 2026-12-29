@@ -79,6 +79,7 @@ public class ConcurrentSettleTsTargetTest {
             String marker = "scenario-loop on PostgreSQL " + (zeroBudget ? "rollback" : "replay");
             String report = Files.readString(log);
             assertTrue(report, report.contains("a scenario loop commits each item once after replay"));
+            assertTrue(report, report.contains("the second versioned write inside the loop conflicts"));
             System.out.println("[ts-nest] " + marker);
         }
         if (System.getenv("SPP_TS_TEST_LOG") != null) System.out.println(Files.readString(log));

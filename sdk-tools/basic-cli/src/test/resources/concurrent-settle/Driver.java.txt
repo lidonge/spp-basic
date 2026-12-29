@@ -27,6 +27,7 @@ public final class Driver {
             open.setTick(new Tick());
             execute(app, "tally.open", open);
         }
+        if (scenario.equals("loopEntries")) return entries(app, url);
         if (scenario.startsWith("loop")) return loop(app, url, scenario);
         for (int t = 0; t < threads; t++) for (int r = 0; r < rounds; r++) {
             var raise = new RaiseRequest();
@@ -75,6 +76,50 @@ public final class Driver {
             }
         }
         GeneratedApp.reset();
+        return result;
+    }
+
+    public static final class EntryConflict implements org.h2.api.Trigger {
+        static final List<String> attempts = new ArrayList<>();
+        static String url;
+        static boolean competing;
+        @Override public void fire(java.sql.Connection connection, Object[] before, Object[] after) throws java.sql.SQLException {
+            if (competing) return;
+            attempts.add(before[0].toString().substring("entry".length()));
+            if (attempts.size() == 1) {
+                competing = true;
+                try (var other = java.sql.DriverManager.getConnection(url); var sql = other.createStatement()) {
+                    if (sql.executeUpdate("UPDATE EVENT SET VERSION = 2 WHERE ID = 'entry2'") != 1) throw new AssertionError();
+                } finally {
+                    competing = false;
+                }
+            }
+        }
+    }
+
+    private static Map<String, Object> entries(GeneratedApp app, String url) throws Exception {
+        var request = new SettleEntriesRequest();
+        var tick = new Tick(); tick.setAmount(0L); request.setTick(tick);
+        var events = new ArrayList<Event>();
+        for (int i = 1; i <= 3; i++) {
+            var event = new Event(); event.setId("entry" + i); events.add(event);
+        }
+        request.setEvents(events);
+        var result = new TreeMap<String, Object>();
+        try (var connection = java.sql.DriverManager.getConnection(url); var sql = connection.createStatement()) {
+            for (var event : events)
+                sql.executeUpdate("INSERT INTO EVENT (ID, STATE, VERSION) VALUES ('" + event.getId() + "', 'NEW', 1)");
+            EntryConflict.attempts.clear();
+            EntryConflict.url = url;
+            sql.execute("CREATE TRIGGER entry_update AFTER UPDATE ON EVENT FOR EACH ROW CALL \"concurrentsettle.Driver$EntryConflict\"");
+            try { execute(app, "tally.settleEntries", request); }
+            finally { sql.execute("DROP TRIGGER entry_update"); }
+            result.put("attempts", List.copyOf(EntryConflict.attempts));
+            result.put("visited", tick.getAmount());
+            try (var rows = sql.executeQuery("SELECT id, state, version FROM EVENT WHERE id LIKE 'entry%'")) {
+                while (rows.next()) result.put(rows.getString(1).substring("entry".length()), rows.getString(2) + ":" + rows.getLong(3));
+            }
+        } finally { GeneratedApp.reset(); }
         return result;
     }
 

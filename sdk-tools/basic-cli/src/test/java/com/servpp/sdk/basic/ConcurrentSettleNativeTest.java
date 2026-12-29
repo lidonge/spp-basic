@@ -94,6 +94,11 @@ public class ConcurrentSettleNativeTest {
         assertEquals(control, replay);
     }
 
+    @Test public void replaysFromTheFirstEntryWhenTheSecondWriteConflicts() throws Exception {
+        assertEquals(Map.of("attempts", List.of("1", "1", "2", "3"), "visited", 3L,
+                "1", "HELD:2", "2", "HELD:3", "3", "HELD:2"), settle("loopEntries"));
+    }
+
     /** Commits plus optimistic-step exhaustions account for every attempt; the stored counter equals the commits (version starts at 1). */
     private static void verify(Map<String, Object> outcome) {
         long accepted = ((Number) outcome.getOrDefault("accepted", 0)).longValue();

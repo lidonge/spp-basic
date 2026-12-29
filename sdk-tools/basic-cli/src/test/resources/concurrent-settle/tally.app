@@ -14,6 +14,7 @@ scope { local {
     persist event update keys (id) compareVersion(event.version) advanceVersion saveEvent;
     optional repository counter where (code == counter.code) readCounter;
     optional repository event where (id == event.id) readEvent;
+    optional repository events where (id == events.id) readEntries;
     optional repository counters where (code == counters.code) for update lockCounters;
     repository counter where (open == OPEN and code == tick.code) findOpen;
     repository counter where (open == tick.open and code == tick.code) findFlagged;

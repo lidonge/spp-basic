@@ -18,3 +18,17 @@ Scenario settleLoop(Counter, Tick, Event[]) {
         save;
     }
 }
+
+// Only the writes in the loop are versioned. A conflict at the second entry must replay the first.
+atomic calculate countEntry(Tick) { tick.amount += 1; }
+Scenario settleEntries(Tick, Event[]) {
+    readEntries;
+    transaction {
+        for (entry : events, max 3) {
+            checkNew(entry);
+            hold(entry);
+            countEntry(tick);
+            saveEvent(entry);
+        }
+    }
+}
