@@ -30,10 +30,11 @@ public final class SppDateJson {
         @Override public LocalDate getNullValue(DeserializationContext context) { return null; }
     }
 
-    /** The Date rejection behind a request that could not be read, or null. */
+    /** The Date or decimal rejection behind a request that could not be read, or null. */
     public static String rejection(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause())
-            if (cause instanceof BusinessException rejected && "SPP_DATE_INVALID".equals(rejected.getMessage())) return rejected.getMessage();
+            if (cause instanceof BusinessException rejected && ("SPP_DATE_INVALID".equals(rejected.getMessage())
+                    || "QUANTUM_AMOUNT_ARITHMETIC".equals(rejected.getMessage()))) return rejected.getMessage();
         return null;
     }
 }

@@ -414,12 +414,23 @@ final class TsNestEmitter {
                 for (var field : fields)
                     ts.append("  ").append(field.getName()).append(": ").append(type(field, "")).append(";\n");
                 ts.append("}\n\nexport function read").append(model.getName()).append("(value: unknown")
-                        .append(hasParticipantArrays(model) ? ", request = false" : "").append("): ")
+                        .append(hasRequestRules(model) ? ", request = false" : "").append("): ")
                         .append(model.getName()).append(" {\n  const input = inputObject(value);\n  return {\n");
                 emitModelFields(ts, fields, false);
             }
         }
         if (!exactTypes.isEmpty()) emitExactReaders(ts, domain, exactTypes);
+        if (ts.indexOf("inputRequestDecimal(") >= 0) {
+            ts.insert(0, "import DecimalValue from 'decimal.js';\nimport { assignDecimal } from './decimal';\n");
+            ts.append("""
+                    export { DecimalValue };
+                    export function inputRequestDecimal(value: unknown, request: boolean, precision: number,
+                                                        scale: number, mode: Decimal.Rounding): Decimal | null {
+                      const parsed = inputDecimal(value);
+                      return request ? assignDecimal(parsed, precision, scale, mode) : parsed;
+                    }
+                    """);
+        }
         return ts.toString();
     }
 
@@ -554,14 +565,15 @@ final class TsNestEmitter {
         };
     }
 
-    static boolean hasParticipantArrays(SppCompilationUnit type) {
-        return hasParticipantArrays(type, new HashSet<>());
+    static boolean hasRequestRules(SppCompilationUnit type) {
+        return hasRequestRules(type, new HashSet<>());
     }
 
-    private static boolean hasParticipantArrays(SppCompilationUnit type, Set<SppCompilationUnit> seen) {
+    private static boolean hasRequestRules(SppCompilationUnit type, Set<SppCompilationUnit> seen) {
         if (!(type instanceof SppClass model) || model.getType() == null || !seen.add(type)) return false;
         for (var field : model.getSppFieldList())
-            if (!field.isSystemResult() && (field.isParticipantCollection() || hasParticipantArrays(field.getType(), seen)))
+            if (!field.isSystemResult() && (field.isParticipantCollection()
+                    || field.declaredDecimalDimensions() != null || hasRequestRules(field.getType(), seen)))
                 return true;
         return false;
     }
@@ -588,11 +600,17 @@ final class TsNestEmitter {
         if (field.getType() instanceof SppClass model && model.getType() != null)
             return (field instanceof SppField && field.getArrayDimension() == 0 ? value + " == null ? null : " : "")
                     + qualifier + "read" + scalar + "(" + value
-                    + (request != null && hasParticipantArrays(model) ? ", " + request : "") + ")";
+                    + (request != null && hasRequestRules(model) ? ", " + request : "") + ")";
         if ("Date".equals(field.getType().getName())) return qualifier + "inputDate(" + value + ")";
         if ("DateTime".equals(field.getType().getName())) return qualifier + "inputInstant(" + value + ")";
         if ("int".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 32)";
         if ("long".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 64)";
+        if ("Decimal".equals(scalar) && request != null) {
+            var dimensions = field.declaredDecimalDimensions();
+            if (dimensions != null)
+                return qualifier + "inputRequestDecimal(" + value + ", " + request + ", " + dimensions[0] + ", "
+                        + dimensions[1] + ", " + qualifier + TsExpressions.decimalMode(field) + ")";
+        }
         return qualifier + switch (scalar) {
             case "Decimal" -> "inputDecimal(" + value + ")";
             case "string" -> "inputString(" + value + ")";

@@ -441,10 +441,12 @@ class InfrastructureFailuresSpringTest {
              var statement = connection.prepareStatement("SELECT * FROM ROWS WHERE CODE = ?")) {
             var mismatches = new ArrayList<String>();
             for (var cell : json.readTree(stream)) {
-                var reply = send("/api/limits.open", cell.get(0).toString());
-                String code = cell.at("/0/row/code").asText();
+                String path = cell.path(2).asText("/api/limits.open");
+                var reply = send(path, cell.get(0).toString());
+                String code = cell.get(0).findPath("code").asText();
                 var expected = cell.get(1);
                 var body = json.readTree(reply.getContentAsString());
+                var echoed = cell.has(2) ? body : body.at("/participants/row");
                 System.out.println("MATRIX|spring|decimal|" + code + "|" + reply.getStatus() + "|" + body);
                 statement.setString(1, code);
                 try (var row = statement.executeQuery()) {
@@ -457,7 +459,7 @@ class InfrastructureFailuresSpringTest {
                         for (var field : expected.properties()) {
                             String name = field.getKey();
                             String value = field.getValue().asText(null);
-                            if (!java.util.Objects.equals(value, body.at("/participants/row/" + name).asText(null))
+                            if (!java.util.Objects.equals(value, echoed.path(name).asText(null))
                                     || !java.util.Objects.equals(value, row.getString(name)))
                                 mismatches.add(code + " " + name + " expected " + value);
                         }
@@ -466,6 +468,13 @@ class InfrastructureFailuresSpringTest {
             }
             assertEquals(List.of(), mismatches);
         }
+    }
+
+    @Test
+    void derivedRequestRecordsUseTheDeclaredType() throws Exception {
+        var reply = send("/rows", "{\"row\":{\"code\":\"p7\",\"mode\":\"plain\",\"small\":12345.67}}");
+        assertEquals(400, reply.getStatus());
+        assertEquals("QUANTUM_AMOUNT_ARITHMETIC", json.readTree(reply.getContentAsString()).path("code").asText());
     }
 
     /** Out-of-domain operands are the caller's rejection; other arithmetic failures stay internal ones. */

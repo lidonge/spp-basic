@@ -220,7 +220,7 @@ final class SpringExpressions {
         String result = number ? decimal(right) : value(right);
         if (number && field instanceof SppLocalVar && unparenthesized(right) instanceof OperationExpression divide
                 && "/".equals(divide.getOperation().getOperator()) && divide.getLeft() != null && !divide.isDateDivision()) {
-            String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
+            String mode = field.roundingModeOrDown().name();
             String physical = field.getPhysicalNumericSpecification();
             var dimensions = NumericBinding.dimensions(physical == null ? field.getDeclaredNumericSpecification() : physical);
             Integer scale = field.getDeclaredRoundingMode() != null || dimensions == null
@@ -297,7 +297,7 @@ final class SpringExpressions {
     }
 
     private String convertNumber(SppParameter field, String result) {
-        String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
+        String mode = field.roundingModeOrDown().name();
         String physical = field.getPhysicalNumericSpecification();
         var dimensions = NumericBinding.dimensions(physical == null ? field.getDeclaredNumericSpecification() : physical);
         Integer scale = field.getDeclaredRoundingMode() != null || dimensions == null

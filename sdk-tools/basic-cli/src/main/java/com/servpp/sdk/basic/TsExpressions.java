@@ -683,11 +683,7 @@ final class TsExpressions {
         Integer scale = dimensions == null ? null : rounding == null ? Integer.valueOf(dimensions[1]) : field.getDeclaredNumericScale();
         if (scale != null && rounding != java.math.RoundingMode.UNNECESSARY && base instanceof OperationExpression divide
                 && "/".equals(divide.getOperation().getOperator()) && divide.getLeft() != null && !quantity(divide.getRight())) {
-            String mode = switch (rounding) {
-                case null -> "DecimalValue.ROUND_DOWN";
-                case CEILING -> "DecimalValue.ROUND_CEIL";
-                default -> "DecimalValue.ROUND_" + rounding.name();
-            };
+            String mode = decimalMode(field);
             return "divideRounded(" + decimal(divide.getLeft()) + ", " + decimal(divide.getRight()) + ", " + scale + ", " + mode + ")";
         }
         return decimalType(field) || keepsNull(field) ? decimalAssignmentValue(base, field) : decimal(right);
@@ -735,16 +731,19 @@ final class TsExpressions {
         return "BigDecimal".equals(field.getType().getName()) || "decimal".equals(field.getType().getName());
     }
 
+    static String decimalMode(SppLocalVar field) {
+        return switch (field.roundingModeOrDown()) {
+            case CEILING -> "DecimalValue.ROUND_CEIL";
+            case UNNECESSARY -> "7";
+            default -> "DecimalValue.ROUND_" + field.roundingModeOrDown().name();
+        };
+    }
+
     static String convert(SppLocalVar field, String result) {
         var dimensions = NumericBinding.dimensions(Objects.toString(
                 field.getPhysicalNumericSpecification(), field.getDeclaredNumericSpecification()));
         var rounding = field.getDeclaredRoundingMode();
-        String mode = switch (rounding) {
-            case null -> "DecimalValue.ROUND_DOWN";
-            case CEILING -> "DecimalValue.ROUND_CEIL";
-            case UNNECESSARY -> "7";
-            default -> "DecimalValue.ROUND_" + rounding.name();
-        };
+        String mode = decimalMode(field);
         String type = field.getType().getName();
         if (dimensions != null) {
             int scale = rounding == null ? dimensions[1] : field.getDeclaredNumericScale();

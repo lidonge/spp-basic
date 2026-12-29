@@ -135,11 +135,12 @@ public final class SppDateTimes {
         }
     }
 
-    /** The DateTime rejection behind a request that could not be read, or null. */
+    /** The Date, DateTime or decimal rejection behind a request that could not be read, or null. */
     public static String rejection(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause())
             if (cause instanceof BusinessException rejected && rejected.getMessage() != null
-                    && (rejected.getMessage().equals("SPP_DATETIME_INVALID") || rejected.getMessage().startsWith("SPP_DATE_")))
+                    && (rejected.getMessage().equals("SPP_DATETIME_INVALID") || rejected.getMessage().startsWith("SPP_DATE_")
+                    || rejected.getMessage().equals("QUANTUM_AMOUNT_ARITHMETIC")))
                 return rejected.getMessage();
         return null;
     }

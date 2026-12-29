@@ -205,7 +205,7 @@ final class TsController {
             }
             for (var head : heads)
                 ts.append("        ").append(head.getName()).append(": ").append(throughValue(through, head, 0, null)).append(",\n");
-            ts.append(TsNestEmitter.hasParticipantArrays(model) ? "      }, true)),\n" : "      })),\n");
+            ts.append(TsNestEmitter.hasRequestRules(model) ? "      }, true)),\n" : "      })),\n");
         }
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append(cutsReply(scenario) ? "    ));\n" : "    );\n");

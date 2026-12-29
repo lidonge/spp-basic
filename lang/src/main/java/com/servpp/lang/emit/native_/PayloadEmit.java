@@ -76,6 +76,12 @@ final class PayloadEmit {
             String node = body ? value : "json.getNodeFactory().textNode(" + value + ")";
             String decoded = "json.readValue(" + node + ".traverse(json), " + parameter + ")";
             // A mapped field is decoded directly, outside the model's Jackson setter.
+            String decimal = field.javaRequestDecimalArguments();
+            if (decimal != null && "java.math.BigDecimal".equals(type)) {
+                String helper = "com.servpp.service.numeric.ExactNumbers.specification(";
+                decoded = field.getArrayDimension() == 0 ? helper + decoded + ", " + decimal + ")"
+                        : decoded + ".stream().map(item -> " + helper + "item, " + decimal + ")).collect(java.util.stream.Collectors.toList())";
+            }
             if (body && field.isParticipantCollection()) {
                 out.append("        if (").append(value).append(" != null && ").append(value).append(".isArray()) ")
                         .append("for (var item : ").append(value).append(") if (item.isNull()) ")

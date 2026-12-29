@@ -26,8 +26,23 @@ public class SppParameter {
         declaredRoundingMode = mode;
     }
     public RoundingMode getDeclaredRoundingMode() { return declaredRoundingMode; }
+    /** Request binding uses the S++ declaration even when PHY selects a different representation. */
+    public int[] declaredDecimalDimensions() {
+        return NumericBinding.dimensions(getDeclaredNumericSpecification());
+    }
+
+    public RoundingMode roundingModeOrDown() {
+        return declaredRoundingMode == null ? RoundingMode.DOWN : declaredRoundingMode;
+    }
+
+    public String javaRequestDecimalArguments() {
+        int[] dimensions = declaredDecimalDimensions();
+        return dimensions == null ? null : dimensions[0] + ", " + dimensions[1]
+                + ", java.math.RoundingMode." + roundingModeOrDown();
+    }
+
     public Integer getDeclaredNumericScale() {
-        int[] dimensions = NumericBinding.dimensions(getDeclaredNumericSpecification());
+        int[] dimensions = declaredDecimalDimensions();
         if (dimensions != null) return dimensions[1];
         return switch (type.getName()) {
             case "short", "int", "long", "BigInteger", "java.math.BigInteger" -> 0;

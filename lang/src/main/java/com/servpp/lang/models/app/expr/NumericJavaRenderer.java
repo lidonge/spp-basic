@@ -1157,13 +1157,13 @@ public final class NumericJavaRenderer {
                 : physical != null ? Integer.valueOf(physical[1])
                 : integralRepresentation(target.getJavaType()) ? target.getDeclaredNumericScale() : null;
         if (scale == null) return null;
-        String mode = "java.math.RoundingMode." + (declaredMode == null ? "DOWN" : declaredMode.name());
+        String mode = "java.math.RoundingMode." + target.roundingModeOrDown().name();
         return NUMBERS + ".divideRounded(" + operand(division.getLeft()) + ", " + operand(division.getRight()) + ", " + scale + ", " + mode + ")";
     }
 
     private String assignmentValue(String value, String adapter, SppLocalVar target) {
         var declaredMode = target.getDeclaredRoundingMode();
-        String mode = "java.math.RoundingMode." + (declaredMode == null ? "DOWN" : declaredMode.name());
+        String mode = "java.math.RoundingMode." + target.roundingModeOrDown().name();
         Integer declaredScale = target.getDeclaredNumericScale();
         if (target.getNumericAdapter() != null) {
             return declaredMode == null ? value

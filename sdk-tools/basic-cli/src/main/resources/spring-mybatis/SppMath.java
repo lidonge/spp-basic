@@ -63,9 +63,13 @@ public final class SppMath {
     }
 
     public static BigDecimal specification(BigDecimal value, int precision, int scale) {
+        return specification(value, precision, scale, RoundingMode.UNNECESSARY);
+    }
+
+    public static BigDecimal specification(BigDecimal value, int precision, int scale, RoundingMode mode) {
         if (value == null) return null;
         try {
-            return capacity(value.setScale(scale, RoundingMode.UNNECESSARY), precision);
+            return capacity(value.setScale(scale, mode), precision);
         } catch (ArithmeticException fractionalExcess) {
             // Fractional digits beyond the scale are the caller's amount rejection too, as on native and TypeScript.
             throw arithmetic("scale " + scale + " exceeded");

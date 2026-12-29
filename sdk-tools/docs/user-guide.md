@@ -615,6 +615,14 @@ quantum attributes and calculation locals. The supported modes are `DOWN`,
 `DOWN` truncates toward zero, `UP` rounds away from zero, `CEILING` rounds
 toward positive infinity and `FLOOR` rounds toward negative infinity.
 
+**Upgrade note.** Native, Spring and TypeScript HTTP endpoints now round each
+request decimal once to its declared scale before running the scenario. The
+default mode is `DOWN`, so `decimal(5,2)` turns `1.234` into `1.23`.
+With `decimal(5,2,HALF_UP)`, `1.235` becomes `1.24`. The rounded value is
+checked against the declared precision. If it exceeds that precision, the
+request returns HTTP 400 with `QUANTUM_AMOUNT_ARITHMETIC` before any write.
+An omitted nullable decimal stays null.
+
 Write division as `a / b`. Repeating decimal quotients use 34 significant
 digits in intermediate calculations. Ordinary and compound assignments
 apply the declared mode once at the target's scale. PHY can select the

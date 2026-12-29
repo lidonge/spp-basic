@@ -320,13 +320,14 @@ test("generated envelope rejections keep their code", async () => {
 });
 
 test("request decimals use the declared type", async () => {
-  const cases: Array<[{ row: { code: string } }, string | Record<string, string | null>]> = JSON.parse(
+  type Request = { row?: { code: string }; code?: string };
+  const cases: Array<[Request, string | Record<string, string | null>, string?]> = JSON.parse(
     readFileSync(new URL("./decimal-requests.json", import.meta.url), "utf8"),
   );
   await databaseCase(async (t) => {
-    for (const [request, expected] of cases) {
-      const reply = await post(t.address, "/api/limits.open", JSON.stringify(request));
-      const code = request.row.code;
+    for (const [request, expected, path = "/api/limits.open"] of cases) {
+      const reply = await post(t.address, path, JSON.stringify(request));
+      const code = request.row?.code ?? request.code;
       console.log(`MATRIX|ts|decimal|${code}|${reply.status}|${reply.text}`);
       const body = JSON.parse(reply.text);
       const { rows } = await sql<Record<string, string | null>>`
@@ -340,7 +341,8 @@ test("request decimals use the declared type", async () => {
         expect.soft(reply.status, code).toBe(200);
         expect.soft(rows, code).toHaveLength(1);
         for (const [name, value] of Object.entries(expected)) {
-          expect.soft(body.participants?.row[name], code).toBe(value === null ? null : Number(value));
+          const echoed = request.row ? body.participants?.row : body;
+          expect.soft(echoed?.[name], code).toBe(value === null ? null : Number(value));
           expect.soft(rows[0]?.[name.toUpperCase()], code).toBe(value);
         }
       }

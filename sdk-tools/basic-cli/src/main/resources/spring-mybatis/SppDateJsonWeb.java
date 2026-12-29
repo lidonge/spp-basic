@@ -11,9 +11,26 @@ import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/** Strict Date and participant list decoding for HTTP input only. */
+/** Strict Date, declared decimal and participant list decoding for HTTP input only. */
 @Configuration
 public class SppDateJsonWeb implements WebMvcConfigurer {
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    public @interface Decimal {
+        int precision();
+        int scale();
+        java.math.RoundingMode mode();
+    }
+
+    private static Object decimalConverter(Annotated member, boolean elements) {
+        var type = member.getAnnotation(Decimal.class);
+        if (type == null || member.getType().isContainerType() != elements) return null;
+        return new com.fasterxml.jackson.databind.util.StdConverter<java.math.BigDecimal, java.math.BigDecimal>() {
+            @Override public java.math.BigDecimal convert(java.math.BigDecimal value) {
+                return SppMath.specification(value, type.precision(), type.scale(), type.mode());
+            }
+        };
+    }
+
     @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
     public @interface Items { }
 
@@ -22,6 +39,14 @@ public class SppDateJsonWeb implements WebMvcConfigurer {
             @Override public void setupModule(SetupContext context) {
                 super.setupModule(context);
                 context.insertAnnotationIntrospector(new NopAnnotationIntrospector() {
+                    @Override public Object findDeserializationConverter(Annotated member) {
+                        return decimalConverter(member, false);
+                    }
+
+                    @Override public Object findDeserializationContentConverter(com.fasterxml.jackson.databind.introspect.AnnotatedMember member) {
+                        return decimalConverter(member, true);
+                    }
+
                     @Override public JsonSetter.Value findSetterInfo(Annotated member) {
                         return member.hasAnnotation(Items.class) ? JsonSetter.Value.forContentNulls(Nulls.FAIL) : null;
                     }

@@ -20,6 +20,23 @@ import java.time.LocalDate;
 public final class SppDateJson {
     private SppDateJson() { }
 
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    public @interface Decimal {
+        int precision();
+        int scale();
+        java.math.RoundingMode mode();
+    }
+
+    private static Object decimalConverter(Annotated member, boolean elements) {
+        var type = member.getAnnotation(Decimal.class);
+        if (type == null || member.getType().isContainerType() != elements) return null;
+        return new com.fasterxml.jackson.databind.util.StdConverter<java.math.BigDecimal, java.math.BigDecimal>() {
+            @Override public java.math.BigDecimal convert(java.math.BigDecimal value) {
+                return com.servpp.service.numeric.ExactNumbers.specification(value, type.precision(), type.scale(), type.mode());
+            }
+        };
+    }
+
     public static final class Reader extends JsonDeserializer<LocalDate> {
         @Override public LocalDate deserialize(JsonParser in, DeserializationContext context) throws IOException {
             if (in.currentToken() == JsonToken.VALUE_NULL) return null;
@@ -30,12 +47,20 @@ public final class SppDateJson {
         @Override public LocalDate getNullValue(DeserializationContext context) { return null; }
     }
 
-    /** The strict Date reader for a request-side mapper copy. */
+    /** Date, decimal and participant list rules for a request-side mapper copy. */
     public static com.fasterxml.jackson.databind.Module module() {
         return new SimpleModule("SppDateRequest") {
             @Override public void setupModule(SetupContext context) {
                 super.setupModule(context);
                 context.insertAnnotationIntrospector(new NopAnnotationIntrospector() {
+                    @Override public Object findDeserializationConverter(Annotated member) {
+                        return decimalConverter(member, false);
+                    }
+
+                    @Override public Object findDeserializationContentConverter(com.fasterxml.jackson.databind.introspect.AnnotatedMember member) {
+                        return decimalConverter(member, true);
+                    }
+
                     @Override public JsonSetter.Value findSetterInfo(Annotated member) {
                         return member.hasAnnotation(ParticipantCollections.Items.class)
                                 ? JsonSetter.Value.forContentNulls(Nulls.FAIL) : null;

@@ -709,10 +709,15 @@ final class SpringDomainEmitter {
             var field = entry.getKey();
             String property = javaName(field.getName());
             String initial = storedArrays.contains(field) ? null : fieldDefault(field, entry.getValue());
+            String decimal = decimalAnnotation(field);
+            if (!decimal.isEmpty()) {
+                decimalModels = true;
+                requestMapper();
+                line(java, 1, decimal);
+            }
             if (field.isParticipantCollection()) {
                 participantArrays = true;
-                project.domainUtility("SppDateJson", false);
-                project.domainUtility("SppDateJsonWeb", false);
+                requestMapper();
                 line(java, 1, "@" + project.basePackage() + ".SppDateJsonWeb.Items");
             }
             if (field.defaultsToZero()) {
@@ -1053,16 +1058,20 @@ final class SpringDomainEmitter {
         return column.field().getArrayDimension() == 0 && "DateTime".equals(column.field().getType().getName());
     }
 
-    /** The DateTime helper (SppDateTimes) of the project: written only when some DateTime is used. */
-    /** The strict request-side Date reader of the project (SppDateJson, SppDateJsonWeb): also used for request-only participant collection checks. */
+    private void requestMapper() throws IOException {
+        project.domainUtility("SppDateJson", false);
+        project.domainUtility("SppDateJsonWeb", false);
+        project.domainUtility("SppMath", false);
+    }
+
     private void dateHelpers() {
-        try { project.domainUtility("SppDateJson", false); project.domainUtility("SppDateJsonWeb", false); }
+        try { requestMapper(); }
         catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
         dateModels = true;
     }
 
-    /** The class whose rejection(...) names the Date or DateTime code behind an unreadable request. */
-    private String dateRejections() {
+    /** The helper that recognizes a business rejection wrapped by Jackson. */
+    private String requestRejections() {
         return project.basePackage() + (domain.usesDateTime() || instantModels ? ".SppDateTimes" : ".SppDateJson");
     }
 
@@ -2017,6 +2026,7 @@ final class SpringDomainEmitter {
     /** Some model of this domain carries a DateTime, also one it plays from another domain (models come before routes). */
     private boolean instantModels;
     private boolean dateModels;
+    private boolean decimalModels;
     private boolean participantArrays;
     private static final String FRESH_SELECT = " flushCache=\"true\" useCache=\"false\"";
 
@@ -6926,7 +6936,7 @@ final class SpringDomainEmitter {
                 + (coordinates ? ", RequestCoordinator requests" : "")
                 + (tracesReplay ? ", InvocationTrace invocationTrace" : "") + ") {");
         line(java, 2, "this.service = service;");
-        line(java, 2, participantArrays && (operation != null || !aliases.isEmpty())
+        line(java, 2, (participantArrays || decimalModels) && (operation != null || !aliases.isEmpty())
                 ? "this.json = " + project.basePackage() + ".SppDateJsonWeb.requestMapper(json);" : "this.json = json;");
         if (localized) line(java, 2, "this.replies = replies;");
         if (coordinates) line(java, 2, "this.requests = requests;");
@@ -7033,11 +7043,11 @@ final class SpringDomainEmitter {
             line(java, 2, "return controller." + name + "(request" + (header == null ? "" : ", http, response")
                     + (localized ? ", language" : "") + ");");
             line(java, 1, "}");
-            boolean dates = domain.usesDateTime() || instantModels || dateModels;
+            boolean requestCodes = domain.usesDateTime() || instantModels || dateModels || decimalModels;
             line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)");
             line(java, 1, "public org.springframework.http.ResponseEntity<java.util.Map<String, Object>> unreadable(Exception unreadable) {");
-            if (dates) line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
-            String code = dates ? "code == null ? \"MALFORMED_REQUEST\" : code" : "\"MALFORMED_REQUEST\"";
+            if (requestCodes) line(java, 2, "String code = " + requestRejections() + ".rejection(unreadable);");
+            String code = requestCodes ? "code == null ? \"MALFORMED_REQUEST\" : code" : "\"MALFORMED_REQUEST\"";
             line(java, 2, "return org.springframework.http.ResponseEntity.badRequest().body(java.util.Map.of(\"error\", " + code + "));");
             line(java, 1, "}");
             line(java, 0, "}");
@@ -7229,10 +7239,10 @@ final class SpringDomainEmitter {
         line(java, 1, "@org.springframework.web.bind.annotation.ExceptionHandler({"
                 + "org.springframework.http.converter.HttpMessageNotReadableException.class, "
                 + "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})");
-        if (domain.usesDateTime() || instantModels || dateModels) {
-            // Preserve Date and DateTime rejections wrapped by the request decoder.
+        if (domain.usesDateTime() || instantModels || dateModels || decimalModels) {
+            // Preserve business rejections wrapped by the request decoder.
             line(java, 1, "public org.springframework.http.ProblemDetail malformedRequest(Exception unreadable) {");
-            line(java, 2, "String code = " + dateRejections() + ".rejection(unreadable);");
+            line(java, 2, "String code = " + requestRejections() + ".rejection(unreadable);");
             if (statuses.isEmpty() && fallback == 400) {
                 line(java, 2, "return code == null ? " + project.basePackage() + ".RestProblems.rejection(400, \"MALFORMED_REQUEST\")");
                 line(java, 3, ": " + project.basePackage() + ".RestProblems.rejection(" + project.basePackage() + ".RestProblems.status(code, 0), code);");
@@ -7320,6 +7330,19 @@ final class SpringDomainEmitter {
                 + ", schema = @" + annotation + "(nullable = true)) ";
     }
 
+    private String decimalAnnotation(SppParameter field) {
+        var dimensions = field.declaredDecimalDimensions();
+        if (dimensions == null) return "";
+        return "@" + project.basePackage() + ".SppDateJsonWeb.Decimal(precision = "
+                + dimensions[0] + ", scale = " + dimensions[1] + ", mode = java.math.RoundingMode."
+                + field.roundingModeOrDown() + ")";
+    }
+
+    private String requestAnnotations(SppParameter parameter) {
+        String decimal = decimalAnnotation(parameter);
+        return decimal.isEmpty() ? participantItems(parameter) : decimal + " ";
+    }
+
     private static String participantItems(SppParameter parameter) {
         return parameter.isParticipantCollection()
                 ? "@com.fasterxml.jackson.annotation.JsonSetter(contentNulls = com.fasterxml.jackson.annotation.Nulls.FAIL) " : "";
@@ -7356,7 +7379,7 @@ final class SpringDomainEmitter {
                     var field = fact.field();
                     String memberType = request ? requestType(java, type + upper(field.getName()), field,
                             fact.sourcePath(), requiredInputs, excluded, records, new HashSet<>()) : fact.type();
-                    members.add((request ? participantItems(field) : "") + schema(field, request ? fact.required() : !field.isNullableNumeric())
+                    members.add((request ? requestAnnotations(field) : "") + schema(field, request ? fact.required() : !field.isNullableNumeric())
                             + recordJson(memberType, request && field.getArrayDimension() > 0)
                             + memberType + " " + identifier(field.getName()));
                 }
@@ -7403,7 +7426,7 @@ final class SpringDomainEmitter {
             boolean renamed = !wireName.equals(property) || Set.of("clone", "finalize", "getClass", "hashCode",
                     "notify", "notifyAll", "toString", "wait").contains(property);
             String jsonName = renamed ? "@com.fasterxml.jackson.annotation.JsonProperty(" + quote(wireName) + ") " : "";
-            members.add(participantItems(field) + schema(field, ParticipantFactFlow.requires(inputs, memberPath, field))
+            members.add(requestAnnotations(field) + schema(field, ParticipantFactFlow.requires(inputs, memberPath, field))
                     + jsonName + recordJson(type, field.getArrayDimension() > 0) + type + " "
                     + (renamed ? "$request_" + wireName : property));
         }
@@ -7627,6 +7650,12 @@ final class SpringDomainEmitter {
                     default -> decoded;
                 };
             }
+            String decimal = type.javaRequestDecimalArguments();
+            if (decimal != null) {
+                String helper = project.basePackage() + ".SppMath.specification(";
+                decoded = type.getArrayDimension() == 0 ? helper + decoded + ", " + decimal + ")"
+                        : decoded + ".stream().map(item -> " + helper + "item, " + decimal + ")).collect(java.util.stream.Collectors.toList())";
+            }
             line(java, 4, "$" + variable(target.participant().getName()) + ".set" + upper(type.getName()) + "(" + decoded + ");");
             line(java, 3, "}");
         }
@@ -7649,8 +7678,10 @@ final class SpringDomainEmitter {
                 + ".body(" + project.basePackage() + ".RestProblems.rejection(status, code));");
         if (decodesJson) {
             line(java, 2, "} catch (java.io.IOException invalid) {");
+            String malformed = decimalModels || domain.usesDateTime() || instantModels || dateModels
+                    ? "malformedRequest(invalid)" : "malformedRequest()";
             line(java, 3, "return ResponseEntity.badRequest().contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)"
-                    + ".body(malformedRequest());");
+                    + ".body(" + malformed + ");");
         }
         line(java, 2, "}");
         line(java, 1, "}");

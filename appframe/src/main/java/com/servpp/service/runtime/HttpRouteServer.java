@@ -1,6 +1,7 @@
 package com.servpp.service.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.amount.AmountException;
 import com.servpp.service.interfaces.DecimalJson;
 import com.servpp.service.idempotency.LocalOrderKeys;
 import com.sun.net.httpserver.HttpExchange;
@@ -116,6 +117,10 @@ public final class HttpRouteServer implements AutoCloseable {
             Object request;
             try { request = requestMapper.readValue(body, route.requestType()); }
             catch (com.fasterxml.jackson.core.JsonProcessingException undecodable) {
+                if (decimalOverflow(undecodable)) {
+                    json(exchange, 400, Map.of("error", AmountException.ARITHMETIC));
+                    return;
+                }
                 var invalid = SppDateTimeJson.rejection(undecodable);
                 if (invalid != null) { json(exchange, 400, Map.of("error", invalid.code(), "detail", invalid.getFailureReason())); return; }
                 // the caller's body cannot be decoded (bad JSON, unknown enum code, wrong type): retrying the same body is pointless
@@ -214,6 +219,13 @@ public final class HttpRouteServer implements AutoCloseable {
         return reply;
     }
 
+    private static boolean decimalOverflow(Throwable failure) {
+        for (var cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause())
+            if (cause instanceof AmountException amount
+                    && AmountException.ARITHMETIC.equals(amount.code())) return true;
+        return false;
+    }
+
     private boolean executePayload(HttpExchange exchange) throws IOException {
         if (payloads.isEmpty()) return false;
         String requestPath = exchange.getRequestURI().getPath();
@@ -238,6 +250,10 @@ public final class HttpRouteServer implements AutoCloseable {
                 }
             } catch (IOException | IllegalArgumentException | DateRejection invalid) {
                 // a DateTime read alone (a path, query or body value) throws the DateRejection itself, unwrapped
+                if (decimalOverflow(invalid)) {
+                    problem(exchange, 400, AmountException.ARITHMETIC);
+                    return true;
+                }
                 var instant = SppDateTimeJson.rejection(invalid);
                 if (instant != null) { problem(exchange, operation.catalog().statusOf(instant.code()), instant.code()); return true; }
                 problem(exchange, 400, "MALFORMED_REQUEST");

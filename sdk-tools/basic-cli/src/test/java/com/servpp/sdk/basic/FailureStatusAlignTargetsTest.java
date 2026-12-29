@@ -136,6 +136,8 @@ public class FailureStatusAlignTargetsTest {
                         tables entities { table SHELVES(Shelf) { primarykey(Shelf.code); } table POTS(Pot) { primarykey(Pot.code); } table RACKS(Rack) { primarykey(Rack.code); } }
                         tables roles { table SPP_BLOCK(Block) { primarykey(Block.blockNo); } }
                         tables contracts""")
+                .replace("row.divisor=body.divisor", "row.divisor=body.divisor, row.small=body.small")
+                .replace("amount=row.amount", "amount=row.amount, small=row.small")
                 .replace("open; place;", "open; place; openShelf; addBlock; movePot; movePot2; movePot3; movePot4; openRack; addSlot;")
                 .replace("expose open;", "expose open; expose openShelf; expose movePot; expose movePot2; expose movePot3; expose movePot4; expose openRack;"));
         return source;
@@ -189,7 +191,8 @@ public class FailureStatusAlignTargetsTest {
               [{"row":{"code":"p2","mode":"plain","small":1.234}}, {"small":"1.23","optional":null}],
               [{"row":{"code":"p3","mode":"plain","small":-1.239,"rounded":1.235}}, {"small":"-1.23","rounded":"1.24"}],
               [{"row":{"code":"p4","mode":"plain","rounded":999.995}}, "QUANTUM_AMOUNT_ARITHMETIC"],
-              [{"row":{"code":"p5","mode":"plain","optional":"1.239"}}, {"optional":"1.23"}]
+              [{"row":{"code":"p5","mode":"plain","optional":"1.239"}}, {"optional":"1.23"}],
+              [{"code":"p6","mode":"plain","small":1.239}, {"small":"1.23"}, "/limits/place"]
             ]
             """;
 
@@ -263,10 +266,12 @@ public class FailureStatusAlignTargetsTest {
             try (var connection = database.getConnection()) {
                 var mismatches = new java.util.ArrayList<String>();
                 for (var cell : json.readTree(DECIMAL_REQUESTS)) {
-                    var reply = EnumRequestTargetsTest.post(client, port, "/api/limits.open", cell.get(0).toString());
-                    String code = cell.at("/0/row/code").asText();
+                    String path = cell.path(2).asText("/api/limits.open");
+                    var reply = EnumRequestTargetsTest.post(client, port, path, cell.get(0).toString());
+                    String code = cell.get(0).findPath("code").asText();
                     var expected = cell.get(1);
                     var body = json.readTree(reply.body());
+                    var echoed = cell.has(2) ? body : body.at("/participants/row");
                     System.out.println("MATRIX|native|decimal|" + code + "|" + reply.statusCode() + "|" + body);
                     try (var statement = connection.prepareStatement("SELECT * FROM ROWS WHERE CODE = ?")) {
                         statement.setString(1, code);
@@ -280,7 +285,7 @@ public class FailureStatusAlignTargetsTest {
                                 for (var field : expected.properties()) {
                                     String name = field.getKey();
                                     String value = field.getValue().asText(null);
-                                    if (!java.util.Objects.equals(value, body.at("/participants/row/" + name).asText(null))
+                                    if (!java.util.Objects.equals(value, echoed.path(name).asText(null))
                                             || !java.util.Objects.equals(value, row.getString(name)))
                                         mismatches.add(code + " " + name + " expected " + value);
                                 }
