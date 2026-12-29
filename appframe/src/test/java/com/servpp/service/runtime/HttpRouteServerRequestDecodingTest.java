@@ -116,7 +116,15 @@ public class HttpRouteServerRequestDecodingTest {
         payment(true);
     }
 
+    @Test public void exactReplayOfAFailedPresenterPrecedesAnOrderDuplicateRejection() throws Exception {
+        payment(true, "ALREADY_RECEIVED");
+    }
+
     private void payment(boolean presenterFailure) throws Exception {
+        payment(presenterFailure, "success");
+    }
+
+    private void payment(boolean presenterFailure, String duplicateCode) throws Exception {
         var renders = new java.util.concurrent.atomic.AtomicInteger();
         var db = new JdbcDataSource();
         db.setURL("jdbc:h2:mem:" + java.util.UUID.randomUUID());
@@ -126,9 +134,12 @@ public class HttpRouteServerRequestDecodingTest {
             var pay = new Probe() {
                 @Override public Object execute(Object... args) {
                     var header = InvocationContext.current();
-                    var claim = LocalOrderKeys.begin(db, "payments", "pay", "P1D", "success",
-                            header.callerId(), header.requestSerialNumber());
-                    if (claim.result() != null) return claim.result();
+                    var claim = LocalOrderKeys.begin(db, "payments", "pay", "P1D", duplicateCode,
+                            header.callerId(), "order-1");
+                    if (claim.result() != null) {
+                        if (!claim.result().equals("success")) BusinessChecks.recordRejection(claim.result());
+                        return claim.result();
+                    }
                     calls++;
                     try {
                         return JdbcTransactionScope.execute(db, c -> {
@@ -174,6 +185,8 @@ public class HttpRouteServerRequestDecodingTest {
                 if (presenterFailure) {
                     var body = json.readTree(retry.body());
                     assertTrue(body.toString(), body.path("replayed").asBoolean());
+                    assertFalse(body.toString(), body.has("error"));
+                    assertEquals(2, renders.get());
                     assertEquals(13, body.at("/participants/count").asInt());
                     assertEquals(json.valueToTree(Map.of("amount", 7, "remaining", 13)), body.path("result"));
                     assertFalse(first.body(), first.body().contains("private renderer detail"));
@@ -181,7 +194,14 @@ public class HttpRouteServerRequestDecodingTest {
                             .POST(HttpRequest.BodyPublishers.ofString("{\"count\":9}")).build();
                     var duplicate = json.readTree(client.send(other, HttpResponse.BodyHandlers.ofString()).body());
                     assertFalse(duplicate.path("replayed").asBoolean());
-                    assertEquals("success", duplicate.path("result").asText());
+                    assertEquals(duplicateCode, duplicate.path("result").asText());
+                    if (!duplicateCode.equals("success")) {
+                        var newSerial = HttpRequest.newBuilder(request, (name, value) -> true)
+                                .setHeader("X-SPP-Request-Serial", "payment-2").build();
+                        var refused = client.send(newSerial, HttpResponse.BodyHandlers.ofString());
+                        assertEquals(refused.body(), 400, refused.statusCode());
+                        assertEquals(duplicateCode, json.readTree(refused.body()).path("error").asText());
+                    }
                     assertEquals(1, pay.calls);
                 } else {
                     assertEquals("success", json.readTree(retry.body()).path("result").asText());
