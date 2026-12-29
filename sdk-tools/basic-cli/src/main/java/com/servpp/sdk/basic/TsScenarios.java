@@ -454,7 +454,7 @@ final class TsScenarios {
                 var formals = parameters(callee);
                 for (int i = 0; i < formals.size(); i++)
                     aliases.put(formals.get(i).getName(), args.get(i).getName());
-                TsSettlement.emitMemberChanges(ts, callIndent, callee, new TsExpressions(callee, aliases),
+                new TsSettlement(roles).emitMemberChanges(ts, callIndent, callee, new TsExpressions(callee, aliases),
                         aliases, callee.getDeclaredJavaStatements());
             } else {
                 if (callee.getServiceType() != check && callee.getServiceType() != calculate)

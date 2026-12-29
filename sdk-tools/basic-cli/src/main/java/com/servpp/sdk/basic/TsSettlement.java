@@ -31,6 +31,7 @@ final class TsSettlement {
         final Map<String, List<String>> scalarUses = new LinkedHashMap<>();
         final StringBuilder stages = new StringBuilder();
         final List<String> constraints = new ArrayList<>();
+        boolean memberSteps;
         int legCount;
     }
 
@@ -134,6 +135,8 @@ final class TsSettlement {
                         .append(")) throw new Rejection(\"QUANTUM_CONSTRAINT_REJECTED\");\n");
             ts.append(indent).append("  });\n");
         }
+        if (transfers.memberSteps)
+            ts.append(indent).append("  for (const remove of $removals) await remove();\n");
         ts.append(indent).append("}\n");
     }
 
@@ -189,29 +192,65 @@ final class TsSettlement {
                 && call.atomic().memberNumbers.containsKey(member.model().getName() + "." + path[1]);
     }
 
-    static void emitMemberChanges(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
-                                  Map<String, String> aliases, List<IJavaStatement> statements)
-            throws CompilationException {
+    void emitMemberChanges(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
+                           Map<String, String> aliases, List<IJavaStatement> statements) throws CompilationException {
+        emitMemberBlock(ts, indent, service, expressions, aliases, statements, null, Map.of());
+    }
+
+    // Walk the selected branch once. Insertions establish the keys before locking, while removals
+    // must check the final balances. The closures capture the actual rows of each iteration.
+    private void emitMemberBlock(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
+                                 Map<String, String> aliases, List<IJavaStatement> statements,
+                                 CallPlan plan, Map<String, Member> enclosing) throws CompilationException {
+        var members = new HashMap<>(enclosing);
         ts.append(indent).append("{\n");
+        String line = indent + "  ";
         for (var statement : statements) {
             if (statement instanceof CalculationControl local && local.kind == CalculationControl.Kind.LOCAL) {
-                TsScenarios.emitLocal(ts, indent + "  ", expressions, local);
+                TsScenarios.emitLocal(ts, line, expressions, local);
                 if (!local.body.isEmpty())
-                    emitMemberChanges(ts, indent + "  ", service, expressions, aliases, local.body);
+                    emitMemberBlock(ts, line, service, expressions, aliases, local.body, plan, members);
             } else if (statement instanceof CalculationControl block && block.kind == CalculationControl.Kind.BLOCK
                     && block.appendTarget == null) {
-                emitMemberChanges(ts, indent + "  ", service, expressions, aliases, block.body);
+                emitMemberBlock(ts, line, service, expressions, aliases, block.body, plan, members);
+            } else if (statement instanceof CalculationControl each && each.kind == CalculationControl.Kind.EACH
+                    && each.local.getType() instanceof SppClass model && model == each.condition.getReturnType()) {
+                String variable = "$local_" + SpringDomainEmitter.localName(each.local.getName());
+                ts.append(line).append("for (const ").append(variable).append(" of ")
+                        .append(expressions.value(each.condition)).append(" ?? [])\n");
+                var nested = new HashMap<>(members);
+                if (each.condition instanceof Reference ref)
+                    nested.put(each.local.getName(), new Member(variable, model, aliases.get(ref.getValue()), true));
+                emitMemberBlock(ts, line, service, expressions, aliases, each.body, plan, nested);
             } else if (statement instanceof CalculationControl empty && empty.kind == CalculationControl.Kind.EMPTY) {
                 continue;
             } else if (statement instanceof AssignExpression assignment && TsMembers.assignment(service, assignment) != null) {
-                TsMembers.emitChange(ts, indent + "  ", service, expressions, aliases,
-                        TsMembers.assignment(service, assignment), assignment);
+                boolean defer = plan != null && !TsMembers.addition(assignment);
+                if (defer) ts.append(line).append("$removals.push(async () => {\n");
+                TsMembers.emitChange(ts, line, service, expressions, aliases, TsMembers.assignment(service, assignment), assignment);
+                if (defer) ts.append(line).append("});\n");
+            } else if (plan != null && statement instanceof AssignExpression assignment
+                    && assignment.getLeft() instanceof CalculationReference ref && ref.local
+                    && !SpringDomainEmitter.readsQuantum(service, assignment.getRight())) {
+                ts.append(line).append(expressions.assignment(assignment)).append("\n");
+            } else if (plan != null && statement instanceof QuantumTransferStatement transfer) {
+                ts.append(line).append("{\n");
+                String inner = line + "  ";
+                int from = memberLeg(ts, inner, "$from", plan, transfer.source(), members);
+                int to = memberLeg(ts, inner, "$to", plan, transfer.destination(), members);
+                if (from != to) throw unsupported("different balance scales in " + service.getFuncName());
+                ts.append(inner).append("$legs.push($from, $to);\n")
+                        .append(inner).append("$steps.push(() => $settlement.stage($from, $to, ").append(from)
+                        .append(", ").append(expressions.decimal(transfer.amount())).append("));\n")
+                        .append(line).append("}\n");
             } else if (statement instanceof CalculationRule branch) {
-                ts.append(indent).append("  if (").append(expressions.ruleCondition(branch.getCondition())).append(")\n");
-                emitMemberChanges(ts, indent + "  ", service, expressions, aliases, branch.getWhenTrue());
+                if (plan != null && SpringDomainEmitter.readsQuantum(service, branch.getCondition()))
+                    throw unsupported("balance-dependent member selection in " + service.getFuncName());
+                ts.append(line).append("if (").append(expressions.ruleCondition(branch.getCondition())).append(")\n");
+                emitMemberBlock(ts, line, service, expressions, aliases, branch.getWhenTrue(), plan, members);
                 if (!branch.getWhenFalse().isEmpty()) {
-                    ts.append(indent).append("  else\n");
-                    emitMemberChanges(ts, indent + "  ", service, expressions, aliases, branch.getWhenFalse());
+                    ts.append(line).append("else\n");
+                    emitMemberBlock(ts, line, service, expressions, aliases, branch.getWhenFalse(), plan, members);
                 }
             } else {
                 throw unsupported("statement " + (statement instanceof CalculationControl control
@@ -220,6 +259,25 @@ final class TsSettlement {
             }
         }
         ts.append(indent).append("}\n");
+    }
+
+    private int memberLeg(StringBuilder ts, String indent, String name, CallPlan call, Reference endpoint,
+                          Map<String, Member> members) throws CompilationException {
+        String[] parts = endpoint.getValue().split("\\.");
+        if (parts.length != 2) throw unsupported("non-scalar transfer path " + endpoint.getValue());
+        String path = call.atomic().memberPath(endpoint);
+        Member member = members.get(parts[0]);
+        if (path != null && endpoint instanceof CalculationReference local && local.root.getType() instanceof SppClass model) {
+            String[] owner = path.split("\\.", 2);
+            member = new Member("$local_" + SpringDomainEmitter.localName(parts[0]), model,
+                    call.aliases().get(owner[0]) + "." + owner[1], true);
+        }
+        if (member != null && member.source() != null)
+            return leg(ts, indent, name, call, member.model(), endpoint, member.source(), member.variable(), parts[1], true);
+        String actual = call.aliases().get(parts[0]);
+        if (actual == null || !(call.atomic().getLocalVar(parts[0]).getType() instanceof SppClass model))
+            throw unsupported("unbound transfer participant " + endpoint.getValue());
+        return leg(ts, indent, name, call, model, endpoint, actual, variable(actual), parts[1], false);
     }
 
     private static void emitFakeStages(StringBuilder ts, String indent, String fake, String fakeLegs) {
@@ -287,6 +345,19 @@ final class TsSettlement {
             } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH
                     && loop.local.getType() instanceof SppClass model && loop.condition instanceof Reference reference
                     && loop.local.getType() == loop.condition.getReturnType()) {
+                if (!looped && (call.atomic().hasMemberEndpoints() || TsMembers.mutates(call.atomic()))) {
+                    if (!guards.isEmpty() || tentative)
+                        throw unsupported("nested member selection in " + call.atomic().getFuncName());
+                    if (!transfers.memberSteps) {
+                        transfers.maps.append("const $steps: Array<() => void> = [];\n")
+                                .append("const $removals: Array<() => Promise<void>> = [];\n");
+                        transfers.memberSteps = true;
+                    }
+                    emitMemberBlock(transfers.locks, lockIndent, call.atomic(), call.expressions(),
+                            call.aliases(), List.of(loop), call, members);
+                    transfers.stages.append(stageIndent).append("for (const step of $steps.splice(0)) step();\n");
+                    continue;
+                }
                 String variable = "$local_" + SpringDomainEmitter.localName(loop.local.getName());
                 String header = "for (const " + variable + " of " + call.expressions().value(loop.condition) + " ?? []) {\n";
                 transfers.locks.append(lockIndent).append(header);
