@@ -215,15 +215,17 @@ ALTER TABLE pocket RENAME TO "POCKET";
 ALTER TABLE "POCKET" RENAME COLUMN account TO "ACCOUNT";
 ALTER TABLE "POCKET" RENAME COLUMN spp_version TO "SPP_VERSION";
 ALTER TABLE "POCKET" RENAME CONSTRAINT pk_pocket TO "PK_POCKET";
-ALTER INDEX idx_pocket_byaccount RENAME TO "IDX_POCKET_BYACCOUNT";
+ALTER INDEX idx_pocket_byaccount RENAME TO "POCKET_BYACCOUNT";
 COMMIT;
 ```
 
-For an already quoted native table, rename the old `spp_version` column and any
-`"POCKET_BYACCOUNT"` index to the names above. Apply the same column renames to
+For an already quoted native table, rename the old `spp_version` column to
+`"SPP_VERSION"`. Apply the same column renames to
 performer-link tables (`"ROLE_TYPE"`, `"ROLE_ID"`, `"PERFORMER_TYPE"`, `"PERFORMER_KEY"`).
-Use the generated `schema.sql` for Spring and TypeScript deployments. H2 with its
-default identifier folding already uses upper-case names.
+Use the generated `schema.sql` for Spring and TypeScript deployments. For an
+older Spring or TypeScript schema, also rename indexes such as `"IDX_POCKET_BYACCOUNT"`
+to `"POCKET_BYACCOUNT"`. H2 with its default identifier folding already uses upper-case
+column names.
 
 ## Row caches of APP-mapped tables (`readCache`)
 

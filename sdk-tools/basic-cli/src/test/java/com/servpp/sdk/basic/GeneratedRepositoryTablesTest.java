@@ -218,7 +218,7 @@ public class GeneratedRepositoryTablesTest {
         assertTrue(ddl, ddl.contains(render("spp_version") + " BIGINT NOT NULL DEFAULT 0"));
         assertTrue(ddl, ddl.contains(render("blockNo") + " VARCHAR"));
         assertTrue(ddl, ddl.contains("primary key (" + render("SPP_OWNER") + "," + render("pos") + ")"));
-        assertTrue(ddl, ddl.contains("create index " + render("idx_RackRows_byZone") + " on "
+        assertTrue(ddl, ddl.contains("create index " + render("RackRows_byZone") + " on "
                 + render("RackRows") + " (" + render("zone") + ")"));
         assertTrue(ddl, ddl.contains("constraint " + render("fk_SHELVES_0") + " foreign key ("
                 + render("rack_site") + ") references " + render("RackRows") + " (" + render("site") + ")"));

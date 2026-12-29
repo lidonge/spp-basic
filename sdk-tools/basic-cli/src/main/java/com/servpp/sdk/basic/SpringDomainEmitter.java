@@ -1341,7 +1341,7 @@ final class SpringDomainEmitter {
                 indexedColumns.addAll(parts);
             }
             String suffix = index.declaredName(table);
-            indexes.add(new Index(sqlIdentifier("idx_" + table.getName() + "_" + suffix), index.isUnique(), indexedColumns));
+            indexes.add(new Index(sqlIdentifier(table.getName() + "_" + suffix), index.isUnique(), indexedColumns));
         }
         boolean mergeUpdates = updateMergeTables.contains(table.getName());
         // An APP key never makes the same S++ fail to compile: with an external quantum store the quantum columns of an

@@ -974,7 +974,7 @@ public class DDLGenerator implements ISppErrorLogger {
             if (columns.isEmpty()) {
                 continue;
             }
-            String indexName = "idx_" + appTable.getName() + "_" + appIndex.declaredName(appTable);
+            String indexName = appTable.getName() + "_" + appIndex.declaredName(appTable);
             DbIndex dbIndex = new DbIndex(indexName);
             dbIndex.setUnique(appIndex.isUnique());
             for (DbColumn column : columns) {

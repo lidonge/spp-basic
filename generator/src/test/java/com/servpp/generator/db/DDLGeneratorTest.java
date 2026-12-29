@@ -686,7 +686,7 @@ public class DDLGeneratorTest {
         DbTable inventory = ddlGenerator.getTableList().get("INVENTORY");
 
         assertEquals(1, inventory.getIndexes().size());
-        assertEquals("idx_INVENTORY_inventoryByGoods", inventory.getIndexes().get(0).getName());
+        assertEquals("INVENTORY_inventoryByGoods", inventory.getIndexes().get(0).getName());
         assertEquals("goods_skuid", inventory.getIndexes().get(0).getColumns().getArrayList().get(0).getName());
     }
 
@@ -710,7 +710,7 @@ public class DDLGeneratorTest {
         DbTable salesOrder = ddlGenerator.getTableList().get("SALES_ORDER");
 
         assertEquals(1, salesOrder.getIndexes().size());
-        assertEquals("idx_SALES_ORDER_salesOrderByOrderNo", salesOrder.getIndexes().get(0).getName());
+        assertEquals("SALES_ORDER_salesOrderByOrderNo", salesOrder.getIndexes().get(0).getName());
         assertEquals("orderNo", salesOrder.getIndexes().get(0).getColumns().getArrayList().get(0).getName());
     }
 

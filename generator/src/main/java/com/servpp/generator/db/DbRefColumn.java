@@ -1,7 +1,5 @@
 package com.servpp.generator.db;
 
-import com.servpp.service.repository.SqlIdentifiers;
-
 /**
  * @author lidong@date 2023-12-12@version 1.0
  */
@@ -14,7 +12,7 @@ public class DbRefColumn extends DbColumn{
     }
 
     public String getSqlRefName() {
-        return SqlIdentifiers.render(refName);
+        return com.servpp.service.repository.SqlIdentifiers.render(refName);
     }
 
     public String getRefName() {

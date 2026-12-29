@@ -87,7 +87,7 @@ public final class RepositoryDdl {
                     if (!columns.contains(column)) columns.add(column);
                 }
             indexes.add("create " + (table.uniqueIndexNames().contains(indexName) ? "unique " : "") + "index if not exists "
-                    + safeIdentifier("idx_" + table.name() + "_" + indexName, "APP DDL index")
+                    + safeIdentifier(table.name() + "_" + indexName, "APP DDL index")
                     + " on " + safeIdentifier(table.name(), "APP DDL table") + " (" + rendered(columns) + ")");
         }
         return List.copyOf(indexes);
