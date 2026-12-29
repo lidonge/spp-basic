@@ -510,6 +510,11 @@ public class HttpRouteServerRequestDecodingTest {
         assertInternalError("/probe", send("/probe"));
     }
 
+    @Test public void aRequestRejectionPrecedesAStoredCycleOnBothRoutes() throws Exception {
+        var cycle = new IllegalStateException(com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE);
+        assertRejection("PERSISTENCE_VERSION_CONFLICT", new IllegalStateException("PERSISTENCE_VERSION_CONFLICT", cycle));
+    }
+
     @Test public void aStoredCycleDoesNotHideAnInfrastructureFailureOnEitherRoute() throws Exception {
         var cycle = new IllegalStateException(com.servpp.service.ngr.ModelFacts.REFERENCE_CYCLE);
         serviceFailure = new IllegalStateException("rollback", new IOException("connection lost", cycle));

@@ -7,6 +7,7 @@ import com.servpp.generated.Application;
 import com.servpp.generated.InfrastructureFailures;
 import com.servpp.generated.SppReferenceCycles;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.ProblemDetail;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.transaction.TransactionSystemException;
@@ -45,6 +46,23 @@ class LoopCycleSpringTest {
             var body = json.readTree(response.getContentAsString());
             assertEquals("SPP_OUTCOME_UNKNOWN", body.path(path.startsWith("/api/") ? "error" : "code").asText());
             assertEquals("same-request-key", body.path("retry").asText());
+        }
+    }
+
+    @Test void storedCyclePrecedesARequestRejectionOnBothRoutes() throws Exception {
+        var cycle = new SppReferenceCycles.Refused();
+        var failure = new IllegalStateException("PERSISTENCE_VERSION_CONFLICT", cycle);
+        for (String path : new String[] { "/api/probe", "/probe" }) {
+            var request = new MockHttpServletRequest("POST", path);
+            var response = new MockHttpServletResponse();
+            org.junit.jupiter.api.Assertions.assertNull(
+                    new InfrastructureFailures().resolveException(request, response, null, failure));
+            var reply = new SppReferenceCycles().refused(request);
+            assertEquals(500, reply.getStatusCode().value());
+            Object code = path.startsWith("/api/")
+                    ? ((java.util.Map<?, ?>) reply.getBody()).get("error")
+                    : ((ProblemDetail) reply.getBody()).getProperties().get("code");
+            assertEquals("PARTICIPANT_REFERENCE_CYCLE", code);
         }
     }
 
