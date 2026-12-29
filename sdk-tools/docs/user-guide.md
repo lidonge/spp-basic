@@ -639,10 +639,10 @@ quantum attributes and calculation locals. The supported modes are `DOWN`,
 toward positive infinity and `FLOOR` rounds toward negative infinity.
 
 **Upgrade note.** Native, Spring and TypeScript HTTP endpoints round and check
-request fields declared with decimal precision and scale before running the
-scenario. This includes list elements and values mapped by `@payload` from
-the path, query or body. Bare `decimal` is unchanged unless PHY supplies
-a precision and scale. An omitted nullable decimal stays null.
+decimal request fields before running the scenario. This includes list elements
+and values mapped by `@payload` from the path, query or body. A bare `decimal`
+field defaults to `decimal(17,2)` even without PHY. An omitted nullable decimal
+stays null.
 
 As with assignment, the default mode is `DOWN` at the effective scale.
 For example, `decimal(5,2)` turns `1.239` into `1.23`. If PHY replaces that
@@ -651,6 +651,17 @@ type with `decimal(10,4)`, the same field accepts `12345.67899` and stores
 `decimal(5,2,HALF_UP)` rounds `1.235` to `1.24`. After rounding once, the
 endpoint checks the effective precision. Overflow returns HTTP 400 with
 `QUANTUM_AMOUNT_ARITHMETIC` before any write.
+
+| Request field | PHY override | Input | Decoded value or HTTP error |
+| --- | --- | --- | --- |
+| `decimal` | None | `1.239`, `1.2`, `1000000000000000` | `1.23`, `1.20`, HTTP 400 `QUANTUM_AMOUNT_ARITHMETIC` (more than 15 integer digits) |
+| `decimal(5,2)` | `decimal(10,4)` | `12345.67899` | `12345.6789` |
+| `decimal(5,2,HALF_UP)` | None | `1.235` | `1.24` |
+
+When PHY changes the numeric representation, native rounds request decimals
+to the declared scale before conversion, so `decimal(5,2)` with PHY `long`
+rejects `1.23` with HTTP 400 `QUANTUM_AMOUNT_ARITHMETIC` and accepts `5`
+with HTTP 200, while `decimal(5,0)` with PHY `BigInteger` converts `1.9` to `1`.
 
 Write division as `a / b`. Repeating decimal quotients use 34 significant
 digits in intermediate calculations. Ordinary and compound assignments
