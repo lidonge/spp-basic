@@ -1706,7 +1706,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                     prop.addExtension("x-field-extra-annotation", "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.servpp.service.numeric.ExactIntegerDeserializer.class)");
             } else if ("java.math.BigDecimal".equals(physicalType) || "decimal".equals(type.getName()) && physicalType == null) {
                 value.setType("number");
-                var dimensions = field.declaredDecimalDimensions();
+                var dimensions = field.requestDecimalDimensions();
                 if (dimensions != null)
                     prop.addExtension("x-field-extra-annotation", "@com.servpp.service.runtime.SppDateJson.Decimal(precision = "
                             + dimensions[0] + ", scale = " + dimensions[1] + ", mode = java.math.RoundingMode."

@@ -26,9 +26,13 @@ public class SppParameter {
         declaredRoundingMode = mode;
     }
     public RoundingMode getDeclaredRoundingMode() { return declaredRoundingMode; }
-    /** Request binding uses the S++ declaration even when PHY selects a different representation. */
-    public int[] declaredDecimalDimensions() {
-        return NumericBinding.dimensions(getDeclaredNumericSpecification());
+    /** Only a sized declaration opts in. As in assignment, an explicit mode keeps its declared scale. */
+    public int[] requestDecimalDimensions() {
+        int[] declared = NumericBinding.dimensions(getDeclaredNumericSpecification());
+        if (declared == null || physicalNumericSpecification == null) return declared;
+        int[] physical = NumericBinding.dimensions(physicalNumericSpecification);
+        if (physical == null) return declared;
+        return declaredRoundingMode == null ? physical : new int[]{physical[0], declared[1]};
     }
 
     public RoundingMode roundingModeOrDown() {
@@ -36,13 +40,13 @@ public class SppParameter {
     }
 
     public String javaRequestDecimalArguments() {
-        int[] dimensions = declaredDecimalDimensions();
+        int[] dimensions = requestDecimalDimensions();
         return dimensions == null ? null : dimensions[0] + ", " + dimensions[1]
                 + ", java.math.RoundingMode." + roundingModeOrDown();
     }
 
     public Integer getDeclaredNumericScale() {
-        int[] dimensions = declaredDecimalDimensions();
+        int[] dimensions = NumericBinding.dimensions(getDeclaredNumericSpecification());
         if (dimensions != null) return dimensions[1];
         return switch (type.getName()) {
             case "short", "int", "long", "BigInteger", "java.math.BigInteger" -> 0;

@@ -573,7 +573,7 @@ final class TsNestEmitter {
         if (!(type instanceof SppClass model) || model.getType() == null || !seen.add(type)) return false;
         for (var field : model.getSppFieldList())
             if (!field.isSystemResult() && (field.isParticipantCollection()
-                    || field.declaredDecimalDimensions() != null || hasRequestRules(field.getType(), seen)))
+                    || field.requestDecimalDimensions() != null || hasRequestRules(field.getType(), seen)))
                 return true;
         return false;
     }
@@ -606,7 +606,7 @@ final class TsNestEmitter {
         if ("int".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 32)";
         if ("long".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 64)";
         if ("Decimal".equals(scalar) && request != null) {
-            var dimensions = field.declaredDecimalDimensions();
+            var dimensions = field.requestDecimalDimensions();
             if (dimensions != null)
                 return qualifier + "inputRequestDecimal(" + value + ", " + request + ", " + dimensions[0] + ", "
                         + dimensions[1] + ", " + qualifier + TsExpressions.decimalMode(field) + ")";

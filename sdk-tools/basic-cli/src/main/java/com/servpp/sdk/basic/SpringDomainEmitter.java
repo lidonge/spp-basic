@@ -7331,7 +7331,7 @@ final class SpringDomainEmitter {
     }
 
     private String decimalAnnotation(SppParameter field) {
-        var dimensions = field.declaredDecimalDimensions();
+        var dimensions = field.requestDecimalDimensions();
         if (dimensions == null) return "";
         return "@" + project.basePackage() + ".SppDateJsonWeb.Decimal(precision = "
                 + dimensions[0] + ", scale = " + dimensions[1] + ", mode = java.math.RoundingMode."

@@ -90,7 +90,7 @@ public class FailureStatusAlignTargetsTest {
         for (String name : List.of("limits.spp", "limits.spptest", "limits.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
         Path rules = source.resolve("limits.spp");
         Files.writeString(rules, Files.readString(rules)
-                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; decimal(5,2,HALF_UP) rounded; decimal(5,2)? optional; long big;")
+                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; decimal(5,2,HALF_UP) rounded; decimal(5,2)? optional; decimal(5,2) expanded; long big;")
                 .replace("atomic check gate(Row) {", """
                         atomic check gate(Row) {
                             require(row.mode != "dynamic", row.reason);
@@ -147,6 +147,7 @@ public class FailureStatusAlignTargetsTest {
         Files.writeString(source.resolve("limits.phy"), """
                 domain limits;
                 phy { environment testing {
+                    numeric { override Row.expanded with decimal(10,4); }
                     repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
                         config datasourceUrl = "%1$s"; config driverClassName = "%2$s"; config table = "records"; }
                     backend limitsDb { adapter localJdbc; at limitsResource; repository records; quantumStore values;
@@ -192,7 +193,9 @@ public class FailureStatusAlignTargetsTest {
               [{"row":{"code":"p3","mode":"plain","small":-1.239,"rounded":1.235}}, {"small":"-1.23","rounded":"1.24"}],
               [{"row":{"code":"p4","mode":"plain","rounded":999.995}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               [{"row":{"code":"p5","mode":"plain","optional":"1.239"}}, {"optional":"1.23"}],
-              [{"code":"p6","mode":"plain","small":1.239}, {"small":"1.23"}, "/limits/place"]
+              [{"code":"p6","mode":"plain","small":1.239}, {"small":"1.23"}, "/limits/place"],
+              [{"row":{"code":"p8","mode":"plain","expanded":12345.67899}}, {"expanded":"12345.6789"}],
+              [{"row":{"code":"p9","mode":"plain","expanded":1000000}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
 
