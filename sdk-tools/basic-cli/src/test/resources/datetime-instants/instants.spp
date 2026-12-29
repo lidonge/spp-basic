@@ -6,7 +6,7 @@ Contract Stamp short stamp {
     DateTime third;
     Date day;
     String text;
-    decimal(20,2) n;
+    decimal(21,2) n;
     decimal(20,2) k;
     DateTime plusH;
     DateTime minusM;
