@@ -66,6 +66,7 @@ function append(size, data) {
   return offset;
 }
 function recover() {
+  if (!/^[A-Za-z0-9_.$-]+$/.test(name)) throw new Error("Invalid service name");
   const first = fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   fd = fs.openSync(path.join(directory, name + ".calls"), "a+", 0o600);
   // flock locks the shared open file description. Closing our fd (also on crash) releases it.
@@ -98,8 +99,12 @@ function recover() {
 
 async function deliver(rows) {
   try {
-    // One multi-row statement commits independently of the caller's transaction.
-    await db.insertInto(table).values(rows).execute();
+    // The row count and the multi-row statement belong to the same independent transaction.
+    await db.transaction().execute(async (trx) => {
+      const result = await trx.insertInto(table).values(rows).executeTakeFirstOrThrow();
+      if (result.numInsertedOrUpdatedRows !== BigInt(rows.length))
+        throw new Error("Incomplete batch insert");
+    });
   } catch (error) {
     if (error.code !== "23505") throw error;
     if (rows.length === 1) return;
@@ -153,8 +158,15 @@ async function attempt(retry) {
   schedule(0);
 }
 
+async function shutdown(id) {
+  await running;
+  fs.closeSync(fd);
+  await db.destroy();
+  port.postMessage({ id });
+}
+
 // A log I/O failure terminates this worker. Never append past a possibly torn frame.
-port.on("message", async ({ id, action, row }) => {
+port.on("message", ({ id, action, row }) => {
   if (closed) throw new Error("Closed call log");
   switch (action) {
     case "start":
@@ -185,10 +197,8 @@ port.on("message", async ({ id, action, row }) => {
     case "close":
       closed = true;
       clearTimeout(timer);
-      await running;
-      fs.closeSync(fd);
-      await db.destroy();
-      break;
+      void shutdown(id);
+      return;
   }
   port.postMessage({ id });
 });

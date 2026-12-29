@@ -1,4 +1,4 @@
-# Durable background inserts on native Java and Spring MyBatis
+# Durable background inserts on native Java, Spring MyBatis and NestJS
 
 Use this before hook when a service can acknowledge **acceptance on local disk** and its row can appear later. The worker commits independently. A later rollback or retry of the calling scenario cannot cancel an accepted call. A subsequent read may still see the old data. Choose a stable key across business retries if they should collapse into one row.
 
@@ -54,3 +54,24 @@ Failures back off from 50 ms to 1.6 s, then pause 10 s before another round. The
 `ProceedingService.bindBatch` receives the generated typed continuation once per application. Its default adapter gives older `bind` implementations a single-row continuation. The hook can complete the before call and run the continuation later from detached data. It must acknowledge only after commit and must not carry a caller connection or a mutable participant into a worker. Generated test fixtures use `awaitProceed()` after requests so that the next assertion sees completed writes. Production calls do not wait for this barrier.
 
 `DurableAsyncServiceTest` exercises a blocked insert, database recovery, two process exits around commit, a torn tail, checksum corruption, a failed head, invalid durability policy and a mixed batch with a duplicate.
+
+
+## NestJS with PostgreSQL
+
+The same APP and PHY declaration selects a generated Node worker per service.
+Use Node 22 on Linux with the `flock` utility on PATH and a local filesystem
+supporting directory sync and exclusive locks. Start the app with the generated
+`openDatabase` and `createApp` functions. Nest initializes replay before serving
+requests and closes the writers at shutdown. Each writer has its own PostgreSQL
+connection. Allow for these connections when sizing the deployment.
+
+Use environment variables with the property names in the table above. For example,
+`env spp.async.dir=/var/lib/myapp/calls npm start`. The worker acknowledges the
+numbered, encoded row after appending it and applying the configured sync policy.
+A database error leaves that batch at the head of the log. An I/O failure stops
+the writer and requires recovery. The frames carry the Nest storage representation
+of each row. Never share a log directory between targets or processes.
+
+Each generated Vitest case uses a private log directory and waits for its writers
+after a request. Production callers may observe a delay before a committed row
+becomes visible.

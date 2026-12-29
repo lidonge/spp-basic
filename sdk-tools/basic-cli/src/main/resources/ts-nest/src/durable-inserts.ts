@@ -50,6 +50,7 @@ class Writer {
   }
 
   private fail(error: Error) {
+    if (this.failure) return;
     this.failure = error;
     for (const call of this.pending.values()) call.reject(error);
     this.pending.clear();
@@ -65,9 +66,11 @@ class Writer {
   }
 
   async close() {
+    const timeout = setTimeout(() => this.fail(new Error("Durable insert shutdown timed out")), 30000);
     try {
       if (!this.failure) await this.send("close");
     } finally {
+      clearTimeout(timeout);
       await this.worker.terminate();
     }
   }
@@ -95,7 +98,7 @@ export class DurableInserts {
   }
 
   async onModuleDestroy() {
-    applications.delete(this.db);
+    if (applications.get(this.db) === this) applications.delete(this.db);
     const writers = [...this.writers.values()];
     this.writers.clear();
     await Promise.all(writers.map((writer) => writer.close()));

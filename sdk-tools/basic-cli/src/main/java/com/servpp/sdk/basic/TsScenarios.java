@@ -707,13 +707,7 @@ final class TsScenarios {
                     line = inside + "  ";
                 }
                 if (operation.equals("insert")) emitBusinessNumbers(ts, line, provider, table, argument, write.argumentIndex());
-                for (var column : table.keys()) {
-                    String value = TsRepository.fact(argument, column.property());
-                    String missing = peer.repository.keyValue(table, column, value) + " == null";
-                    if ("String".equals(column.field().getType().getName()) && peer.repository.blankKey(table, column) == null)
-                        missing += " || " + value + ".trim() === ''";
-                    ts.append(line).append("if (").append(missing).append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
-                }
+                peer.emitWriteKeys(ts, line, table, argument);
                 if (TsTrace.durable(provider))
                     peer.emitDetached(ts, line, provider, table, argument, "repository_" + owner);
                 else ts.append(line).append("await repository_").append(owner).append(".").append(operation)
@@ -880,15 +874,7 @@ final class TsScenarios {
                 ts.append(line).append("if ($member == null) throw new Rejection('PERSISTENCE_MISSING_TARGET');\n");
             }
             if (operation.equals("insert")) emitBusinessNumbers(ts, line, callee, table, argument, write.argumentIndex());
-            for (var column : table.keys()) {
-                String value = TsRepository.fact(argument, column.property());
-                String effective = repository.keyValue(table, column, value);
-                String missing = effective + " == null";
-                if ("String".equals(column.field().getType().getName()) && repository.blankKey(table, column) == null)
-                    missing += " || " + value + ".trim() === ''";
-                ts.append(line).append("if (").append(missing)
-                        .append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
-            }
+            emitWriteKeys(ts, line, table, argument);
             boolean upsertWritten = false;
             if (TsTrace.durable(callee)) {
                 emitDetached(ts, line, callee, table, argument, "repository");
@@ -1121,17 +1107,22 @@ final class TsScenarios {
                 && SpringDomainEmitter.sameNamedModel(origin, fact, sameDomain);
     }
 
+    private void emitWriteKeys(StringBuilder ts, String line, SpringDomainEmitter.Table table,
+                               String argument) throws CompilationException {
+        for (var key : table.keys()) {
+            String value = TsRepository.fact(argument, key.property());
+            String missing = repository.keyValue(table, key, value) + " == null";
+            if ("String".equals(key.field().getType().getName()) && repository.blankKey(table, key) == null)
+                missing += " || " + value + ".trim() === ''";
+            ts.append(line).append("if (").append(missing).append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
+        }
+    }
+
     private void emitDetached(StringBuilder ts, String line, SppService service, SpringDomainEmitter.Table table,
                               String argument, String module) throws CompilationException {
         if (service.isImplicitParticipantCrud()) {
             ts.append(line).append("if (").append(argument).append(" == null) throw new Rejection('PERSISTENCE_MISSING_TARGET');\n");
-            for (var key : table.keys()) {
-                String value = TsRepository.fact(argument, key.property());
-                String missing = repository.keyValue(table, key, value) + " == null";
-                if ("String".equals(key.field().getType().getName()) && repository.blankKey(table, key) == null)
-                    missing += " || " + value + ".trim() === ''";
-                ts.append(line).append("if (").append(missing).append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
-            }
+            emitWriteKeys(ts, line, table, argument);
         }
         ts.append(line).append("await appendInsert(this.db, ").append(TsTrace.name(service)).append(", ")
                 .append(module).append(".insertValues").append(table.model().getName()).append("(").append(argument)

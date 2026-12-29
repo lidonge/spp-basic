@@ -31,7 +31,7 @@ final class TsSettlement {
         final Map<String, List<String>> scalarUses = new LinkedHashMap<>();
         final StringBuilder stages = new StringBuilder();
         final List<String> constraints = new ArrayList<>();
-        boolean memberSteps;
+        int memberLoops;
         int legCount;
     }
 
@@ -135,7 +135,7 @@ final class TsSettlement {
                         .append(")) throw new Rejection(\"QUANTUM_CONSTRAINT_REJECTED\");\n");
             ts.append(indent).append("  });\n");
         }
-        if (transfers.memberSteps)
+        if (transfers.memberLoops > 0)
             ts.append(indent).append("  for (const remove of $removals) await remove();\n");
         ts.append(indent).append("}\n");
     }
@@ -267,7 +267,8 @@ final class TsSettlement {
         if (parts.length != 2) throw unsupported("non-scalar transfer path " + endpoint.getValue());
         String path = call.atomic().memberPath(endpoint);
         Member member = members.get(parts[0]);
-        if (path != null && endpoint instanceof CalculationReference local && local.root.getType() instanceof SppClass model) {
+        if (path != null && endpoint instanceof CalculationReference local && local.root != null
+                && local.root.getType() instanceof SppClass model) {
             String[] owner = path.split("\\.", 2);
             member = new Member("$local_" + SpringDomainEmitter.localName(parts[0]), model,
                     call.aliases().get(owner[0]) + "." + owner[1], true);
@@ -348,14 +349,16 @@ final class TsSettlement {
                 if (!looped && (call.atomic().hasMemberEndpoints() || TsMembers.mutates(call.atomic()))) {
                     if (!guards.isEmpty() || tentative)
                         throw unsupported("nested member selection in " + call.atomic().getFuncName());
-                    if (!transfers.memberSteps) {
-                        transfers.maps.append("const $steps: Array<() => void> = [];\n")
-                                .append("const $removals: Array<() => Promise<void>> = [];\n");
-                        transfers.memberSteps = true;
-                    }
-                    emitMemberBlock(transfers.locks, lockIndent, call.atomic(), call.expressions(),
+                    if (transfers.memberLoops == 0)
+                        transfers.maps.append("const $removals: Array<() => Promise<void>> = [];\n");
+                    String steps = "$steps" + transfers.memberLoops++;
+                    transfers.maps.append("const ").append(steps).append(": Array<() => void> = [];\n");
+                    transfers.locks.append(lockIndent).append("{\n").append(lockIndent)
+                            .append("  const $steps = ").append(steps).append(";\n");
+                    emitMemberBlock(transfers.locks, lockIndent + "  ", call.atomic(), call.expressions(),
                             call.aliases(), List.of(loop), call, members);
-                    transfers.stages.append(stageIndent).append("for (const step of $steps.splice(0)) step();\n");
+                    transfers.locks.append(lockIndent).append("}\n");
+                    transfers.stages.append(stageIndent).append("for (const step of ").append(steps).append(") step();\n");
                     continue;
                 }
                 String variable = "$local_" + SpringDomainEmitter.localName(loop.local.getName());

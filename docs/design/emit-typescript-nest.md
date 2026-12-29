@@ -118,7 +118,18 @@ a scalar String or integer identity and a flat member row. A transaction can
 also contain a direct calculation that changes those collections. The emitter
 diagnoses general mixed statements in quantum updates outside these forms.
 
-JVM technical interception implementations such as `DurableAsyncService` and
-JVM collection implementations bound to shared members require a target that
-can load them. The Nest emitter reports these explicit bindings as unsupported.
-Its built-in invocation tracing has its own lowering.
+A LOCAL push group without a hosted backend executes its checked services in
+the application. APP schedules and distributed push groups are still refused.
+A member loop can select or create a row inside a branch. The selected legs
+join the scalar transfers in one ordered lock and net settlement. Member removal
+checks the balance after settlement. Choosing a new member in a loop by a
+balance that requires this lock is unsupported.
+
+The generator includes a TypeScript adapter for a stored collection bound to
+`spp.lib.LinkedOrderedQueue` with no parameters. The queue preserves equal-key
+insertion order. Member rows and links stay in PostgreSQL. Other JVM collection
+classes without a Nest adapter are rejected.
+
+The Nest target supports invocation tracing and the named
+[durable insert hook](../durable-async-service.md). It rejects other JVM
+technical service implementations.
