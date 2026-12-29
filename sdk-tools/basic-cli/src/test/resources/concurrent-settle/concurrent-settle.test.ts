@@ -83,6 +83,41 @@ test("replays the step after a competing commit, including the earlier event wri
     .toEqual(disabled ? { STATE: "NEW", VERSION: "1" } : { STATE: "HELD", VERSION: "2" });
 });
 
+test("a scenario loop commits each item once after replay", async () => {
+  async function run(code: string, conflict: boolean) {
+    await open(code);
+    if (!conflict) {
+      await sql`UPDATE "COUNTER" SET "HITS" = 100, "VERSION" = 2, spp_version = spp_version + 1
+          WHERE "CODE" = ${code}`.execute(db);
+    }
+    const race = interfere(code, conflict ? 1 : 0);
+    const events = [1, 2, 3].map(i => readEvent({ id: code + i, state: "NEW", version: i * 10 }));
+    const call = new Service(race.executor).settleLoop(readCounter({ code }), readTick({ amount: 0 }), events);
+    const stored = () => db.selectFrom("EVENT").select(["ID", "VERSION"])
+      .where("ID", "like", code + "%").orderBy("ID").execute();
+    if (conflict && disabled) {
+      await expect(call).rejects.toMatchObject({ code: "PERSISTENCE_VERSION_CONFLICT" });
+      expect(race.reads()).toBe(1);
+      expect(await stored()).toEqual([]);
+      expect(await counterState(code)).toEqual({ HITS: "100", VERSION: "2" });
+      return;
+    }
+    const reply = await call;
+    expect(race.reads()).toBe(conflict ? 2 : 1);
+    expect(await stored()).toEqual([1, 2, 3].map(i => ({ ID: code + i, VERSION: String(i * 10 + 1) })));
+    return {
+      counter: await counterState(code),
+      hits: String(reply.counter.hits),
+      visited: String(reply.tick.amount),
+      versions: reply.events.map(event => String(event.version)),
+    };
+  }
+  const control = await run("loopControl", false);
+  expect(control).toEqual({ counter: { HITS: "163", VERSION: "3" }, hits: "163", visited: "3", versions: ["11", "21", "31"] });
+  const replay = await run("loopReplay", true);
+  if (!disabled) expect(replay).toEqual(control);
+});
+
 test("the budget bounds how many competing commits a step can replay", async () => {
   const code = "exhaustion";
   await open(code);

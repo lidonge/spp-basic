@@ -27,6 +27,7 @@ public final class Driver {
             open.setTick(new Tick());
             execute(app, "tally.open", open);
         }
+        if (scenario.startsWith("loop")) return loop(app, url, scenario);
         for (int t = 0; t < threads; t++) for (int r = 0; r < rounds; r++) {
             var raise = new RaiseRequest();
             var event = new Event(); event.setId(scenario + t + "-" + r); event.setState(EventState.NEW); event.setVersion(1L);
@@ -74,6 +75,56 @@ public final class Driver {
             }
         }
         GeneratedApp.reset();
+        return result;
+    }
+
+    /** A separate commit lands after the third insert on the first attempt only. */
+    public static final class Interference implements org.h2.api.Trigger {
+        static int inserts;
+        static String url;
+        @Override public void fire(java.sql.Connection connection, Object[] before, Object[] after) throws java.sql.SQLException {
+            if (++inserts == 3 && url != null) {
+                try (var other = java.sql.DriverManager.getConnection(url)) { advance(other, "loopReplay"); }
+            }
+        }
+    }
+
+    private static void advance(java.sql.Connection connection, String code) throws java.sql.SQLException {
+        try (var change = connection.prepareStatement("UPDATE COUNTER SET HITS = HITS + 100, VERSION = VERSION + 1 WHERE CODE = ?")) {
+            change.setString(1, code);
+            if (change.executeUpdate() != 1) throw new AssertionError(code);
+        }
+    }
+
+    private static Map<String, Object> loop(GeneratedApp app, String url, String code) throws Exception {
+        var request = new SettleLoopRequest();
+        request.setCounter(counter(code, null));
+        var tick = new Tick(); tick.setAmount(0L); request.setTick(tick);
+        var events = new ArrayList<Event>();
+        for (int i = 1; i <= 3; i++) {
+            var event = new Event(); event.setId(code + i); event.setState(EventState.NEW); event.setVersion(i * 10L);
+            events.add(event);
+        }
+        request.setEvents(events);
+        var result = new TreeMap<String, Object>();
+        try (var connection = java.sql.DriverManager.getConnection(url); var sql = connection.createStatement()) {
+            Interference.inserts = 0;
+            Interference.url = code.equals("loopReplay") ? url : null;
+            if (Interference.url == null) advance(connection, code);
+            sql.execute("CREATE TRIGGER loop_insert AFTER INSERT ON EVENT FOR EACH ROW CALL \"concurrentsettle.Driver$Interference\"");
+            try { execute(app, "tally.settleLoop", request); }
+            finally { sql.execute("DROP TRIGGER loop_insert"); }
+            result.put("$inserts", Interference.inserts);
+            result.put("visited", tick.getAmount());
+            try (var rows = sql.executeQuery("SELECT hits, version FROM COUNTER WHERE code = '" + code + "'")) {
+                rows.next();
+                result.put("hits", rows.getLong(1));
+                result.put("version", rows.getLong(2));
+            }
+            try (var rows = sql.executeQuery("SELECT id, version FROM EVENT WHERE id LIKE '" + code + "%'")) {
+                while (rows.next()) result.put(rows.getString(1).substring(code.length()), rows.getLong(2));
+            }
+        } finally { GeneratedApp.reset(); }
         return result;
     }
 

@@ -55,6 +55,7 @@ public class ExecuteBlock extends ServiceBaseBody implements IServiceBodyStateme
     }
 
     public String getParentUpperType() {
+        if (getParent() instanceof LoopBlock loop) return loop.getParentUpperType();
         if (getParent() instanceof ExecuteBlock executeBlock) {
             return executeBlock.getUpperType();
         }

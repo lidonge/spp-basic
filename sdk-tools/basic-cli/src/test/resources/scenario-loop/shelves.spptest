@@ -1,0 +1,226 @@
+domain shelves;
+application shelvesApp;
+test "no items: the loop runs zero times" scenario review {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [] } }
+    expect accepted;
+    expect reply.batch.visited == 0;
+}
+test "one item" scenario review {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 5 }] } }
+    expect accepted;
+    expect reply.batch.visited == 1;
+    expect reply.batch.total == 5;
+}
+test "three items: the body runs exactly three times" scenario review {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect accepted;
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 7;
+}
+test "twenty items with max 20: every item is read" scenario review {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }] } }
+    expect accepted;
+    expect reply.batch.visited == 20;
+    expect reply.batch.total == 20;
+}
+test "twenty-one items with max 20: the whole request is refused, no item is read" scenario review {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "F1"; amount = 100 }] } }
+    expect rejected SCENARIO_LOOP_BOUND_EXCEEDED;
+}
+test "a frozen account at item 2 rejects the batch" scenario review {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "F1"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect rejected FROZEN_ACCOUNT;
+}
+test "a blank line at item 2 of 4 stops the reads" scenario review {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = ""; amount = 2 }, { account = "F1"; amount = 4 }, { account = "F1"; amount = 8 }] } }
+    expect accepted;
+    expect reply.batch.visited == 1;
+    expect reply.batch.total == 1;
+}
+test "three items in a transaction write three rows" scenario apply {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = 2 }, { account = "A1"; amount = 4 }] } }
+    expect accepted;
+    expect reply.batch.visited == 3;
+    expect Account "A1".uses == 2;
+    expect Account "A2".uses == 1;
+    expect Account "A3".uses == 0;
+}
+test "a failure at item 2 rolls back item 1 and never reaches item 3" scenario apply {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "F1"; amount = 2 }, { account = "A2"; amount = 4 }] } }
+    expect rejected FROZEN_ACCOUNT;
+    expect Account "A1".uses == 0;
+    expect Account "A2".uses == 0;
+}
+test "a blank at item 2 of 4 in a transaction writes item 1 only" scenario apply {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = ""; amount = 2 }, { account = "A2"; amount = 4 }, { account = "F1"; amount = 8 }] } }
+    expect accepted;
+    expect reply.batch.visited == 1;
+    expect Account "A1".uses == 1;
+    expect Account "A2".uses == 0;
+}
+test "twenty-one items in a transaction: refused before the first write" scenario apply {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "F1"; amount = 100 }] } }
+    expect rejected SCENARIO_LOOP_BOUND_EXCEEDED;
+    expect Account "A1".uses == 0;
+    expect Account "F1".uses == 0;
+}
+test "unrolled: three items write three rows" scenario applyThree {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { trio = { id = "T" }; first = { account = "A1"; amount = 1 }; second = { account = "A2"; amount = 2 }; third = { account = "A1"; amount = 4 } }
+    expect accepted;
+    expect reply.trio.visited == 3;
+    expect Account "A1".uses == 2;
+    expect Account "A2".uses == 1;
+    expect Account "A3".uses == 0;
+}
+test "unrolled: a failure at item 2 rolls back item 1" scenario applyThree {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { trio = { id = "T" }; first = { account = "A1"; amount = 1 }; second = { account = "F1"; amount = 2 }; third = { account = "A2"; amount = 4 } }
+    expect rejected FROZEN_ACCOUNT;
+    expect Account "A1".uses == 0;
+    expect Account "A2".uses == 0;
+}
+test "unrolled: a blank at item 2 writes item 1 only" scenario applyThree {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { trio = { id = "T" }; first = { account = "A1"; amount = 1 }; second = { account = ""; amount = 2 }; third = { account = "A2"; amount = 4 } }
+    expect accepted;
+    expect reply.trio.visited == 1;
+    expect Account "A1".uses == 1;
+    expect Account "A2".uses == 0;
+}
+test "a miss at item 2 is not identified, items 1 and 3 are" scenario survey {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "ZZ"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect accepted;
+    expect reply.batch.visited == 2;
+    expect reply.batch.total == 5;
+}
+test "identify fails at a miss after a hit" scenario review {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "ZZ"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect rejected PARTICIPANT_NOT_IDENTIFIED;
+}
+test "placement in if: the body runs exactly n times" scenario countIf {
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 7;
+}
+test "placement in a guarded check body: the body runs exactly n times" scenario countGuarded {
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 7;
+}
+test "placement in a guarded check body that fails: the body runs zero times" scenario countGuarded {
+    request { batch = { id = ""; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect accepted;
+    expect reply.batch.visited == 0;
+}
+test "placement in a transaction without a check: the body runs exactly n times" scenario countInTransaction {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 7;
+}
+test "placement in a failure handler: the body runs exactly n times" scenario countOnFailure {
+    request { batch = { id = ""; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = 2 }, { account = "A3"; amount = 4 }] }; account = { code = "N1"; status = "A"; uses = 0 } }
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 7;
+}
+test "the loop variable decides an if" scenario countPositive {
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = -2 }, { account = "A3"; amount = 4 }] } }
+    expect accepted;
+    expect reply.batch.visited == 2;
+    expect reply.batch.total == 5;
+}
+test "with a failure handler: a business failure is handled" scenario applyOrNote {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "F1"; amount = 2 }, { account = "A2"; amount = 4 }] } }
+    expect accepted;
+    expect Account "A1".uses == 0;
+    expect reply.batch.total == 2000;
+}
+test "with a failure handler: twenty-one items refuse the whole request, the handler does not run" scenario applyOrNote {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "F1"; amount = 100 }] } }
+    expect rejected SCENARIO_LOOP_BOUND_EXCEEDED;
+    expect Account "A1".uses == 0;
+}
+test "a loop in a failure handler over the bound refuses the request with its own code" scenario countOnFailure {
+    request { batch = { id = ""; lines = [{ account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "F1"; amount = 100 }] }; account = { code = "N1"; status = "A"; uses = 0 } }
+    expect rejected SCENARIO_LOOP_BOUND_EXCEEDED;
+}
+test "a loop in a guarded check body over the bound refuses the request" scenario countGuarded {
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "F1"; amount = 100 }] } }
+    expect rejected SCENARIO_LOOP_BOUND_EXCEEDED;
+}
+test "a loop in an if body over the bound refuses the request" scenario countIf {
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "F1"; amount = 100 }] } }
+    expect rejected SCENARIO_LOOP_BOUND_EXCEEDED;
+}

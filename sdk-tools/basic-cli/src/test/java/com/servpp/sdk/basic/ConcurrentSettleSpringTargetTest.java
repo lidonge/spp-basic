@@ -25,6 +25,7 @@ public class ConcurrentSettleSpringTargetTest {
         Path source = temporary.newFolder().toPath();
         var fixtures = Path.of("src/test/resources/concurrent-settle");
         Files.copy(fixtures.resolve("tally.spp"), source.resolve("tally.spp"));
+        Files.copy(fixtures.resolve("loop.spp"), source.resolve("loop.spp"));
         String app = Files.readString(fixtures.resolve("tally.app"));
         Files.writeString(source.resolve("tally.app"), annotation == null ? app : app.replace("\ntransactions { default", "\n" + annotation + "\ntransactions { default"));
         Files.writeString(source.resolve("tally.phy"), """
@@ -83,6 +84,12 @@ public class ConcurrentSettleSpringTargetTest {
             Files.createDirectories(test.getParent());
             Files.copy(Path.of("src/test/resources/spring-mybatis/ConcurrentSettleSpringTest.java"), test);
             SpringTargetTest.verify(out);
+            String log = Files.readString(out.resolve("verify.log"));
+            assertTrue(log, log.contains("scenario-loop replay on H2"));
+            if (System.getenv("SPP_TS_TEST_DATABASE_URL") != null)
+                assertTrue(log, log.contains("scenario-loop replay on PostgreSQL"));
+            log.lines().filter(line -> line.startsWith("scenario-loop replay on "))
+                    .forEach(line -> System.out.println("[spring-mybatis] " + line));
         }
     }
 

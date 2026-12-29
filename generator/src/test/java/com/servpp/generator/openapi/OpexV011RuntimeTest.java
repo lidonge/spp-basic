@@ -183,6 +183,18 @@ public class OpexV011RuntimeTest {
         assertTrue(called.getMessage(), called.getMessage().contains("[PUSH_GROUP_SERVICE] settleBooks is a scheduled step"));
     }
 
+    /** A push group member runs once per command: a scenario loop cannot call it per item. */
+    @Test public void aGroupMemberIsNeverCalledInAScenarioLoop() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        Path spp = source.resolve("opexv11.spp");
+        Files.writeString(spp, Files.readString(spp) + "\nScenario closeEach(CancelTicket[], MarketAccount) {\n"
+                + "    for (ticket : tickets, max 3) {\n        checkCanceled(ticket);\n        closeOrders(market);\n    }\n}\n");
+        var looped = assertThrows(MojoFailureException.class, () -> GeneratorUtil.execute(source.toFile(),
+                root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated"));
+        assertTrue(looped.getMessage(), looped.getMessage().contains("[PUSH_GROUP_SERVICE] closeOrders of OrderBook is called inside a scenario loop"));
+    }
+
     @Test public void hashIndexOnlyWhenTheKeyFieldIsNeverWrittenAfterAppend() throws Exception {
         String immutable = generateOrderBook(null);
         assertTrue(immutable, immutable.contains(".eqLookup("));

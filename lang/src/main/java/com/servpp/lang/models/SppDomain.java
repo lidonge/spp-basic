@@ -382,6 +382,7 @@ public class SppDomain {
         errors.addAll(prepareDefaultParticipantBindings());
         pendingQueryPaths.forEach(Runnable::run);
         pendingQueryPaths.clear();
+        errors.addAll(ScenarioLoopRules.resolveArguments(this));
         errors.addAll(appParseErrors);
         errors.addAll(ruleBlock.getTechnicalServices().validate(this));
         var collation = StringCollation.resolve(this, errors);
@@ -400,6 +401,7 @@ public class SppDomain {
         errors.addAll(validateBusinessCalculations());
         errors.addAll(validateScenarioParticipants());
         errors.addAll(validateScenarioConditions());
+        errors.addAll(ScenarioLoopRules.validate(this));
         errors.addAll(validateScenarioCalls());
         errors.addAll(validateQuantumCallBounds());
         errors.addAll(validateScenarioContracts());
@@ -508,7 +510,8 @@ public class SppDomain {
         for(var statement:statements) {
             if(statement instanceof SppServiceCall call) {
                 if(call.getIdentityTarget()!=null) {
-                    var participant=owner.getServiceBody().getQualifieField(call.getIdentityTarget());
+                    // A loop variable is in scope only in its body: resolve through the enclosing blocks.
+                    var participant=call.getParent().getQualifieField(call.getIdentityTarget());
                     if(participant==null || participant.getArrayDimension()>1 || participant.getType().getType()==null)
                         errors.add("identify requires a declared participant or one-dimensional collection: " + call.getIdentityTarget());
                 } else if(call.getCallee()!=null) {
@@ -520,7 +523,8 @@ public class SppDomain {
                             var matches = SharedPlayerBinding.candidates(this,
                                     owner.getServiceBody().getSppLocalVarList(), parameter);
                             if(matches.size()!=1) errors.add("Participant binding missing or ambiguous in " + owner.getFuncName()
-                                    + " calling " + call.getCallee().getFuncName() + ": " + parameter.getType().getName());
+                                    + " calling " + call.getCallee().getFuncName() + ": " + parameter.getType().getName()
+                                    + loopVariableHint(call, parameter));
                             else call.addParameter(new SppParameter(matches.get(0).getType(), matches.get(0).getName()).setArrayDimension(matches.get(0).getArrayDimension()));
                         }
                     }
@@ -568,6 +572,15 @@ public class SppDomain {
             }
             for(var children:statementChildren(statement)) bindParticipantCalls(owner,children,errors,deployment);
         }
+    }
+
+    /** A loop variable is never bound by type: a call that needs it passes it explicitly. */
+    private static String loopVariableHint(SppServiceCall call, SppLocalVar parameter) {
+        for (ServiceBaseBody body = call.getParent(); body != null; body = body.getParent())
+            if (body instanceof LoopBlock loop && loop.getElement() != null && parameter.getArrayDimension() == 0
+                    && loop.getElement().getType() == parameter.getType())
+                return ". Pass the loop variable explicitly: " + call.getCallee().getFuncName() + "(" + loop.getVariable() + ", ...)";
+        return "";
     }
 
     public boolean usesRingArray(SppField field) {
@@ -926,10 +939,18 @@ public class SppDomain {
         for (IServiceBodyStatement statement : statements) {
             if (statement instanceof ConditionalBlock conditional) {
                 errors.addAll(new com.servpp.lang.models.app.expr.BusinessCalculationValidator(scenario)
-                        .validateCondition(conditional.getCondition()));
+                        .validateCondition(conditional.getCondition(), loopVariables(conditional)));
             }
             for (var children : statementChildren(statement)) validateScenarioConditions(scenario, children, errors);
         }
+    }
+
+    /** The variables of the scenario loops around {@code statement}, innermost first: names a condition may read. */
+    public static Map<String, SppLocalVar> loopVariables(IServiceBodyStatement statement) {
+        Map<String, SppLocalVar> variables = new java.util.LinkedHashMap<>();
+        for (ServiceBaseBody body = statement.getParent(); body != null; body = body.getParent())
+            if (body instanceof LoopBlock loop && loop.getElement() != null) variables.putIfAbsent(loop.getVariable(), loop.getElement());
+        return variables;
     }
 
     private void resolveServiceReferences() {
@@ -972,8 +993,10 @@ public class SppDomain {
             } else if (statement instanceof ScenarioThrow rethrow) {
                 paths.add(rethrow.getTarget());
             }
+            ServiceBaseBody scope = statement instanceof SppServiceCall call && call.getParent() != null
+                    ? call.getParent() : scene.getServiceBody();
             for (String path : paths) {
-                if (path == null || scene.getServiceBody().getQualifieField(path) == null) {
+                if (path == null || scope.getQualifieField(path) == null) {
                     errors.add("Scenario " + scene.getFuncName() + ": '" + path
                             + "' must resolve to an explicitly declared participant or its declared attribute.");
                 }
@@ -1219,7 +1242,7 @@ public class SppDomain {
         }
     }
 
-    private List<List<IServiceBodyStatement>> statementChildren(IServiceBodyStatement statement) {
+    List<List<IServiceBodyStatement>> statementChildren(IServiceBodyStatement statement) {
         if (statement instanceof SppServiceCall call && call.getGuardStatements()!=null) return List.of(call.getGuardStatements());
         if (statement instanceof TryBlock block) return List.of(block.getTryStatements(), block.getCatchStatements());
         if (statement instanceof ConditionalBlock block) return List.of(block.getThenStatements(), block.getElseStatements());
@@ -1292,6 +1315,7 @@ public class SppDomain {
                         : group.isSourcePlan() && modes.size() > 1 ? "SAGA" : modes.iterator().next());
                 if (!group.getHasTransactionCall()) errors.add("Scenario " + scenario.getFuncName()
                         + " declares an empty transaction " + group.getDeclaredMode() + " group.");
+                if (deployment) validateLoopTransactionModes(scenario, group, modes, errors);
                 validateTransactionMembers(scenario, group.getTransactionCallList(),
                         !deployment || group.isSourcePlan() ? null : group.getDeclaredMode(), errors);
             }
@@ -1331,7 +1355,7 @@ public class SppDomain {
         return nextQuantum;
     }
 
-    private boolean isQuantumUpdate(SppService callee) {
+    boolean isQuantumUpdate(SppService callee) {
         var implementation = callee;
         while (implementation.getLocalServiceProvider() != null) implementation = implementation.getLocalServiceProvider();
         return callee.isQuantumService() || implementation.isQuantumService() || "QUANTUM".equals(callee.getTransactionModeName());
@@ -1394,6 +1418,37 @@ public class SppDomain {
                 modes.add(call.getCallee().getTransactionModeName());
             for (List<IServiceBodyStatement> children : statementChildren(statement)) collectAppTransactionModes(children, modes);
         }
+    }
+
+    /**
+     * A scenario loop runs only in a LOCAL, XA or AT transaction (v1). The check takes every mode the group resolves to,
+     * the declared one and the APP modes of its updates, so it holds with and without a transaction policy.
+     */
+    private void validateLoopTransactionModes(SppScenario owner, TransactionBlock group, Set<String> modes, List<String> errors) {
+        LoopBlock loop = loopOf(group.getTransactionCallList());
+        if (loop == null) return;
+        Set<String> unsupported = new java.util.LinkedHashSet<>(modes);
+        if (group.getDeclaredMode() != null) unsupported.add(group.getDeclaredMode());
+        unsupported.removeAll(Set.of("AT", "LOCAL", "XA"));
+        if (unsupported.isEmpty()) return;
+        String mode = unsupported.size() == 1 ? unsupported.iterator().next() : String.join("/", unsupported);
+        errors.add("[" + ScenarioLoopRules.BODY + "] Scenario " + owner.getFuncName() + ": the scenario loop over "
+                + loop.getHeader() + " is in a " + mode + " transaction, which is not supported in v1; loops run in LOCAL,"
+                + " XA and AT transactions. Run spp-basic explain " + ScenarioLoopRules.BODY + ".");
+    }
+
+    /** The first scenario loop of a transaction, not looking into a nested transaction (checked on its own). */
+    private LoopBlock loopOf(List<IServiceBodyStatement> statements) {
+        if (statements == null) return null;
+        for (IServiceBodyStatement statement : statements) {
+            if (statement instanceof LoopBlock loop) return loop;
+            if (statement instanceof TransactionBlock) continue;
+            for (List<IServiceBodyStatement> children : statementChildren(statement)) {
+                LoopBlock found = loopOf(children);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private void validateTransactionMembers(SppScenario owner, List<IServiceBodyStatement> statements,

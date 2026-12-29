@@ -57,7 +57,10 @@ public final class ApiRejections {
                 if (call.isUniqueRead()) literal(call.getUniqueCodeJava());
                 calls(call.getGuardStatements());
                 visit(call.getCallee());
-            } else if (statement instanceof ServiceBaseBody block) calls(block.getSppServiceCallList());
+            } else if (statement instanceof ServiceBaseBody block) {
+                if (block instanceof LoopBlock) codes.add(ScenarioLoopRules.BOUND_EXCEEDED);
+                calls(block.getSppServiceCallList());
+            }
         }
     }
 

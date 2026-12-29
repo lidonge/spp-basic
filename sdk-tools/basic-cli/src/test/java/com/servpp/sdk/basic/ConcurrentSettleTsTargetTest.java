@@ -34,6 +34,7 @@ public class ConcurrentSettleTsTargetTest {
         Path fixture = Path.of("src/test/resources/concurrent-settle");
         Path source = temporary.newFolder("source").toPath();
         Files.copy(fixture.resolve("tally.spp"), source.resolve("tally.spp"));
+        Files.copy(fixture.resolve("loop.spp"), source.resolve("loop.spp"));
         String app = Files.readString(fixture.resolve("tally.app"));
         if (zeroBudget) app = app.replace("\ntransactions { default", "\n@optimisticRetry(retries=\"0\") { }\ntransactions { default");
         Files.writeString(source.resolve("tally.app"), app);
@@ -57,8 +58,11 @@ public class ConcurrentSettleTsTargetTest {
         String database = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (database == null) return;
         Path log = output.resolve("run.log");
+        boolean tally = suite.equals("concurrent-settle.test.ts");
+        var tests = new java.util.ArrayList<>(List.of("npm", "test", "--", suite));
+        if (tally) tests.add("--reporter=verbose");
         for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"),
-                TsGeneratedProject.typeCheck(output), List.of("npm", "test", "--", suite))) {
+                TsGeneratedProject.typeCheck(output), tests)) {
             var builder = new ProcessBuilder(command).directory(output.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
             builder.environment().put("DATABASE_URL", database);
@@ -70,6 +74,12 @@ public class ConcurrentSettleTsTargetTest {
                 throw new AssertionError("Timed out: " + command + "\n" + Files.readString(log));
             }
             assertEquals(Files.readString(log), 0, process.exitValue());
+        }
+        if (tally) {
+            String marker = "scenario-loop on PostgreSQL " + (zeroBudget ? "rollback" : "replay");
+            String report = Files.readString(log);
+            assertTrue(report, report.contains("a scenario loop commits each item once after replay"));
+            System.out.println("[ts-nest] " + marker);
         }
         if (System.getenv("SPP_TS_TEST_LOG") != null) System.out.println(Files.readString(log));
     }

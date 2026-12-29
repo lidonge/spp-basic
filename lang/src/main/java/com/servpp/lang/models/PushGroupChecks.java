@@ -47,10 +47,16 @@ final class PushGroupChecks {
         var called = new LinkedHashSet<String>();
         for (var unit : domain.getMapsOfClass().values())
             if (unit instanceof SppScenario scenario) scenarioCalls(scenario.getServiceBody().getSppServiceCallList(), called);
+        var looped = new LinkedHashSet<String>();
+        for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof SppScenario scenario) loopCalls(scenario.getServiceBody().getSppServiceCallList(), looped);
         for (var group : rules.getPushGroups()) {
             for (String member : group.services()) {
                 var service = services.get(member);
                 if (service == null) continue;
+                if (looped.contains(member))
+                    report(errors, domain.sourceOf(group), true, "PUSH_GROUP_SERVICE", member + " of " + group.name()
+                            + " is called inside a scenario loop; a push group member runs once per command, never per loop item");
                 if (!service.isDeclaredQuantumService() && !step(rules, group, member))
                     report(errors, domain.sourceOf(group), true, "PUSH_GROUP_SERVICE", "Calculate " + member
                             + " in " + group.name() + " runs only as a scheduled step: schedule it after a member of the group");
@@ -257,6 +263,21 @@ final class PushGroupChecks {
     public static boolean step(com.servpp.lang.models.app.RuleBlock rules, PushGroup group, String member) {
         return rules.getSchedules().stream().anyMatch(schedule -> schedule.service().equals(member)
                 && !schedule.triggers().isEmpty() && group.services().containsAll(schedule.triggers()));
+    }
+
+    /** The services called inside scenario loops. */
+    private static void loopCalls(List<? extends IServiceBodyStatement> statements, Set<String> called) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof LoopBlock loop) {
+                for (var call : ScenarioLoopRules.calls(loop.getBody()))
+                    if (call.getCallee() != null) called.add(call.getCallee().getFuncName());
+            } else if (statement instanceof SppServiceCall call) loopCalls(call.getGuardStatements(), called);
+            else if (statement instanceof TryBlock block) {
+                loopCalls(block.getTryStatements(), called);
+                loopCalls(block.getCatchStatements(), called);
+            } else if (statement instanceof ServiceBaseBody block) loopCalls(block.getSppServiceCallList(), called);
+        }
     }
 
     private static void scenarioCalls(List<? extends IServiceBodyStatement> statements, Set<String> called) {

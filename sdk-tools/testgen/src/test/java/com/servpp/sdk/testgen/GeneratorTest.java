@@ -91,4 +91,12 @@ public class GeneratorTest {
             assertEquals(text.length() - mutant.original().length() + mutant.replacement().length(), mutated.length());
         }
     }
+
+    @Test
+    public void aScenarioLoopEndsTheUnconditionalPrefix() throws Exception {
+        // The loop body runs zero or more times, so none of its calls is an unconditional step.
+        var model = Model.load(Path.of("../basic-cli/src/test/resources/scenario-loop"), "shelves");
+        assertEquals(java.util.List.of(), model.scenarios.get("review").steps());
+        assertEquals(java.util.List.of("pickFirst", "noteEnd"), model.scenarios.get("applyThree").steps());
+    }
 }

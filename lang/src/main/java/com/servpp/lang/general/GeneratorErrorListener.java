@@ -26,10 +26,11 @@ public class GeneratorErrorListener implements ANTLRErrorListener, ILogable {
     public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg, RecognitionException e) {
         if (recognizer instanceof com.servpp.lang.antlr.SppParser parser
                 && offendingSymbol instanceof org.antlr.v4.runtime.Token token
-                && java.util.Set.of("while", "for").contains(token.getText())
+                && "while".equals(token.getText())
                 && parser.getRuleInvocationStack().contains("scenario")) {
             ruleDiagnostic = file + ":" + line + ":" + (charPositionInLine + 1)
-                    + " [data-access] A scenario cannot loop. Read the set with an array query in the scenario and loop in a calculate.";
+                    + " [data-access] A scenario cannot use while. A bounded orchestration loop is for (slot : slots, max N) { ... };"
+                    + " otherwise read the set with an array query and loop in a calculate.";
             msg = ruleDiagnostic;
         }
         if (ruleDiagnostic == null && recognizer instanceof com.servpp.lang.antlr.AppParser parser

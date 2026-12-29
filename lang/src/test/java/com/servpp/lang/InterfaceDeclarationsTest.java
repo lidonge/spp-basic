@@ -14,12 +14,13 @@ public class InterfaceDeclarationsTest {
         assertEquals(3, InterfaceDeclarations.optimisticRetries(compile("")));
         var domain = compile("""
                 @optimisticRetry(retries="2") { }
-                @rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409") { }
+                @rejectionStatus(PERSISTENCE_VERSION_CONFLICT="409", SCENARIO_LOOP_BOUND_EXCEEDED="422") { }
                 """);
         var errors = domain.validateAppDeclarations();
         assertTrue(errors.toString(), errors.isEmpty());
         assertEquals(2, InterfaceDeclarations.optimisticRetries(domain));
         assertEquals(409, (int) InterfaceDeclarations.rejectionStatuses(domain).get("PERSISTENCE_VERSION_CONFLICT"));
+        assertEquals(422, (int) InterfaceDeclarations.rejectionStatuses(domain).get("SCENARIO_LOOP_BOUND_EXCEEDED"));
         rejects("@optimisticRetry(retries=\"-1\") { }", "non-negative integer");
     }
 

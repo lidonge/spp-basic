@@ -233,6 +233,11 @@ final class RequirementsView {
                         renderFlow(domain, List.of(branch.scenarioIf()), depth + 1, inTransaction, afterTransaction);
                     else renderFlow(domain, children(branch.scenarioBranch(1)), depth + 1, inTransaction, afterTransaction);
                 }
+            } else if (child instanceof ScenarioLoopContext loop) {
+                // "For each line in batch.lines (at most 20)"; the body is listed once, under the loop.
+                step(depth, label("For each", "逐项"), code(loop.loopVariable().getText() + " : "
+                        + text(loop.expression()) + (loop.loopBound() == null ? "" : ", max " + loop.loopBound().getText())));
+                renderFlow(domain, children(loop), depth + 1, inTransaction, afterTransaction);
             } else if (child instanceof SerialgroupContext || child instanceof ParallelgroupContext) {
                 boolean serial = child instanceof SerialgroupContext;
                 step(depth, serial ? label("Serial", "串行") : label("Parallel", "并行"), "");

@@ -45,6 +45,16 @@ public final class BusinessCalculationValidator {
         scopes.pop();
         return errors;
     }
+    /** Scenario loop variables in scope of a scenario condition: participants of the loop body, not locals. */
+    private Map<String, SppLocalVar> loopParticipants = Map.of();
+    public List<String> validateCondition(IExpression condition, Map<String, SppLocalVar> loopVariables) {
+        loopParticipants = loopVariables;
+        try { return validateCondition(condition); } finally { loopParticipants = Map.of(); }
+    }
+    private SppLocalVar participant(String name) {
+        SppLocalVar declared = service.getLocalVar(name);
+        return declared == null ? loopParticipants.get(name) : declared;
+    }
     public List<String> validateBoundEndpoint(IExpression expression) {
         scopes.push(new HashMap<>());
         Kind kind = type(expression);
@@ -812,7 +822,7 @@ public final class BusinessCalculationValidator {
                 if (ref.dateMember != null) dateOnly("." + ref.dateMember);
                 if (ref.filterReceiver == null) ref.instantPath = instantPath(reference.getValue());
                 if (ref.instantPath != null) dateOnly(".date");
-                if (ref.root == null) { ref.root = service.getLocalVar(reference.getValue().split("\\.")[0]); }
+                if (ref.root == null) { ref.root = participant(reference.getValue().split("\\.")[0]); }
             }
             if (field == null || field.getType() == null) {
                 if (reference instanceof CalculationReference ref && ref.filterReceiver != null) return Kind.UNKNOWN;
@@ -1310,7 +1320,7 @@ public final class BusinessCalculationValidator {
     private SppLocalVar resolve(String path) {
         String[] parts = path.split("\\.");
         SppLocalVar current = lookupLocal(path);
-        if (current == null) { current = service.getLocalVar(parts[0]); }
+        if (current == null) { current = participant(parts[0]); }
         if (current == null && parts.length == 1) current = service.getBusinessConstant(path);
         for (int i = 1; i < parts.length && current != null; i++) {
             if (current.getArrayDimension() == 0 && i == parts.length - 1 && current.getType() != null

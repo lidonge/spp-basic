@@ -195,6 +195,7 @@ public final class QueryLint {
                 sequence(source, tx, true, calls, pending);
             } else {
                 pending.clear();
+                if (step instanceof ScenarioLoopContext loop) sequence(source, loop, true, calls, new LinkedHashMap<>());
                 if (step instanceof ScenarioIfContext conditional) {
                     for (var branch = conditional; branch != null; branch = branch.scenarioIf())
                         for (var arm : branch.scenarioBranch())

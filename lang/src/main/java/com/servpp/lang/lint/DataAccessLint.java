@@ -134,7 +134,7 @@ public final class DataAccessLint {
     }
 
     private static boolean isSerial(ParseTree group, ScenarioContext scenario) {
-        return group instanceof SerialgroupContext || group instanceof ScenarioBranchContext
+        return group instanceof SerialgroupContext || group instanceof ScenarioBranchContext || group instanceof ScenarioLoopContext
                 || group instanceof TransactionStatementsContext || group instanceof TransactionFailureContext
                 || group instanceof ExecutegroupContext && (scenario.autosort() == null
                 || scenario.autosort().getText().equals("serial"));

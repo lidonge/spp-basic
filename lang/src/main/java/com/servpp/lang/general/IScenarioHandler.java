@@ -114,6 +114,38 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
     @Override
     default void exitScenarioIf(SppParser.ScenarioIfContext ctx) { pop(); }
 
+    /** The loop node; its form, bound, body and dependency rules are checked after binding (ScenarioLoopRules). */
+    @Override
+    default void enterScenarioLoop(SppParser.ScenarioLoopContext ctx) {
+        String type = ctx.loopType == null ? null : ctx.loopType.getText() + "[]".repeat(countDimensions(ctx));
+        String bound = ctx.loopBound() == null ? null : ctx.loopBound().getText();
+        LoopBlock loop = new LoopBlock(ctx.loopVariable().getText(), type, ctx.expression().getText(), bound,
+                ctx.getStart().getLine(), ctx.getStart().getCharPositionInLine() + 1);
+        getSppDomain().recordSource(loop, ctx.getStart());
+        getCurrentServiceBaseBody().addServiceCall(loop);
+        loop.resolveHeader();
+        push(loop);
+    }
+
+    private static int countDimensions(SppParser.ScenarioLoopContext ctx) {
+        int dimensions = 0;
+        for (int index = 0; index < ctx.getChildCount(); index++) {
+            var child = ctx.getChild(index);
+            if (child == ctx.loopVariable()) break;
+            if ("[".equals(child.getText())) dimensions++;
+        }
+        return dimensions;
+    }
+
+    @Override
+    default void exitScenarioLoop(SppParser.ScenarioLoopContext ctx) { pop(); }
+    @Override default void enterLoopVariable(SppParser.LoopVariableContext ctx) { }
+    @Override default void exitLoopVariable(SppParser.LoopVariableContext ctx) { }
+    @Override default void enterLoopMax(SppParser.LoopMaxContext ctx) { }
+    @Override default void exitLoopMax(SppParser.LoopMaxContext ctx) { }
+    @Override default void enterLoopBound(SppParser.LoopBoundContext ctx) { }
+    @Override default void exitLoopBound(SppParser.LoopBoundContext ctx) { }
+
     @Override
     default void enterScenarioBranch(SppParser.ScenarioBranchContext ctx) {
         if (getSppDomain().getCurrentClass() instanceof SppScenario) push(createExecuteBlock(ScenarioType.serial));
@@ -266,6 +298,12 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
                 ? guarded : (SppServiceCall) body.getLastServiceCall();
         SppLocalVar participant = body.getQualifieField(name);
         String scenario = ((SppScenario) getSppDomain().getCurrentClass()).getFuncName();
+        if (participant == null && LoopBlock.declaring(call, name) != null) {
+            // The element type of a loop declared over a type from a later file is known only after parsing;
+            // ScenarioLoopRules.resolveArguments types this argument before validation.
+            call.addParameter(new SppParameter(null, name));
+            return;
+        }
         if (participant == null) {
             getSppDomain().addAppParseError("Scenario " + scenario + ": participant argument '" + name
                     + "' must resolve to an explicitly declared participant or its declared attribute."

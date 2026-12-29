@@ -98,6 +98,8 @@ final class ReviewUsage {
                 constants.add(path.getText());
         } else if (node instanceof ReadConstantContext value && value.Identifier() != null)
             constants.add(value.Identifier().getText());
+        else if (node instanceof LoopBoundContext bound && bound.Identifier() != null)
+            constants.add(bound.Identifier().getText());
     }
 
     private void addType(TerminalNode name, String selfType) {

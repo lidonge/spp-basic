@@ -2676,6 +2676,10 @@ final class SpringDomainEmitter {
             line(java, 2, "}");
             return;
         }
+        if (statement instanceof LoopBlock loop) {
+            emitScenarioLoop(java, scenario, loop, transaction, checkExit);
+            return;
+        }
         if (statement instanceof ConditionalBlock conditional) {
             var expressions = new SpringExpressions(scenario, Map.of());
             line(java, 2, "if (" + expressions.condition(conditional.getCondition()) + ") {");
@@ -3015,6 +3019,7 @@ final class SpringDomainEmitter {
         var parameters = new LinkedHashMap<String, String>();
         for (var participant : scenario.getServiceBody().getSppLocalVarList())
             parameters.put(variable(participant.getName()), javaType(participant));
+        for (var element : LOOP_VARIABLES.get().values()) parameters.put(variable(element.getName()), javaType(element));
         parameters.put("$work", "UnitOfWork");
         parameters.put("$sourceRejection", "java.util.concurrent.atomic.AtomicReference<BusinessException>");
         if (scenario.isUsesSystemResult()) parameters.put(variable("ResultInfo"), "ResultInfo");
@@ -3053,7 +3058,13 @@ final class SpringDomainEmitter {
         else stage.append(body);
         java.append(stage.toString().indent(12));
         line(java, 4, "});");
+        // A scenario loop over too many elements refuses the whole request: the disposition never takes it over.
+        boolean loops = ScenarioLoopRules.containsLoop(block.getTransactionCallList())
+                || ScenarioLoopRules.containsLoop(handler.getFailureHandler().getExecuteCallList());
+        String refused = "instanceof BusinessException $refused && " + quote(ScenarioLoopRules.BOUND_EXCEEDED)
+                + ".equals($refused.getMessage())";
         line(java, 3, "} catch (RuntimeException $failed) {");
+        if (loops) line(java, 4, "if ($failed " + refused + ") throw $refused;");
         line(java, 4, "if (\"ROLLED_BACK\".equals($outcome.get()) && BusinessException.uncertainOutcome($failed))"
                 + " $outcome.set(\"UNKNOWN\");");
         line(java, 4, "var $signal = \"COMMITTED\".equals($outcome.get())"
@@ -3080,6 +3091,7 @@ final class SpringDomainEmitter {
         java.append(disposition.toString().indent(12));
         line(java, 5, "if ($rolledBack) " + result + ".setHandled(true);");
         line(java, 4, "} catch (RuntimeException | Error $dispositionFailure) {");
+        if (loops) line(java, 5, "if ($dispositionFailure " + refused + ") throw $refused;");
         line(java, 5, "if ($dispositionFailure != $failed) $failed.addSuppressed($dispositionFailure);");
         line(java, 5, "if (" + result + ".getFailure() != null) " + result
                 + ".getFailure().setSuppressedCodes(BusinessException.failureOf($failed).suppressedCodes());");
@@ -3088,6 +3100,55 @@ final class SpringDomainEmitter {
         line(java, 4, "if (!$rolledBack) throw $signal;");
         line(java, 3, "}");
         line(java, 2, "}");
+    }
+
+    /** The loop variables in scope while a scenario loop body is lowered, innermost last. */
+    private static final ThreadLocal<LinkedHashMap<String, SppLocalVar>> LOOP_VARIABLES =
+            ThreadLocal.withInitial(LinkedHashMap::new);
+
+    /**
+     * The bounded, sequential scenario loop. A collection longer than {@code max} is refused at loop entry;
+     * otherwise a snapshot of the element references is taken and visited in order; the body is lowered like an if branch, so a failing check leaves the same
+     * enclosing block and no further item runs.
+     */
+    private void emitScenarioLoop(StringBuilder java, SppScenario scenario, LoopBlock loop, boolean transaction,
+                                  String checkExit) throws CompilationException {
+        if (loop.getElement() == null || loop.getMaximum() < 1)
+            throw unsupported("unresolved scenario loop over " + loop.getHeader() + " in " + scenario.getFuncName());
+        String snapshot = "$sppLoop" + queryOrdinal++;
+        String element = javaType(loop.getElement());
+        line(java, 2, "{");
+        emitLoopSnapshot(java, 3, participantArgument(scenario, loop.getCollectionPath()), element, snapshot,
+                loop.getMaximum());
+        String variable = variable(loop.getVariable());
+        line(java, 3, "for (final " + element + " " + variable + " : " + snapshot + ") {");
+        var frames = LOOP_VARIABLES.get();
+        frames.put(loop.getVariable().toLowerCase(Locale.ROOT), loop.getElement());
+        try {
+            var body = new StringBuilder();
+            emitScenarioBranch(body, scenario, loop.getBody(), transaction, checkExit);
+            java.append(body.toString().indent(4));
+        } finally {
+            frames.remove(loop.getVariable().toLowerCase(Locale.ROOT));
+        }
+        line(java, 3, "}");
+        line(java, 2, "}");
+    }
+
+    /**
+     * The snapshot of a scenario loop: the element references of the collection; a collection left out of the request
+     * is empty. A collection longer than the bound refuses the request before the first item; a loop never truncates.
+     */
+    private static void emitLoopSnapshot(StringBuilder java, int depth, String collection, String element,
+                                         String snapshot, int maximum) {
+        String source = snapshot + "Source", list = "java.util.List<" + element + ">";
+        line(java, depth, "final " + list + " " + source + " = " + collection + ";");
+        // Not a check rejection: a serial block or a guard does not absorb it, the whole request is refused.
+        line(java, depth, "if (" + source + " != null && " + source + ".size() > " + maximum + ") {");
+        line(java, depth + 1, "throw new BusinessException(" + quote(ScenarioLoopRules.BOUND_EXCEEDED) + ");");
+        line(java, depth, "}");
+        line(java, depth, "final " + list + " " + snapshot + " = " + source + " == null ? java.util.List.of() : new java.util.ArrayList<>("
+                + source + ");");
     }
 
     private void emitScenarioBranch(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
@@ -3156,7 +3217,8 @@ final class SpringDomainEmitter {
 
     private static String participantArgument(SppService caller, String path) throws CompilationException {
         String[] parts = path.split("\\.");
-        var parameter = caller.getServiceBody().getSppLocalVarList().stream()
+        SppLocalVar element = LOOP_VARIABLES.get().get(parts[0].toLowerCase(Locale.ROOT));
+        var parameter = element != null ? element : caller.getServiceBody().getSppLocalVarList().stream()
                 .filter(formal -> formal.getName().equalsIgnoreCase(parts[0])).findFirst()
                 .orElseThrow(() -> unsupported("unknown participant " + path + " in " + caller.getFuncName()));
         String argument = variable(parameter.getName());

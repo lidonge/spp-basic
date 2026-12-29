@@ -1,5 +1,6 @@
 package com.servpp.lang.models.app;
 
+import com.servpp.lang.models.ScenarioLoopRules;
 import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppEnum;
@@ -262,6 +263,7 @@ public final class InterfaceDeclarations {
         catch (IllegalArgumentException invalid) { errors.add(invalid.getMessage()); }
         Set<String> codes = new java.util.HashSet<>();
         codes.add("PERSISTENCE_VERSION_CONFLICT");
+        codes.add(ScenarioLoopRules.BOUND_EXCEEDED);
         for (var unit : domain.getMapsOfClass().values())
             if (unit instanceof SppEnum en) en.getItems().forEach(item -> { codes.add(item.getName()); codes.addAll(item.getWireValues()); });
         for (AnnotationDefine define : domainAnnotations(domain, REJECTION_STATUS))

@@ -11,7 +11,9 @@ read is served belongs to the technical layer. Read the set once with an array q
 set, or an `atomic query` with an array participant) and loop over the result in a calculate. APP and PHY then
 choose how to serve that one read (index, batch, cache) without changing the business source.
 
-The typed validator also rejects a query called from an atomic body (`[data-access]`), and a scenario cannot loop.
+The typed validator also rejects a query called from an atomic body (`[data-access]`). A scenario may loop only
+with the bounded orchestration loop `for (x : items, max N)`, and only when each read depends on the previous item
+(SPP_SCENARIO_LOOP_INDEPENDENT_READ).
 This warning reports the same shape early, in lint and editor overlays, with the array-query advice.
 
 ## Examples

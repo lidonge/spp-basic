@@ -84,7 +84,7 @@ final class ReadKeyBindings {
                     && (field.getType().getType() == null || field.getType() instanceof SppEnum)).map(SppField::getName).forEach(keys::add);
         Map<String, Source> sources = new HashMap<>();
         for (var key : call.getReadKeys()) {
-            collectSources(domain, owner, type, actual.getName(), List.copyOf(keys), call.isUniqueRead(), key, sources, label, errors);
+            collectSources(domain, owner, call, type, actual.getName(), List.copyOf(keys), call.isUniqueRead(), key, sources, label, errors);
         }
         if (call.isUniqueRead()) {
             call.setPrimaryKeyCovered(sources.keySet().containsAll(primary));
@@ -159,7 +159,7 @@ final class ReadKeyBindings {
         return keys;
     }
 
-    private static void collectSources(SppDomain domain, SppService owner, SppClass target, String targetName,
+    private static void collectSources(SppDomain domain, SppService owner, SppServiceCall call, SppClass target, String targetName,
                                        List<String> keys, boolean unique, SppServiceCall.ReadKey binding, Map<String, Source> sources,
                                        String label, List<String> errors) {
         String[] parts = binding.path().split("\\.", 2);
@@ -167,6 +167,9 @@ final class ReadKeyBindings {
         boolean constant = binding.constant() != null;
         var participants = owner.getServiceBody().getSppLocalVarList();
         var matches = participants.stream().filter(var -> var.getName().equals(qualifier)).toList();
+        // A scenario loop variable names the current element: findItemAccount by slot.
+        var loop = LoopBlock.declaring(call, qualifier);
+        if (matches.isEmpty() && loop != null && loop.getElement() != null) matches = List.of(loop.getElement());
         if (matches.isEmpty()) matches = participants.stream()
                 .filter(var -> var.getType().getName().equals(qualifier)).toList();
         var participant = matches.size() == 1 ? matches.get(0) : null;

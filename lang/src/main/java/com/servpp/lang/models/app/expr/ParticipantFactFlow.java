@@ -13,7 +13,18 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
 
-/** Request dependencies and definite initialization in resolved S++ statements. */
+/**
+ * Request dependencies and definite initialization in resolved S++ statements.
+ *
+ * <p>Two modes with opposite safe directions. The original mode ({@link #requestInputs}, {@link #isOutputOnly}) is a
+ * definite-initialization analysis: what it does not understand it skips, and a skipped write only makes a path a
+ * request input. The recording mode ({@link #effects}, used by the scenario loop dependency rule) records per
+ * statement every path read regardless of initialization, every path possibly written, and the paths certainly
+ * written. There a missing must-write turns a value into a loop-carried one (a false acceptance), and a missing read or
+ * may-write a false rejection, so must-writes are collected only at writes, read-key back-fills, and the hydrate of a
+ * read that rejects on a miss ({@code unique}); never as the difference of the initialized set (which also holds the
+ * "identified" assumptions of {@code if (record)}). The recording mode never changes the results of the original one.
+ */
 public final class ParticipantFactFlow {
     private boolean written;
     private final Set<String> inputs = new HashSet<>();
@@ -21,6 +32,14 @@ public final class ParticipantFactFlow {
     private final Set<String> queryResults = new HashSet<>();
     private BiConsumer<SppServiceCall, String> projectedMemberError;
     private Map<PersistenceRule, SppService.PersistenceProjection> projectedMembers;
+    /** Recording mode (see the class comment): every read and every possible write of one statement. */
+    private boolean recording;
+    /** Recording mode: the hydrate of the current call is a certain write (a unique read rejects on a miss). */
+    private boolean certainHydrate;
+    private final Set<String> recordedReads = new java.util.LinkedHashSet<>();
+    private final Set<String> recordedWrites = new java.util.LinkedHashSet<>();
+    /** Original mode: a scenario loop variable reads its header collection (request inputs name the collection). */
+    private final java.util.Map<String, String> loopRoots = new java.util.HashMap<>();
 
     private ParticipantFactFlow(SppDomain domain) {
         this.domain = domain;
@@ -80,6 +99,15 @@ public final class ParticipantFactFlow {
                     scenario(block.getTransaction().getSppServiceCallList(), initialized);
                     scenario(block.getFailureHandler().getSppServiceCallList(), failed);
                     initialized.retainAll(failed);
+                }
+                case LoopBlock loop -> {
+                    // Zero or more runs: the body sees a copy, like a branch with an empty else. Reads of the loop
+                    // variable are reads of the header collection, as in the same loop written in a calculate.
+                    check(loop.getCollectionPath(), initialized);
+                    String previous = loopRoots.put(loop.getVariable(), loop.getCollectionPath());
+                    scenario(loop.getBody(), new HashSet<>(initialized));
+                    if (previous == null) loopRoots.remove(loop.getVariable());
+                    else loopRoots.put(loop.getVariable(), previous);
                 }
                 case TryBlock block -> {
                     var caught = new HashSet<>(initialized);
@@ -235,6 +263,11 @@ public final class ParticipantFactFlow {
     private void hydrate(String path, Set<String> initialized) {
         if (path == null || path.isEmpty()) return;
         queryResults.add(path);
+        if (recording && !certainHydrate) {
+            // A plain read that misses leaves the participant as it was: a possible write only.
+            recordedWrites.add(path);
+            return;
+        }
         write(path, initialized);
     }
 
@@ -246,6 +279,7 @@ public final class ParticipantFactFlow {
     }
 
     private void assumeIdentified(IExpression condition, Set<String> initialized, UnaryOperator<String> resolve) {
+        if (recording) return; // an assumption, not a write
         String identified = identifiedPath(condition, resolve);
         if (identified != null && queryResults.contains(identified)) initialized.add(identified);
         else if (condition instanceof IOperationExpression operation && "&&".equals(operation.getOperation().getOperator())) {
@@ -273,12 +307,15 @@ public final class ParticipantFactFlow {
             }
         } else if (identifiedPath(condition, resolve) == null) {
             read(condition, initialized, resolve);
+        } else if (recording) {
+            recordedReads.add(identifiedPath(condition, resolve)); // if (record) reads whether record was found
         }
     }
 
     private void write(String path, Set<String> initialized) {
         if (path == null || path.isEmpty()) return;
         written = true;
+        if (recording) recordedWrites.add(path);
         initialized.add(path);
     }
 
@@ -360,11 +397,79 @@ public final class ParticipantFactFlow {
     }
 
     private void check(String path, Set<String> initialized) {
+        if (path == null) return;
+        if (recording) recordedReads.add(path);
+        else if (!loopRoots.isEmpty()) path = loopRoots.getOrDefault(path.split("\\.", 2)[0], path);
         if (fromRequest(path, initialized)) inputs.add(path);
     }
 
     private static boolean fromRequest(String path, Set<String> initialized) {
         return path != null && initialized.stream().noneMatch(value -> path.equals(value) || path.startsWith(value + "."));
+    }
+
+    /**
+     * What one resolved scenario statement reads and writes, in the scenario's actual paths (recording mode). A call
+     * whose implementation the compiler cannot see (no S++ body, no repository or persistence rule: a provider or
+     * APP/Java implementation) reads every argument and, unless it is a check or an update, may write every argument;
+     * it writes nothing for certain. {@code identify(p)} reads {@code p}.
+     */
+    public record Effects(Set<String> reads, Set<String> mayWrites, Set<String> mustWrites, boolean opaque) { }
+
+    public static Effects effects(SppDomain domain, SppServiceCall call) {
+        if (call.getCallee() == null) {
+            var target = call.getIdentityTarget();
+            return new Effects(target == null ? Set.of() : Set.of(target), Set.of(), Set.of(), false);
+        }
+        var declared = call.getCallee();
+        var callee = declared.getLocalServiceProvider() == null ? declared : declared.getLocalServiceProvider();
+        if (!visibleImplementation(callee)) {
+            var arguments = new java.util.LinkedHashSet<String>();
+            call.getSppParameterList().forEach(actual -> arguments.add(actual.getName()));
+            readKeySources(call).forEach(arguments::add);
+            boolean writes = callee.getServiceType() != com.servpp.lang.general.IConstance.ServiceType.check
+                    && callee.getServiceType() != com.servpp.lang.general.IConstance.ServiceType.update;
+            return new Effects(Set.copyOf(arguments), writes ? Set.copyOf(arguments) : Set.of(), Set.of(), true);
+        }
+        var flow = new ParticipantFactFlow(domain);
+        flow.recording = true;
+        flow.certainHydrate = call.isUniqueRead();
+        var initialized = new HashSet<String>();
+        flow.invocation(call, initialized);
+        // Before deployment binding the read keys are unbound: their named sources are read.
+        if (call.getBoundReadKeys().isEmpty()) readKeySources(call).forEach(flow.recordedReads::add);
+        var must = new java.util.LinkedHashSet<String>();
+        for (String path : initialized) if (flow.recordedWrites.contains(path) || isBoundKeyTarget(call, path)) must.add(path);
+        var may = new java.util.LinkedHashSet<>(flow.recordedWrites);
+        may.addAll(must);
+        return new Effects(Set.copyOf(flow.recordedReads), Set.copyOf(may), Set.copyOf(must), false);
+    }
+
+    /** The paths a scenario condition reads (recording mode; {@code if (record)} reads {@code record}). */
+    public static Set<String> conditionReads(SppDomain domain, IExpression condition) {
+        var flow = new ParticipantFactFlow(domain);
+        flow.recording = true;
+        flow.readCondition(condition, new HashSet<>(), UnaryOperator.identity());
+        return Set.copyOf(flow.recordedReads);
+    }
+
+    private static boolean isBoundKeyTarget(SppServiceCall call, String path) {
+        return call.getBoundReadKeys().stream().anyMatch(key -> key.target().equals(path));
+    }
+
+    private static List<String> readKeySources(SppServiceCall call) {
+        var sources = new java.util.ArrayList<String>();
+        for (var key : call.getReadKeys())
+            if (key.constant() == null) sources.add(com.servpp.lang.general.NameUtil.normalizeParticipantReference(key.path()));
+        return sources;
+    }
+
+    /** The compiler sees what the service does: an S++ body, a repository/persistence/number rule, or implicit CRUD. */
+    private static boolean visibleImplementation(SppService callee) {
+        if (callee.hasBusinessImplementation() || callee.isImplicitParticipantCrud()) return true;
+        var scope = callee.getScopeItem();
+        return scope != null && (!scope.getRepositoryHydrationRules().isEmpty() || !scope.getQueryBindings().isEmpty()
+                || !scope.getPersistenceRules().isEmpty() || !scope.getBusinessNumbers().isEmpty()
+                || !scope.getRecordValues().isEmpty());
     }
 
     private void read(IExpression expression, Set<String> initialized, UnaryOperator<String> resolve) {

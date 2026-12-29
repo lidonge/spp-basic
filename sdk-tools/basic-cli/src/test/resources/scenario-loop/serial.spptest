@@ -1,0 +1,28 @@
+domain shelves;
+application shelvesApp;
+test "placement in serial: the body runs exactly n times and what follows runs" scenario sweep {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A2"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect accepted;
+    expect reply.batch.visited == 3;
+    expect reply.batch.total == 1007;
+}
+test "a check failing in the loop inside serial rejects the scenario" scenario sweep {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "F1"; amount = 2 }, { account = "A3"; amount = 4 }] } }
+    expect rejected FROZEN_ACCOUNT;
+}
+test "twenty-one items in serial: the bound refuses the whole request, what follows does not run" scenario sweep {
+    given Account "A1" { status = "A"; uses = 0 }
+    given Account "A2" { status = "A"; uses = 0 }
+    given Account "A3" { status = "A"; uses = 0 }
+    given Account "F1" { status = "F"; uses = 0 }
+    request { batch = { id = "B"; lines = [{ account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "A1"; amount = 1 }, { account = "F1"; amount = 100 }] } }
+    expect rejected SCENARIO_LOOP_BOUND_EXCEEDED;
+}

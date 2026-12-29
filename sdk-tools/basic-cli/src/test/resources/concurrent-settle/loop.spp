@@ -1,0 +1,20 @@
+domain tally;
+Enum BatchError { INVALID_EVENT }
+atomic check checkNew(Event) { require(event.state == EventState.NEW, BatchError.INVALID_EVENT); }
+atomic calculate visit(Event, Counter, Tick) {
+    event.version += 1;
+    counter.hits += event.version;
+    tick.amount += 1;
+}
+// The last write can conflict after all three inserts and in-memory changes.
+Scenario settleLoop(Counter, Tick, Event[]) {
+    readCounter;
+    transaction {
+        for (entry : events, max 3) {
+            checkNew(entry);
+            visit(entry, counter, tick);
+            insertEvent(entry);
+        }
+        save;
+    }
+}

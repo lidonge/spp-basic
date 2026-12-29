@@ -1,0 +1,121 @@
+domain shelves;
+// A generic batch domain for the bounded scenario loop: each line names an account; the loop reads the account of
+// each line, checks it, and stops at the first blank line. A batch longer than the bound is refused as a whole.
+const int MAXIMUM_ITEMS = 20;
+const String ACTIVE = "A";
+const long FAILURE_MARK = 2000;
+Enum Rej { FROZEN_ACCOUNT, EMPTY_BATCH, EMPTY_LINE }
+Entity Account { String code; String status; long uses; }
+Role Line { String account; long amount; }
+Role First { String account; long amount; }
+Role Second { String account; long amount; }
+Role Third { String account; long amount; }
+Role Cursor { boolean ended; }
+Contract Batch { String id; Line[] lines; long visited; long total; }
+Contract Trio { String id; long visited; long total; }
+take Line as Account { String code = account; }
+take First as Line { mapsame; }
+take Second as Line { mapsame; }
+take Third as Line { mapsame; }
+atomic calculate noteEnd(Line, Cursor) { if (line.account == BLANK) { cursor.ended = true; } }
+atomic check checkActive(Account) { require(account.status == ACTIVE, Rej.FROZEN_ACCOUNT); }
+atomic calculate countUse(Account) { account.uses = account.uses + 1; }
+atomic calculate tally(Line, Batch) { batch.visited = batch.visited + 1; batch.total = batch.total + line.amount; }
+atomic calculate tallyTrio(Line, Trio) { trio.visited = trio.visited + 1; trio.total = trio.total + line.amount; }
+atomic calculate pickFirst(First, Line) { line = first; }
+atomic calculate pickSecond(Second, Line) { line = second; }
+atomic calculate pickThird(Third, Line) { line = third; }
+
+// The loop outside a transaction: reads and checks only.
+readonly Scenario review(Batch, Cursor, Account) {
+    for (line : batch.lines, max MAXIMUM_ITEMS) {
+        noteEnd(line, cursor);
+        if (!cursor.ended) {
+            findAccount by line;
+            identify(account);
+            checkActive;
+            tally(line, batch);
+        }
+    }
+}
+
+// The loop inside a transaction with an ordinary write per item: a failing check rolls the whole batch back.
+Scenario apply(Batch, Cursor, Account) {
+    transaction {
+        for (line : batch.lines, max MAXIMUM_ITEMS) {
+            noteEnd(line, cursor);
+            if (!cursor.ended) {
+                findAccount by line;
+                identify(account);
+                checkActive;
+                countUse(account);
+                updateAccount;
+                tally(line, batch);
+            }
+        }
+    }
+}
+
+// The same step written out three times (the reference for the loop: U = L).
+Scenario applyThree(Trio, First, Second, Third, Line, Cursor, Account) {
+    transaction {
+        pickFirst;
+        noteEnd;
+        if (!cursor.ended) { findAccount by line; identify(account); checkActive; countUse; updateAccount; tallyTrio; }
+        pickSecond;
+        noteEnd;
+        if (!cursor.ended) { findAccount by line; identify(account); checkActive; countUse; updateAccount; tallyTrio; }
+        pickThird;
+        noteEnd;
+        if (!cursor.ended) { findAccount by line; identify(account); checkActive; countUse; updateAccount; tallyTrio; }
+    }
+}
+
+// A read that misses leaves no identified participant behind: if (account) is false for that item.
+readonly Scenario survey(Batch, Cursor, Account) {
+    for (line : batch.lines, max MAXIMUM_ITEMS) {
+        noteEnd(line, cursor);
+        if (!cursor.ended) {
+            findAccount by line;
+            if (account) { tally(line, batch); }
+        }
+    }
+}
+
+Scenario openAccount(Trio, Account) { transaction { insertAccount; } }
+
+// The other placements: the body runs exactly n times wherever the loop sits. Each body checks its line (a loop of
+// only calculations is an error: that is a calculate loop).
+atomic check checkBatch(Batch) { require(batch.id != BLANK, Rej.EMPTY_BATCH); }
+atomic check checkLine(Line) { require(line.amount != 0, Rej.EMPTY_LINE); }
+readonly Scenario countIf(Batch, Cursor) {
+    if (!cursor.ended) { for (line : batch.lines, max MAXIMUM_ITEMS) { checkLine(line); tally(line, batch); } }
+}
+readonly Scenario countGuarded(Batch) {
+    checkBatch { for (line : batch.lines, max MAXIMUM_ITEMS) { checkLine(line); tally(line, batch); } };
+}
+Scenario countInTransaction(Batch, Cursor, Account) {
+    transaction {
+        for (line : batch.lines, max MAXIMUM_ITEMS) {
+            noteEnd(line, cursor);
+            if (!cursor.ended) { findAccount by line; countUse; updateAccount; tally(line, batch); }
+        }
+    }
+}
+Scenario countOnFailure(Batch, Account) {
+    transaction { insertAccount; checkBatch; } fail(batch) { for (line : batch.lines, max MAXIMUM_ITEMS) { checkLine(line); tally(line, batch); } }
+}
+// The loop variable in an if condition.
+readonly Scenario countPositive(Batch) {
+    for (line : batch.lines, max MAXIMUM_ITEMS) { checkLine(line); if (line.amount > 0) { tally(line, batch); } }
+}
+// The loop in a transaction with a failure handler: a business failure is handled, a list over the bound is not.
+atomic calculate noteFailure(Batch) { batch.total = batch.total + FAILURE_MARK; }
+Scenario applyOrNote(Batch, Cursor, Account) {
+    transaction {
+        for (line : batch.lines, max MAXIMUM_ITEMS) {
+            noteEnd(line, cursor);
+            if (!cursor.ended) { findAccount by line; identify(account); checkActive; countUse; updateAccount; tally(line, batch); }
+        }
+    } fail(batch) { noteFailure; }
+}

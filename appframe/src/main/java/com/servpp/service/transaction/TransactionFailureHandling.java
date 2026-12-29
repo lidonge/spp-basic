@@ -64,6 +64,9 @@ public final class TransactionFailureHandling {
         try {
             transaction.run();
         } catch (RuntimeException failure) {
+            // A refused request is not a failure of this boundary: the disposition does not run.
+            var refused = ScenarioRequestRefusal.of(failure);
+            if (refused != null) throw refused;
             var outcome = TransactionOutcomes.outcome(failure);
             var origin = origin(failure);
             boolean recovered = outcome == TransactionOutcomes.Outcome.ROLLED_BACK
@@ -97,6 +100,9 @@ public final class TransactionFailureHandling {
                 disposition.run();
                 if (recovered) ScenarioResults.write(result, "Handled", true);
             } catch (RuntimeException | Error secondary) {
+                // A loop in the disposition that refuses the request answers with its own code.
+                var refusedHere = ScenarioRequestRefusal.of(secondary);
+                if (refusedHere != null) throw refusedHere;
                 if (secondary != failure) failure.addSuppressed(secondary);
                 if (facts != null) {
                     try {

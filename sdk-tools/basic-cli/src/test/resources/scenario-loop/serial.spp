@@ -1,0 +1,18 @@
+domain shelves;
+// TypeScript does not lower a scoped check inside serial { } (an existing limit of that target), so this
+// placement lives in its own file and the TypeScript test leaves it out. It sorts before shelves.spp on purpose:
+// the loop element type (Batch.lines) is declared in a file parsed later.
+const long FINISH_MARK = 1000;
+atomic calculate finish(Batch) { batch.total = batch.total + FINISH_MARK; }
+
+// A check in the loop inside serial { } ends only the serial block; what follows it still runs and the scenario
+// then reports the rejection.
+readonly Scenario sweep(Batch, Cursor, Account) {
+    serial {
+        for (line : batch.lines, max MAXIMUM_ITEMS) {
+            noteEnd(line, cursor);
+            if (!cursor.ended) { findAccount by line; identify(account); checkActive; tally(line, batch); }
+        }
+    }
+    finish;
+}

@@ -26,6 +26,8 @@ class ConcurrentSettleSpringTest {
     /** One committed change lands between the read and the write of row "R" (the first read only). */
     static final java.util.concurrent.atomic.AtomicInteger INTERFERE = new java.util.concurrent.atomic.AtomicInteger(1);
 
+    private static final java.util.concurrent.atomic.AtomicInteger LOOP_READS = new java.util.concurrent.atomic.AtomicInteger();
+
     @org.springframework.boot.test.context.TestConfiguration
     static class Interference {
         @org.springframework.context.annotation.Bean
@@ -42,6 +44,8 @@ class ConcurrentSettleSpringTest {
                                 if (method.getName().equals("selectReadCounter") && "R".equals(arguments[0]) && INTERFERE.getAndDecrement() > 0)
                                     jdbc.getObject().update("UPDATE \"COUNTER\" SET \"HITS\" = \"HITS\" + 100, \"VERSION\" = \"VERSION\" + 1,"
                                             + " \"SPP_REVISION\" = 'other' WHERE \"CODE\" = 'R'");
+                                if (method.getName().equals("selectReadCounter") && "loopReplay".equals(arguments[0])
+                                        && LOOP_READS.incrementAndGet() == 1) advance(jdbc.getObject(), "loopReplay");
                                 return result;
                             });
                 }
@@ -74,6 +78,66 @@ class ConcurrentSettleSpringTest {
         var row = db.queryForMap("SELECT \"HITS\", \"VERSION\" FROM \"COUNTER\" WHERE \"CODE\" = 'R'");
         assertEquals(101, ((Number) row.get("HITS")).intValue(), row.toString());
         assertEquals(3, ((Number) row.get("VERSION")).intValue(), row.toString());
+    }
+
+    private static void advance(JdbcTemplate jdbc, String code) {
+        assertEquals(1, jdbc.update("UPDATE \"COUNTER\" SET \"HITS\" = 100, \"VERSION\" = 2, \"SPP_REVISION\" = 'other' WHERE \"CODE\" = ?", code));
+    }
+
+    private static List<Long> loop(JdbcTemplate jdbc, SettleLoopService service, String code) {
+        jdbc.update("INSERT INTO \"COUNTER\" (\"CODE\", \"OPEN\", \"HITS\", \"VERSION\") VALUES (?, TRUE, 0, 1)", code);
+        if (code.equals("loopControl")) advance(jdbc, code);
+        var events = new ArrayList<Event>();
+        for (int i = 1; i <= 3; i++) {
+            var event = new Event(); event.setId(code + i); event.setState(EventState.NEW); event.setVersion(i * 10L);
+            events.add(event);
+        }
+        var tick = new Tick(); tick.setAmount(0L);
+        var reply = service.settleLoop(counter(code), tick, events);
+        assertEquals(List.of(11L, 21L, 31L), reply.events().stream().map(Event::getVersion).toList());
+        assertEquals(List.of(code + "1:11", code + "2:21", code + "3:31"),
+                jdbc.query("SELECT \"ID\", \"VERSION\" FROM \"EVENT\" WHERE \"ID\" LIKE ? ORDER BY \"ID\"",
+                        (row, index) -> row.getString(1) + ":" + row.getLong(2), code + "%"));
+        return jdbc.queryForObject("SELECT \"HITS\", \"VERSION\" FROM \"COUNTER\" WHERE \"CODE\" = ?",
+                (row, index) -> List.of(row.getLong(1), row.getLong(2), reply.counter().getHits(), reply.tick().getAmount()), code);
+    }
+
+    private static void verifyLoop(JdbcTemplate jdbc, SettleLoopService service) throws Exception {
+        LOOP_READS.set(0);
+        var control = loop(jdbc, service, "loopControl");
+        assertEquals(List.of(163L, 3L, 163L, 3L), control);
+        assertEquals(control, loop(jdbc, service, "loopReplay"));
+        assertEquals(2, LOOP_READS.get());
+        try (var connection = jdbc.getDataSource().getConnection()) {
+            System.out.println("scenario-loop replay on " + connection.getMetaData().getDatabaseProductName());
+        }
+    }
+
+    @Test void scenarioLoopReplaysOnH2(@Autowired SettleLoopService service) throws Exception {
+        verifyLoop(db, service);
+    }
+
+    @Test void scenarioLoopReplaysOnPostgres() throws Exception {
+        var database = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        org.junit.jupiter.api.Assumptions.assumeTrue(database != null);
+        var uri = java.net.URI.create(database);
+        var user = uri.getUserInfo().split(":", 2);
+        String url = "jdbc:postgresql://" + uri.getHost() + ":" + uri.getPort() + uri.getPath();
+        String schema = "loop_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        var admin = new JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                url, user[0], user.length == 2 ? user[1] : ""));
+        admin.execute("CREATE SCHEMA " + schema);
+        try (var context = new org.springframework.boot.builder.SpringApplicationBuilder(
+                com.servpp.generated.Application.class, Interference.class)
+                .web(org.springframework.boot.WebApplicationType.NONE)
+                .run("--spring.datasource.url=" + url + "?currentSchema=" + schema,
+                        "--spring.datasource.username=" + user[0],
+                        "--spring.datasource.password=" + (user.length == 2 ? user[1] : ""),
+                        "--spring.sql.init.mode=always")) {
+            verifyLoop(context.getBean(JdbcTemplate.class), context.getBean(SettleLoopService.class));
+        } finally {
+            admin.execute("DROP SCHEMA " + schema + " CASCADE");
+        }
     }
 
     private static final int THREADS = 8, ROUNDS = 10;

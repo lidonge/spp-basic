@@ -36,7 +36,7 @@ public class ConcurrentSettleNativeTest {
     @BeforeClass public static void generate() throws Exception {
         Path source = temporary.newFolder("source").toPath();
         var fixtures = Path.of("src/test/resources/concurrent-settle");
-        for (String name : List.of("tally.spp", "tally.app")) Files.copy(fixtures.resolve(name), source.resolve(name));
+        for (String name : List.of("tally.spp", "loop.spp", "tally.app")) Files.copy(fixtures.resolve(name), source.resolve(name));
         database = temporary.newFolder("db").toPath();
         String url = url("phy");
         Files.writeString(source.resolve("tally.phy"), """
@@ -82,6 +82,16 @@ public class ConcurrentSettleNativeTest {
         } finally {
             thread.setContextClassLoader(previous);
         }
+    }
+
+    @Test public void scenarioLoopReplaysOnceAfterAVersionConflict() throws Exception {
+        var control = settle("loopControl");
+        var replay = settle("loopReplay");
+        assertEquals(3, control.remove("$inserts"));
+        assertEquals(6, replay.remove("$inserts"));
+        assertEquals(Map.of("hits", 163L, "version", 3L, "visited", 3L,
+                "1", 11L, "2", 21L, "3", 31L), control);
+        assertEquals(control, replay);
     }
 
     /** Commits plus optimistic-step exhaustions account for every attempt; the stored counter equals the commits (version starts at 1). */

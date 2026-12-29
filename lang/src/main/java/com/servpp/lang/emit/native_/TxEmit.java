@@ -335,7 +335,7 @@ public final class TxEmit {
         boolean saved = self.restHasTransfer;
         self.restHasTransfer = self.restAfterCurrent;
         // The braces of a guarded check are parsed as a serial block; they are not a bare block of their own.
-        if (statements != null && statements.size() == 1 && statements.get(0) instanceof ExecuteBlock group && !(group instanceof ConditionalBlock) && "Serial".equals(group.getUpperType()) && group.getParent() instanceof SppServiceCall)
+        if (statements != null && statements.size() == 1 && statements.get(0) instanceof ExecuteBlock group && !(group instanceof ConditionalBlock) && !(group instanceof LoopBlock) && "Serial".equals(group.getUpperType()) && group.getParent() instanceof SppServiceCall)
             statements = group.getExecuteCallList();
         try {
             TxEmit.appendScenarioStatements(self, java, statements, indent);
@@ -411,8 +411,8 @@ public final class TxEmit {
         for (ServiceBaseBody body = call.getParent(); body != null; body = body.getParent()) {
             if (body instanceof TransactionBlock)
                 return true;
-            if (body instanceof ConditionalBlock || body instanceof SppServiceCall)
-                continue;
+            if (body instanceof ConditionalBlock || body instanceof SppServiceCall || body instanceof LoopBlock)
+                continue; // if/else, guard and loop bodies are transparent
             if (body instanceof ExecuteBlock && (body.getParent() instanceof ConditionalBlock || body.getParent() instanceof SppServiceCall))
                 continue;
             if (body instanceof ExecuteBlock || body instanceof TransactionFailureBlock)
@@ -562,7 +562,8 @@ public final class TxEmit {
                 if (!parameters.get(index).getName().equals(target[0]) || index >= call.getSppParameterList().size())
                     continue;
                 String path = call.getSppParameterList().get(index).getName() + (target.length == 2 ? "." + target[1] : "");
-                var participant = self.serviceBody.getQualifieField(path);
+                // the call's own scope also resolves a scenario loop variable
+                var participant = (call.getParent() != null ? call.getParent() : self.serviceBody).getQualifieField(path);
                 if (participant == null || !TxEmit.hasQuantumFields(participant.getType()))
                     continue;
                 participants.add(NameUtil.getNameCall(path));
@@ -722,7 +723,7 @@ public final class TxEmit {
         for (var parameter : call.getSppParameterList()) {
             String path = parameter.getName();
             participants.add(path);
-            var participant = self.serviceBody.getQualifieField(path);
+            var participant = (call.getParent() != null ? call.getParent() : self.serviceBody).getQualifieField(path);
             if (participant != null && participant.getType() instanceof SppClass type)
                 storageTypes.add(type.getReferenceSource() == null ? self.getDomainName() + "." + type.getName() : type.getReferenceSource());
         }
@@ -841,7 +842,7 @@ public final class TxEmit {
         for (ServiceBaseBody body = statement.getParent(); body != null; body = body.getParent()) {
             if (body instanceof TransactionBlock block)
                 return block.isParallelOrdinaryUpdates();
-            if (body instanceof ExecuteBlock block && block.getScenarioType() == IConstance.ScenarioType.serial)
+            if (body instanceof ExecuteBlock block && (block.getScenarioType() == IConstance.ScenarioType.serial || block instanceof LoopBlock))
                 return false;
         }
         return false;
@@ -893,6 +894,8 @@ public final class TxEmit {
             } else {
                 TxEmit.indent(self, java, indent).append(TxEmit.scenarioInvocation(self, serviceCall)).append(";\n");
             }
+        } else if (statement instanceof LoopBlock loop) {
+            TxEmit.appendLoop(self, java, loop, indent);
         } else if (statement instanceof ConditionalBlock conditional) {
             TxEmit.appendConditional(self, java, conditional, indent);
         } else if (statement instanceof ExecuteBlock executeBlock) {
@@ -900,6 +903,61 @@ public final class TxEmit {
         } else if (statement instanceof TransactionBlock transactionBlock) {
             TxEmit.appendTransactionGroup(self, java, transactionBlock, indent, true);
         }
+    }
+
+    /**
+     * The bounded, sequential scenario loop. A collection longer than {@code max} is refused at loop entry;
+     * otherwise a snapshot of the element references is taken and visited in order; the body is transparent (a failing check leaves the enclosing bare block, so no
+     * further item runs), and no label is added for the loop itself.
+     */
+    public static void appendLoop(SppService self, StringBuilder java, LoopBlock loop, int indent) {
+        if (loop.getElement() == null || loop.getMaximum() < 1)
+            throw new IllegalStateException("SPP_SCENARIO_LOOP: unresolved loop over " + loop.getHeader() + " in " + self.getFuncName());
+        String snapshot = "$sppLoop" + self.scenarioBlockSequence++;
+        String element = loopElementType(loop);
+        TxEmit.indent(self, java, indent).append("{\n");
+        appendLoopSnapshot(self, java, loop, NameUtil.getNameCall(loop.getCollectionPath()), element, snapshot, indent + 4);
+        TxEmit.indent(self, java, indent + 4).append("for (final ").append(element).append(' ')
+                .append(NameUtil.getNameCall(loop.getVariable())).append(" : ").append(snapshot).append(") {\n");
+        TxEmit.appendTransparentBody(self, java, loop.getBody(), indent + 4);
+        TxEmit.indent(self, java, indent + 4).append("}\n");
+        TxEmit.indent(self, java, indent).append("}\n");
+    }
+
+    /**
+     * The snapshot of a scenario loop: the element references of the collection; a collection left out of the request
+     * is empty. A collection longer than the bound refuses the request before the first item; a loop never truncates.
+     */
+    static void appendLoopSnapshot(SppService self, StringBuilder java, LoopBlock loop, String collection, String element,
+                                   String snapshot, int indent) {
+        String source = snapshot + "Source", list = "java.util.List<" + element + ">";
+        TxEmit.indent(self, java, indent).append("final ").append(list).append(' ').append(source).append(" = ").append(collection).append(";\n");
+        TxEmit.indent(self, java, indent).append("if (").append(source).append(" != null && ").append(source).append(".size() > ")
+                .append(loop.getMaximum()).append(") throw new com.servpp.service.transaction.ScenarioRequestRefusal(\"")
+                .append(ScenarioLoopRules.BOUND_EXCEEDED).append("\");\n");
+        TxEmit.indent(self, java, indent).append("final ").append(list).append(' ').append(snapshot).append(" = ").append(source)
+                .append(" == null ? java.util.List.of() : new java.util.ArrayList<>(").append(source).append(");\n");
+    }
+
+    static String loopElementType(LoopBlock loop) {
+        var element = loop.getElement();
+        String type = element.getJavaType();
+        if (element.getPhysicalJavaType() == null && element.getType().getBasePackage() != null && element.getType().getType() != null)
+            type = element.getType().getPackageName() + "." + type;
+        return type;
+    }
+
+    /** Whether the statements hold a scenario loop at any depth. */
+    static boolean containsLoop(List<IServiceBodyStatement> statements) {
+        if (statements == null) return false;
+        for (var statement : statements) {
+            if (statement instanceof LoopBlock) return true;
+            if (statement instanceof SppServiceCall call && containsLoop(call.getGuardStatements())) return true;
+            if (statement instanceof TransactionBlock block && containsLoop(block.getTransactionCallList())) return true;
+            if (statement instanceof TryBlock block && (containsLoop(block.getTryStatements()) || containsLoop(block.getCatchStatements()))) return true;
+            if (statement instanceof ServiceBaseBody block && !(statement instanceof SppServiceCall) && containsLoop(block.getSppServiceCallList())) return true;
+        }
+        return false;
     }
 
     public static void appendConditional(SppService self, StringBuilder java, ConditionalBlock block, int indent) {
@@ -985,7 +1043,10 @@ public final class TxEmit {
             if (isCheckCall(self, call)) return self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList();
             return call.getSppParameterList().stream().map(SppParameter::getNameCall).toList();
         }
-        if (statement instanceof ExecuteBlock group && !(group instanceof ConditionalBlock) && "Serial".equals(group.getUpperType()))
+        // A loop publishes every participant, as a serial block does: its calls may change any of them (and the
+        // elements of the iterated collection), and a rolled-back block restores them all.
+        if (statement instanceof LoopBlock
+                || statement instanceof ExecuteBlock group && !(group instanceof ConditionalBlock) && "Serial".equals(group.getUpperType()))
             return self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList();
         return List.of();
     }
@@ -1099,6 +1160,7 @@ public final class TxEmit {
             boolean independent = entries.stream().anyMatch(entry -> independentEntry(entry));
             if (modes.size() > 1 || modes.contains("SAGA")
                     || independent && !modes.isEmpty() && !modes.contains("AT") && !modes.contains("LOCAL")) {
+                if (containsLoop(top)) throw unsupported(self, "staged transaction block (modes " + modes + ", scenario loop)");
                 appendStagedGroup(self, java, block, top, block.isParallelOrdinaryUpdates() ? quantumFirst(self, entries) : entries, indent);
                 return;
             }
@@ -1137,7 +1199,8 @@ public final class TxEmit {
                 return;
             }
         }
-        throw unsupported(self, "transaction block (mode " + mode + ", propagation " + block.getPropagation() + (checks ? ", checks" : "") + ")");
+        throw unsupported(self, "transaction block (mode " + mode + ", propagation " + block.getPropagation() + (checks ? ", checks" : "")
+                + (containsLoop(top) ? ", scenario loop" : "") + ")");
     }
 
     /**
@@ -1345,6 +1408,8 @@ public final class TxEmit {
                 if (!localStatements(self, call.getGuardStatements(), updates, reads, mode)) return false;
             } else if (statement instanceof ConditionalBlock branch) {
                 if (!localStatements(self, branch.getThenStatements(), updates, reads, mode) || !localStatements(self, branch.getElseStatements(), updates, reads, mode)) return false;
+            } else if (statement instanceof LoopBlock loop) {
+                if (!localStatements(self, loop.getBody(), updates, reads, mode)) return false;
             } else if (statement instanceof ExecuteBlock group) {
                 if (!"Serial".equals(group.getUpperType())) return refuse(group.getUpperType().toLowerCase(java.util.Locale.ROOT) + " group");
                 if (!localStatements(self, group.getExecuteCallList(), updates, reads, mode)) return false;
@@ -1956,8 +2021,8 @@ public final class TxEmit {
                 TxEmit.indent(self, java, indent).append(SppSourcePosition.wrap(self.sourceOf(serviceCall), TxEmit.scenarioInvocation(self, serviceCall) + ";"));
                 if (java.charAt(java.length() - 1) != '\n') java.append('\n');
             }
-        } else if (statement instanceof ConditionalBlock conditional) {
-            appendFreshBlock(self, java, List.of(conditional), indent);
+        } else if (statement instanceof ConditionalBlock || statement instanceof LoopBlock) {
+            appendFreshBlock(self, java, List.of(statement), indent);
         } else if (statement instanceof ExecuteBlock executeBlock) {
             if ("Serial".equals(executeBlock.getUpperType())) appendFreshBlock(self, java, executeBlock.getExecuteCallList(), indent);
             else appendConcurrently(self, java, executeBlock.getExecuteCallList(), indent);

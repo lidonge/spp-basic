@@ -164,7 +164,7 @@ public final class ReviewLint {
                         && statement.getParent() instanceof CalculationStatementContext parent
                         && parent.calculationStatement().size() == 2 && parent.calculationStatement(1) == statement);
             } else if (node instanceof ScenarioIfContext) nested = !(node.getParent() instanceof ScenarioIfContext);
-            else nested = node instanceof SerialgroupContext || node instanceof ParallelgroupContext
+            else nested = node instanceof SerialgroupContext || node instanceof ParallelgroupContext || node instanceof ScenarioLoopContext
                         || node instanceof TransactionStatementsContext
                         || node instanceof ScenarioBranchContext && node.getParent() instanceof AtomiccallContext;
             if (nested) level++;

@@ -62,6 +62,9 @@ public final class UnusedParticipantWarnings {
                 expression(block.getCondition(), used);
                 scenario(block.getThenStatements(), used);
                 scenario(block.getElseStatements(), used);
+            } else if (statement instanceof LoopBlock loop) {
+                path(loop.getCollectionPath(), used); // the header collection is used
+                scenario(loop.getBody(), used);
             } else if (statement instanceof ExecuteBlock block) {
                 scenario(block.getExecuteCallList(), used);
             } else if (statement instanceof TransactionBlock block) {

@@ -354,13 +354,13 @@ scenarioDeclaration
     : executegroup
     ;
 executegroup
-    : (atomiccall | serialgroup | parallelgroup | scenarioIf | transactionStatements)*
+    : (atomiccall | serialgroup | parallelgroup | scenarioIf | transactionStatements | scenarioLoop)*
     ;
 serialgroup
-    : 'serial' '{' (atomiccall | serialgroup | parallelgroup | scenarioIf | transactionStatements)* '}'
+    : 'serial' '{' (atomiccall | serialgroup | parallelgroup | scenarioIf | transactionStatements | scenarioLoop)* '}'
     ;
 parallelgroup
-    : 'parallel' '{' (atomiccall | serialgroup | parallelgroup | scenarioIf | transactionStatements)* '}'
+    : 'parallel' '{' (atomiccall | serialgroup | parallelgroup | scenarioIf | transactionStatements | scenarioLoop)* '}'
     ;
 
 scenarioIf
@@ -368,15 +368,30 @@ scenarioIf
     ;
 
 scenarioBranch
-    : '{' (atomiccall | serialgroup | parallelgroup | transactionStatements | scenarioIf)* '}'
+    : '{' (atomiccall | serialgroup | parallelgroup | transactionStatements | scenarioIf | scenarioLoop)* '}'
     ;
 
+// A bounded, sequential orchestration loop of a scenario: for (slot : slots, max 20) { ... }. The rule accepts
+// more than is legal (a typed variable, a missing bound, any header expression, any scenario statement in the body) so
+// that each illegal form is a stable SPP_SCENARIO_LOOP_* compile error, not a syntax error (ScenarioLoopRules).
+scenarioLoop
+    : 'for' '(' (loopType=Identifier ('[' ']')*)? loopVariable ':' expression (',' loopMax loopBound)? ')'
+      '{' (atomiccall | serialgroup | parallelgroup | scenarioIf | transactionStatements | scenarioLoop)* '}'
+    ;
+
+loopVariable : Identifier | nameKeyword ;
+
+// the word max in: for (slot : slots, max 20)
+loopMax : {getCurrentToken().getText().equals("max")}? Identifier ;
+
+loopBound : '-'? IntegerLiteral | Identifier ;
+
 transactionStatements
-    : 'transaction' transactionPropagation? '{' (atomiccall | serialgroup | transactionStatements | scenarioIf)* '}' transactionFailure?
+    : 'transaction' transactionPropagation? '{' (atomiccall | serialgroup | transactionStatements | scenarioIf | scenarioLoop)* '}' transactionFailure?
     ;
 
 transactionFailure
-    : {getCurrentToken().getText().equals("fail")}? Identifier ('(' qualifiedName ')')? '{' (atomiccall | serialgroup | parallelgroup | transactionStatements | scenarioIf)* '}'
+    : {getCurrentToken().getText().equals("fail")}? Identifier ('(' qualifiedName ')')? '{' (atomiccall | serialgroup | parallelgroup | transactionStatements | scenarioIf | scenarioLoop)* '}'
     ;
 
 transactionPropagation

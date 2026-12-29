@@ -104,7 +104,8 @@ final class ResourceRoutes {
             if (statement instanceof SppServiceCall call) {
                 use = fieldUsage.apply(call, participant, field);
             } else if (statement instanceof ServiceBaseBody block
-                    && !(statement instanceof ConditionalBlock) && !(statement instanceof TransactionFailureBlock)) {
+                    && !(statement instanceof ConditionalBlock) && !(statement instanceof TransactionFailureBlock)
+                    && !(statement instanceof LoopBlock)) {
                 use = initializedByRules(block.getSppServiceCallList(), participant, field);
             } else {
                 return FieldUse.INPUT;

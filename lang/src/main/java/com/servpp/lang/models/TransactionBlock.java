@@ -60,6 +60,7 @@ public class TransactionBlock extends ServiceBaseBody implements IServiceBodySta
     }
 
     public String getParentUpperType() {
+        if (getParent() instanceof LoopBlock loop) return loop.getParentUpperType();
         if (getParent() instanceof ExecuteBlock executeBlock) {
             return executeBlock.getUpperType();
         }

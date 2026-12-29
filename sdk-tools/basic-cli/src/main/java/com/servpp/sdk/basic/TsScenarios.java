@@ -305,6 +305,19 @@ final class TsScenarios {
                 ts.append(indent).append("}\n");
                 continue;
             }
+            if (statement instanceof LoopBlock loop) {
+                // The body runs once per element of the snapshot, in order, each await before the next.
+                if (loop.getElement() == null || loop.getMaximum() < 1)
+                    throw unsupported("unresolved scenario loop over " + loop.getHeader() + " in " + name);
+                String snapshot = "$sppLoop" + loopOrdinal++;
+                ts.append(indent).append("{\n");
+                emitLoopSnapshot(ts, indent + "  ", readPath(loop.getCollectionPath()), snapshot, loop.getMaximum());
+                ts.append(indent).append("  for (const ").append(variable(loop.getVariable())).append(" of ")
+                        .append(snapshot).append(") {\n");
+                emitSteps(ts, scenario, loop.getBody(), indent + "    ", transactional, identities, db, null);
+                ts.append(indent).append("  }\n").append(indent).append("}\n");
+                continue;
+            }
             if (statement instanceof TransactionFailureBlock failure) {
                 if (transactional || scenario.isReadonly() || !scenario.isUsesSystemResult())
                     throw unsupported("transaction failure disposition inside an active transaction in " + name);
@@ -457,6 +470,20 @@ final class TsScenarios {
             }
             if (traced) ts.append(indent).append("});\n");
         }
+    }
+
+    private int loopOrdinal;
+
+    /**
+     * The snapshot of a scenario loop: the element references of the collection; a collection left out of the request
+     * is empty. A collection longer than the bound refuses the request before the first item; a loop never truncates.
+     */
+    private static void emitLoopSnapshot(StringBuilder ts, String indent, String collection, String snapshot, int maximum) {
+        String source = snapshot + "Source";
+        ts.append(indent).append("const ").append(source).append(" = ").append(collection).append(" ?? [];\n");
+        ts.append(indent).append("if (").append(source).append(".length > ").append(maximum)
+                .append(") throw new Rejection('").append(ScenarioLoopRules.BOUND_EXCEEDED).append("');\n");
+        ts.append(indent).append("const ").append(snapshot).append(" = [...").append(source).append("];\n");
     }
 
     private void finishMemberChanges(StringBuilder ts, String indent) {
@@ -711,6 +738,8 @@ final class TsScenarios {
             } else if (step instanceof ConditionalBlock branch) {
                 if (containsScopedCheck(branch.getThenStatements()) || containsScopedCheck(branch.getElseStatements()))
                     return true;
+            } else if (step instanceof LoopBlock loop) {
+                if (containsScopedCheck(loop.getBody())) return true;
             } else if (step instanceof ExecuteBlock) return true;
         }
         return false;
@@ -753,15 +782,31 @@ final class TsScenarios {
         for (var participant : parameters(scenario)) participants.add(variable(participant.getName()));
         var flags = new ArrayList<String>();
         for (var path : identities) flags.add(identityFlag(path));
+        // A scenario loop over too many elements refuses the whole request: the disposition never takes it over, and
+        // a refusal inside the disposition answers with its own code.
+        boolean loops = ScenarioLoopRules.containsLoop(failure.getTransaction().getTransactionCallList())
+                || ScenarioLoopRules.containsLoop(failure.getFailureHandler().getExecuteCallList());
+        String refusal = "$e instanceof Rejection && $e.code === '" + ScenarioLoopRules.BOUND_EXCEEDED + "'";
         ts.append(indent).append("{\n")
                 .append(indent).append("  ").append(contract).append(".resultInfo = resultInfo;\n")
-                .append(indent).append("  const $flags = [").append(String.join(", ", flags)).append("];\n")
-                .append(indent).append("  await transactionOutcome(").append(db).append(", [")
+                .append(indent).append("  const $flags = [").append(String.join(", ", flags)).append("];\n");
+        if (loops) ts.append(indent).append("  let $refused: unknown;\n")
+                .append(indent).append("  try {\n");
+        String inner = loops ? indent + "  " : indent;
+        ts.append(inner).append("  await transactionOutcome(").append(db).append(", [")
                 .append(String.join(", ", participants)).append("], resultInfo, async (trx) => {\n");
-        emitSteps(ts, scenario, transactionSteps(scenario, failure.getTransaction()), indent + "    ", true, identities, db, null);
-        finishMemberChanges(ts, indent + "    ");
-        emitCompletion(ts, indent + "    ", scenario, completion, failure);
-        ts.append(indent).append("  }, async ($rolledBack) => {\n");
+        if (loops) ts.append(inner).append("    try {\n");
+        String steps = loops ? inner + "      " : inner + "    ";
+        emitSteps(ts, scenario, transactionSteps(scenario, failure.getTransaction()), steps, true, identities, db, null);
+        finishMemberChanges(ts, steps);
+        emitCompletion(ts, steps, scenario, completion, failure);
+        if (loops) ts.append(inner).append("    } catch ($e) {\n")
+                .append(inner).append("      if (").append(refusal).append(") $refused = $e;\n")
+                .append(inner).append("      throw $e;\n")
+                .append(inner).append("    }\n");
+        ts.append(inner).append("  }, async ($rolledBack) => {\n");
+        if (loops) ts.append(inner).append("    if ($refused) throw $refused;\n")
+                .append(inner).append("    try {\n"); // the disposition follows at its usual indent
         for (int index = 0; index < flags.size(); index++)
             ts.append(indent).append("    if ($rolledBack) ")
                     .append(flags.get(index)).append(" = $flags[").append(index).append("];\n");
@@ -780,7 +825,16 @@ final class TsScenarios {
                     .append(indent).append("      }\n")
                     .append(indent).append("    });\n");
         }
-        ts.append(indent).append("  });\n").append(indent).append("}\n");
+        if (loops) ts.append(inner).append("    } catch ($e) {\n")
+                .append(inner).append("      if (").append(refusal).append(") $refused = $e;\n")
+                .append(inner).append("      throw $e;\n")
+                .append(inner).append("    }\n");
+        ts.append(inner).append("  });\n");
+        if (loops) ts.append(indent).append("  } catch ($e) {\n")
+                .append(indent).append("    if (").append(refusal).append(") throw $e;\n")
+                .append(indent).append("    throw $refused ?? $e;\n")
+                .append(indent).append("  }\n");
+        ts.append(indent).append("}\n");
     }
 
     private void emitPersistence(StringBuilder ts, String indent, SppServiceCall call, boolean transactional)

@@ -44,6 +44,12 @@ test('TextMate recognizes SPP declarations and Chinese names', async () => {
   assertScope(lines[6], 'State', 'entity.name.type.spp');
 });
 
+test('max is a keyword only as the bound of a scenario loop', async () => {
+  const lines = await tokenize('for (line : batch.lines, max MAXIMUM_LINES) { tally(line, batch); }\nint max = 3;');
+  assertScope(lines[0], 'max', 'keyword.control.spp');
+  assert.ok(!lines[1].some(token => token.text === 'max' && token.scopes.includes('keyword.control.spp')));
+});
+
 test('comments and strings shield fake declarations and support multiline comments', async () => {
   const lines = await tokenize('// Role Fake {}\n/* Scenario hidden() {\n atomic calculate nope(); */ Role Visible;\nString message = "Role Fake \\" text";');
   assert.ok(lines[0].every(token => token.scopes.includes('comment.line.double-slash.spp')));

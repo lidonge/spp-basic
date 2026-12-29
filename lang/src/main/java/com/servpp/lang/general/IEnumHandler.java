@@ -1,5 +1,6 @@
 package com.servpp.lang.general;
 
+import com.servpp.lang.models.ScenarioLoopRules;
 import com.servpp.lang.models.SppEnum;
 import com.servpp.lang.models.SppEnumItem;
 import com.servpp.lang.antlr.SppParser;
@@ -54,6 +55,11 @@ public interface IEnumHandler extends ICompilationUnitHandler{
             return literal.substring(1, literal.length() - 1);
         }).toList();
         item.setAliases(aliases);
+        // Failure handlers recognize this request refusal by its wire code.
+        String reserved = ScenarioLoopRules.BOUND_EXCEEDED;
+        if (reserved.equals(item.getName()) || item.acceptsWireValue(reserved))
+            getSppDomain().addAppParseError("Enum " + sppEnum.getName() + "." + item.getName()
+                    + " uses reserved error code " + reserved + " (line " + ctx.getStart().getLine() + ").");
         var seen = new java.util.HashSet<String>();
         for (String value : item.getWireValues()) {
             if (!seen.add(value) || sppEnum.getWireItem(value) != null) {

@@ -284,6 +284,57 @@ atomic calculate feesByLoop(Cart) {
 }
 ```
 
+### A bounded loop in a scenario
+
+A scenario orchestrates atomic calls; it does not compute. When each step of a
+batch decides whether the next step happens, a scenario may repeat one step per
+element with a bounded loop:
+
+```spp
+const int MAXIMUM_LINES = 20;
+atomic calculate noteEnd(Line, Cursor) { if (line.account == BLANK) { cursor.ended = true; } }
+readonly Scenario review(Batch, Cursor, Account) {
+    for (line : batch.lines, max MAXIMUM_LINES) {
+        noteEnd(line, cursor);
+        if (!cursor.ended) { findAccount by line; identify(account); checkActive; tally(line, batch); }
+    }
+}
+```
+
+- The loop variable has no type: it is an element of `batch.lines`, and calls
+  take it like any participant.
+- `max` is an integer literal or a `const int`. The loop visits the elements in
+  order. A batch with more elements than `max` is never cut short: the whole
+  request is refused with `SCENARIO_LOOP_BOUND_EXCEEDED` before the first item. This code is reserved and cannot be a business enum member name or wire value.
+- The body holds atomic calls, guarded calls and `if` only. A failing check or a
+  failing call ends the whole scenario, exactly as without the loop; inside
+  `transaction { }` everything rolls back, inside `serial { }` only that block
+  ends. Put the transaction around the loop, never inside it.
+- `noteEnd` is the "stop at the first blank" pattern: a flag written by one
+  iteration is read by the next, so after the first blank line no account is read.
+
+Each read in the loop must depend on the previous item: on a value an earlier
+iteration wrote (here `cursor.ended`), or on a check of what an earlier
+iteration read (a per-item read followed by a check that stops at the first
+failure is enough). A loop that reads every element regardless is one read per row,
+which the compiler rejects with `SPP_SCENARIO_LOOP_INDEPENDENT_READ`:
+
+```spp
+readonly Scenario survey(Batch, Account) {
+    for (line : batch.lines, max 20) { findAccount by line; tally(line, batch); }
+}
+```
+
+Read that set once with an array query and loop over it in a calculate. A loop
+that neither reads nor checks is also an error: per-item writes are an array
+update, per-item computation is a loop in a calculate. A quantum update never
+runs inside a scenario loop or in a transaction around one.
+
+In this version a scenario loop runs outside a transaction or in a LOCAL, XA or
+AT transaction; SAGA, TCC and mixed-mode transactions around a loop are
+rejected. A push group member is never called inside
+a loop.
+
 ## 6. Add identity, queries and persistence
 
 Continue with the complete

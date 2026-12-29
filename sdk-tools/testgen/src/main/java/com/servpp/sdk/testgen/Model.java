@@ -215,7 +215,11 @@ final class Model {
     private static boolean collectSteps(org.antlr.v4.runtime.tree.ParseTree node, List<String> steps, boolean[] conditional) {
         for (int index = 0; index < node.getChildCount(); index++) {
             var child = node.getChild(index);
-            if (child instanceof SppParser.ScenarioIfContext) { conditional[0] = true; return false; }
+            // A loop body runs zero or more times, so like an if it ends the unconditional prefix.
+            if (child instanceof SppParser.ScenarioIfContext || child instanceof SppParser.ScenarioLoopContext) {
+                conditional[0] = true;
+                return false;
+            }
             if (child instanceof SppParser.AtomiccallContext call) {
                 steps.add(call.Identifier() != null ? call.Identifier().getText() : "identify");
                 continue;
