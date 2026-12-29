@@ -1491,9 +1491,11 @@ public class SpringTargetTest {
         try (var files = Files.walk(output.resolve("src/main/java"))) {
             for (var file : files.filter(f -> f.toString().endsWith(".java") && !f.getFileName().toString().equals("SppMath.java")).toList()) {
                 String text = Files.readString(file);
-                assertFalse(file.toString(), text.contains(".intValueExact()") || text.contains(".longValueExact()"));
+                assertFalse(file.toString(), text.contains(".intValueExact()") || text.contains(".longValueExact()")
+                        || text.contains(".shortValueExact()"));
             }
         }
+        assertTrue(Files.readString(output.resolve("src/main/java/example/client/inventory/LookupNumberService.java")).contains("SppMath.intExact("));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 

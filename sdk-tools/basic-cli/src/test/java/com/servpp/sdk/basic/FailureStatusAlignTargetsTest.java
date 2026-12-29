@@ -170,7 +170,8 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.open", {"row":{"code":"o2","mode":"cprec","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"o3","mode":"long","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"o4","mode":"clong","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
-              ["/api/limits.movePot", {"pot":{"code":"P1"},"row":{"code":"u1","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"]
+              ["/api/limits.movePot", {"pot":{"code":"P1"},"row":{"code":"u1","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.movePot", {"pot":{"code":"Q1","free":1000,"held":9999999999999.99},"row":{"code":"u2","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
 
