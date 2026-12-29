@@ -23,9 +23,10 @@ public class ColumnLookupScopeTest {
             run(connection, "create schema other");
             run(connection, "create table other.\"T1\" (code varchar(10), spp_version bigint)");
             run(connection, "create table \"T1\" (code varchar(10))");
-            assertFalse(JdbcObjectSnapshotStore.hasColumn(connection, "T1", "spp_version", true));
+            assertFalse(JdbcObjectSnapshotStore.hasColumn(connection, "T1", "SPP_VERSION", true));
             run(connection, "alter table \"T1\" add column spp_version bigint");
-            assertTrue(JdbcObjectSnapshotStore.hasColumn(connection, "T1", "spp_version", true));
+            assertTrue(JdbcObjectSnapshotStore.hasColumn(connection, "T1", "SPP_VERSION", true));
+            assertFalse(JdbcObjectSnapshotStore.hasColumn(connection, "T1", "spp_version", true));
         }
     }
 
@@ -33,15 +34,15 @@ public class ColumnLookupScopeTest {
         try (var connection = connection()) {
             run(connection, "create table \"AXB\" (code varchar(10), spp_version bigint)");
             run(connection, "create table \"A_B\" (code varchar(10))");
-            assertFalse(JdbcObjectSnapshotStore.hasColumn(connection, "A_B", "spp_version", true));
-            assertTrue(JdbcObjectSnapshotStore.hasColumn(connection, "AXB", "spp_version", true));
+            assertFalse(JdbcObjectSnapshotStore.hasColumn(connection, "A_B", "SPP_VERSION", true));
+            assertTrue(JdbcObjectSnapshotStore.hasColumn(connection, "AXB", "SPP_VERSION", true));
         }
     }
 
     @Test public void exactNameDoesNotTryOtherCases() throws Exception {
         try (var connection = connection()) {
             run(connection, "create table \"t2\" (code varchar(10), spp_version bigint)");
-            assertFalse(JdbcObjectSnapshotStore.hasColumn(connection, "T2", "spp_version", true));
+            assertFalse(JdbcObjectSnapshotStore.hasColumn(connection, "T2", "SPP_VERSION", true));
             assertTrue(JdbcObjectSnapshotStore.hasColumn(connection, "T2", "spp_version", false));
         }
     }

@@ -47,9 +47,7 @@ public class DDLGenerator implements ISppErrorLogger {
         var names = new java.util.LinkedHashSet<String>();
         for (var group : sppDomain.getRuleBlock().getAppTables()) for (var table : group.getAppTableList())
             if (table.getPerformerTable() != null && !table.getPerformerTable().isBlank()) names.add(table.getPerformerTable());
-        return names.stream().map(name -> "create table " + name
-                + " (role_type varchar(255) not null, role_id varchar(2048) not null, performer_type varchar(255) not null,"
-                + " performer_key clob not null, primary key(role_type, role_id, performer_type));")
+        return names.stream().map(name -> com.servpp.generator.RepositoryDdl.performerTableSql(name, false) + ";")
                 .collect(java.util.stream.Collectors.joining("\n"));
     }
 
@@ -971,15 +969,12 @@ public class DDLGenerator implements ISppErrorLogger {
     }
 
     private void addIndexes(AppTable appTable, DbTableConfig configs, DbTable dbTable) {
-        int indexNumber = 0;
         for (AppIndex appIndex : appTable.getAppIndexes()) {
             List<DbColumn> columns = indexColumns(appTable, configs, dbTable, appIndex.getPaths());
             if (columns.isEmpty()) {
                 continue;
             }
-            String indexName = appIndex.getName() == null
-                    ? "idx_" + appTable.getName() + "_" + indexNumber++
-                    : "idx_" + appTable.getName() + "_" + appIndex.getName();
+            String indexName = "idx_" + appTable.getName() + "_" + appIndex.declaredName(appTable);
             DbIndex dbIndex = new DbIndex(indexName);
             dbIndex.setUnique(appIndex.isUnique());
             for (DbColumn column : columns) {

@@ -1,5 +1,7 @@
 package com.servpp.generator.db;
 
+import com.servpp.service.repository.SqlIdentifiers;
+
 import com.servpp.generator.util.NamedArray;
 
 /**
@@ -8,6 +10,15 @@ import com.servpp.generator.util.NamedArray;
 public class DbForeign {
     private NamedArray<DbColumn> foreignKeys;
     private DbTable reference;
+    private String constraintName;
+
+    void setConstraintName(String constraintName) {
+        this.constraintName = constraintName;
+    }
+
+    public String getSqlConstraintName() {
+        return SqlIdentifiers.render(constraintName);
+    }
 
     public DbTable getReference() {
         return reference;

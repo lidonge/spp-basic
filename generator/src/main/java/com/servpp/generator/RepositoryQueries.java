@@ -1,12 +1,14 @@
 package com.servpp.generator;
 
+import static com.servpp.service.runtime.AppDdlCatalog.RoleStorage.*;
+
+import com.servpp.service.repository.SqlIdentifiers;
 import com.servpp.lang.emit.native_.RepoEmit;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.app.RepositoryHydrationRule;
 import com.servpp.lang.models.app.RepositoryQueryPath;
 import com.servpp.lang.models.app.ScopeItem;
 import com.servpp.service.repository.TableOps;
-import com.servpp.service.repository.SqlIdentifiers;
 import com.servpp.service.runtime.AppDdlCatalog;
 
 import java.io.File;
@@ -35,8 +37,8 @@ final class RepositoryQueries {
         var projections = new ArrayList<String>();
         if (role != null && !role.performerTable().isBlank()) {
             for (var performer : role.performers())
-                projections.add("(select link.performer_key from " + identifier(role.performerTable())
-                        + " link where link.role_type=? and link.performer_type=? and link.role_id=p."
+                projections.add("(select link." + PERFORMER_KEY + " from " + identifier(role.performerTable())
+                        + " link where link." + ROLE_TYPE + "=? and link." + PERFORMER_TYPE + "=? and link." + ROLE_ID + "=p."
                         + identifier(role.primaryKey()) + ") as " + identifier("link_" + performer.slot()));
         }
         var keyCasts = table.primaryKeys().stream().map(key -> "cast(p." + identifier(key) + " as varchar)").toList();
@@ -46,7 +48,7 @@ final class RepositoryQueries {
         String orderSql = order.isEmpty() ? "" : " order by " + order.entrySet().stream()
                 .map(column -> "p." + identifier(column.getKey()) + (column.getValue() ? " desc" : ""))
                 .collect(Collectors.joining(", "));
-        String revision = table.versioned() ? ", p." + "spp_version"
+        String revision = table.versioned() ? ", p." + identifier(AppDdlCatalog.Table.VERSION_COLUMN)
                 : ", (select s.revision_token from " + TableOps.SNAPSHOT_TABLE + " s where s.object_type = ? and " + match + ")";
         var projected = new ArrayList<String>();
         for (var column : table.columns()) projected.add("p." + identifier(column.name()));
@@ -180,9 +182,9 @@ final class RepositoryQueries {
             if (step.slot() != null) {
                 var role = catalog.roleStorage().get(table.businessType());
                 String link = role.performerTable().isBlank() ? source + "." + identifier("spp_performer_" + step.slot())
-                        : "(select l.performer_key from " + identifier(role.performerTable()) + " l where l.role_id="
-                        + source + "." + identifier(role.primaryKey()) + " and l.role_type='" + role.type()
-                        + "' and l.performer_type='" + step.slot() + "')";
+                        : "(select l." + PERFORMER_KEY + " from " + identifier(role.performerTable()) + " l where l." + ROLE_ID + "="
+                        + source + "." + identifier(role.primaryKey()) + " and l." + ROLE_TYPE + "='" + role.type()
+                        + "' and l." + PERFORMER_TYPE + "='" + step.slot() + "')";
                 // An independent identity has exactly one framework-generated string in its stored link.
                 sql.append("cast(").append(link).append(" as varchar) = concat('{\"$identity\":\"', ")
                         .append(alias).append(".").append(identifier(next.primaryKeys().getFirst())).append(", '\"}') and ");

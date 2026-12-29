@@ -1,22 +1,22 @@
 {{#tableList.arrayList}}
 -- app tables {{categoryName}}: {{appTable.entity.name}}
-drop table {{appTable.name}};
-create table {{appTable.name}} (
+drop table {{sqlTableName}};
+create table {{sqlTableName}} (
 {{#appTable.versioned}}
-    spp_version BIGINT NOT NULL DEFAULT 0,
+    {{sqlVersionColumn}} BIGINT NOT NULL DEFAULT 0,
 {{/appTable.versioned}}
 {{#columns.arrayList}}
 
-    {{name}} {{jdbcType}}{{#precisionScale}}{{precisionScale}}{{/precisionScale}} {{nullString}}{{^-last}},{{/-last}}{{/columns.arrayList}}{{#primaryKeys}},{{/primaryKeys}}{{^primaryKeys}}{{#dbForeigns}},{{/dbForeigns}}{{/primaryKeys}}
+    {{sqlName}} {{jdbcType}}{{#precisionScale}}{{precisionScale}}{{/precisionScale}} {{nullString}}{{^-last}},{{/-last}}{{/columns.arrayList}}{{#primaryKeys}},{{/primaryKeys}}{{^primaryKeys}}{{#dbForeigns}},{{/dbForeigns}}{{/primaryKeys}}
 {{#primaryKeys}}
-    constraint pk_{{appTable.name}} primary key ({{#arrayList}}{{^-first}},{{/-first}}{{name}}{{/arrayList}}){{#dbForeigns}}{{#-first}},{{/-first}}{{/dbForeigns}}
+    constraint {{sqlPrimaryKeyName}} primary key ({{#arrayList}}{{^-first}},{{/-first}}{{sqlName}}{{/arrayList}}){{#dbForeigns}}{{#-first}},{{/-first}}{{/dbForeigns}}
 {{/primaryKeys}}
 {{#dbForeigns}}
-    constraint fk_{{appTable.name}}_{{-index}} foreign key ({{#foreignKeys.arrayList}}{{^-first}},{{/-first}}{{name}}{{/foreignKeys.arrayList}}) references {{reference.appTable.name}} ({{#foreignKeys.arrayList}}{{^-first}},{{/-first}}{{refName}}{{/foreignKeys.arrayList}}){{^-last}},{{/-last}}
+    constraint {{sqlConstraintName}} foreign key ({{#foreignKeys.arrayList}}{{^-first}},{{/-first}}{{sqlName}}{{/foreignKeys.arrayList}}) references {{reference.sqlTableName}} ({{#foreignKeys.arrayList}}{{^-first}},{{/-first}}{{sqlRefName}}{{/foreignKeys.arrayList}}){{^-last}},{{/-last}}
 {{/dbForeigns}}
 );
 {{#indexes}}
-create {{indexKind}} {{name}} on {{appTable.name}} ({{#columns.arrayList}}{{^-first}},{{/-first}}{{name}}{{/columns.arrayList}});
+create {{indexKind}} {{sqlName}} on {{sqlTableName}} ({{#columns.arrayList}}{{^-first}},{{/-first}}{{sqlName}}{{/columns.arrayList}});
 {{/indexes}}
 {{/tableList.arrayList}}
 

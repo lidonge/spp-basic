@@ -108,6 +108,11 @@ public class GeneratedRepositoryTablesTest {
 
     /** Generates the sample, compiles it, creates the tables from the emitted DDL on a fresh H2 database. */
     private JdbcObjectRepository generate(boolean snapshotConcurrency) throws Exception {
+        return generate(snapshotConcurrency, new DriverManagerJdbcDataSource("org.h2.Driver",
+                "jdbc:h2:mem:generated_tables_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1;QUERY_STATISTICS=TRUE", null, null));
+    }
+
+    private JdbcObjectRepository generate(boolean snapshotConcurrency, DriverManagerJdbcDataSource dataSource) throws Exception {
         var input = temporary.newFolder().toPath();
         Files.writeString(input.resolve("vault.spp"), SPP);
         Files.writeString(input.resolve("vault.app"), APP.formatted(platformKey, snapshotConcurrency ? "concurrency: snapshot;" : "",
@@ -115,8 +120,7 @@ public class GeneratedRepositoryTablesTest {
         var output = temporary.newFolder().toPath().resolve("out");
         Main.run(new String[]{"generate", "--source", input.toString(), "--output", output.toString()});
         loadTables(output, "vault", "VaultTables");
-        source = new DriverManagerJdbcDataSource("org.h2.Driver",
-                "jdbc:h2:mem:generated_tables_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1;QUERY_STATISTICS=TRUE", null, null);
+        source = dataSource;
         TableOps.createTables(source, tables);
         try (var stream = Files.newInputStream(appDdl(output))) {
             catalog = AppDdlCatalog.fromProperties(stream);
@@ -160,9 +164,8 @@ public class GeneratedRepositoryTablesTest {
 
     /** Runs a scenario on PostgreSQL (a throw-away schema of SPP_TS_TEST_DATABASE_URL); skipped when it is not set. */
     private void onPostgres(Scenario scenario) throws Exception {
-        generate(false);
         inPostgresSchema(() -> {
-            TableOps.createTables(source, tables);
+            generate(false, source);
             scenario.run();
         });
     }
@@ -225,19 +228,23 @@ public class GeneratedRepositoryTablesTest {
         inPostgresSchema(() -> {
             Path output = exportRacks();
             loadTables(output, "racks", "RacksTables");
+            tables.forEach(table -> table.attach(null, "snapshots"));
             String ddl = Files.readString(output.resolve("openapi/sql/racks/ddl.sql"));
             // Fresh schema: omit only the destructive reset statements.
             sql(ddl.replaceAll("(?m)^drop table .+;$", ""));
             // Seed the actual exported relations, even if PostgreSQL folded their names.
-            String rack = queryString("select quote_ident(tablename) from pg_tables where schemaname=current_schema() and upper(tablename)='RACKROWS'");
-            String block = queryString("select quote_ident(tablename) from pg_tables where schemaname=current_schema() and upper(tablename)='SPP_BLOCK'");
+            String tableName = "select quote_ident(tablename) from pg_tables where schemaname=current_schema() and upper(tablename)=";
+            String rack = queryString(tableName + "'RACKROWS'");
+            String block = queryString(tableName + "'SPP_BLOCK'");
             sql("insert into " + rack + " values (0, 'A', 'east', 10)");
             sql("insert into " + block + " values (0, 'A', 'B1', 1, 7)");
             TableOps.createTables(source, tables);
             for (String name : List.of("RACKROWS", "SHELVES", "SPP_BLOCK")) {
-                assertEquals(name, 1, count("select count(*) from pg_tables where schemaname=current_schema() and upper(tablename)='" + name + "'"));
+                assertEquals(name, 1, count("select count(*) from pg_tables where schemaname=current_schema()"
+                        + " and upper(tablename)='" + name + "'"));
             }
-            assertEquals(1, count("select count(*) from pg_indexes where schemaname=current_schema() and tablename='RACKROWS' and indexdef like '%(\"ZONE\")'"));
+            assertEquals(1, count("select count(*) from pg_indexes where schemaname=current_schema()"
+                    + " and tablename='RACKROWS' and indexdef like '%(\"ZONE\")'"));
             try (var connection = source.getConnection()) {
                 var racks = tables.stream().filter(t -> t.businessType().equals("Rack")).findFirst().orElseThrow();
                 var blocks = tables.stream().filter(t -> t.businessType().equals("Block")).findFirst().orElseThrow();
@@ -272,15 +279,15 @@ public class GeneratedRepositoryTablesTest {
         String otherSchema = "other_schema_" + UUID.randomUUID().toString().replace("-", "");
         try {
             sql("create schema " + otherSchema);
-            sql("create table " + otherSchema + ".\"EVIDENCE\" (code varchar(50) primary key, spp_version bigint default 0 not null)");
-            sql("create view " + otherSchema + ".\"FACTS\" as select code, spp_version from " + otherSchema + ".\"EVIDENCE\"");
+            sql("create table " + otherSchema + ".\"EVIDENCE\" (code varchar(50) primary key, \"SPP_VERSION\" bigint default 0 not null)");
+            sql("create view " + otherSchema + ".\"FACTS\" as select code, \"SPP_VERSION\" from " + otherSchema + ".\"EVIDENCE\"");
             sql("drop table \"EVIDENCE\"");
             sql("drop table \"FACTS\"");
             sql("create table \"EVIDENCE\" (code varchar(50) primary key)");   // old table: no version column
 
             TableOps.createTables(source, subject);
 
-            sql("insert into \"EVIDENCE\" (code, spp_version) values ('mine', 3)");   // upgraded although another schema has the column
+            sql("insert into \"EVIDENCE\" (code, \"SPP_VERSION\") values ('mine', 3)");   // upgraded although another schema has the column
             try (var connection = source.getConnection();
                  var indexes = connection.getMetaData().getIndexInfo(connection.getCatalog(), connection.getSchema(), "FACTS", false, false)) {
                 boolean found = false;
@@ -303,15 +310,15 @@ public class GeneratedRepositoryTablesTest {
         sql("drop table \"FACTS\"");
         sql("create table LEGACY_EVIDENCE (code varchar(50) primary key, revision bigint not null)");
         sql("insert into LEGACY_EVIDENCE values ('external', 7)");
-        sql("create view \"EVIDENCE\" as select code, revision as spp_version from LEGACY_EVIDENCE");
-        sql("create view \"FACTS\" as select code, revision as spp_version from LEGACY_EVIDENCE");
+        sql("create view \"EVIDENCE\" as select code, revision as \"SPP_VERSION\" from LEGACY_EVIDENCE");
+        sql("create view \"FACTS\" as select code, revision as \"SPP_VERSION\" from LEGACY_EVIDENCE");
 
         // the view that declares an index is not supported as an APP table: still a loud failure (only EVIDENCE has none)
         assertThrows(IllegalStateException.class, () -> TableOps.createTables(source, subject));
         var evidenceOnly = subject.stream().filter(table -> table.name().equals("EVIDENCE")).toList();
         TableOps.createTables(source, evidenceOnly);   // no ALTER on the existing view
         try (var connection = source.getConnection(); var statement = connection.createStatement();
-             var rows = statement.executeQuery("select spp_version from \"EVIDENCE\" where code = 'external'")) {
+             var rows = statement.executeQuery("select \"SPP_VERSION\" from \"EVIDENCE\" where code = 'external'")) {
             assertTrue(rows.next());
             assertEquals(7L, rows.getLong(1));
         }
@@ -326,7 +333,7 @@ public class GeneratedRepositoryTablesTest {
         sql("drop table \"EVIDENCE\"");
         sql("create table \"EVIDENCE\" (code varchar(50) primary key)");
         TableOps.createTables(source, subject);
-        sql("insert into \"EVIDENCE\" (code, spp_version) values ('upgraded', 2)");
+        sql("insert into \"EVIDENCE\" (code, \"SPP_VERSION\") values ('upgraded', 2)");
 
         // a relation that lacks the column and cannot be altered still fails loudly
         sql("drop table \"EVIDENCE\"");

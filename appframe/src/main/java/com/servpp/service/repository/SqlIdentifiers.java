@@ -16,9 +16,14 @@ public final class SqlIdentifiers {
         return true;
     }
 
+    /** The exact name reported by JDBC metadata and generated keys. */
+    public static String physicalName(String identifier) {
+        if (!simple(identifier)) throw new IllegalArgumentException("Invalid APP SQL identifier: " + identifier);
+        return identifier.toUpperCase(Locale.ROOT);
+    }
+
     /** Match H2's default folding even on databases that fold unquoted names to lower case. */
     public static String render(String identifier) {
-        if (!simple(identifier)) throw new IllegalArgumentException("Invalid APP SQL identifier: " + identifier);
-        return '"' + identifier.toUpperCase(Locale.ROOT) + '"';
+        return '"' + physicalName(identifier) + '"';
     }
 }

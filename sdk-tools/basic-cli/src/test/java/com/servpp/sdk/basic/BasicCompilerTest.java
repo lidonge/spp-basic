@@ -413,10 +413,10 @@ public class BasicCompilerTest {
         Path output = temporary.getRoot().toPath().resolve("widths");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString()});
         String ddl = Files.readString(output.resolve("openapi/sql/ddl.sql"));
-        assertTrue(ddl, ddl.contains("customerNumber VARCHAR(20)"));
-        assertTrue(ddl, ddl.contains("street VARCHAR(120)"));
-        assertTrue(ddl, ddl.contains("postalCode VARCHAR(9)"));
-        assertTrue(ddl, ddl.contains("zone_code VARCHAR(4)"));
+        assertTrue(ddl, ddl.contains("\"CUSTOMERNUMBER\" VARCHAR(20)"));
+        assertTrue(ddl, ddl.contains("\"STREET\" VARCHAR(120)"));
+        assertTrue(ddl, ddl.contains("\"POSTALCODE\" VARCHAR(9)"));
+        assertTrue(ddl, ddl.contains("\"ZONE_CODE\" VARCHAR(4)"));
         String metadata = Files.readString(output.resolve(
                 "src/main/resources/META-INF/spp/app-ddl.properties"));
         assertTrue(metadata, metadata.contains("table.ADDRESS_ROWS.column.street.precision=120"));

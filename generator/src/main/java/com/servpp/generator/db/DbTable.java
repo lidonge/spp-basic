@@ -1,5 +1,7 @@
 package com.servpp.generator.db;
 
+import com.servpp.service.repository.SqlIdentifiers;
+
 import com.servpp.generator.util.NamedArray;
 import com.servpp.lang.models.IComponent;
 import com.servpp.lang.models.IContainer;
@@ -94,6 +96,7 @@ public class DbTable implements IContainer, INamedObject {
     public void addForeign(DbForeign dbForeign){
         if(dbForeigns == null)
             dbForeigns = new ArrayList<>();
+        dbForeign.setConstraintName("fk_" + getName() + "_" + dbForeigns.size());
         dbForeigns.add(dbForeign);
     }
 
@@ -133,6 +136,18 @@ public class DbTable implements IContainer, INamedObject {
 
     public void remove(DbColumn dbColumn){
         columns.remove(dbColumn);
+    }
+
+    public String getSqlPrimaryKeyName() {
+        return SqlIdentifiers.render("pk_" + getName());
+    }
+
+    public String getSqlVersionColumn() {
+        return SqlIdentifiers.render(com.servpp.service.runtime.AppDdlCatalog.Table.VERSION_COLUMN);
+    }
+
+    public String getSqlTableName() {
+        return SqlIdentifiers.render(getName());
     }
 
     @Override

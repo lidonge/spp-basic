@@ -1,5 +1,7 @@
 package com.servpp.service.repository;
 
+import static com.servpp.service.runtime.AppDdlCatalog.RoleStorage.*;
+
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.util.Arrays;
@@ -154,7 +156,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             parts.add(RowImage.read(connection, store.getTableName(), List.of("object_type", "object_id"), List.of(objectType, id)));
         String links = roleRelationships == null ? null : roleRelationships.performerTable(objectType);
         if (links != null) for (String id : ids)
-            parts.add(RowImage.read(connection, SqlIdentifiers.render(links), List.of("role_type", "role_id"), List.of(objectType, id)));
+            parts.add(RowImage.read(connection, SqlIdentifiers.render(links), List.of(ROLE_TYPE, ROLE_ID), List.of(objectType, id)));
         return new WriteImage(store.getDataSource(), objectType + ":" + objectId, parts);
     }
 

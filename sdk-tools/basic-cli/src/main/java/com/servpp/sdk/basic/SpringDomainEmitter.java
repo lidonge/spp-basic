@@ -1,5 +1,8 @@
 package com.servpp.sdk.basic;
 
+import static com.servpp.service.runtime.AppDdlCatalog.RoleStorage.*;
+
+import com.servpp.service.repository.SqlIdentifiers;
 import com.servpp.lang.models.*;
 import com.servpp.lang.emit.native_.InterceptEmit;
 import com.servpp.lang.models.app.AppHeader;
@@ -1337,7 +1340,7 @@ final class SpringDomainEmitter {
                 if (parts.isEmpty()) throw unsupported("index path " + path + " on " + table.getName());
                 indexedColumns.addAll(parts);
             }
-            String suffix = Objects.toString(index.getName(), Integer.toString(indexes.size() + 1));
+            String suffix = index.declaredName(table);
             indexes.add(new Index(sqlIdentifier("idx_" + table.getName() + "_" + suffix), index.isUnique(), indexedColumns));
         }
         boolean mergeUpdates = updateMergeTables.contains(table.getName());
@@ -1590,11 +1593,11 @@ final class SpringDomainEmitter {
         schema.append(String.join(",\n", definitions)).append("\n);\n\n");
         if (table.relationships() != null) {
             schema.append("CREATE TABLE IF NOT EXISTS ").append(table.relationships().table()).append(" (\n")
-                    .append("    ROLE_TYPE VARCHAR(255) NOT NULL,\n")
-                    .append("    ROLE_ID VARCHAR(2048) NOT NULL,\n")
-                    .append("    PERFORMER_TYPE VARCHAR(255) NOT NULL,\n")
-                    .append("    PERFORMER_KEY TEXT NOT NULL,\n")
-                    .append("    PRIMARY KEY (ROLE_TYPE, ROLE_ID, PERFORMER_TYPE)\n);\n\n");
+                    .append("    " + ROLE_TYPE + " VARCHAR(255) NOT NULL,\n")
+                    .append("    " + ROLE_ID + " VARCHAR(2048) NOT NULL,\n")
+                    .append("    " + PERFORMER_TYPE + " VARCHAR(255) NOT NULL,\n")
+                    .append("    " + PERFORMER_KEY + " TEXT NOT NULL,\n")
+                    .append("    PRIMARY KEY (" + ROLE_TYPE + ", " + ROLE_ID + ", " + PERFORMER_TYPE + ")\n);\n\n");
         }
         for (var index : table.indexes()) {
             schema.append("CREATE ").append(index.unique() ? "UNIQUE " : "").append("INDEX ").append(index.name())
@@ -2002,11 +2005,11 @@ final class SpringDomainEmitter {
             String alias = "spp_link_" + link.property();
             line(xml, 2, "<result property=\"" + link.property() + "\" column=\"" + alias
                     + "\" typeHandler=\"" + pkg + "." + link.handler() + "\"/>");
-            selects.add("(SELECT rel.PERFORMER_KEY\n"
+            selects.add("(SELECT rel." + PERFORMER_KEY + "\n"
                     + "     FROM " + table.relationships().table() + " rel\n"
-                    + "     WHERE rel.ROLE_TYPE = '" + table.model().getName() + "'\n"
-                    + "       AND rel.ROLE_ID = " + table.name() + "." + table.key().name() + "\n"
-                    + "       AND rel.PERFORMER_TYPE = '" + link.slot() + "') AS " + alias);
+                    + "     WHERE rel." + ROLE_TYPE + " = '" + table.model().getName() + "'\n"
+                    + "       AND rel." + ROLE_ID + " = " + table.name() + "." + table.key().name() + "\n"
+                    + "       AND rel." + PERFORMER_TYPE + " = '" + link.slot() + "') AS " + alias);
         }
         return selects;
     }
@@ -2017,9 +2020,9 @@ final class SpringDomainEmitter {
         line(mapper, 1, "int insertPerformer(@Param(\"id\") String id, @Param(\"slot\") String slot, @Param(\"key\") String key);");
         line(mapper, 1, "int deletePerformers(@Param(\"id\") String id);");
         sql(xml, "insert", "insertPerformer", "", "INSERT INTO " + relation
-                + "\n    (ROLE_TYPE, ROLE_ID, PERFORMER_TYPE, PERFORMER_KEY)\nVALUES\n    (" + role + ", #{id}, #{slot}, #{key})");
-        sql(xml, "delete", "deletePerformers", "", "DELETE FROM " + relation + "\nWHERE ROLE_TYPE = "
-                + role + " AND ROLE_ID = #{id}");
+                + "\n    (" + ROLE_TYPE + ", " + ROLE_ID + ", " + PERFORMER_TYPE + ", " + PERFORMER_KEY + ")\nVALUES\n    (" + role + ", #{id}, #{slot}, #{key})");
+        sql(xml, "delete", "deletePerformers", "", "DELETE FROM " + relation + "\nWHERE " + ROLE_TYPE + " = "
+                + role + " AND " + ROLE_ID + " = #{id}");
     }
 
     private final Set<String> emittedJsonHandlers = new HashSet<>();
@@ -7912,7 +7915,7 @@ final class SpringDomainEmitter {
     private static String sqlIdentifier(String name) throws CompilationException {
         if (name == null || !name.matches("[A-Za-z_][A-Za-z0-9_]*"))
             throw unsupported("SQL identifier " + name);
-        return "\"" + name.toUpperCase(Locale.ROOT) + "\"";
+        return SqlIdentifiers.render(name);
     }
 
     static String upper(String name) {

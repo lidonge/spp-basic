@@ -99,7 +99,7 @@ public class EntityIdentityGenerationBoundaryTest {
         assertEquals("people.findPerson", catalog.tableForBusinessType("Person").orElseThrow().queryService());
         assertEquals(java.util.List.of("contact"), catalog.tableForBusinessType("Person").orElseThrow().uniqueIndexNames());
         String ddl = Files.readString(output.resolve("yaml/sql/ddl.sql"));
-        assertTrue(ddl, ddl.contains("create unique index idx_PEOPLE_contact"));
+        assertTrue(ddl, ddl.contains("create unique index \"IDX_PEOPLE_CONTACT\""));
     }
 
     @Test public void uniqueIndexRequiresAName() {

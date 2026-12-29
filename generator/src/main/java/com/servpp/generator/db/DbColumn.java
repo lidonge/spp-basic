@@ -1,5 +1,7 @@
 package com.servpp.generator.db;
 
+import com.servpp.service.repository.SqlIdentifiers;
+
 import com.servpp.lang.models.IComponent;
 import com.servpp.lang.models.IContainer;
 import com.servpp.lang.models.SppLocalVar;
@@ -104,6 +106,10 @@ public class DbColumn<T extends IContainer> implements IComponent, INamedObject 
     public DbColumn setNullable(boolean nullable) {
         this.nullable = nullable;
         return this;
+    }
+
+    public String getSqlName() {
+        return SqlIdentifiers.render(getName());
     }
 
     @Override

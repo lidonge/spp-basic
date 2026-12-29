@@ -53,8 +53,8 @@ public class GeneratedQueryPathTest {
         Path out = temporary.getRoot().toPath().resolve("out");
         Main.run(new String[]{"generate", "--source", SOURCE.toString(), "--environment", "testing", "--output", out.toString()});
         String ddl = Files.readString(out.resolve("openapi/sql/directory/ddl.sql"));
-        assertTrue(ddl, ddl.contains("create index idx_TICKETS_byAssignee"));
-        assertTrue(ddl, ddl.contains("create unique index idx_PEOPLE_byContact"));
+        assertTrue(ddl, ddl.contains("create index \"IDX_TICKETS_BYASSIGNEE\""));
+        assertTrue(ddl, ddl.contains("create unique index \"IDX_PEOPLE_BYCONTACT\""));
         var classes = temporary.newFolder().toPath();
         var args = new ArrayList<>(List.of("-d", classes.toString()));
         try (var files = Files.walk(out.resolve("src/main/java"))) {

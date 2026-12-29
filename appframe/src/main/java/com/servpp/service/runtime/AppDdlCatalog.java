@@ -1,5 +1,7 @@
 package com.servpp.service.runtime;
 
+import com.servpp.service.repository.SqlIdentifiers;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -21,6 +23,11 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
     public record Performer(String type, String slot, String javaType, String member, List<String> keys) { }
     public record RoleStorage(String table, String type, String primaryKey, boolean independent,
                               String performerTable, List<Performer> performers, List<List<String>> variants) {
+        public static final String ROLE_TYPE = SqlIdentifiers.render("role_type");
+        public static final String ROLE_ID = SqlIdentifiers.render("role_id");
+        public static final String PERFORMER_TYPE = SqlIdentifiers.render("performer_type");
+        public static final String PERFORMER_KEY = SqlIdentifiers.render("performer_key");
+
         public RoleStorage(String table, String type, String primaryKey, boolean independent,
                            String performerTable, List<Performer> performers) {
             this(table,type,primaryKey,independent,performerTable,performers,List.of());

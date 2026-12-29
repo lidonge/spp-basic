@@ -748,7 +748,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 out.println("table." + table.getName() + ".businessCredentialColumns="
                         + String.join(",", appTableBusinessCredentialFields(table.getAppTable())));
                 for (AppIndex index : table.getAppTable().getAppIndexes()) {
-                    String indexName = declaredIndexName(table.getAppTable(), index);
+                    String indexName = index.declaredName(table.getAppTable());
                     out.println("table." + table.getName() + ".index." + indexName + ".unique=" + index.isUnique());
                     out.println("table." + table.getName() + ".index." + indexName + ".paths="
                             + String.join(",", index.getPaths()));
@@ -1147,20 +1147,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
 
     private String joinAppIndexNames(com.servpp.lang.models.app.AppTable table) {
         List<String> names = new ArrayList<>();
-        for (AppIndex index : table.getAppIndexes()) names.add(declaredIndexName(table, index));
+        for (AppIndex index : table.getAppIndexes()) names.add(index.declaredName(table));
         return String.join(",", names);
-    }
-
-    /**
-     * The DDL name of a declared index: its own name, or for an anonymous {@code index(a, b)} a name derived from its
-     * paths ({@code idx_a_b}), so the declaration still produces exactly one (composite) index.
-     */
-    private static String declaredIndexName(com.servpp.lang.models.app.AppTable table, AppIndex index) {
-        if (index.getName() != null) return index.getName();
-        String prefix = table.getEntity() == null ? "" : table.getEntity().getName() + ".";
-        var parts = new ArrayList<String>();
-        for (String path : index.getPaths()) parts.add((path.startsWith(prefix) ? path.substring(prefix.length()) : path).replace('.', '_'));
-        return "idx_" + String.join("_", parts);
     }
 
     private String joinUnique(List<String> values) {

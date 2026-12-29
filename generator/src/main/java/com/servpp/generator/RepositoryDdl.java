@@ -1,5 +1,7 @@
 package com.servpp.generator;
 
+import static com.servpp.service.runtime.AppDdlCatalog.RoleStorage.*;
+
 import com.servpp.service.repository.SqlIdentifiers;
 import com.servpp.service.repository.TableOps;
 import com.servpp.service.runtime.AppDdlCatalog;
@@ -24,7 +26,7 @@ public final class RepositoryDdl {
         statements.addAll(createIndexSql(table));
         var role = catalog.roleStorage().get(table.businessType());
         if (role != null && !role.performerTable().isBlank())
-            statements.add(performerTableSql(role.performerTable()));
+            statements.add(performerTableSql(role.performerTable(), true));
         return statements;
     }
 
@@ -39,11 +41,13 @@ public final class RepositoryDdl {
         return com.servpp.lang.models.app.TableStorage.alterTableSql(safeIdentifier(table.name(), "APP DDL table"), table.storage());
     }
 
-    static String performerTableSql(String performerTable) {
-        return "create table if not exists " + SqlIdentifiers.render(performerTable)
-                + " (role_type varchar(255) not null, role_id varchar(2048) not null,"
-                + " performer_type varchar(255) not null, performer_key clob not null,"
-                + " primary key(role_type, role_id, performer_type))";
+    public static String performerTableSql(String performerTable, boolean ifNotExists) {
+        return (ifNotExists ? "create table if not exists " : "create table ") + SqlIdentifiers.render(performerTable)
+                + " (" + ROLE_TYPE + " varchar(255) not null, "
+                + ROLE_ID + " varchar(2048) not null, "
+                + PERFORMER_TYPE + " varchar(255) not null, "
+                + PERFORMER_KEY + " clob not null, primary key("
+                + String.join(", ", ROLE_TYPE, ROLE_ID, PERFORMER_TYPE) + "))";
     }
 
     private static String createTableSql(AppDdlCatalog.Table table, AppDdlCatalog catalog) {
@@ -54,7 +58,7 @@ public final class RepositoryDdl {
             String nullable = column.nullable() || table.primaryKeys().contains(column.name()) ? "" : " not null";
             definitions.add(columnName + " " + sqlType(column) + nullable);
         }
-        if (table.versioned()) definitions.add(AppDdlCatalog.Table.VERSION_COLUMN + " bigint default 0 not null");
+        if (table.versioned()) definitions.add(SqlIdentifiers.render(AppDdlCatalog.Table.VERSION_COLUMN) + " bigint default 0 not null");
         var role = catalog.roleStorage().get(table.businessType());
         if (role != null && role.performerTable().isBlank())
             for (var performer : role.performers())
@@ -83,7 +87,7 @@ public final class RepositoryDdl {
                     if (!columns.contains(column)) columns.add(column);
                 }
             indexes.add("create " + (table.uniqueIndexNames().contains(indexName) ? "unique " : "") + "index if not exists "
-                    + safeIdentifier(table.name() + "_" + indexName, "APP DDL index")
+                    + safeIdentifier("idx_" + table.name() + "_" + indexName, "APP DDL index")
                     + " on " + safeIdentifier(table.name(), "APP DDL table") + " (" + rendered(columns) + ")");
         }
         return List.copyOf(indexes);

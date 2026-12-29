@@ -223,10 +223,10 @@ public class GeneratorUtilValidationTest {
                 "com.servpp.openapi");
 
         String ddl = Files.readString(yamlDir.resolve("sql/ddl.sql"));
-        assertTrue(ddl, ddl.contains("usedCredit"));
-        assertTrue(ddl, ddl.contains("payableAmount"));
-        assertTrue(ddl, !ddl.contains("availableCredit"));
-        assertTrue(ddl, !ddl.contains("occupiedAmount"));
+        assertTrue(ddl, ddl.contains("\"USEDCREDIT\""));
+        assertTrue(ddl, ddl.contains("\"PAYABLEAMOUNT\""));
+        assertTrue(ddl, !ddl.contains("\"AVAILABLECREDIT\""));
+        assertTrue(ddl, !ddl.contains("\"OCCUPIEDAMOUNT\""));
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.servpp.generator.db;
 
+import com.servpp.service.repository.SqlIdentifiers;
+
 import com.servpp.generator.util.NamedArray;
 
 public class DbIndex {
@@ -12,6 +14,10 @@ public class DbIndex {
 
     public DbIndex(String name) {
         this.name = name;
+    }
+
+    public String getSqlName() {
+        return SqlIdentifiers.render(getName());
     }
 
     public String getName() {

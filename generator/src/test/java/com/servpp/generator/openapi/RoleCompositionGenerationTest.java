@@ -47,8 +47,8 @@ public class RoleCompositionGenerationTest {
         assertEquals("example.shop.model.Buyer",catalog.roleStorage().get("CartLine").performers().stream().filter(actor -> actor.type().equals("Buyer")).findFirst().orElseThrow().javaType());
         String sql = Files.readString(root.resolve("yaml/sql/ddl.sql"));
         assertTrue(sql,sql.contains("CART_LINE_PLAYERS"));
-        assertTrue(sql,sql.contains("spp_performer_Product"));
-        assertTrue(sql,sql.contains("roleId"));
+        assertTrue(sql,sql.contains("\"SPP_PERFORMER_PRODUCT\""));
+        assertTrue(sql,sql.contains("\"ROLEID\""));
         String mapper = Files.readString(root.resolve("java/example/shop/model/MapperIntrinsicToCartLine.java"));
         assertTrue(mapper,mapper.contains("role.setBuyer")); assertTrue(mapper,mapper.contains("role.setGoods"));
         String yaml = Files.readString(root.resolve("yaml/shop.spp.yaml"));

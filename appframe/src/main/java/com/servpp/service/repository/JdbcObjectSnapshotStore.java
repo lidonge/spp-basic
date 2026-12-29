@@ -889,19 +889,20 @@ public class JdbcObjectSnapshotStore {
 
     /**
      * Whether the column exists in the table of the connection's current catalog and schema. The names are matched
-     * literally ({@code _} and {@code %} are escaped). With {@code exactTableName} only the given physical name is
-     * tried (APP tables are quoted upper case); otherwise the upper and lower case forms too (unquoted names).
+     * literally ({@code _} and {@code %} are escaped). With {@code exactNames} only the given physical table and
+     * column names are tried (APP identifiers are quoted upper case); otherwise the upper and lower case forms too (unquoted names).
      */
-    static boolean hasColumn(Connection connection, String table, String columnName, boolean exactTableName) throws SQLException {
+    static boolean hasColumn(Connection connection, String table, String columnName, boolean exactNames) throws SQLException {
         DatabaseMetaData metaData = connection.getMetaData();
         String catalog = connection.getCatalog();
         String schema = connection.getSchema();
         String escape = metaData.getSearchStringEscape();
-        List<String> tables = exactTableName ? List.of(table)
+        List<String> tables = exactNames ? List.of(table)
                 : List.of(table, table.toUpperCase(Locale.ROOT), table.toLowerCase(Locale.ROOT));
+        List<String> columns = exactNames ? List.of(columnName)
+                : List.of(columnName, columnName.toUpperCase(Locale.ROOT), columnName.toLowerCase(Locale.ROOT));
         for (String tablePattern : tables) {
-            for (String columnPattern : List.of(columnName, columnName.toUpperCase(Locale.ROOT),
-                    columnName.toLowerCase(Locale.ROOT))) {
+            for (String columnPattern : columns) {
                 try (ResultSet resultSet = metaData.getColumns(catalog, schema, literal(tablePattern, escape),
                         literal(columnPattern, escape))) {
                     if (resultSet.next()) {
