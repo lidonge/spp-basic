@@ -2,6 +2,7 @@ package com.servpp.generator.openapi;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -10,16 +11,21 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.calc.CalcRejection;
 import com.servpp.calc.CalcTree;
 import com.servpp.generator.GeneratorUtil;
+import com.servpp.hosted.spi.PushDecimal;
+import com.servpp.hosted.spi.PushEncoding;
 import com.servpp.lang.models.PushGroupProjection;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppService;
 import com.servpp.lang.models.app.expr.ArrayExpression;
 import com.servpp.lang.models.app.expr.CalculationControl;
 import com.servpp.lang.models.app.expr.HostedPushJava;
+import com.servpp.service.extension.HostedPushRuntime;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
+import com.servpp.service.repository.ObjectPropertyAccess;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.BusinessTransactionRejection;
+import com.servpp.service.transaction.QuantumInvocationBounds;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -236,6 +242,65 @@ public class HostedArrayParamsTest {
             scalars.put(name, input(group, "Ticket." + name).get("nullable"));
         assertEquals(List.of(expected, expected), List.of(elements, scalars));
         assertEquals(false, input(group, "Account.id").get("nullable"));
+    }
+
+    @Test public void nativePushSendsAnUnsetPlainDecimalAsZero() throws Exception {
+        Path source = source(true, "String no; String key;", "String no; decimal(15,2) cost;",
+                MEMBER, """
+                quantum update spend(Account, Ticket) {
+                    account.free -> account.used : ticket.cost;
+                }
+                Scenario use(Account, Ticket) {""");
+        Path root = source.getParent();
+        Path providers = Files.createDirectories(root.resolve("resources/META-INF/services"));
+        Files.writeString(providers.resolve(HostedPushRuntime.class.getName()), DecimalPush.class.getName());
+        GeneratedDatabaseFixture.run(root, source, "caps", DecimalPush.class, "");
+    }
+
+    /** Bind only in the generated application's child JVM and round-trip the projected decimal. */
+    public static class DecimalPush implements HostedPushRuntime {
+        private static BigDecimal received;
+
+        public static void main(String[] args) throws Exception {
+            var fixture = new Fixture("A");
+            var request = fixture.mapper.readValue("""
+                    {"account":{"id":"A"},"ticket":{"no":"T"}}
+                    """, Class.forName(MODEL + "UseRequest"));
+            fixture.runtime.execute("caps.use", request);
+            assertNotNull("spend must reach the push binding", received);
+            assertEquals(0, BigDecimal.ZERO.compareTo(received));
+        }
+
+        @SuppressWarnings("unchecked")
+        private static Map<String, Object> groupProjection() {
+            try (var stream = DecimalPush.class.getResourceAsStream("/META-INF/spp/domains/caps/push-groups.json")) {
+                Map<String, Object> manifest = new ObjectMapper().readValue(stream, Map.class);
+                return CalcTree.map(CalcTree.map(manifest, "groups"), "Spend");
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        }
+
+        @Override public boolean isBound(String domain, String group) {
+            return domain.equals("caps") && group.equals("Spend");
+        }
+
+        @Override public boolean invoke(String domain, String group, String service, String[] names, Object[] arguments) {
+            if (!isBound(domain, group)) return false;
+            assertEquals("spend", service);
+            var parameters = new HashMap<String, Object>();
+            for (int i = 0; i < names.length; i++) parameters.put(names[i], arguments[i]);
+            var projection = groupProjection();
+            var cost = input(projection, "Ticket.cost");
+            assertEquals(false, cost.get("nullable"));
+            var value = QuantumInvocationBounds.decimal(ObjectPropertyAccess.read(parameters, "Ticket.cost"));
+            var schema = List.of(new PushEncoding.Field(PushEncoding.Kind.DECIMAL, false, 0,
+                    new PushDecimal((int) cost.get("precision"), (int) cost.get("scale")), List.of()));
+            var encoding = PushEncoding.named(CalcTree.text(projection, "encoding"));
+            byte[] payload = encoding.encode(schema, new Object[]{value});
+            received = (BigDecimal) encoding.decode(schema, payload).getFirst();
+            return true;
+        }
     }
 
     /** Exercise the generator guard directly. The validator normally requires a selector before the field. */
