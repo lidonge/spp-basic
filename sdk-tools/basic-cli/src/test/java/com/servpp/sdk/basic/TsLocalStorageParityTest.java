@@ -123,6 +123,10 @@ public class TsLocalStorageParityTest {
                 }
                 """);
         runOnPostgres(emit(source, source, "testing"));
+        Path spring = temporary.getRoot().toPath().resolve("spring");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--tests", source.toString(), "--environment", "testing", "--out", spring.toString()});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(spring);
     }
 
     @Test public void ordinaryInsert() throws Exception {

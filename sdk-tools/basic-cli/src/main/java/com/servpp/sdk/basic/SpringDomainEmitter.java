@@ -6267,8 +6267,9 @@ final class SpringDomainEmitter {
                     bound == null ? "null" : loop.scenario().memberBound(bound.maximum, endpoint.receiver()), true,
                     endpoint.keyProperties().contains(OWNER_PROPERTY) ? expressions.placement(loop.body(), root) : null);
         }
+        line(java, depth + 1, "var $transferAmount = " + expressions.decimal(transfer.amount()) + ";");
         line(java, depth + 1, "$steps.add(() -> {");
-        emitScalarStages(java, depth + 2, call, List.of(transfer), expressions, positions, members);
+        emitScalarTransfer(java, depth + 2, call, transfer, positions, members, "$transferAmount");
         line(java, depth + 1, "});");
         line(java, depth, "}");
     }
@@ -6352,6 +6353,23 @@ final class SpringDomainEmitter {
         line(java, depth + 1, "$value -> " + setter(endpoint, hydrate).replaceFirst(";$", "") + ");");
     }
 
+    private void emitScalarTransfer(StringBuilder java, int depth, SppServiceCall call, QuantumTransferStatement transfer,
+                                    Map<String, ScalarPosition> positions, Map<String, PickedMember> picks, String amount)
+            throws CompilationException {
+        var source = scalarPosition(call, transfer.source(), positions, picks);
+        var destination = scalarPosition(call, transfer.destination(), positions, picks);
+        if (source.scale() != destination.scale())
+            throw unsupported("multi-leg transfer across different balance scales in " + call.getCallee().getFuncName());
+        var from = source.endpoint();
+        var to = destination.endpoint();
+        from.owner().transferSources.add(from.table());
+        line(java, depth, "$settlement.stage(" + source.variable() + ", " + destination.variable() + ", "
+                + amount + ", $amount ->");
+        line(java, depth + 1, from.mapper() + ".recordTransfer(" + quote(from.attribute()) + ", "
+                + from.rowIdentity() + ".toString(), " + quote(to.attribute()) + ", " + to.rowIdentity()
+                + ".toString(), $amount.toPlainString()));");
+    }
+
     private void emitScalarStages(StringBuilder java, int depth, SppServiceCall call, List<IJavaStatement> statements,
                                   SpringExpressions expressions, Map<String, ScalarPosition> positions, Map<String, PickedMember> picks)
             throws CompilationException {
@@ -6365,18 +6383,7 @@ final class SpringDomainEmitter {
             if (statement instanceof QuantumTransferStatement transfer && loop != null) {
                 emitMemberTransfer(java, depth, call, transfer, expressions, positions, picks, loop);
             } else if (statement instanceof QuantumTransferStatement transfer) {
-                var source = scalarPosition(call, transfer.source(), positions, picks);
-                var destination = scalarPosition(call, transfer.destination(), positions, picks);
-                if (source.scale() != destination.scale())
-                    throw unsupported("multi-leg transfer across different balance scales in " + call.getCallee().getFuncName());
-                var from = source.endpoint();
-                var to = destination.endpoint();
-                from.owner().transferSources.add(from.table());
-                line(java, depth, "$settlement.stage(" + source.variable() + ", " + destination.variable() + ", "
-                        + expressions.decimal(transfer.amount()) + ", $amount ->");
-                line(java, depth + 1, from.mapper() + ".recordTransfer(" + quote(from.attribute()) + ", "
-                        + from.rowIdentity() + ".toString(), " + quote(to.attribute()) + ", " + to.rowIdentity()
-                        + ".toString(), $amount.toPlainString()));");
+                emitScalarTransfer(java, depth, call, transfer, positions, picks, expressions.decimal(transfer.amount()));
             } else if (statement instanceof CalculationRule rule) {
                 line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
                 emitScalarStages(java, depth + 1, call, rule.getWhenTrue(), expressions, positions, picks, loop);
