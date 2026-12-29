@@ -34,6 +34,7 @@ public class ScenarioLoopTsTargetTest {
         assertTrue(service, service.contains(".length > 20) throw new Rejection('SCENARIO_LOOP_BOUND_EXCEEDED');"));
         assertTrue(service, Pattern.compile("for \\(const line of \\$sppLoop\\d+\\)").matcher(service).find());
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        Files.copy(resources.resolve("loop-http.test.ts"), output.resolve("loop-http.test.ts"));
         if (url != null) run(output, url);
     }
 
@@ -58,6 +59,6 @@ public class ScenarioLoopTsTargetTest {
         String text = Files.readString(log);
         text.lines().filter(line -> line.contains("Tests") && line.contains("passed"))
                 .forEach(line -> System.out.println("[scenario-loop ts-nest on PostgreSQL] " + line.replaceAll("\u001B\\[[0-9;]*m", "").strip()));
-        assertTrue(text, text.contains("27 passed"));
+        assertTrue(text, text.contains("28 passed"));
     }
 }

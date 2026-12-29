@@ -64,13 +64,14 @@ public final class TransactionFailureHandling {
         try {
             transaction.run();
         } catch (RuntimeException failure) {
-            // A refused request is not a failure of this boundary: the disposition does not run.
-            var refused = ScenarioRequestRefusal.of(failure);
-            if (refused != null) throw refused;
+            // Preserve the failure carrying the outcome evidence, even when its cause is a refusal.
             var outcome = TransactionOutcomes.outcome(failure);
+            boolean uncertain = outcome == TransactionOutcomes.Outcome.UNKNOWN || outcome == TransactionOutcomes.Outcome.COMMITTED;
+            var refused = ScenarioRequestRefusal.of(failure);
+            if (refused != null) throw uncertain ? failure : refused;
             var origin = origin(failure);
             boolean recovered = outcome == TransactionOutcomes.Outcome.ROLLED_BACK
-                    || origin.reversed() && outcome != TransactionOutcomes.Outcome.UNKNOWN && outcome != TransactionOutcomes.Outcome.COMMITTED;
+                    || origin.reversed() && !uncertain;
             Object facts = null;
             try {
                 if (recovered && restore != null) restore.run();
@@ -102,7 +103,7 @@ public final class TransactionFailureHandling {
             } catch (RuntimeException | Error secondary) {
                 // A loop in the disposition that refuses the request answers with its own code.
                 var refusedHere = ScenarioRequestRefusal.of(secondary);
-                if (refusedHere != null) throw refusedHere;
+                if (refusedHere != null && !uncertain) throw refusedHere;
                 if (secondary != failure) failure.addSuppressed(secondary);
                 if (facts != null) {
                     try {

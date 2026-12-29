@@ -103,6 +103,26 @@ public class TransactionFailureHandlingTest {
         assertEquals(List.of("recover","retain application"),order);
         assertEquals("FAILED",result.getStatus()); assertTrue(result.getHandled());
     }
+    @Test public void failedRollbackOverridesARefusalInsideTheTransaction() {
+        var refusal = new ScenarioRequestRefusal("SCENARIO_LOOP_BOUND_EXCEEDED");
+        var failure = new IllegalStateException("ROLLBACK_FAILED", refusal);
+        TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
+        var answer = assertThrows(RuntimeException.class, () -> TransactionFailureHandling.execute(
+                new ResultInfo(), new Agreement(), () -> { throw failure; }, () -> fail("disposition ran")));
+        assertEquals(com.servpp.service.runtime.FailureClassification.Kind.OUTCOME_UNKNOWN,
+                com.servpp.service.runtime.FailureClassification.classify(answer));
+        assertSame(failure, answer);
+    }
+
+    @Test public void aRefusalInTheDispositionCannotHideAnUncertainTransaction() {
+        var failure = new IllegalStateException("ROLLBACK_FAILED");
+        TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
+        var answer = assertThrows(RuntimeException.class, () -> TransactionFailureHandling.execute(
+                new ResultInfo(), new Agreement(), () -> { throw failure; },
+                () -> { throw new ScenarioRequestRefusal("SCENARIO_LOOP_BOUND_EXCEEDED"); }));
+        assertSame(failure, answer);
+    }
+
     @Test public void uncertainOutcomeAllowsRecordingButStillPropagatesOriginalFailure() {
         var result = new ResultInfo(); var failure = new IllegalStateException("COMMIT_CONFIRMATION_LOST");
         TransactionOutcomes.record(failure,TransactionOutcomes.Outcome.UNKNOWN);

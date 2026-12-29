@@ -831,7 +831,7 @@ final class TsScenarios {
                 .append(inner).append("    }\n");
         ts.append(inner).append("  });\n");
         if (loops) ts.append(indent).append("  } catch ($e) {\n")
-                .append(indent).append("    if (").append(refusal).append(") throw $e;\n")
+                .append(indent).append("    if (resultInfo.failure?.transactionOutcome !== 'ROLLED_BACK') throw $e;\n")
                 .append(indent).append("    throw $refused ?? $e;\n")
                 .append(indent).append("  }\n");
         ts.append(indent).append("}\n");
