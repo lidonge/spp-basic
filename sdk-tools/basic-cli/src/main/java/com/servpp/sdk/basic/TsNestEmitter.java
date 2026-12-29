@@ -156,18 +156,18 @@ final class TsNestEmitter {
                 """.formatted(SpringDomainEmitter.postgresLegacyIndexes(indexes), SpringDomainEmitter.INDEX_UPGRADE_NOTE);
         String bootstrap = template("src/bootstrap.ts").replace("\r\n", "\n");
         String marker = "  /* check APP indexes */\n";
-        if (!bootstrap.contains(marker)) throw new IllegalStateException("Missing APP index check in bootstrap.ts");
-        bootstrap = bootstrap.replace(marker, check);
+        bootstrap = replaceAnchor(bootstrap, marker, check);
         if (durable) {
-            bootstrap = "import { configureInserts } from './durable-inserts';\n" + bootstrap
-                    .replace("return new Kysely<Database>({", "const db = new Kysely<Database>({")
-                    .replace("  });\n}", "  });\n  configureInserts(db, connectionString, schema);\n  return db;\n}");
+            bootstrap = replaceAnchor(bootstrap, "return new Kysely<Database>({", "const db = new Kysely<Database>({");
+            bootstrap = replaceAnchor(bootstrap, "  });\n}",
+                    "  });\n  configureInserts(db, connectionString, schema);\n  return db;\n}");
+            bootstrap = "import { configureInserts } from './durable-inserts';\n" + bootstrap;
         }
         write("src/bootstrap.ts", bootstrap);
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
                 "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/infrastructure.ts", "src/wire.ts", "src/dates.ts", "src/text.ts", "src/collections.ts"))
             if (durable && file.equals("tsconfig.json")) {
-                write(file, template(file).replace("\"strict\": true,", "\"strict\": true,\n    \"allowJs\": true,"));
+                write(file, replaceAnchor(template(file), "\"strict\": true,", "\"strict\": true,\n    \"allowJs\": true,"));
             } else copy(file);
         if (durable) {
             copy("src/durable-inserts.ts");
@@ -177,10 +177,10 @@ final class TsNestEmitter {
             copy("src/provider-fakes.ts");
             if (durable) {
                 String test = "test/database-case.ts";
-                write(test, "import { awaitInserts, isolateInserts } from '../src/durable-inserts';\n" + template(test)
-                        .replace("  let app:", "  const cleanup = isolateInserts(db);\n  let app:")
-                        .replace("    await db.destroy();", "    cleanup();\n      await db.destroy();")
-                        .replace("    this.response = {", "    await awaitInserts(this.db);\n    this.response = {"));
+                String body = replaceAnchor(template(test), "  let app:", "  const cleanup = isolateInserts(db);\n  let app:");
+                body = replaceAnchor(body, "      await db.destroy();", "      cleanup();\n      await db.destroy();");
+                body = replaceAnchor(body, "    this.response = {", "    await awaitInserts(this.db);\n    this.response = {");
+                write(test, "import { awaitInserts, isolateInserts } from '../src/durable-inserts';\n" + body);
             } else copy("test/database-case.ts");
             copy("vitest.config.ts");
             write("test/fixture-defaults.ts", TsTestEmitter.fixtureDefaults(ordered));
@@ -692,6 +692,11 @@ final class TsNestEmitter {
 
     void copy(String file) throws IOException {
         write(file, template(file));
+    }
+
+    private static String replaceAnchor(String body, String anchor, String replacement) {
+        if (!body.contains(anchor)) throw new IllegalStateException("Missing ts-nest template anchor: " + anchor);
+        return body.replace(anchor, replacement);
     }
 
     private static String template(String file) throws IOException {
