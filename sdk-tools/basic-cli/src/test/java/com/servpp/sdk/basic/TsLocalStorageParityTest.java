@@ -73,7 +73,9 @@ public class TsLocalStorageParityTest {
                             Hold h = new Hold();
                             h.id = m.id;
                             account.holds += h;
-                            account.free -> h.reserved : m.amount;
+                            long x = m.amount;
+                            account.free -> h.reserved : x;
+                            x = x + 100;
                         } else {
                             Hold h = account.holds[id == m.id].first;
                             if (m.amount > 0) { h.reserved -> account.free : m.amount; }
@@ -96,6 +98,15 @@ public class TsLocalStorageParityTest {
         Files.writeString(source.resolve("book.spptest"), """
                 domain book;
                 application bookApp;
+                test "a later assignment cannot change a staged transfer" scenario applyMoves {
+                    given Account "B" { code = "B"; free = 105 }
+                    request applyMoves { plan = { code = "B"; moves = [
+                        { id = "Z"; fresh = true; amount = 5 }] } }
+                    expect accepted;
+                    expect Account "B".free == 100;
+                    request inspect { plan = { code = "B" } }
+                    expect reply.account.holds[0].reserved == 5;
+                }
                 test "branch-local member, skipped missing leg and rollback" scenario applyMoves {
                     given Account "A" { code = "A"; free = 3 }
                     request applyMoves { plan = { code = "A"; moves = [
