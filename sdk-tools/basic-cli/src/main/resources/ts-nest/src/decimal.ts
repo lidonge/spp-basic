@@ -252,6 +252,7 @@ export function divideRounded(
       (mode === Decimal.ROUND_CEIL && !negative) ||
       (mode === Decimal.ROUND_FLOOR && negative) ||
       (mode === Decimal.ROUND_HALF_UP && rest * 2n >= denominator) ||
+      (mode === Decimal.ROUND_HALF_DOWN && rest * 2n > denominator) ||
       (mode === Decimal.ROUND_HALF_EVEN &&
         (rest * 2n > denominator ||
           (rest * 2n === denominator && quotient % 2n === 1n))));
