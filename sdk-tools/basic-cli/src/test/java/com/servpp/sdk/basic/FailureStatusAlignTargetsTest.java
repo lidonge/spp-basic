@@ -90,9 +90,11 @@ public class FailureStatusAlignTargetsTest {
         for (String name : List.of("limits.spp", "limits.spptest", "limits.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
         Path rules = source.resolve("limits.spp");
         Files.writeString(rules, Files.readString(rules)
+                .replace("Enum Rej {", "Enum Rej { MEMBER_TRANSACTION_REQUIRED,")
                 .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; decimal(5,2,HALF_UP) rounded; decimal(5,2)? optional; decimal(5,2) expanded; decimal bare; decimal(5,2,HALF_UP) widened; decimal(5,2)[] parts; long big;")
                 .replace("atomic check gate(Row) {", """
                         atomic check gate(Row) {
+                            require(row.mode != "deny", Rej.MEMBER_TRANSACTION_REQUIRED);
                             require(row.mode != "dynamic", row.reason);
                             require(row.mode != "carith" || 100 / row.divisor > 0, Rej.LIMIT_EXCEEDED);
                             require(row.mode != "crem" || 100 % row.divisor >= 0, Rej.LIMIT_EXCEEDED);
@@ -175,6 +177,7 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"A","blocks":[{"pos":1}]}}, "MEMBER_KEY_REQUIRED"],
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"B","blocks":[{"blockNo":"","pos":1}]}}, "MEMBER_KEY_REQUIRED"],
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"C","blocks":[{"blockNo":"1","pos":1},{"blockNo":"2","pos":1}]}}, "MEMBER_WRITE_FAILED"],
+              ["/api/limits.open", {"row":{"code":"deny","mode":"deny"}}, "MEMBER_TRANSACTION_REQUIRED"],
               ["/api/limits.open", {"row":{"code":"d1","mode":"dynamic"}}, "REJECTION_CODE_REQUIRED"],
               ["/api/limits.open", {"row":{"code":"d2","mode":"dynamic","reason":"ACCOUNT_FROZEN"}}, "ACCOUNT_FROZEN"],
               ["/api/limits.guarded", {"row":{"code":"g1","mode":"divide","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
@@ -379,7 +382,18 @@ public class FailureStatusAlignTargetsTest {
     }
 
     @Test public void typeScriptAnswersTheSharedFailuresAsNative() throws Exception {
+        verifyTypeScriptFailures(source());
+    }
+
+    @Test public void unrelatedOrderKeyKeepsExplicitRejectionsUnchanged() throws Exception {
         Path source = source();
+        Path app = source.resolve("limits.app");
+        Files.writeString(app, Files.readString(app).replace("open; place; guarded;",
+                "open; idempotency key(row.code) facts(row.mode) window 3 days place; guarded;"));
+        verifyTypeScriptFailures(source);
+    }
+
+    private void verifyTypeScriptFailures(Path source) throws Exception {
         phy(source, "jdbc:postgresql://localhost/limits", "org.postgresql.Driver");
         Path out = temporary.getRoot().toPath().resolve("ts");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--tests", source.toString(),
