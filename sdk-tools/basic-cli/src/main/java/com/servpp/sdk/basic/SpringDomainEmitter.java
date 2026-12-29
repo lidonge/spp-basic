@@ -2845,7 +2845,7 @@ final class SpringDomainEmitter {
             value = "SppMath.specification(" + value + ", " + dimensions[0] + ", " + dimensions[1] + ")";
         if (field.getPhysicalNumericSpecification() != null) {
             value = switch (field.getJavaType()) {
-                case "short" -> "BigDecimal.valueOf(" + value + ".shortValueExact())";
+                case "short" -> "BigDecimal.valueOf(SppMath.shortExact(" + value + "))";
                 case "int" -> "BigDecimal.valueOf(SppMath.intExact(" + value + "))";
                 case "long" -> "BigDecimal.valueOf(SppMath.longExact(" + value + "))";
                 case "double" -> "BigDecimal.valueOf(SppMath.doubleExact(" + value + "))";
@@ -6159,13 +6159,13 @@ final class SpringDomainEmitter {
         if (placement != null && endpoint.keyProperties().contains(OWNER_PROPERTY))
             rowIdentity = rowIdentity.replace(owner, "SppMembers.placedOr(" + owner + ", " + placement + ")");
         boolean integer = Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
-        String hydrate = integer ? "$value." + (endpoint.column().type().equals("INTEGER")
-                ? "intValueExact()" : "longValueExact()") : "$value";
+        String hydrate = integer ? (endpoint.column().type().equals("INTEGER")
+                ? "SppMath.intExact($value)" : "SppMath.longExact($value)") : "$value";
         String register = loop ? "includeMember(" + endpoint.receiver() + ", " : "include(";
         line(java, depth, "var " + position.variable() + " = $settlement." + register + quote(endpoint.table().name())
                 + ", " + (endpoint.receiver().startsWith("$local_") && !loop ? endpoint.receiver() + " == null ? null : " : "")
                 + rowIdentity + ", " + quote(endpoint.attribute()) + ", " + position.scale()
-                + ", new " + type + ".Bounds(" + minimum + ", " + maximum + "),");
+                + ", new " + type + ".Bounds(" + minimum + ", " + maximum + ", " + capacity(endpoint.column()) + "),");
         line(java, depth + 1, "() -> {");
         if (project.externalQuantumStore(domain)) {
             // An external quantum store holds the balance and orders the movements: the row only has to exist, so it
@@ -6439,9 +6439,25 @@ final class SpringDomainEmitter {
 
     private String updatedBalance(Endpoint endpoint, String row, String operation, boolean integral) {
         String balance = lockedBalance(endpoint, row);
-        if (!integral) return balance + "." + operation + "($transferAmount)";
-        String conversion = endpoint.column().type().equals("INTEGER") ? "intValueExact" : "longValueExact";
-        return balance + "." + operation + "($transferAmount)." + conversion + "()";
+        String moved = balance + "." + operation + "($transferAmount)";
+        // A balance beyond its declared precision or int/long range is the caller's amount rejection (400).
+        if (!integral) return "SppMath.specification(" + moved + ", " + dimensions(endpoint.column()) + ")";
+        return (endpoint.column().type().equals("INTEGER") ? "SppMath.intExact(" : "SppMath.longExact(") + moved + ")";
+    }
+
+    /** The declared precision and scale of a DECIMAL(p,s) column, as call arguments. */
+    private static String dimensions(Column column) {
+        String type = column.type();
+        return type.substring(type.indexOf('(') + 1, type.length() - 1);
+    }
+
+    /** A function from a proposed balance to itself that throws the amount rejection beyond the declared capacity. */
+    private static String capacity(Column column) {
+        return switch (column.type()) {
+            case "INTEGER" -> "$v -> BigDecimal.valueOf(SppMath.intExact($v))";
+            case "BIGINT" -> "$v -> BigDecimal.valueOf(SppMath.longExact($v))";
+            default -> "$v -> SppMath.specification($v, " + dimensions(column) + ")";
+        };
     }
 
     private static void lockBalance(StringBuilder java, int depth, Endpoint endpoint, String row, boolean declare)

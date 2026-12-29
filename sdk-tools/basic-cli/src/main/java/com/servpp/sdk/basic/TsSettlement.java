@@ -406,6 +406,15 @@ final class TsSettlement {
         property(ts, indent, "table", table.name());
         property(ts, indent, "keyColumns", "[" + String.join(", ", table.keys().stream().map(key -> key.name()).toList()) + "]");
         property(ts, indent, "balanceColumn", column.name());
+        // The declared capacity of the balance: a balance beyond it is the caller's amount rejection, not a database limit.
+        property(ts, indent, "capacity", switch (column.type()) {
+            case "INTEGER" -> "{ bits: 32 }";
+            case "BIGINT" -> "{ bits: 64 }";
+            default -> {
+                String dimensions = column.type().substring(column.type().indexOf('(') + 1, column.type().length() - 1);
+                yield "{ precision: " + dimensions.split(",")[0].trim() + ", scale: " + dimensions.split(",")[1].trim() + " }";
+            }
+        });
         property(ts, indent, "attribute", quote(table.model().getName() + "." + column.property()));
         // Composite legs pass the key parts in provider table order.
         property(ts, indent, "key", parts.size() == 1 ? parts.getFirst() : "[" + String.join(", ", parts) + "]");

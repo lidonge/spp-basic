@@ -38,6 +38,14 @@ public final class SppMath {
         return value;
     }
 
+    public static short shortExact(BigDecimal value) {
+        try {
+            return value.shortValueExact();
+        } catch (ArithmeticException outOfRange) {
+            throw arithmetic("short range exceeded");
+        }
+    }
+
     public static int intExact(BigDecimal value) {
         try {
             return value.intValueExact();

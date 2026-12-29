@@ -121,7 +121,7 @@ public class FailureStatusAlignTargetsTest {
                 atomic calculate putSlot(Rack, Slot) { rack.slots += slot; }
                 Scenario openRack(Batch, Rack) { transaction { insertRack; } }
                 Scenario addSlot(Batch, Rack, Slot) { transaction { putSlot; updateRack; } }
-                Entity Pot { String code; quantum decimal(15,2) free; quantum decimal(15,2) held; }
+                Entity Pot { String code; quantum decimal(15,2) free; quantum decimal(5,2) held; }
                 quantum update shiftPot(Pot, Row) { pot.free -> pot.held : 100 / row.divisor; }
                 Scenario movePot(Pot, Row) { transaction { insertPot; shiftPot bounds { pot.free: [null, null]; pot.held: [null, null]; }; } }
                 """, java.nio.file.StandardOpenOption.APPEND);
@@ -171,7 +171,7 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.open", {"row":{"code":"o3","mode":"long","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"o4","mode":"clong","divisor":1000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.movePot", {"pot":{"code":"P1"},"row":{"code":"u1","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
-              ["/api/limits.movePot", {"pot":{"code":"Q1","free":1000,"held":9999999999999.99},"row":{"code":"u2","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"]
+              ["/api/limits.movePot", {"pot":{"code":"Q1","free":1000,"held":999},"row":{"code":"u2","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
 

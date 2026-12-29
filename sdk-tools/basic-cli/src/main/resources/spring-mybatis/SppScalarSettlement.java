@@ -14,7 +14,16 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public final class SppScalarSettlement {
-    public record Bounds(BigDecimal minimum, BigDecimal maximum) { }
+    /** {@code capacity} answers its argument, or rejects a balance beyond the declared precision or int/long range. */
+    public record Bounds(BigDecimal minimum, BigDecimal maximum, java.util.function.UnaryOperator<BigDecimal> capacity) {
+        // The same position is the same bounds: the capacity function is a property of the column, not of the call.
+        @Override public boolean equals(Object other) {
+            return other instanceof Bounds bounds && java.util.Objects.equals(minimum, bounds.minimum)
+                    && java.util.Objects.equals(maximum, bounds.maximum);
+        }
+
+        @Override public int hashCode() { return java.util.Objects.hash(minimum, maximum); }
+    }
 
     private record Key(String table, Object row, String attribute) { }
 
@@ -153,6 +162,8 @@ public final class SppScalarSettlement {
             if (min != null && proposed.compareTo(min) < 0 || max != null && proposed.compareTo(max) > 0)
                 throw BusinessException.quantumBound(position.key.attribute(), proposed, min, max);
         }
+        // After every bound of the net result: a balance beyond its declared capacity is the caller's amount rejection.
+        for (var position : ordered) position.bounds.capacity().apply(position.balance.add(position.movement));
         for (var position : ordered) {
             var operation = position.movement.signum() < 0 ? position.debit : position.credit;
             if (position.movement.signum() != 0 && operation.apply(position.movement.abs(), position.bounds) != 1)

@@ -1,5 +1,5 @@
 import { sql, type Transaction } from "kysely";
-import { add, decimal, DecimalValue, type Decimal } from "./decimal";
+import { add, assignDecimal, decimal, DecimalValue, integer, type Decimal } from "./decimal";
 import { QuantumBoundRejection, Rejection } from "./problem";
 import type { Database } from "./repository";
 import { storageError } from "./storage/errors";
@@ -12,6 +12,8 @@ export interface Leg {
   /** The key columns, in key order. */
   keyColumns: string[];
   balanceColumn: string;
+  /** The declared capacity of the balance. */
+  capacity: { bits: 32 | 64 } | { precision: number; scale: number };
   attribute: string;
   /** The key value, or for a composite key the list of its parts in key order. */
   key: KeyPart | Array<KeyPart | null> | null;
@@ -153,6 +155,16 @@ export class Settlement {
             maximum: maximum?.toFixed(),
           });
       }
+    }
+
+    // A balance beyond its declared precision or integer range is the caller's amount rejection; the database
+    // limit (22003) below it is technical.
+    for (const position of used) {
+      if (position.movement.isZero()) continue;
+      const { capacity } = position.leg;
+      const balance = final.get(position)!;
+      if ("bits" in capacity) integer(balance, capacity.bits);
+      else assignDecimal(balance, capacity.precision, capacity.scale, 7);
     }
 
     try {
