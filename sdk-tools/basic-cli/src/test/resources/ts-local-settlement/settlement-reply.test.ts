@@ -53,7 +53,7 @@ test("a failure releasing the committed connection does not invite another payme
   }, true, "netting");
 });
 
-test.each(["unlock", "receipt"])("a lost %s after a local commit preserves the payment", async (point) => {
+test.each(["unlock", "receipt", "commit and unlock"])("a lost %s after a local commit preserves the payment", async (point) => {
   await databaseCase(async (t) => {
     await sql`INSERT INTO "LEDGER_ACCOUNTS" VALUES ('from',20), ('to',0)`.execute(t.db);
     const context = { caller: "client", serial: "payment-2", origin: "SERVICE" as const, replayed: false };
@@ -65,19 +65,26 @@ test.each(["unlock", "receipt"])("a lost %s after a local commit preserves the p
         await sql`UPDATE "LEDGER_ACCOUNTS" SET "BALANCE" = "BALANCE"
           + CASE WHEN "ACCOUNTCODE"='from' THEN -7 ELSE 7 END`.execute(trx);
         const result = { paid: 7 };
-        await confirm(trx, point === "unlock" ? result : null);
+        await confirm(trx, point === "receipt" ? null : result);
         return result;
       }));
     const acquire = PostgresDriver.prototype.acquireConnection;
     let saves = 0;
+    let lostCommit = false;
+    let lostUnlock = false;
     const fault = vi.spyOn(PostgresDriver.prototype, "acquireConnection")
       .mockImplementationOnce(async function (this: PostgresDriver) {
         const connection = await acquire.call(this);
         const execute = connection.executeQuery.bind(connection);
         const spy = vi.spyOn(connection, "executeQuery").mockImplementation(async query => {
           const result = await execute(query);
-          if ((point === "unlock" && query.sql.includes("pg_advisory_unlock")) ||
+          if (point === "commit and unlock" && query.sql.toLowerCase() === "commit") {
+            lostCommit = true;
+            throw new Error("commit confirmation lost");
+          }
+          if ((point !== "receipt" && query.sql.includes("pg_advisory_unlock")) ||
               (point === "receipt" && query.sql.includes('INSERT INTO "SPP_REQUEST_OUTCOMES"') && ++saves === 2)) {
+            lostUnlock = point !== "receipt";
             spy.mockRestore();
             throw Object.assign(new Error("private cleanup detail"), { code: "ECONNRESET" });
           }
@@ -86,6 +93,7 @@ test.each(["unlock", "receipt"])("a lost %s after a local commit preserves the p
         return connection;
       });
     const first = await pay().then(() => undefined, error => classifyFailure(error)).finally(() => fault.mockRestore());
+    if (point === "commit and unlock") expect([lostCommit, lostUnlock]).toEqual([true, true]);
     expect(first?.code).toBe("SPP_OUTCOME_UNKNOWN");
     expect(await pay()).toEqual({ paid: 7 });
     expect(context.replayed).toBe(true);
