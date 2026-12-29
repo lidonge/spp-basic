@@ -97,6 +97,11 @@ final class TsNestEmitter {
         boolean orderKeys = peers.values().stream().flatMap(peer -> peer.all().stream()).anyMatch(TsOrderKeys::bound);
         var services = new LinkedHashMap<String, String>();
         for (var part : parts) services.put(part.domain().getName(), part.scenarios().emit());
+        // Unit tests can register additional rules. Discover their imports before writing shared and domain helpers.
+        int testCount = 0;
+        for (var part : parts)
+            testCount += new TsTestEmitter(part.domain(), part.repository(), part.scenarios(), multiple)
+                    .emit(testInputs, part.files());
         if (requests) schema.append(TsRequests.schema());
         if (orderKeys) {
             if (relationNames.contains("\"SPP_ORDER_KEYS\"")) throw unsupported("reserved order key table");
@@ -127,7 +132,6 @@ final class TsNestEmitter {
         var api = writeApplication(parts, bindings);
         var paths = new ResourceRoutes.Paths();
         paths.preferDeclared(ordered.values());
-        int testCount = 0;
         int scenarioCount = 0;
         var testControllers = new StringBuilder();
         var testNames = new ArrayList<String>();
@@ -142,8 +146,6 @@ final class TsNestEmitter {
                 testNames.add(name);
             }
             scenarioCount += part.scenarios().all().size();
-            testCount += new TsTestEmitter(part.domain(), part.repository(), part.scenarios(), multiple)
-                    .emit(testInputs, part.files());
             part.files().write("src/rules.ts", part.scenarios().rules());
         }
         write("openapi.json", api.render());
