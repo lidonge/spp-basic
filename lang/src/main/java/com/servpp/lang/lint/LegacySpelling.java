@@ -343,7 +343,7 @@ public final class LegacySpelling {
             }
             case "BigInteger" -> { if (!prev.equals("as")) report(i, "BigInteger is not an S++ type: use long, or decimal(p,0) for wide integers.", "Use long or decimal(p,0).", false); }
             case "short" -> {
-                if (Set.of(";", "{", "}", "(", ",", "const", "").contains(prev))
+                if (Set.of(";", "{", "}", "(", ",", "const", "", "quantum", ")").contains(prev))
                     report(i, "short is not an S++ type: use int.", "Use int.", false);
             }
             case "++", "--" -> {
@@ -460,6 +460,8 @@ public final class LegacySpelling {
         if (prev.equals(".")) return true;
         if (prev.equals("as")) return false;
         if (next.equals("[") || next.equals("(")) return false;
+        // In a field declaration, '?' marks a nullable type. A field can also follow business("...").
+        if (t.equals("short") && next.equals("?") && Set.of("{", ";", ")", "quantum").contains(prev)) return false;
         return AFTER_NAME.contains(next);
     }
 

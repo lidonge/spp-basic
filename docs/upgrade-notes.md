@@ -1,5 +1,14 @@
 # Upgrade notes
 
+## Short field declarations
+
+The compiler now reports `SPP_LEGACY_SYNTAX` for `short` field types before
+generating native, Spring or TypeScript code. Replace `quantum short count;`
+with `quantum int count;` and use `int` for ordinary fields, including
+nullable fields and fields declared with `business("...")`.
+Short names such as `Entity Account short acct` and field names such as
+`int short;` remain valid.
+
 ## Quantum update unit tests on Spring and TypeScript
 
 Spring and TypeScript now check quantum updates the same way as native,
