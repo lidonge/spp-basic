@@ -110,6 +110,12 @@ public class FailureStatusAlignTargetsTest {
         // Store request members through the owner's built-in insert, as in the stored-collection suites.
         Files.writeString(source.resolve("limits.spp"), """
 
+                atomic check passes(Row) {
+                    require(row.mode != "skip", Rej.LIMIT_EXCEEDED);
+                    require(row.mode != "divide" || 100 / row.divisor > 0, Rej.LIMIT_EXCEEDED);
+                    if (row.mode == "overflow") { decimal(5,2) wide = row.divisor * 1000; require(wide > 0, Rej.LIMIT_EXCEEDED); }
+                }
+                Scenario guarded(Row) { passes(row) { spread(row); }; transaction { insertRow; } }
                 Contract Batch { String id; }
                 Entity Shelf { String code; long revs; Block[] blocks ordered by pos unique; }
                 Role Block { String blockNo; long pos; }
@@ -138,8 +144,8 @@ public class FailureStatusAlignTargetsTest {
                         tables contracts""")
                 .replace("row.divisor=body.divisor", "row.divisor=body.divisor, row.small=body.small")
                 .replace("amount=row.amount", "amount=row.amount, small=row.small")
-                .replace("open; place;", "open; place; openShelf; addBlock; movePot; movePot2; movePot3; movePot4; openRack; addSlot;")
-                .replace("expose open;", "expose open; expose openShelf; expose movePot; expose movePot2; expose movePot3; expose movePot4; expose openRack;"));
+                .replace("open; place;", "open; place; guarded; openShelf; addBlock; movePot; movePot2; movePot3; movePot4; openRack; addSlot;")
+                .replace("expose open;", "expose open; expose guarded; expose openShelf; expose movePot; expose movePot2; expose movePot3; expose movePot4; expose openRack;"));
         return source;
     }
 
@@ -171,6 +177,8 @@ public class FailureStatusAlignTargetsTest {
               ["/api/limits.openShelf", {"batch":{"id":"B"},"shelf":{"code":"C","blocks":[{"blockNo":"1","pos":1},{"blockNo":"2","pos":1}]}}, "MEMBER_WRITE_FAILED"],
               ["/api/limits.open", {"row":{"code":"d1","mode":"dynamic"}}, "REJECTION_CODE_REQUIRED"],
               ["/api/limits.open", {"row":{"code":"d2","mode":"dynamic","reason":"ACCOUNT_FROZEN"}}, "ACCOUNT_FROZEN"],
+              ["/api/limits.guarded", {"row":{"code":"g1","mode":"divide","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              ["/api/limits.guarded", {"row":{"code":"g2","mode":"overflow","divisor":1}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"a1","mode":"arith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"c1","mode":"carith","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               ["/api/limits.open", {"row":{"code":"r1","mode":"rem","divisor":0}}, "QUANTUM_AMOUNT_ARITHMETIC"],

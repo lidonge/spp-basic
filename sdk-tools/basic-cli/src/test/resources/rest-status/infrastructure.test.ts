@@ -313,9 +313,13 @@ test("generated envelope rejections keep their code", async () => {
     for (const [path, request, code] of cases) {
       const reply = await post(t.address, path, JSON.stringify(request));
       console.log(`MATRIX|ts|${path}|${code}|${reply.status}|${reply.text}`);
-      expect(reply.status, reply.text).toBe(400);
-      expect(JSON.parse(reply.text).error).toBe(code);
+      expect.soft(reply.status, reply.text).toBe(400);
+      expect.soft(JSON.parse(reply.text).error).toBe(code);
     }
+    expect((await sql`SELECT * FROM "ROWS"`.execute(t.db)).rows).toHaveLength(0);
+    const skipped = await post(t.address, "/api/limits.guarded", JSON.stringify({ row: { code: "skip", mode: "skip" } }));
+    expect(skipped.status, skipped.text).toBe(200);
+    expect((await sql`SELECT "CODE" FROM "ROWS"`.execute(t.db)).rows).toEqual([{ CODE: "skip" }]);
   }, false, "limits");
 });
 
