@@ -363,7 +363,10 @@ final class TsNestEmitter {
             throw unsupported("APP transaction mode " + deployment);
         if (!rules.getDomainRoutes().isEmpty() || !rules.getAppRemoteAdapters().isEmpty())
             throw unsupported("APP remote bindings");
-        if (!rules.getSchedules().isEmpty() || !rules.getPushGroups().isEmpty())
+        // A-580: with no hosted backend a LOCAL group executes its checked bodies in place,
+        // as in native HostedPushBinding.invoke when the group has no binding.
+        if (!rules.getSchedules().isEmpty() || !rules.getPushGroups().isEmpty()
+                && (distributed || !"LOCAL".equals(deployment)))
             throw unsupported("APP schedules or push groups");
         if (!rules.getForms().isEmpty()) throw unsupported("APP record forms");
         for (var play : rules.getRolePlays()) {

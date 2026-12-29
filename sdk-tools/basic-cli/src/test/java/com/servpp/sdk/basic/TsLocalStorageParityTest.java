@@ -148,17 +148,27 @@ public class TsLocalStorageParityTest {
                     """, java.nio.file.StandardOpenOption.APPEND);
         }
         Path output = emit(source, source, "develop");
+        if (background) Files.copy(Path.of("src/test/resources/durable-inserts.test.ts"),
+                output.resolve("test/durable-inserts.test.ts"));
         runOnPostgres(output);
     }
 
     @Test public void unhostedGroupRunsTheSameLocalTransfers() throws Exception {
-        Path fixture = Path.of("src/test/resources/take-quantum-skip");
+        boundMembers("push group Reservations services place, release;");
+    }
+
+    @Test public void boundQueueKeepsTheSharedMemberOrderAndIdentity() throws Exception {
+        boundMembers("bind Schedule.queue implementation \"spp.lib.LinkedOrderedQueue\" { };");
+    }
+
+    private void boundMembers(String declaration) throws Exception {
+        Path fixture = Path.of("src/test/resources/ngr-gaps/members");
         Path source = temporary.newFolder().toPath();
-        for (String name : List.of("model.spp", "ledger.phy"))
+        for (String name : List.of("book.spp", "book.phy"))
             Files.copy(fixture.resolve(name), source.resolve(name));
-        Files.writeString(source.resolve("ledger.app"), Files.readString(fixture.resolve("ledger.app"))
-                + "\npush group Payments services move;\n");
-        runOnPostgres(emit(source, fixture, "develop"));
+        Files.writeString(source.resolve("book.app"), Files.readString(fixture.resolve("book.app"))
+                + "\n" + declaration + "\n");
+        runOnPostgres(emit(source, fixture, "testing"));
     }
 
     private Path emit(Path source, Path tests, String environment) throws Exception {
