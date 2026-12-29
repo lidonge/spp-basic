@@ -91,11 +91,13 @@ public class HostedLanguageGapsTest {
 
         Files.writeString(app, withPush);
         String java = hosted(source);
-        assertTrue(java, java.contains("parameter_input.write_field_opt(call, HostedPushNumbers.word(HostedPushNumbers.decimal(chain_"));
-        assertTrue(java, java.contains("parameter_input.write_field_lastBonus(call,"));
-        assertTrue(java, java.contains("HostedPushNumbers.zero(chain_") && java.contains(".compareTo("));
+        assertTrue(java, java.contains("parameter_Input.write_field_opt(call, HostedPushNumbers.word(HostedPushNumbers.decimal(chain_"));
+        assertTrue(java, java.lines().anyMatch(line -> line.contains("parameter_Input.write_field_lastBonus(call,")
+                && line.contains(" : chain_") && !line.contains("zero(chain_")));
+        assertTrue(java, java.lines().anyMatch(line -> line.contains("HostedPushNumbers.zero(chain_")
+                && line.contains(".compareTo(") && line.endsWith(" == 0));")));
         assertTrue(java, java.contains("return element == null ? null : HostedPushNumbers.decimal(element.field_bonus, 2);"));
-        assertTrue(java, java.contains("Objects.equals(HostedPushNumbers.decimal(parameter_input.field_opt, 2), null)"));
+        assertTrue(java, java.contains("Objects.equals(HostedPushNumbers.decimal(parameter_Input.field_opt, 2), null)"));
         assertTrue(java, java.contains("HostedPushNumbers.decimal(HostedPushNumbers.zero(chain_"));
     }
 

@@ -348,10 +348,10 @@ An ordinary numeric destination takes zero for a missing value. In `decimal(15,2
 followed by `shelf.opt = x;`, the local has already converted a missing bonus to a present zero.
 Numeric locals without an initializer start at zero. Arithmetic and numeric comparisons still use zero.
 
-A hosted push group cannot yet preserve a missing optional number in a copy such as
-`shelf.opt = shelf.blocks[active].first.bonus;`. Generation now reports `PUSH_GROUP_CODEGEN_UNSUPPORTED`
-for that copy, including inside a conditional, because the hosted lookup would supply zero for a missing
-element. Keep the calculation local until the hosted target supports this form.
+Hosted push groups now match local execution for optional numeric selections. For example,
+`shelf.opt = shelf.blocks[active].first.bonus;` writes null when no block matches or the first
+match has no bonus. The same rule applies to `.last`, `.min`, `.max` and the selected branch of
+a conditional. Ordinary numeric destinations, arithmetic and numeric comparisons still use zero.
 
 ## Retired forms
 

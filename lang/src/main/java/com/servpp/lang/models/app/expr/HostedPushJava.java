@@ -933,17 +933,21 @@ public final class HostedPushJava {
         return false;
     }
 
-    private static SppField optionalSelection(IExpression expression) {
+    /** Only a plain copy to an optional field preserves a missing selection, including the chosen arm of a conditional. */
+    private static boolean optionalSelection(IExpression expression) {
         var read = unwrap(expression);
-        if (read instanceof ConditionalExpression choice) {
-            var selected = optionalSelection(choice.getWhenTrue());
-            return selected != null ? selected : optionalSelection(choice.getWhenFalse());
-        }
-        // Positional access reads the stored field directly. Only the first/last helper invents a zero.
-        if (read instanceof ArrayExpression array && array.indexedField
-                && array.source instanceof ArrayExpression selected && !selected.index)
-            return CollectionChain.nullableNumericRead(array);
-        return null;
+        if (read instanceof ConditionalExpression choice)
+            return optionalSelection(choice.getWhenTrue()) || optionalSelection(choice.getWhenFalse());
+        return CollectionChain.nullableNumericRead(read) != null;
+    }
+
+    private String selectionCopy(IExpression expression, LinkedHashMap<String, SppLocalVar> scope) {
+        var read = unwrap(expression);
+        if (read instanceof ConditionalExpression choice)
+            return "(" + expression(choice.getCondition(), scope) + " ? " + selectionCopy(choice.getWhenTrue(), scope)
+                    + " : " + selectionCopy(choice.getWhenFalse(), scope) + ")";
+        if (CollectionChain.nullableNumericRead(read) != null) return renderExpression(read, scope);
+        return expression(expression, scope);
     }
 
     private void assign(StringBuilder out, Reference target, IExpression right, String compound,
@@ -951,12 +955,6 @@ public final class HostedPushJava {
         var address = address(target, scope);
         var field = address.field;
         var local = field == null ? scope.get(address.owner) : field;
-        if (compound == null && field != null && field.isNullableNumeric()) {
-            var source = optionalSelection(right);
-            if (source != null)
-                throw unsupported("selection of optional " + source.getName()
-                        + " cannot preserve a missing value in " + target.getValue() + ". Keep this calculation local.");
-        }
         // An array change can also be spelled as an assignment of an array expression.
         if (local.getArrayDimension() == 1 && compound == null && right instanceof OperationExpression change
                 && change.collectionDimension == 1 && change.getLeft() instanceof Reference source
@@ -983,7 +981,8 @@ public final class HostedPushJava {
         
             return;
         }
-        if (decimalDefault != null && field != null && (compact(field) || wide(field))) {
+        boolean selection = compound == null && field != null && optionalSelection(right);
+        if (decimalDefault != null && field != null && (compact(field) || wide(field)) && !selection) {
             String word = wide(field) ? null : stored(field) != null
                     ? checkedAssignment(target, right, compound, scope, scale(field))
                     : compound == null && wordScale() != null && (unwrap(right) instanceof Reference || wordLiteral(unwrap(right)) != null)
@@ -1025,7 +1024,7 @@ public final class HostedPushJava {
                 return;
             }
         }
-        if (field != null && compound == null && integer(field) && !"short".equals(field.getType().getName())) {
+        if (!selection && field != null && compound == null && integer(field) && !"short".equals(field.getType().getName())) {
             var source = numericField(unwrap(right), scope);
             if (source != null && field.getType().getName().equals(source.field.getType().getName())) {
                 out.append("call.writeField(").append(address.owner).append(", ").append(slot(field))
@@ -1034,7 +1033,7 @@ public final class HostedPushJava {
                 return;
             }
         }
-        if (field != null && wide(field) && !field.isQuantum()) {
+        if (!selection && field != null && wide(field) && !field.isQuantum()) {
             String mulAdd = compound == null && precision(field) == 38 && scale(field) == 0 ? wideMulAdd(right, scope) : null;
             if (mulAdd != null) {
                 out.append(address.owner).append(".write_").append(plainMember(field)).append("(call, ").append(mulAdd).append(");\n");
@@ -1043,7 +1042,7 @@ public final class HostedPushJava {
             if (compound == null && (copyWideField(out, address, right, scope)
                     || assignAbsoluteWideField(out, address, right, scope))) return;
         }
-        String value = expression(right, scope);
+        String value = selection && field.isNullableNumeric() ? selectionCopy(right, scope) : expression(right, scope);
         if (local.getArrayDimension() == 1) {
             if ("+".equals(compound) || "-".equals(compound)) {
                 if ("+".equals(compound)) out.append(append(address, value)).append("\n");
@@ -1243,7 +1242,9 @@ public final class HostedPushJava {
                     + "; keep the member out of the push group or spell the operand out in a local");
         rendering.push(expression);
         try {
-            return renderExpression(expression, scope);
+            String value = renderExpression(expression, scope);
+            var optional = CollectionChain.nullableNumericRead(expression);
+            return optional == null ? value : "HostedPushNumbers.zero(" + value + ", " + declaredScale(optional) + ")";
         } finally {
             rendering.pop();
         }
@@ -1311,9 +1312,16 @@ public final class HostedPushJava {
             return numeric(constant.getType()) ? number(constant.getLiteral()) : constant.getLiteral();
         if (reference instanceof CalculationReference selected && selected.collectionMember != null) {
             var path = new CalculationReference();
-            path.setValue(reference.getValue().substring(0, reference.getValue().lastIndexOf('.')));
+            var chain = CollectionChain.of(selected);
+            path.setValue(chain.basePath);
             path.local = selected.local;
             String values = reference(path, scope);
+            if (chain.projection != null) {
+                var base = address(path, scope);
+                var collection = base.field == null ? scope.get(base.owner) : base.field;
+                var element = (SppClass) collection.getType();
+                return projectedSelection(chain, values, field(element, chain.projection), scope);
+            }
             return switch (selected.collectionMember) {
                 case "length" -> "BigDecimal.valueOf(" + values + ".size())";
                 case "first", "last" -> first(values, selected.collectionMember.equals("last"));
@@ -1356,9 +1364,14 @@ public final class HostedPushJava {
             var field = element.getField(array.member);
             if (field.getArrayDimension() != 0)
                 throw unsupported("array field " + array.getExpr() + " after " + selected.member);
-            return chainedField(selected, field, scope);
+            return chainedField(selection(selected, scope), field, scope);
         }
         if (array.member != null) {
+            if (array.source instanceof ArrayExpression projection && projection.projection) {
+                var chain = CollectionChain.of(array);
+                var element = (SppClass) chain.base.getReturnType();
+                return projectedSelection(chain, expression(chain.base, scope), field(element, chain.projection), scope);
+            }
             if (("first".equals(array.member) || "last".equals(array.member))
                     && array.source instanceof ArrayExpression filter && filter.member == null) {
                 var ordered = range(filter, scope);
@@ -1386,8 +1399,7 @@ public final class HostedPushJava {
      * xs[filter].first.f (or .last): the element by the selection's own lookup, then its field; no element reads as
      * the local target does (a non-nullable number 0, a boolean false, anything else null).
      */
-    private String chainedField(ArrayExpression selected, SppField field, LinkedHashMap<String, SppLocalVar> scope) {
-        String element = selection(selected, scope);
+    private String chainedField(String element, SppField field, LinkedHashMap<String, SppLocalVar> scope) {
         String type = numeric(field.getType()) ? "BigDecimal" : "boolean".equals(field.getType().getName()) ? "boolean"
                 : javaType(field.getType());
         String absent = numeric(field.getType()) && defaultsToZero(field) ? "BigDecimal.ZERO"
@@ -1395,10 +1407,41 @@ public final class HostedPushJava {
         String method = "chain_" + temporary++;
         helpers.append("private static ").append(type).append(" ").append(method).append("(HostedPushInvocation call");
         helperParameters(scope);
-        helpers.append(") {\n").append(javaType(selected.getReturnType())).append(" element = ").append(element)
+        helpers.append(") {\n").append(javaType(field.getParent())).append(" element = ").append(element)
                 .append(";\nreturn element == null ? ").append(absent).append(" : ").append(readField("element", field))
                 .append(";\n}\n");
         return method + "(call" + (scope.isEmpty() ? "" : ", " + helperArguments(scope)) + ")";
+    }
+
+    private String projectedSelection(CollectionChain chain, String values, SppField field, LinkedHashMap<String, SppLocalVar> scope) {
+        if ("first".equals(chain.terminal) || "last".equals(chain.terminal)) {
+            if (chain.filter != null) values = filter(chain.filter, scope, false);
+            return chainedField(first(values, "last".equals(chain.terminal)), field, scope);
+        }
+        if (!numeric(field.getType()) || !("min".equals(chain.terminal) || "max".equals(chain.terminal)))
+            throw unsupported("projected collection member " + field.getName() + "." + chain.terminal);
+
+        // Fold the matching values in one pass. A null field cannot win, even when all matches are null.
+        String method = "extreme_" + temporary++;
+        String type = javaType(field.getParent());
+        String item = "element";
+        String predicate = null;
+        if (chain.filter != null) {
+            var nested = new LinkedHashMap<>(scope);
+            item = variable(chain.filter.elementName, false);
+            nested.put(item, new SppLocalVar(field.getParent(), chain.filter.elementName));
+            predicate = expression(chain.filter.condition, nested);
+        }
+        helpers.append("private static BigDecimal ").append(method).append("(HostedPushInvocation call, List<")
+                .append(type).append("> values");
+        helperParameters(scope);
+        helpers.append(") {\nBigDecimal best = null;\nfor (").append(type).append(" ").append(item).append(" : values) {\n");
+        if (predicate != null) helpers.append("if (!(").append(predicate).append(")) continue;\n");
+        helpers.append("BigDecimal value = ").append(fieldValue(item, field)).append(";\n")
+                .append("if (value != null && (best == null || value.compareTo(best) ")
+                .append("min".equals(chain.terminal) ? "<" : ">").append(" 0)) best = value;\n}\nreturn best;\n}\n");
+        String result = method + "(call, " + values + (scope.isEmpty() ? "" : ", " + helperArguments(scope)) + ")";
+        return defaultsToZero(field) ? "HostedPushNumbers.zero(" + result + ", " + declaredScale(field) + ")" : result;
     }
 
     private record Range(Address array, String comparison, IExpression bound) { }
@@ -1804,8 +1847,8 @@ public final class HostedPushJava {
     }
 
     private Address numericField(IExpression expression, LinkedHashMap<String, SppLocalVar> scope) {
-        if (!(expression instanceof CalculationReference ref) || !(ref.field instanceof SppField field)
-                || field.getArrayDimension() != 0 || !numeric(field.getType())) return null;
+        if (!(expression instanceof CalculationReference ref) || ref.collectionMember != null
+                || !(ref.field instanceof SppField field) || field.getArrayDimension() != 0 || !numeric(field.getType())) return null;
         return address(ref, scope);
     }
 
@@ -2471,6 +2514,12 @@ public final class HostedPushJava {
         }
         if (lengthExpression(expr)) return new Fixed(fixedCall("word", collectionLength(expr, scope)), 0,
                 Node.of("word", collectionLength(expr, scope)));
+        var selected = CollectionChain.nullableNumericRead(expr);
+        if (selected != null) {
+            int scale = declaredScale(selected);
+            String value = "HostedPushNumbers.wide(" + expression(expr, scope) + ", 38, " + scale + ")";
+            return new Fixed(value, scale, Node.of("obj", value, null));
+        }
         if (expr instanceof Reference reference) {
             var address = address(reference, scope);
             if (address.field == null) {
@@ -3173,7 +3222,8 @@ public final class HostedPushJava {
     private WordOperand wordOperand(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
         expr = unwrap(expr);
         if (!(expr instanceof Reference reference) || lengthExpression(expr)
-                || expr instanceof CalculationReference constant && constant.field instanceof SppConstant) return null;
+                || expr instanceof CalculationReference resolved
+                && (resolved.field instanceof SppConstant || resolved.collectionMember != null)) return null;
         var address = address(reference, scope);
         if (address.field == null) {
             var local = scope.get(address.owner);
@@ -3846,6 +3896,8 @@ public final class HostedPushJava {
             String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
             return "HostedPushNumbers.store(" + source + ", " + dimensions(field) + ", RoundingMode." + mode + ")";
         }
+        if (field instanceof SppField fact && fact.isNullableNumeric() && integer(fact) && !"short".equals(fact.getType().getName()))
+            return "HostedPushNumbers." + fact.getType().getName() + "Value(" + value + ")";
         String method = switch (field.getType().getName()) {
             case "int" -> "intValueExact";
             case "long" -> "longValueExact";
