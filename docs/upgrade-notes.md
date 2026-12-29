@@ -9,6 +9,20 @@ nullable fields and fields declared with `business("...")`.
 Short names such as `Entity Account short acct` and field names such as
 `int short;` remain valid.
 
+## Push group input nullability
+
+Regenerate `push-groups.json` and the hosted units together, then deploy
+them with the matching clients. The binary encoding uses a presence byte
+for each nullable field. Mixing old and new layouts can misalign the
+remaining fields.
+
+Scalar inputs and fields of array elements now follow the same numeric
+declaration. Missing `int?` and `long?` values keep their nulls,
+so a missing value no longer competes with negative numbers in a maximum.
+Plain decimal fields use the non-nullable layout and default to zero.
+Optional decimals remain nullable. Only projections with incorrect
+nullability flags change.
+
 ## Quantum update unit tests on Spring and TypeScript
 
 Spring and TypeScript now check quantum updates the same way as native,

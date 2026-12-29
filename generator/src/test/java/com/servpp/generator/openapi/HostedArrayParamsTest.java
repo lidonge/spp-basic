@@ -208,6 +208,36 @@ public class HostedArrayParamsTest {
         assertTrue(unit, unit.contains("run_spend("));
     }
 
+    @Test public void nullableInputsArePreservedInScalarsAndArrayElements() throws Exception {
+        String fields = """
+                int? bonus; long? quota; decimal(15,2)? price;
+                int count; long take; decimal(15,2) cost; boolean skip; Side side; Date due;
+                """;
+        var group = group(generate(source(true,
+                PLAN, "Enum Side { BUY, SELL }\nRole Plan short plan, plans { " + fields + " }",
+                "Contract Ticket { String no; String key; }", "Contract Ticket { " + fields + " }",
+                MEMBER, """
+                quantum update spend(Account, Ticket, Plan[]) {
+                    Ticket copy = ticket;
+                    if (plans.length > 0 && !copy.skip) {
+                        account.free -> account.used : ticket.take;
+                    }
+                }
+                Scenario use(Account, Ticket, Plan[]) {""")));
+        var expected = Map.of("bonus", true, "quota", true, "price", true,
+                "count", false, "take", false, "cost", false, "skip", false, "side", true, "due", true);
+        var elements = new LinkedHashMap<String, Object>();
+        for (Object item : CalcTree.list(input(group, "plans"), "elements")) {
+            var field = CalcTree.map(item);
+            elements.put(CalcTree.text(field, "path"), field.get("nullable"));
+        }
+        var scalars = new LinkedHashMap<String, Object>();
+        for (String name : expected.keySet())
+            scalars.put(name, input(group, "Ticket." + name).get("nullable"));
+        assertEquals(List.of(expected, expected), List.of(elements, scalars));
+        assertEquals(false, input(group, "Account.id").get("nullable"));
+    }
+
     /** Exercise the generator guard directly. The validator normally requires a selector before the field. */
     @Test public void aFilterAloneCannotSupplyAScalarFieldReceiver() throws Exception {
         var domain = generate(source(true, "for (Plan p : plans) {",

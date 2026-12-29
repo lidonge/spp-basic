@@ -251,13 +251,20 @@ public final class PushGroupProjection {
             inputs.putIfAbsent(path, entry);
         }
 
+        private static boolean nullable(SppLocalVar field) {
+            if (field.getArrayDimension() != 0) return true;
+            String type = field.getType().getName();
+            if (field instanceof SppField member && NumericBinding.isNumeric(type))
+                return member.isNullableNumeric();
+            return !java.util.Set.of("boolean", "short", "int", "long").contains(type);
+        }
+
         private static Map<String, Object> entry(String path, SppLocalVar field, String keyOf, String keyOwner) {
             var entry = new LinkedHashMap<String, Object>();
             entry.put("path", path);
             entry.put("type", field.getType().getName());
             entry.put("dimensions", field.getArrayDimension());
-            entry.put("nullable", keyOf == null && (field.getArrayDimension() != 0
-                    || !java.util.Set.of("boolean", "short", "int", "long").contains(field.getType().getName())));
+            entry.put("nullable", keyOf == null && nullable(field));
             if (keyOf != null) {
                 entry.put("keyOf", keyOf);
                 entry.put("keyOwner", keyOwner);
