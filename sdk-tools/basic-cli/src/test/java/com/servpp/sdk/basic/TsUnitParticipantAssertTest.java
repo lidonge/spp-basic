@@ -40,6 +40,44 @@ public class TsUnitParticipantAssertTest {
         assertTrue(suite, suite.contains("t.participant($p0, \"size\")"));
     }
 
+    @Test public void unitOnlyRulesBringTheirOwnHelpers() throws Exception {
+        Path source = temporary.newFolder("clocks").toPath();
+        Files.writeString(source.resolve("clocks.spp"), """
+                domain clocks;
+                Role Owner { long level; }
+                Contract Stamp short stamp { String start; String finish; boolean before; Owner owner; }
+                atomic calculate compare(Stamp) { stamp.before = DateTime(stamp.start) < DateTime(stamp.finish); }
+                atomic calculate inspectOwner(Stamp) { stamp.before = stamp.owner.level > 0; }
+                atomic calculate touch(Stamp) { stamp.before = false; }
+                Scenario compareStamp(Stamp) { touch; }
+                """);
+        Files.writeString(source.resolve("clocks.app"), """
+                domain clocks;
+                application clocksApp { environment develop { deploy clocks; } }
+                scope { local { compareStamp; } }
+                """);
+        Files.writeString(source.resolve("clocks.spptest"), """
+                domain clocks;
+                application clocksApp;
+                unit test "compare two UTC instants" for compare {
+                    given stamp { start = "2026-12-10T10:00:00Z"; finish = "2026-12-10T10:00:01Z" };
+                    expect accepted;
+                    expect stamp.before == true;
+                }
+                unit test "read a missing owner" for inspectOwner {
+                    given stamp { before = false };
+                    expect rejected PARTICIPANT_MISSING;
+                }
+                """);
+        Path output = temporary.newFolder().toPath().resolve("ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                "--out", output.toString(), "--environment", "develop"});
+        String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        if (url != null) FailRestoreTsTargetTest.run(output, url, "clocks", 2);
+        assertTrue(Files.exists(output.resolve("src/datetimes.ts")));
+        assertTrue(Files.exists(output.resolve("src/paths.ts")));
+    }
+
     @Test public void theAssertionPassesOnPostgres() throws Exception {
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (url == null) return;
