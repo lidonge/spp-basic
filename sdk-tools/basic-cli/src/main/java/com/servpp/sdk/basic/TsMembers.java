@@ -492,8 +492,14 @@ final class TsMembers {
     static void emitChange(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
                            Map<String, String> aliases, MemberStorage layout, AssignExpression assignment)
             throws CompilationException {
+        emitChange(ts, indent, service, expressions, aliases, layout, assignment, expressions.value(assignment.getRight()));
+    }
+
+    /** {@code value}: the member row, evaluated by the caller (a deferred removal passes the row it captured). */
+    static void emitChange(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
+                           Map<String, String> aliases, MemberStorage layout, AssignExpression assignment, String value)
+            throws CompilationException {
         String owner = ((Reference) assignment.getLeft()).getValue().split("\\.")[0];
-        String value = expressions.value(assignment.getRight());
         boolean add = addition(assignment);
         String prefix = service.memberNumbers.get(layout.element().getName() + "." + layout.key());
         ts.append(indent).append("{\n").append(indent).append("  const $value = ").append(value).append(";\n");

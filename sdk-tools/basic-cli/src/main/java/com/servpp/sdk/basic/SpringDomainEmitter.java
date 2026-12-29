@@ -6397,6 +6397,12 @@ final class SpringDomainEmitter {
                 emitCalculationControl(java, depth, call.getCallee(), expressions, control);
             } else if (statement instanceof AssignExpression assignment
                     && (loop != null || !MemberStorage.mutations(call.getCallee(), false).isEmpty())) {
+                // The legs and removals of the loop capture the member row in lambdas, which need a variable that never changes.
+                if (loop != null && assignment.getLeft() instanceof CalculationReference target && target.local
+                        && !target.getValue().contains(".") && target.field != null
+                        && target.field.getType() instanceof SppClass row && tables.containsKey(row.getName()))
+                    throw unsupported("reassigned member local " + target.getValue() + " in a collection quantum update "
+                            + call.getCallee().getFuncName() + " (declare a new local for the next row)");
                 String change = expressions.assignment(assignment);
                 // The zero-balance check of -= must see the group's final balances.
                 boolean remove = loop != null && assignment.getOperation() instanceof IAssignOperation op

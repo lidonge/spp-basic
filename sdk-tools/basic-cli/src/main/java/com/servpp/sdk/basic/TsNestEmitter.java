@@ -179,7 +179,7 @@ final class TsNestEmitter {
                 String test = "test/database-case.ts";
                 String body = replaceAnchor(template(test), "  let app:", "  const cleanup = isolateInserts(db);\n  let app:");
                 body = replaceAnchor(body, "      await db.destroy();", "      cleanup();\n      await db.destroy();");
-                body = replaceAnchor(body, "    this.response = {", "    await awaitInserts(this.db);\n    this.response = {");
+                body = replaceAnchor(body, "\n    this.response = {", "\n    await awaitInserts(this.db);\n    this.response = {");
                 write(test, "import { awaitInserts, isolateInserts } from '../src/durable-inserts';\n" + body);
             } else copy("test/database-case.ts");
             copy("vitest.config.ts");
@@ -694,8 +694,16 @@ final class TsNestEmitter {
         write(file, template(file));
     }
 
-    private static String replaceAnchor(String body, String anchor, String replacement) {
-        if (!body.contains(anchor)) throw new IllegalStateException("Missing ts-nest template anchor: " + anchor);
+    static String replaceAnchor(String body, String anchor, String replacement) {
+        return replaceAnchor(body, anchor, replacement, 1);
+    }
+
+    static String replaceAnchor(String body, String anchor, String replacement, int expected) {
+        int found = 0;
+        for (int at = body.indexOf(anchor); at >= 0; at = body.indexOf(anchor, at + anchor.length())) found++;
+        if (found == 0) throw new IllegalStateException("Missing ts-nest template anchor: " + anchor);
+        if (found != expected)
+            throw new IllegalStateException("ts-nest template anchor found " + found + " times, expected " + expected + ": " + anchor);
         return body.replace(anchor, replacement);
     }
 

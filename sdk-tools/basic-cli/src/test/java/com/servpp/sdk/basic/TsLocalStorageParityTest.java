@@ -129,6 +129,171 @@ public class TsLocalStorageParityTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(spring);
     }
 
+    private static final String RESERVED = "spp.rule.QUANTUM_AMOUNT_READS_POSITION";
+
+    private static final String LEDGER_HEAD = """
+            domain book;
+            Entity Account { String code; quantum long free; Hold[] holds ordered by id unique; }
+            Role Hold { business("Number") String id; quantum long reserved; }
+            Role Move { String id; boolean fresh; long amount; }
+            Contract Plan { String code; Move[] moves; }
+            take Plan as Account { String code = code; }
+            """;
+
+    private static final String LEDGER_TAIL = """
+            Scenario applyMoves(Account, Plan) {
+                findAccount by plan;
+                transaction { adjust bounds { account.free: [0, null]; account.holds.reserved: [0, null]; }; }
+            }
+            readonly Scenario inspect(Account, Plan) { findAccount by plan; }
+            Scenario seed(Account, Plan) { transaction { insertAccount; } }
+            """;
+
+    private Path ledger(String update, String tests) throws Exception {
+        Path source = temporary.newFolder().toPath();
+        Files.copy(Path.of("src/test/resources/ngr-gaps/members/book.phy"), source.resolve("book.phy"));
+        Files.writeString(source.resolve("book.spp"), LEDGER_HEAD + update + LEDGER_TAIL);
+        Files.writeString(source.resolve("book.app"), """
+                domain book;
+                application bookApp { environment testing { deploy book; transactions { mode: LOCAL; resource: bookDb; } } }
+                transactions { default at resource bookDb; }
+                scope { local { adjust; applyMoves; inspect; seed; } }
+                """);
+        if (!tests.isEmpty())
+            Files.writeString(source.resolve("book.spptest"), "domain book;\napplication bookApp;\n" + tests);
+        return source;
+    }
+
+    private static final String READS_BALANCE = """
+            quantum update adjust(Account, Plan) {
+                for (Move m : plan.moves) {
+                    Hold h = new Hold();
+                    h.id = m.id;
+                    account.holds += h;
+                    %s
+                }
+            }
+            """;
+
+    /** Under the migration switch the amount may read a balance, but a member loop locks after it would read it. */
+    @Test public void balanceDependentMemberAmountIsRefusedUnderTheMigrationSwitch() throws Exception {
+        String previous = System.setProperty(RESERVED, "warning");
+        try {
+            for (String body : List.of("account.free -> h.reserved : account.free;",
+                    "long x = account.free; account.free -> h.reserved : x;")) {
+                Path source = ledger(READS_BALANCE.formatted(body), "");
+                for (String target : List.of("ts-nest", "spring-mybatis")) {
+                    try {
+                        Main.run(new String[]{"build", "--target", target, "--source", source.toString(),
+                                "--tests", source.toString(), "--environment", "testing", "--out",
+                                temporary.getRoot().toPath().resolve("refused-" + target).toString()});
+                        org.junit.Assert.fail(target + " accepted: " + body);
+                    } catch (Exception refused) {
+                        assertTrue(target + " " + body + ": " + refused, String.valueOf(refused.getMessage())
+                                .contains("balance-dependent collection quantum transfer"));
+                    }
+                }
+            }
+        } finally {
+            if (previous == null) System.clearProperty(RESERVED); else System.setProperty(RESERVED, previous);
+        }
+    }
+
+    private static final String REASSIGNED = """
+            quantum update adjust(Account, Plan) {
+                for (Move m : plan.moves) {
+                    if (m.fresh) {
+                        Hold h = new Hold();
+                        h.id = m.id;
+                        account.holds += h;
+                        account.free -> h.reserved : m.amount;
+                    } else {
+                        Hold h = account.holds[id == m.id].first;
+                        if (h != null) {
+                            h.reserved -> account.free : m.amount;
+                            account.holds -= h;
+                            h = account.holds.first;
+                        }
+                    }
+                }
+            }
+            """;
+
+    private static final String REASSIGNED_TESTS = """
+            test "reassign member local after transfer or removal" scenario applyMoves {
+                given Account "A" { code = "A"; free = 10 }
+                request applyMoves { plan = { code = "A"; moves = [
+                    { id = "X"; fresh = true; amount = 5 }, { id = "Y"; fresh = true; amount = 3 }] } }
+                expect accepted;
+                expect Account "A".free == 2;
+                request applyMoves { plan = { code = "A"; moves = [{ id = "Y"; fresh = false; amount = 3 }] } }
+                expect accepted;
+                expect Account "A".free == 5;
+                request inspect { plan = { code = "A" } }
+                expect reply.account.holds.size == 1;
+                expect reply.account.holds[0].id == "X";
+                expect reply.account.holds[0].reserved == 5;
+            }
+            """;
+
+    @Test public void reassignMemberLocalAfterTransferOrRemoval() throws Exception {
+        Path source = ledger(REASSIGNED, REASSIGNED_TESTS);
+        runOnPostgres(emit(source, source, "testing"));
+        // Spring binds the row in lambdas that need a final variable: it refuses instead of emitting code javac rejects.
+        try {
+            Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                    "--tests", source.toString(), "--environment", "testing", "--out",
+                    temporary.getRoot().toPath().resolve("spring").toString()});
+            org.junit.Assert.fail("spring-mybatis accepted a reassigned member local");
+        } catch (Exception refused) {
+            assertTrue(String.valueOf(refused), String.valueOf(refused.getMessage()).contains("reassigned member local"));
+        }
+    }
+
+    @Test public void nativeReassignMemberLocalAfterTransferOrRemoval() throws Throwable {
+        Path source = ledger(REASSIGNED, REASSIGNED_TESTS);
+        var output = temporary.getRoot().toPath().resolve("generated");
+        Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
+                "--environment", "testing"});
+        var suite = source.resolve("book.spptest");
+        var generated = com.servpp.lang.test.SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
+        var testJava = temporary.newFile(generated.className() + ".java").toPath();
+        Files.writeString(testJava, generated.javaSource());
+        var classes = temporary.newFolder().toPath();
+        String classpath = System.getProperty("java.class.path");
+        var arguments = new java.util.ArrayList<>(List.of("-classpath", classpath, "-d", classes.toString(), testJava.toString()));
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            files.filter(file -> file.toString().endsWith(".java")).map(Object::toString).sorted().forEach(arguments::add);
+        }
+        var diagnostics = new java.io.ByteArrayOutputStream();
+        assertEquals(diagnostics.toString(), 0, javax.tools.ToolProvider.getSystemJavaCompiler()
+                .run(null, diagnostics, diagnostics, arguments.toArray(String[]::new)));
+        var urls = new java.util.ArrayList<>(List.of(classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()));
+        for (String entry : classpath.split(java.io.File.pathSeparator)) urls.add(new java.io.File(entry).toURI().toURL());
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
+        try (var loader = new java.net.URLClassLoader(urls.toArray(java.net.URL[]::new), ClassLoader.getPlatformClassLoader())) {
+            thread.setContextClassLoader(loader);
+            var testClass = loader.loadClass(com.servpp.lang.test.SppTestCompiler.PACKAGE + "." + generated.className());
+            var marker = loader.loadClass("org.junit.jupiter.api.Test").asSubclass(java.lang.annotation.Annotation.class);
+            var test = testClass.getConstructor().newInstance();
+            int executed = 0;
+            for (var method : testClass.getDeclaredMethods()) {
+                if (!method.isAnnotationPresent(marker)) continue;
+                method.setAccessible(true);
+                try {
+                    method.invoke(test);
+                } catch (java.lang.reflect.InvocationTargetException failure) {
+                    throw failure.getCause();
+                }
+                executed++;
+            }
+            assertEquals(1, executed);
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+    }
+
     @Test public void ordinaryInsert() throws Exception {
         insert(false);
     }
@@ -163,6 +328,8 @@ public class TsLocalStorageParityTest {
                     """, java.nio.file.StandardOpenOption.APPEND);
         }
         Path output = emit(source, source, "develop");
+        String cases = Files.readString(output.resolve("test/database-case.ts"));
+        assertEquals(cases, background ? 1 : 0, cases.split(java.util.regex.Pattern.quote("await awaitInserts(this.db);"), -1).length - 1);
         if (background) Files.copy(Path.of("src/test/resources/durable-inserts.test.ts"),
                 output.resolve("test/durable-inserts.test.ts"));
         runOnPostgres(output);

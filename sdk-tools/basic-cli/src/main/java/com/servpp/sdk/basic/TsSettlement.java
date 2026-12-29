@@ -207,6 +207,9 @@ final class TsSettlement {
         String line = indent + "  ";
         for (var statement : statements) {
             if (statement instanceof CalculationControl local && local.kind == CalculationControl.Kind.LOCAL) {
+                if (plan != null && local.condition != null && SpringDomainEmitter.readsQuantum(service, local.condition))
+                    throw unsupported("balance-dependent collection quantum transfer at " + local.condition.getExpr()
+                            + " in " + service.getFuncName());
                 TsScenarios.emitLocal(ts, line, expressions, local);
                 if (!local.body.isEmpty())
                     emitMemberBlock(ts, line, service, expressions, aliases, local.body, plan, members);
@@ -226,14 +229,24 @@ final class TsSettlement {
                 continue;
             } else if (statement instanceof AssignExpression assignment && TsMembers.assignment(service, assignment) != null) {
                 boolean defer = plan != null && !TsMembers.addition(assignment);
-                if (defer) ts.append(line).append("$removals.push(async () => {\n");
-                TsMembers.emitChange(ts, line, service, expressions, aliases, TsMembers.assignment(service, assignment), assignment);
-                if (defer) ts.append(line).append("});\n");
+                if (defer) {
+                    // The row is fixed now: the local may be reassigned before the removal runs after the settlement.
+                    ts.append(line).append("{\n").append(line).append("  const $member = ")
+                            .append(expressions.value(assignment.getRight())).append(";\n")
+                            .append(line).append("  $removals.push(async () => {\n");
+                    TsMembers.emitChange(ts, line + "    ", service, expressions, aliases, TsMembers.assignment(service, assignment),
+                            assignment, "$member");
+                    ts.append(line).append("  });\n").append(line).append("}\n");
+                } else TsMembers.emitChange(ts, line, service, expressions, aliases, TsMembers.assignment(service, assignment), assignment);
             } else if (plan != null && statement instanceof AssignExpression assignment
                     && assignment.getLeft() instanceof CalculationReference ref && ref.local
                     && !SpringDomainEmitter.readsQuantum(service, assignment.getRight())) {
                 ts.append(line).append(expressions.assignment(assignment)).append("\n");
             } else if (plan != null && statement instanceof QuantumTransferStatement transfer) {
+                // The amount would be read before the lock refills the balances: refuse like the Spring target.
+                if (SpringDomainEmitter.readsQuantum(service, transfer.amount()))
+                    throw unsupported("balance-dependent collection quantum transfer at " + transfer.amount().getExpr()
+                            + " in " + service.getFuncName());
                 ts.append(line).append("{\n");
                 String inner = line + "  ";
                 int from = memberLeg(ts, inner, "$from", plan, transfer.source(), members);
@@ -274,8 +287,12 @@ final class TsSettlement {
             member = new Member("$local_" + SpringDomainEmitter.localName(parts[0]), model,
                     call.aliases().get(owner[0]) + "." + owner[1], true);
         }
-        if (member != null && member.source() != null)
-            return leg(ts, indent, name, call, member.model(), endpoint, member.source(), member.variable(), parts[1], true);
+        if (member != null && member.source() != null) {
+            // The hydrate closure runs after the lock: it must keep this row even if the local is reassigned.
+            String row = name + "$member";
+            ts.append(indent).append("const ").append(row).append(" = ").append(member.variable()).append(";\n");
+            return leg(ts, indent, name, call, member.model(), endpoint, member.source(), row, parts[1], true);
+        }
         String actual = call.aliases().get(parts[0]);
         if (actual == null || !(call.atomic().getLocalVar(parts[0]).getType() instanceof SppClass model))
             throw unsupported("unbound transfer participant " + endpoint.getValue());
