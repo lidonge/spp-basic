@@ -188,6 +188,32 @@ public class ScenarioBoundaryTest {
                 """);
     }
 
+    @Test public void conditionalCopiesKeepTheEmptyParticipantCheck() throws Throwable {
+        Path dir = withCalculation("""
+                Block a = shelf.blocks[blockNo == MISSING].first;
+                Block b = shelf.flag ? a : shelf.blocks[blockNo == "other"].last;
+                if (b == null && shelf.small == 1) { shelf.revs = 8; }
+                else { shelf.revs = b.amount; }
+                """);
+        StringBuilder cases = new StringBuilder();
+        for (boolean left : List.of(true, false)) {
+            String code = left ? "L" : "R";
+            cases.append("""
+                    test "read empty conditional %1$s" scenario typesRead {
+                        request openShelf { batch = { id = "%1$s" }; shelf = { code = "%1$s"; revs = 1; flag = %2$s } }
+                        expect accepted;
+                        request typesRead { batch = { id = "%1$s" }; line = { shelf = "%1$s" } }
+                        expect rejected PARTICIPANT_MISSING;
+                        request showShelf { batch = { id = "%1$s" }; line = { shelf = "%1$s" } }
+                        expect accepted;
+                        expect reply.shelf.revs == 1;
+                    }
+                    """.formatted(code, left));
+        }
+        cases.append(shelfRead("typesRead", "G", "small = 1; flag = true", "", false, "expect reply.shelf.revs == 8;"));
+        check("either branch can select a missing participant", dir, "racks", cases.toString());
+    }
+
     @Test public void durationDivisorBeyondSignedMilliseconds() throws Throwable {
         check("match the Java rejection for a divisor beyond signed milliseconds", instants(), "instants", """
                 test "divisor overflows when scaled to milliseconds" scenario spanStamp {
