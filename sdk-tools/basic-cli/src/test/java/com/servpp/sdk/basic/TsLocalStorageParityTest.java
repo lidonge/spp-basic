@@ -57,6 +57,63 @@ public class TsLocalStorageParityTest {
         runOnPostgres(output);
     }
 
+    @Test public void memberLoopSelectsTheBranchBeforeLockingAndAppliesOneNetChange() throws Exception {
+        Path source = temporary.newFolder().toPath();
+        Files.copy(Path.of("src/test/resources/ngr-gaps/members/book.phy"), source.resolve("book.phy"));
+        Files.writeString(source.resolve("book.spp"), """
+                domain book;
+                Entity Account { String code; quantum long free; Hold[] holds ordered by id unique; }
+                Role Hold { business("Number") String id; quantum long reserved; }
+                Role Move { String id; boolean fresh; long amount; }
+                Contract Plan { String code; Move[] moves; }
+                take Plan as Account { String code = code; }
+                quantum update adjust(Account, Plan) {
+                    for (Move m : plan.moves) {
+                        if (m.fresh) {
+                            Hold h = new Hold();
+                            h.id = m.id;
+                            account.holds += h;
+                            account.free -> h.reserved : m.amount;
+                        } else {
+                            Hold h = account.holds[id == m.id].first;
+                            if (m.amount > 0) { h.reserved -> account.free : m.amount; }
+                        }
+                    }
+                }
+                Scenario applyMoves(Account, Plan) {
+                    findAccount by plan;
+                    transaction { adjust bounds { account.free: [0, null]; account.holds.reserved: [0, null]; }; }
+                }
+                readonly Scenario inspect(Account, Plan) { findAccount by plan; }
+                Scenario seed(Account, Plan) { transaction { insertAccount; } }
+                """);
+        Files.writeString(source.resolve("book.app"), """
+                domain book;
+                application bookApp { environment testing { deploy book; transactions { mode: LOCAL; resource: bookDb; } } }
+                transactions { default at resource bookDb; }
+                scope { local { adjust; applyMoves; inspect; seed; } }
+                """);
+        Files.writeString(source.resolve("book.spptest"), """
+                domain book;
+                application bookApp;
+                test "branch-local member, skipped missing leg and rollback" scenario applyMoves {
+                    given Account "A" { code = "A"; free = 3 }
+                    request applyMoves { plan = { code = "A"; moves = [
+                        { id = "X"; fresh = true; amount = 5 }, { id = "X"; fresh = false; amount = 2 },
+                        { id = "absent"; fresh = false; amount = 0 }] } }
+                    expect accepted;
+                    expect Account "A".free == 0;
+                    request applyMoves { plan = { code = "A"; moves = [
+                        { id = "Y"; fresh = true; amount = 1 }, { id = "X"; fresh = false; amount = 4 }] } }
+                    expect rejected QUANTUM_BOUND_REJECTED;
+                    request inspect { plan = { code = "A" } }
+                    expect reply.account.holds.size == 1;
+                    expect reply.account.holds[0].reserved == 3;
+                }
+                """);
+        runOnPostgres(emit(source, source, "testing"));
+    }
+
     private Path emit(Path source, Path tests, String environment) throws Exception {
         Path output = temporary.getRoot().toPath().resolve("nest");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
@@ -67,6 +124,7 @@ public class TsLocalStorageParityTest {
     private static void runOnPostgres(Path project) throws Exception {
         String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
         if (url == null) return;
+        System.out.println("Verifying generated storage on PostgreSQL");
         Path log = project.resolve("verification.log");
         for (var command : List.of(List.of("npm", "ci", "--no-audit", "--no-fund"),
                 TsGeneratedProject.typeCheck(project), List.of("npm", "test"))) {
