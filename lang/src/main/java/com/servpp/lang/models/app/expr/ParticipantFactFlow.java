@@ -227,7 +227,7 @@ public final class ParticipantFactFlow {
             if (field.memberStorage() == null) continue;
             String member = projection.binding().fields().get(field.getName());
             if (member == null) continue;
-            String path = resolve.apply(memberPath(role.getName(), member));
+            String path = requestPath(resolve.apply(memberPath(role.getName(), member)));
             if (fromRequest(path, initialized))
                 projectedMemberError.accept(call, "to " + write.operation() + " request members through "
                         + role.getType().getName() + "." + member + ". Write the stored collection through "
@@ -399,8 +399,13 @@ public final class ParticipantFactFlow {
     private void check(String path, Set<String> initialized) {
         if (path == null) return;
         if (recording) recordedReads.add(path);
-        else if (!loopRoots.isEmpty()) path = loopRoots.getOrDefault(path.split("\\.", 2)[0], path);
+        else path = requestPath(path);
         if (fromRequest(path, initialized)) inputs.add(path);
+    }
+
+    private String requestPath(String path) {
+        if (path == null || loopRoots.isEmpty()) return path;
+        return loopRoots.getOrDefault(path.split("\\.", 2)[0], path);
     }
 
     private static boolean fromRequest(String path, Set<String> initialized) {
