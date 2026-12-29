@@ -90,7 +90,7 @@ public class FailureStatusAlignTargetsTest {
         for (String name : List.of("limits.spp", "limits.spptest", "limits.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
         Path rules = source.resolve("limits.spp");
         Files.writeString(rules, Files.readString(rules)
-                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; decimal(5,2,HALF_UP) rounded; decimal(5,2)? optional; decimal(5,2) expanded; long big;")
+                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; decimal(5,2,HALF_UP) rounded; decimal(5,2)? optional; decimal(5,2) expanded; decimal(5,2)[] parts; long big;")
                 .replace("atomic check gate(Row) {", """
                         atomic check gate(Row) {
                             require(row.mode != "dynamic", row.reason);
@@ -195,7 +195,10 @@ public class FailureStatusAlignTargetsTest {
               [{"row":{"code":"p5","mode":"plain","optional":"1.239"}}, {"optional":"1.23"}],
               [{"code":"p6","mode":"plain","small":1.239}, {"small":"1.23"}, "/limits/place"],
               [{"row":{"code":"p8","mode":"plain","expanded":12345.67899}}, {"expanded":"12345.6789"}],
-              [{"row":{"code":"p9","mode":"plain","expanded":1000000}}, "QUANTUM_AMOUNT_ARITHMETIC"]
+              [{"row":{"code":"p9","mode":"plain","expanded":1000000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              [{"row":{"code":"p10","mode":"plain","parts":[1.239,null,-2.349]}}, {"parts":[1.23,null,-2.34]}],
+              [{"row":{"code":"p11","mode":"plain","parts":[1,1000]}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              [{"code":"p12","mode":"plain","small":1000}, "QUANTUM_AMOUNT_ARITHMETIC", "/limits/place"]
             ]
             """;
 
@@ -280,13 +283,17 @@ public class FailureStatusAlignTargetsTest {
                         statement.setString(1, code);
                         try (var row = statement.executeQuery()) {
                             if (expected.isTextual()) {
-                                if (reply.statusCode() != 400 || !expected.equals(body.get("error")) || row.next())
+                                if (reply.statusCode() != 400 || !expected.equals(body.get(cell.has(2) ? "code" : "error")) || row.next())
                                     mismatches.add(code + " rejected without a write");
                             } else if (reply.statusCode() != 200 || !row.next()) {
                                 mismatches.add(code + " accepted and stored");
                             } else {
                                 for (var field : expected.properties()) {
                                     String name = field.getKey();
+                                    if (field.getValue().isArray()) {
+                                        assertEquals(code, field.getValue(), echoed.path(name));
+                                        continue;
+                                    }
                                     String value = field.getValue().asText(null);
                                     if (!java.util.Objects.equals(value, echoed.path(name).asText(null))
                                             || !java.util.Objects.equals(value, row.getString(name)))

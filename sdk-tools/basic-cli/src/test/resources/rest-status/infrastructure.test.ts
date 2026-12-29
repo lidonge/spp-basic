@@ -319,9 +319,9 @@ test("generated envelope rejections keep their code", async () => {
   }, false, "limits");
 });
 
-test("request decimals use the declared type", async () => {
+test("request decimals use the effective type", async () => {
   type Request = { row?: { code: string }; code?: string };
-  const cases: Array<[Request, string | Record<string, string | null>, string?]> = JSON.parse(
+  const cases: Array<[Request, string | Record<string, string | null | (number | null)[]>, string?]> = JSON.parse(
     readFileSync(new URL("./decimal-requests.json", import.meta.url), "utf8"),
   );
   await databaseCase(async (t) => {
@@ -334,7 +334,7 @@ test("request decimals use the declared type", async () => {
         SELECT * FROM "ROWS" WHERE "CODE" = ${code}`.execute(t.db);
       if (typeof expected === "string") {
         expect.soft(reply.status, code).toBe(400);
-        expect.soft(body.error, code).toBe(expected);
+        expect.soft(request.row ? body.error : body.code, code).toBe(expected);
         expect.soft(body.participants, code).toBeUndefined();
         expect.soft(rows, code).toEqual([]);
       } else {
@@ -342,6 +342,10 @@ test("request decimals use the declared type", async () => {
         expect.soft(rows, code).toHaveLength(1);
         for (const [name, value] of Object.entries(expected)) {
           const echoed = request.row ? body.participants?.row : body;
+          if (Array.isArray(value)) {
+            expect.soft(echoed?.[name], code).toEqual(value);
+            continue;
+          }
           expect.soft(echoed?.[name], code).toBe(value === null ? null : Number(value));
           expect.soft(rows[0]?.[name.toUpperCase()], code).toBe(value);
         }

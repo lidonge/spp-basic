@@ -451,13 +451,17 @@ class InfrastructureFailuresSpringTest {
                 statement.setString(1, code);
                 try (var row = statement.executeQuery()) {
                     if (expected.isTextual()) {
-                        if (reply.getStatus() != 400 || !expected.equals(body.get("error")) || row.next())
+                        if (reply.getStatus() != 400 || !expected.equals(body.get(cell.has(2) ? "code" : "error")) || row.next())
                             mismatches.add(code + " rejected without a write");
                     } else if (reply.getStatus() != 200 || !row.next()) {
                         mismatches.add(code + " accepted and stored");
                     } else {
                         for (var field : expected.properties()) {
                             String name = field.getKey();
+                            if (field.getValue().isArray()) {
+                                assertEquals(field.getValue(), echoed.path(name), code);
+                                continue;
+                            }
                             String value = field.getValue().asText(null);
                             if (!java.util.Objects.equals(value, echoed.path(name).asText(null))
                                     || !java.util.Objects.equals(value, row.getString(name)))
