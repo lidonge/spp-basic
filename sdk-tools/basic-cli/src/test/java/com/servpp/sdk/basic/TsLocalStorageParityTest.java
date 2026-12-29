@@ -28,6 +28,49 @@ public class TsLocalStorageParityTest {
         ConcurrentSettleTsTargetTest.runPostgres(output, "settlement-reply", false);
     }
 
+    @Test public void aBranchCommitPreventsRedispatchAfterInterruption() throws Exception {
+        Path orders = Path.of("src/test/resources/order-key/src");
+        Path fixture = Path.of("src/test/resources/ts-local-settlement");
+        Path source = temporary.newFolder().toPath();
+        String rules = Files.readString(orders.resolve("orders.spp"));
+        Files.writeString(source.resolve("orders.spp"), rules.substring(0, rules.indexOf("Scenario open"))
+                .replace("String reference;", "String reference; boolean applyStock;") + """
+                Scenario receive(Item, Delivery) {
+                    findItem;
+                    if (delivery.applyStock) {
+                        addUnits;
+                        transaction { updateItem; }
+                    }
+                    transaction { insertDelivery; }
+                }
+                """);
+        String app = Files.readString(orders.resolve("orders.app"));
+        String netting = Files.readString(fixture.resolve("netting.app"));
+        Files.writeString(source.resolve("orders.app"), app.substring(0, app.indexOf("@idempotencyResult"))
+                + netting.substring(netting.indexOf("requests {"), netting.indexOf("tables entities")) + """
+                tables contracts { table DELIVERIES(Delivery) { primarykey(Delivery.reference); } }
+                scope { local(in requestContext, out responseContext) {
+                    duplicate key(delivery.reference) facts(item.code, delivery.units, delivery.applyStock) receive;
+                } }
+                web { expose receive; }
+                """);
+        Files.writeString(source.resolve("orders.phy"), Files.readString(orders.resolve("orders.phy"))
+                .replace("jdbc:h2:mem:orders;DB_CLOSE_DELAY=-1", "jdbc:postgresql://localhost/orders")
+                .replace("org.h2.Driver", "org.postgresql.Driver"));
+        Files.writeString(source.resolve("orders.spptest"), """
+                domain orders;
+                application warehouse;
+                test "a delivery without a stock change" scenario receive {
+                    given Item "item" { units = 0 }
+                    request { item = { code = "item" }; delivery = { reference = "d"; units = 7; applyStock = false } }
+                    expect accepted;
+                }
+                """);
+        Path output = emit(source, source, "develop");
+        Files.copy(fixture.resolve("branch-retry.test.ts"), output.resolve("test/branch-retry.test.ts"));
+        ConcurrentSettleTsTargetTest.runPostgres(output, "branch-retry", false);
+    }
+
     @Test public void sharedMemberUsesOneRowAndTransactionalLinks() throws Exception {
         Path fixture = Path.of("src/test/resources/ngr-gaps/members");
         Path output = emit(fixture, fixture, "testing");
