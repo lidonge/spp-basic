@@ -152,6 +152,10 @@ public class NgrCompletenessGapsTest {
         var source = temporary.newFolder(name + "-ts").toPath();
         for (String file : List.of("nb.spp", "nb.app", "nb.phy")) Files.copy(fixture(name).resolve(file), source.resolve(file));
         Files.copy(fixture(name).resolve(tests.isEmpty() ? "nb.spptest" : tests + "/nb.spptest"), source.resolve("nb.spptest"));
+        ts(source, name, passed);
+    }
+
+    private void ts(Path source, String name, int passed) throws Exception {
         var output = temporary.getRoot().toPath().resolve(name + "-ts-out");
         Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--out", output.toString(),
                 "--environment", "testing"});
@@ -294,10 +298,7 @@ public class NgrCompletenessGapsTest {
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--tests", source.toString(), "--out", output.toString(), "--environment", "testing"});
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
-        var error = assertThrows(CompilationException.class, () -> Main.run(new String[]{"build", "--target", "ts-nest",
-                "--source", source.toString(), "--out", temporary.getRoot().toPath().resolve("ts").toString(), "--environment", "testing"}));
-        assertEquals("TS_TARGET_UNSUPPORTED", error.code());
-        assertTrue(error.getMessage(), error.getMessage().contains("CalculationControl"));
+        ts(source, "member-loops", 2);
     }
 
     @Test public void explicitMemberTableAndCollectionBindingOverrideTheDefaults() throws Throwable {
