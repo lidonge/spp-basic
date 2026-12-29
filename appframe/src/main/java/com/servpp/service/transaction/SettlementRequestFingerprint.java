@@ -21,6 +21,16 @@ final class SettlementRequestFingerprint {
 
     private SettlementRequestFingerprint() { }
 
+    /** A reversal must identify its original even when another payment had identical deltas. */
+    static String reversalOf(String originalId) {
+        try {
+            var digest = MessageDigest.getInstance("SHA-256");
+            return "r1:" + HexFormat.of().formatHex(digest.digest(originalId.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("Cannot fingerprint the original settlement", impossible);
+        }
+    }
+
     static String of(SettlementCommand command) {
         try {
             var digest = MessageDigest.getInstance("SHA-256");

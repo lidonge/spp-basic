@@ -204,10 +204,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
      * Appends a boundary whose transaction id the caller has already looked up inside the same JDBC scope (under the
      * row locks of its positions), so the idempotency lookup is not repeated.
      */
-    void appendChecked(TransactionContext context, QuantumEntanglementBoundary boundary) {
+    private void appendChecked(TransactionContext context, QuantumEntanglementBoundary boundary, String fingerprint) {
         try {
             JdbcTransactionScope.execute(dataSource, connection -> {
-                insertJournal(connection, context, boundary, null);
+                insertJournal(connection, context, boundary, fingerprint);
                 upsertValues(connection, context, boundary, boundary.getRecords().subList(context.settledQuantumRecords(),
                         boundary.getRecords().size()));
                 return null;
@@ -326,6 +326,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
 
     /** Reverse committed deltas against current values, preserving all later settlements. */
     public void reverseDeltas(TransactionContext context, QuantumEntanglementBoundary original) {
+        reverseDeltas(context, original, null);
+    }
+
+    void reverseDeltas(TransactionContext context, QuantumEntanglementBoundary original, String fingerprint) {
         executeInTransaction(() -> {
             // Lock once per physical position. A concurrent duplicate must see the first receipt
             // before checking what would now be a second debit.
@@ -338,7 +342,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                     .orElseThrow(() -> new IllegalStateException("QUANTUM_REVERSAL_VALUE_MISSING")));
             List<QuantumJournalEntry> prior = findByTransactionIdInScope(context.getId());
             if (!prior.isEmpty()) {
-                if (prior.size() != records.size()) throw new ReversalMismatch();
+                // Legacy command receipts without a fingerprint cannot prove which payment was reversed.
+                if (prior.size() != records.size()
+                        || !java.util.Objects.equals(fingerprint, prior.getFirst().requestFingerprint()))
+                    throw new ReversalMismatch();
                 for (int index = 0; index < prior.size(); index++) {
                     var done = prior.get(index);
                     var source = records.get(index);
@@ -357,7 +364,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                 reversal.addRecord(positions.get(new Position(source)).reverse(source));
             reversal.validateConservation();
             reversal.markRolledBack();
-            appendChecked(context, reversal);
+            appendChecked(context, reversal, fingerprint);
         });
     }
 

@@ -229,7 +229,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         }
         boundary.markCommitted();
         try {
-            reverseLedger(context(reversalId, reversal), boundary);
+            jdbc.reverseDeltas(context(reversalId, reversal), boundary, SettlementRequestFingerprint.reversalOf(originalId));
         } catch (JdbcQuantumJournalStore.ReversalMismatch mismatch) {
             // A key-only query would return the other command's receipt as success.
             return response(reversal, Operation.REVERSE, Outcome.BUSINESS_FAILED, null, reason(mismatch.getMessage()));
