@@ -102,6 +102,7 @@ final class TsScenarios {
         for (var scenario : scenarios) emitScenario(ts, scenario);
         if (ts.indexOf("await appendInsert(") >= 0)
             ts.insert(0, "import { appendInsert } from './durable-inserts';\n");
+        if (!guarded.isEmpty()) ts.insert(0, "import { CheckRejection } from './problem';\n");
         if (ts.indexOf(" + uuid7()") >= 0) ts.insert(0, "import { uuid7 } from './numbers';\n");
         if (ts.indexOf("await optimisticStep(") >= 0)
             ts.insert(0, "import { optimisticStep } from './retry';\nimport { checkpointParticipants } from './wire';\n");
@@ -364,11 +365,13 @@ final class TsScenarios {
                     ts.append(indent).append("if (").append(identityFlag(call.getIdentityTarget())).append(") {\n");
                 } else if (call.getCallee() != null && call.getCallee().getServiceType() == check && !call.isBreaksTransaction()) {
                     guarded.add(call);
+                    // A previous unguarded call may have registered the rule without its check marker.
+                    rules.remove(call.getCallee());
                     ts.append(indent).append("{\n").append(indent).append("  let $passed = true;\n")
                             .append(indent).append("  try {\n");
                     emitSteps(ts, scenario, List.of(call), indent + "    ", transactional, identities, db, null);
                     ts.append(indent).append("  } catch ($failure) {\n")
-                            .append(indent).append("    if (!($failure instanceof Rejection)) throw $failure;\n")
+                            .append(indent).append("    if (!($failure instanceof CheckRejection)) throw $failure;\n")
                             .append(indent).append("    $passed = false;\n").append(indent).append("  }\n")
                             .append(indent).append("  if ($passed) {\n");
                     emitSteps(ts, scenario, body, indent + "    ", transactional, identities, db, completion);
@@ -1478,7 +1481,8 @@ final class TsScenarios {
                 String value = code instanceof EnumValue member ? quote(member.getValue())
                         : "(" + expressions.value(code) + " ?? 'REJECTION_CODE_REQUIRED')";
                 ts.append(indent).append("if (").append(expressions.rejectedWhen(requirement.getCondition()))
-                        .append(orderKeysInProject ? ") throw new CheckRejection(" : ") throw new Rejection(")
+                        .append(orderKeysInProject || guarded.stream().anyMatch(call -> call.getCallee() == rule)
+                                ? ") throw new CheckRejection(" : ") throw new Rejection(")
                         .append(value).append(");\n");
             } else if (statement instanceof AssignExpression assignment && (rule.getServiceType() == calculate
                     || assignment.getLeft() instanceof CalculationReference reference && reference.local)) {
