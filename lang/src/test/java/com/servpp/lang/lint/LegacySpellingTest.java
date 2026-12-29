@@ -2,11 +2,45 @@ package com.servpp.lang.lint;
 
 import static org.junit.Assert.*;
 
+import com.servpp.lang.SppCompiler;
+import com.servpp.lang.models.SppProject;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Map;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 /** every retired spelling is reported with the new spelling; keywords used as names are not. */
 public class LegacySpellingTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void compilerRejectsShortFieldTypes() throws IOException {
+        for (String field : new String[]{"short count", "quantum short count", "short? count",
+                "business(\"Count\") short count"}) {
+            var source = temporary.newFile();
+            Files.writeString(source.toPath(), "domain ledger;\nEntity Account { " + field + "; }");
+            var errors = new ArrayList<RepairDiagnostic>();
+            try (var ignored = CompilerDiagnostics.observeErrors(errors::add)) {
+                var compiler = new SppCompiler(source, new SppProject());
+                assertThrows(field, IOException.class, compiler::compile);
+            }
+            assertEquals(field, 1, errors.size());
+            var error = errors.get(0);
+            assertEquals("SPP_LEGACY_SYNTAX", error.code());
+            assertEquals("short is not an S++ type: use int.", error.message());
+            assertEquals(2, error.line());
+            assertEquals("Entity Account { ".length() + field.indexOf("short") + 1, error.column());
+        }
+    }
+
+    @Test public void shortRemainsANameAndAShortNameKeyword() throws IOException {
+        var source = temporary.newFile("account.spp");
+        Files.writeString(source.toPath(), "domain ledger;\nEntity Account short acct { int short; quantum int count; }");
+        new SppCompiler(source, new SppProject()).compile();
+    }
+
     private static void flagged(String text, String message) {
         var findings = LegacySpelling.check(text);
         assertTrue(text + " -> " + findings, findings.stream().anyMatch(f -> f.message().contains(message)));
