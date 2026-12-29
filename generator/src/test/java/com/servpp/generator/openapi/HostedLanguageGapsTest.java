@@ -109,6 +109,81 @@ public class HostedLanguageGapsTest {
         assertTrue(java, java.contains("write_field_optionalAmount(call, HostedPushNumbers.checkStoredWideHigh(parameter_Input.field_amount_hi,"));
     }
 
+    private String localCopies(String storage, boolean reassign) throws Exception {
+        String copies = """
+                long d = input.due;
+                int n = input.count;
+                decimal(15,2) p = input.price;
+                decimal(32,14) a = input.amount;
+                decimal(17,4) scaled = input.price;
+                item.due = d;
+                item.count = n;
+                item.price = p;
+                item.amount = a;
+                item.scaled = scaled;
+                item.optionalPrice = p;
+                item.original = input.price;""";
+        if (reassign) {
+            copies = copies.replace(" = input.due;", " = 1; d = input.due;")
+                    .replace(" = input.count;", " = 1; n = input.count;")
+                    .replace(" = input.amount;", " = 1; a = input.amount;")
+                    .replace("p = input.price;", "p = 1; p = input.price;")
+                    .replace("scaled = input.price;", "scaled = 1; scaled = input.price;");
+        }
+        Path source = source("long due; quantum long held;\u0000long due; long size;\u0000item.due = input.due;",
+                "long due; int count; decimal(15,2) price; decimal(32,14) amount; decimal(17,4) scaled; "
+                        + "decimal(15,2)? optionalPrice; decimal(15,2)? original; quantum long held;\u0000"
+                        + "long? due; int? count; decimal(15,2)? price; decimal(32,14) amount; long size;\u0000"
+                        + copies);
+        Files.writeString(source.resolve("book.app"), "\nnullable Input.amount;\n" + storage,
+                java.nio.file.StandardOpenOption.APPEND);
+        return hosted(source);
+    }
+
+    @Test public void aPlainLocalDefaultsMissingNumbersOnDeclarationAndAssignment() throws Exception {
+        for (boolean reassign : List.of(false, true)) {
+            String java = localCopies("", reassign);
+            assertTrue(java, java.contains("HostedPushNumbers.zero(HostedPushNumbers.decimal(parameter_Input.field_due), 0)"));
+            assertTrue(java, java.contains("HostedPushNumbers.zero(HostedPushNumbers.decimal(parameter_Input.field_count), 0)"));
+            assertTrue(java, java.contains("HostedPushNumbers.zeroWord(parameter_Input.field_price)"));
+            assertTrue(java, java.contains("HostedPushNumbers.zero(HostedPushNumbers.decimal(parameter_Input.field_amount_hi, "
+                    + "parameter_Input.field_amount_lo, 14), 14)"));
+            assertTrue(java, java.contains("HostedPushNumbers.zeroWord(HostedPushNumbers.rescaleWord(parameter_Input.field_price, 100L))"));
+        }
+    }
+
+    @Test public void fixedLocalsDefaultMissingWordsBeforeTheyAreCopied() throws Exception {
+        for (boolean reassign : List.of(false, true)) {
+            String java = localCopies("decimal default (32,14) as long128;", reassign);
+            assertTrue(java, java.contains(" = parameter_Input.field_amount_hi;\n")
+                    && java.contains(" == HostedPushNumbers.ABSENT_HIGH ? 0 : parameter_Input.field_amount_lo;"));
+            assertTrue(java, java.contains("HostedPushNumbers.zeroWord(parameter_Input.field_price)"));
+            assertTrue(java, java.contains(" == null ? 0L : parameter_Input.field_due.longValue()"));
+            assertTrue(java, java.contains(" == null ? 0L : parameter_Input.field_count.longValue()"));
+        }
+    }
+
+    @Test public void aWordLocalDefaultsBeforeThePrecisionCheck() throws Exception {
+        String storage = "decimal default (18,2) as long;\ndecimal Input.price, Item.price as long(15,2);";
+        for (boolean reassign : List.of(false, true)) {
+            String java = localCopies(storage, reassign);
+            assertTrue(java, java.contains("local_p = HostedPushNumbers.fitWord("
+                    + "HostedPushNumbers.zeroWord(parameter_Input.field_price),"));
+        }
+    }
+
+    @Test public void aConditionalCopyWithDecimalMathUsesTheFixedPointMathPath() throws Exception {
+        Path source = source("long due; quantum long held;\u0000long due; long size;\u0000item.due = input.due;",
+                "long due; decimal(15,2) price; quantum long held;\u0000"
+                        + "long due; decimal(15,2)? price; long size;\u0000"
+                        + "item.price = input.size > 0 ? input.price : input.price ^ 3;");
+        Files.writeString(source.resolve("book.app"), "\ndecimal default (32,14) as long128;",
+                java.nio.file.StandardOpenOption.APPEND);
+        String java = hosted(source);
+        assertTrue(java, java.contains("com.servpp.calc.CalcNumbers.storage(")
+                && java.contains("com.servpp.calc.CalcNumbers.binary(\"^\""));
+    }
+
     @Test public void anEmptySelectionHasTheSameValueLocallyAndInThePushGroup() throws Exception {
         String start = "atomic calculate closeItem(Account, Queue, Input) {";
         Path source = source("long due; quantum long held;\u0000long size; }\u0000" + start,
