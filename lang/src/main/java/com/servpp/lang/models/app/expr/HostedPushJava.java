@@ -2151,9 +2151,11 @@ public final class HostedPushJava {
                     + credit.getParent().getName() + "." + credit.getName()
                     + ": a decimal of more than 38 digits (or of no declared precision) has no space position");
         if (integer(debit) || integer(credit)) {
-            // an integer side keeps its type-range refusal: the next values from the values read (R9), as before
-            out.append("var ").append("$debit").append(temporary).append(" = ").append(nextQuantum(source, debit, amount, true))
-                    .append(";\nvar ").append("$credit").append(temporary).append(" = ").append(nextQuantum(target, credit, amount, false))
+            // an integer side is read before the move (a value already outside its type is a defect). A long side
+            // keeps its next-value check in its type; the next value of an int or short side is checked by the host
+            // against the type range (TYPE_RANGE), with the local path's QUANTUM_AMOUNT_ARITHMETIC
+            out.append("var ").append("$debit").append(temporary).append(" = ").append(integerSide(source, debit, amount, true))
+                    .append(";\nvar ").append("$credit").append(temporary).append(" = ").append(integerSide(target, credit, amount, false))
                     .append(";\n");
             temporary++;
         }
@@ -2291,6 +2293,16 @@ public final class HostedPushJava {
     private static void replaceAll(StringBuilder text, String token, String replacement) {
         int at;
         while ((at = text.indexOf(token)) >= 0) text.replace(at, at + token.length(), replacement);
+    }
+
+    /** The pre-move expression of one side: an int or short is only read (its range is the host's), any other its next value. */
+    private String integerSide(String owner, SppField field, String amount, boolean debit) {
+        return narrowInteger(field) ? readField(owner, field) : nextQuantum(owner, field, amount, debit);
+    }
+
+    /** A quantum int or short: its position carries TYPE_RANGE. */
+    private static boolean narrowInteger(SppField field) {
+        return Set.of("int", "short").contains(field.getType().getName());
     }
 
     private String nextQuantum(String owner, SppField field, String amount, boolean debit) {
@@ -4370,7 +4382,10 @@ public final class HostedPushJava {
         return name + (slotRow((SppClass) field.getParent()) ? ".s()." : ".") + quantumMember(field);
     }
 
-    /** The digits argument of a side: the declared precision, flagged when the position is one 64-bit word. */
+    /**
+     * The digits argument of a side: the declared precision, flagged when the position is one 64-bit word; a quantum
+     * int or short also carries TYPE_RANGE: its limit is the type's range, not 10^P.
+     */
     private String quantumDigits(SppField field) {
         if (integer(field)) {
             int digits = switch (field.getType().getName()) {
@@ -4378,7 +4393,8 @@ public final class HostedPushJava {
                 case "int" -> 10;
                 default -> 19;
             };
-            return digits + " | HostedPushInvocation.WORD_POSITION";
+            return digits + " | HostedPushInvocation.WORD_POSITION"
+                    + (narrowInteger(field) ? " | HostedPushInvocation.TYPE_RANGE" : "");
         }
         if (compact(field)) return precision(field) + " | HostedPushInvocation.WORD_POSITION";
         if (wide(field)) return Integer.toString(precision(field));
