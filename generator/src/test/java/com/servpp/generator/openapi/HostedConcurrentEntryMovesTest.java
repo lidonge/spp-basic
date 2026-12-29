@@ -201,15 +201,19 @@ public class HostedConcurrentEntryMovesTest {
 
     /**
      * A {@code quantum long} field moved at entry: one transfer by ordinal of a 64-bit word
-     * position of 19 digits, like every other move; the host checks the word range before any leg is sent.
+     * position of 19 digits, like every other move. Its position carries TYPE_RANGE: the host checks
+     * the long range before any leg is sent, and the generated code no longer computes a side's next value.
      */
     @Test public void aLongQuantumFieldMovedAtEntryIsOneTransferByOrdinal() throws Exception {
         String java = generate(LONG_FIELDS, edits());
         assertTrue(java.contains("public boolean splitEntry(String service)"));
         assertFalse(java.contains("@@"));
         noRowMoves(java);
+        String ranged = Pattern.quote(WORD + " | HostedPushInvocation.TYPE_RANGE");
         assertTrue(java, Pattern.compile("call\\.quantumTransfer\\([^;]*\\.qord_balance, [^;]*\\.qord_cash, [^;]*, 19"
-                + Pattern.quote(WORD) + ", 19" + Pattern.quote(WORD) + "\\);").matcher(java).find());
+                + ranged + ", 19" + ranged + "\\);").matcher(java).find());
+        assertFalse("no next-value check of a long side", Pattern.compile(
+                "\\.(add|subtract)\\(\\$amount\\d+\\)\\)\\.longValueExact\\(\\)").matcher(java).find());
     }
 
     /**

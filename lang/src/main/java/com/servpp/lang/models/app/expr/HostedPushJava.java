@@ -2151,9 +2151,9 @@ public final class HostedPushJava {
                     + credit.getParent().getName() + "." + credit.getName()
                     + ": a decimal of more than 38 digits (or of no declared precision) has no space position");
         if (integer(debit) || integer(credit)) {
-            // an integer side is read before the move (a value already outside its type is a defect). A long side
-            // keeps its next-value check in its type; the next value of an int or short side is checked by the host
-            // against the type range (TYPE_RANGE), with the local path's QUANTUM_AMOUNT_ARITHMETIC
+            // an integer side is read before the move (a value already outside its type is a defect). Its next
+            // value is checked by the host against the type range (TYPE_RANGE for int, short
+            // and long), with the local path's QUANTUM_AMOUNT_ARITHMETIC
             out.append("var ").append("$debit").append(temporary).append(" = ").append(integerSide(source, debit, amount, true))
                     .append(";\nvar ").append("$credit").append(temporary).append(" = ").append(integerSide(target, credit, amount, false))
                     .append(";\n");
@@ -2295,14 +2295,17 @@ public final class HostedPushJava {
         while ((at = text.indexOf(token)) >= 0) text.replace(at, at + token.length(), replacement);
     }
 
-    /** The pre-move expression of one side: an int or short is only read (its range is the host's), any other its next value. */
+    /** The pre-move expression of one side: an int, short or long is only read (its range is the host's), any other its next value. */
     private String integerSide(String owner, SppField field, String amount, boolean debit) {
-        return narrowInteger(field) ? readField(owner, field) : nextQuantum(owner, field, amount, debit);
+        return typeRanged(field) ? readField(owner, field) : nextQuantum(owner, field, amount, debit);
     }
 
-    /** A quantum int or short: its position carries TYPE_RANGE. */
-    private static boolean narrowInteger(SppField field) {
-        return Set.of("int", "short").contains(field.getType().getName());
+    /**
+     * A quantum int, short or long: its position carries TYPE_RANGE, its limit is the type's
+     * range. Not the generation-time refusal of an int or short moved at entry, which stays int and short only.
+     */
+    private static boolean typeRanged(SppField field) {
+        return integer(field);
     }
 
     private String nextQuantum(String owner, SppField field, String amount, boolean debit) {
@@ -2312,8 +2315,6 @@ public final class HostedPushJava {
         if (wide(field))
             return "HostedPushNumbers.moveWide(" + boxedWide(owner, field) + ", " + amount + ", "
                     + dimensions(field) + ", " + debit + ")";
-        if (integer(field))
-            return convert(field, readField(owner, field) + (debit ? ".subtract(" : ".add(") + amount + ")");
         return "HostedPushNumbers.store(" + readField(owner, field) + (debit ? ".subtract(" : ".add(")
                 + amount + "), " + dimensions(field) + ", RoundingMode.UNNECESSARY)";
     }
@@ -4384,7 +4385,8 @@ public final class HostedPushJava {
 
     /**
      * The digits argument of a side: the declared precision, flagged when the position is one 64-bit word; a quantum
-     * int or short also carries TYPE_RANGE: its limit is the type's range, not 10^P.
+     * int, short or long also carries TYPE_RANGE: its limit is the type's range, not 10^P or the
+     * word range.
      */
     private String quantumDigits(SppField field) {
         if (integer(field)) {
@@ -4394,7 +4396,7 @@ public final class HostedPushJava {
                 default -> 19;
             };
             return digits + " | HostedPushInvocation.WORD_POSITION"
-                    + (narrowInteger(field) ? " | HostedPushInvocation.TYPE_RANGE" : "");
+                    + (typeRanged(field) ? " | HostedPushInvocation.TYPE_RANGE" : "");
         }
         if (compact(field)) return precision(field) + " | HostedPushInvocation.WORD_POSITION";
         if (wide(field)) return Integer.toString(precision(field));
