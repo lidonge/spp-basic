@@ -153,6 +153,8 @@ public final class SppScalarSettlement {
             ordered.forEach(position -> position.hydrate(position.balance.add(position.movement)));
             constraints.run();
         }
+        // Before any bound of the net result: a balance beyond its declared capacity is the caller's amount rejection.
+        for (var position : ordered) position.bounds.capacity().apply(position.balance.add(position.movement));
         for (var position : ordered) {
             var proposed = position.balance.add(position.movement);
             var min = position.bounds.minimum();
@@ -162,8 +164,6 @@ public final class SppScalarSettlement {
             if (min != null && proposed.compareTo(min) < 0 || max != null && proposed.compareTo(max) > 0)
                 throw BusinessException.quantumBound(position.key.attribute(), proposed, min, max);
         }
-        // After every bound of the net result: a balance beyond its declared capacity is the caller's amount rejection.
-        for (var position : ordered) position.bounds.capacity().apply(position.balance.add(position.movement));
         for (var position : ordered) {
             var operation = position.movement.signum() < 0 ? position.debit : position.credit;
             if (position.movement.signum() != 0 && operation.apply(position.movement.abs(), position.bounds) != 1)

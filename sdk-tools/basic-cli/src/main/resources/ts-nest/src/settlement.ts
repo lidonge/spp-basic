@@ -137,6 +137,16 @@ export class Settlement {
       }
       constraints();
     }
+    // A balance beyond its declared precision or integer range is the caller's amount rejection, reported before
+    // any bound (as native); the database limit (22003) below it is technical.
+    for (const position of used) {
+      if (position.movement.isZero()) continue;
+      const { capacity } = position.leg;
+      const balance = final.get(position)!;
+      if ("bits" in capacity) integer(balance, capacity.bits);
+      else assignDecimal(balance, capacity.precision, capacity.scale, 7);
+    }
+
     for (const position of used) {
       const proposed = final.get(position)!;
       for (const leg of position.active) {
@@ -155,16 +165,6 @@ export class Settlement {
             maximum: maximum?.toFixed(),
           });
       }
-    }
-
-    // A balance beyond its declared precision or integer range is the caller's amount rejection; the database
-    // limit (22003) below it is technical.
-    for (const position of used) {
-      if (position.movement.isZero()) continue;
-      const { capacity } = position.leg;
-      const balance = final.get(position)!;
-      if ("bits" in capacity) integer(balance, capacity.bits);
-      else assignDecimal(balance, capacity.precision, capacity.scale, 7);
     }
 
     try {
