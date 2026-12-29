@@ -321,7 +321,8 @@ test("generated envelope rejections keep their code", async () => {
 
 test("request decimals use the effective type", async () => {
   type Request = { row?: { code: string }; code?: string };
-  const cases: Array<[Request, string | Record<string, string | null | (number | null)[]>, string?]> = JSON.parse(
+  type DecimalValue = string | null | (number | null)[] | { echo: string; stored: string };
+  const cases: Array<[Request, string | Record<string, DecimalValue>, string?]> = JSON.parse(
     readFileSync(new URL("./decimal-requests.json", import.meta.url), "utf8"),
   );
   await databaseCase(async (t) => {
@@ -346,8 +347,10 @@ test("request decimals use the effective type", async () => {
             expect.soft(echoed?.[name], code).toEqual(value);
             continue;
           }
-          expect.soft(echoed?.[name], code).toBe(value === null ? null : Number(value));
-          expect.soft(rows[0]?.[name.toUpperCase()], code).toBe(value);
+          const expectedEcho = value && typeof value === "object" ? value.echo : value;
+          const expectedStored = value && typeof value === "object" ? value.stored : value;
+          expect.soft(echoed?.[name], code).toBe(expectedEcho === null ? null : Number(expectedEcho));
+          expect.soft(rows[0]?.[name.toUpperCase()], code).toBe(expectedStored);
         }
       }
     }

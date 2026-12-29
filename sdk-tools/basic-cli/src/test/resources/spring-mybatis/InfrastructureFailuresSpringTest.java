@@ -462,9 +462,11 @@ class InfrastructureFailuresSpringTest {
                                 assertEquals(field.getValue(), echoed.path(name), code);
                                 continue;
                             }
-                            String value = field.getValue().asText(null);
+                            var expectedValue = field.getValue();
+                            String value = expectedValue.isObject() ? expectedValue.path("echo").asText() : expectedValue.asText(null);
+                            String stored = expectedValue.isObject() ? expectedValue.path("stored").asText() : value;
                             if (!java.util.Objects.equals(value, echoed.path(name).asText(null))
-                                    || !java.util.Objects.equals(value, row.getString(name)))
+                                    || !java.util.Objects.equals(stored, row.getString(name)))
                                 mismatches.add(code + " " + name + " expected " + value);
                         }
                     }

@@ -90,7 +90,7 @@ public class FailureStatusAlignTargetsTest {
         for (String name : List.of("limits.spp", "limits.spptest", "limits.app")) Files.copy(FIXTURE.resolve(name), source.resolve(name));
         Path rules = source.resolve("limits.spp");
         Files.writeString(rules, Files.readString(rules)
-                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; decimal(5,2,HALF_UP) rounded; decimal(5,2)? optional; decimal(5,2) expanded; decimal bare; decimal(5,2)[] parts; long big;")
+                .replace("String mode;", "String mode; Rej reason; decimal(5,2) small; decimal(5,2,HALF_UP) rounded; decimal(5,2)? optional; decimal(5,2) expanded; decimal bare; decimal(5,2,HALF_UP) widened; decimal(5,2)[] parts; long big;")
                 .replace("atomic check gate(Row) {", """
                         atomic check gate(Row) {
                             require(row.mode != "dynamic", row.reason);
@@ -150,6 +150,7 @@ public class FailureStatusAlignTargetsTest {
                     numeric {
                         override Row.expanded with decimal(10,4);
                         override Row.bare with decimal(10,4);
+                        override Row.widened with decimal(10,4);
                     }
                     repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
                         config datasourceUrl = "%1$s"; config driverClassName = "%2$s"; config table = "records"; }
@@ -203,7 +204,9 @@ public class FailureStatusAlignTargetsTest {
               [{"row":{"code":"p11","mode":"plain","parts":[1,1000]}}, "QUANTUM_AMOUNT_ARITHMETIC"],
               [{"code":"p12","mode":"plain","small":1000}, "QUANTUM_AMOUNT_ARITHMETIC", "/limits/place"],
               [{"row":{"code":"p13","mode":"plain","bare":-12345.67899}}, {"bare":"-12345.6789"}],
-              [{"row":{"code":"p14","mode":"plain","bare":1000000}}, "QUANTUM_AMOUNT_ARITHMETIC"]
+              [{"row":{"code":"p14","mode":"plain","bare":1000000}}, "QUANTUM_AMOUNT_ARITHMETIC"],
+              [{"row":{"code":"p15","mode":"plain","widened":12345.675}}, {"widened":{"echo":"12345.68","stored":"12345.6800"}}],
+              [{"row":{"code":"p16","mode":"plain","widened":99999999.995}}, "QUANTUM_AMOUNT_ARITHMETIC"]
             ]
             """;
 
@@ -299,9 +302,11 @@ public class FailureStatusAlignTargetsTest {
                                         assertEquals(code, field.getValue(), echoed.path(name));
                                         continue;
                                     }
-                                    String value = field.getValue().asText(null);
+                                    var expectedValue = field.getValue();
+                                    String value = expectedValue.isObject() ? expectedValue.path("echo").asText() : expectedValue.asText(null);
+                                    String stored = expectedValue.isObject() ? expectedValue.path("stored").asText() : value;
                                     if (!java.util.Objects.equals(value, echoed.path(name).asText(null))
-                                            || !java.util.Objects.equals(value, row.getString(name)))
+                                            || !java.util.Objects.equals(stored, row.getString(name)))
                                         mismatches.add(code + " " + name + " expected " + value);
                                 }
                             }
