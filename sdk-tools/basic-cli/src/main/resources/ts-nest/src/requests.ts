@@ -285,6 +285,7 @@ export async function coordinateLocal<T>(
     // Session locks keep claims exclusive across distinct source transactions.
     const locked: Claim[] = [];
     const claims = requestClaims(context, policy, participants);
+    let requestFailure: unknown;
     try {
       for (const claim of claims) {
         const lock = await sql<{ acquired: boolean }>`
@@ -354,6 +355,9 @@ export async function coordinateLocal<T>(
 // @end
       context.replayed = false;
       return result;
+    } catch (failure) {
+      requestFailure = failure;
+      throw failure;
     } finally {
       const failures: unknown[] = [];
       for (const claim of locked.reverse()) {
@@ -363,6 +367,8 @@ export async function coordinateLocal<T>(
           failures.push(failure);
         }
       }
+      // Preserve the original commit or rollback evidence when cleanup also fails.
+      if (failures.length && requestFailure !== undefined) failures.unshift(requestFailure);
       if (failures.length === 1) throw failures[0];
       if (failures.length > 1) throw new AggregateError(failures);
     }
