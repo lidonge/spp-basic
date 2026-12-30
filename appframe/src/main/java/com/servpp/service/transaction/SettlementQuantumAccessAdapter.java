@@ -220,10 +220,15 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         if (operation == Operation.SETTLE) openPositions(boundary);
         SettlementResponse response = null;
         boolean refetched = false;
+        // Sticky: once a send was answered COORDINATOR_RETIRED the request stays in doubt until a later send is
+        // answered SUCCESS or BUSINESS_FAILED (a later NOT_RECEIVED for another reason does not clear it).
+        boolean retiredSeen = false;
+        int sends = 0;
         // A send of this command got no usable answer (its outcome then comes from the query under the same key).
         boolean unansweredSend = false;
         for (int attempt = 0; attempt <= notReceivedRetries; attempt++) {
             RuntimeException cause = null;
+            sends++;
             try {
                 response = operation == Operation.SETTLE ? service.settle(command) : service.reverse(command);
                 response.requireIdentity(command, operation);
@@ -250,6 +255,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
             if (response.outcome() != Outcome.NOT_RECEIVED) {
                 break;
             }
+            if (retired(response)) retiredSeen = true;
             if (staleHandle(response)) {
                 // The store refused a handle of an earlier generation and applied nothing: drop the cached numbers,
                 // ask again and resend under the same key. Once per command; a second refusal is an ordinary
@@ -262,14 +268,17 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 }
             }
         }
-        boolean retired = response.outcome() == Outcome.NOT_RECEIVED && retired(response);
-        if (retired) {
+        boolean notReceived = response.outcome() == Outcome.NOT_RECEIVED;
+        boolean retired = notReceived && retired(response);
+        boolean inDoubt = notReceived && retiredSeen && operation == Operation.SETTLE && !hasBusinessSerial(context);
+        if (retired || inDoubt) {
             // After the retries: a distinct line so that reconciliation can find the request by its key.
             LOG.warning("Quantum settlement " + operation + " answered COORDINATOR_RETIRED for request "
-                    + command.key().requestKey() + " after " + (notReceivedRetries + 1) + " send(s): not completed here;"
-                    + " it may have been applied by a superseded coordinator, retry only with the same key");
+                    + command.key().requestKey() + " after " + sends + " send(s): not completed here;"
+                    + (inDoubt ? " its outcome is unknown (no business serial, so no later send can reuse this key)"
+                            : " it may have been applied by a superseded coordinator, retry only with the same key"));
         }
-        if (retired && operation == Operation.SETTLE && !hasBusinessSerial(context)) {
+        if (inDoubt) {
             // The key is the random id of this context (no business serial): a resend from a fresh context would take a
             // new key and could apply the transfer twice, so the request is in doubt and must not be retried.
             boundary.recordQuantumServiceOutcome(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN);

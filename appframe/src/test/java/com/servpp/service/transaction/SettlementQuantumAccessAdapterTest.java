@@ -43,6 +43,8 @@ public class SettlementQuantumAccessAdapterTest {
         Function<SettlementCommand, SettlementKey> echoKey = SettlementCommand::key;
         /** When set, a NOT_RECEIVED answer carries this failure code (e.g. COORDINATOR_RETIRED). */
         String notReceivedCode;
+        /** When set, the n-th send's NOT_RECEIVED answer (last repeats) carries codes[n]; null = no code. */
+        List<String> notReceivedCodes;
 
         FakeService(Outcome... outcomes) {
             this.outcomes = List.of(outcomes);
@@ -77,6 +79,9 @@ public class SettlementQuantumAccessAdapterTest {
             Outcome outcome = outcomes.get(Math.min(commands.size(), outcomes.size()) - 1);
             return new SettlementResponse(echoKey.apply(command), command.originalRequestKey(), operation, outcome,
                     Optional.of("receipt"), outcome == Outcome.BUSINESS_FAILED ? Optional.of(SettlementResponse.FailureReason.of("LOWER_BOUND", "bound"))
+                            : outcome == Outcome.NOT_RECEIVED && notReceivedCodes != null
+                            ? Optional.ofNullable(notReceivedCodes.get(Math.min(commands.size(), notReceivedCodes.size()) - 1))
+                                    .map(code -> SettlementResponse.FailureReason.of(code, "scripted"))
                             : outcome == Outcome.NOT_RECEIVED && notReceivedCode != null
                             ? Optional.of(SettlementResponse.FailureReason.of(notReceivedCode, "answered by the service")) : Optional.empty());
         }
@@ -486,6 +491,75 @@ public class SettlementQuantumAccessAdapterTest {
         adapter(next, 0).commit(context(), pair());
         assertEquals(new SettlementKey("commerce", "TRACE-1"), service.commands.get(0).key());
         assertEquals(service.commands.get(0).key(), next.commands.get(0).key());
+    }
+
+    private static FakeService mixed(String... codes) {
+        FakeService service = new FakeService(Outcome.NOT_RECEIVED);
+        service.notReceivedCodes = java.util.Arrays.asList(codes);
+        return service;
+    }
+
+    private void assertEndsUnknown(FakeService service, int retries) {
+        QuantumEntanglementBoundary boundary = pair();
+        QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
+                () -> TransactionOutcomes.observe(() -> adapter(service, retries).commit(contextWithoutSerial(), boundary)));
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN, failure.getOutcome());
+        assertEquals(FailureClassification.Kind.OUTCOME_UNKNOWN, FailureClassification.classify(failure));
+        assertFalse(failure.getMessage(), failure.getMessage().startsWith("QUANTUM_SETTLEMENT_NOT_RECEIVED"));
+    }
+
+    private void assertEndsRetryable(FakeService service, int retries) {
+        QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
+                () -> TransactionOutcomes.observe(() -> adapter(service, retries).commit(context(), pair())));
+        assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
+        assertNotEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+    }
+
+    @Test
+    public void retiredThenPlainNotReceivedWithoutASerialEndsAsUnknown() {
+        FakeService service = mixed("COORDINATOR_RETIRED", null);
+        assertEndsUnknown(service, 1);
+        assertEquals(2, service.commands.size());
+    }
+
+    @Test
+    public void retiredThenStaleHandleWithoutASerialEndsAsUnknown() {
+        assertEndsUnknown(mixed("COORDINATOR_RETIRED", "STALE_ACCOUNT_HANDLE", "STALE_ACCOUNT_HANDLE"), 1);
+    }
+
+    @Test
+    public void retiredThenPlainNotReceivedWithASerialStaysRetryable() {
+        assertEndsRetryable(mixed("COORDINATOR_RETIRED", null), 1);
+    }
+
+    @Test
+    public void retiredThenStaleHandleWithASerialStaysRetryable() {
+        assertEndsRetryable(mixed("COORDINATOR_RETIRED", "STALE_ACCOUNT_HANDLE", "STALE_ACCOUNT_HANDLE"), 1);
+    }
+
+    @Test
+    public void warningCountsTheSendsAfterAStaleRefetchAndSaysUnknownWithoutASerial() {
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger(SettlementQuantumAccessAdapter.class.getName());
+        List<String> warnings = new ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            public void publish(java.util.logging.LogRecord r) {
+                if (r.getLevel() == java.util.logging.Level.WARNING) warnings.add(r.getMessage());
+            }
+            public void flush() { }
+            public void close() { }
+        };
+        logger.addHandler(handler);
+        try {
+            FakeService service = mixed("COORDINATOR_RETIRED", "STALE_ACCOUNT_HANDLE", "STALE_ACCOUNT_HANDLE");
+            assertEndsUnknown(service, 1);
+            assertEquals(3, service.commands.size());
+            assertEquals(warnings.toString(), 1, warnings.size());
+            assertTrue(warnings.get(0), warnings.get(0).contains("after 3 send(s)"));
+            assertTrue(warnings.get(0), warnings.get(0).contains("unknown"));
+            assertFalse(warnings.get(0), warnings.get(0).contains("retry only with the same key"));
+        } finally {
+            logger.removeHandler(handler);
+        }
     }
 
     /** A retired answer followed by a success on the in-call resend is a success under any key. */
