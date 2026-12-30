@@ -123,6 +123,21 @@ public class TransactionFailureHandlingTest {
         assertSame(failure, answer);
     }
 
+    @Test public void aRefusalInsideAnUncertainTransactionOfTheDispositionIsNotAnswered() {
+        for (var outcome : List.of(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.Outcome.COMMITTED)) {
+            var failure = new IllegalStateException("REJECTED");
+            TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);
+            var inner = new IllegalStateException("OUTCOME_LOST", new ScenarioRequestRefusal("SCENARIO_LOOP_BOUND_EXCEEDED"));
+            TransactionOutcomes.record(inner, outcome);
+            var answer = assertThrows(RuntimeException.class, () -> TransactionFailureHandling.execute(
+                    new ResultInfo(), new Agreement(), () -> { throw failure; },
+                    // a scenario called by the failure block runs its own transaction
+                    () -> TransactionFailureHandling.execute(new ResultInfo(), new Agreement(),
+                            () -> { throw inner; }, () -> fail("disposition ran"))));
+            assertSame(outcome.name(), inner, answer);
+        }
+    }
+
     @Test public void uncertainOutcomeAllowsRecordingButStillPropagatesOriginalFailure() {
         var result = new ResultInfo(); var failure = new IllegalStateException("COMMIT_CONFIRMATION_LOST");
         TransactionOutcomes.record(failure,TransactionOutcomes.Outcome.UNKNOWN);

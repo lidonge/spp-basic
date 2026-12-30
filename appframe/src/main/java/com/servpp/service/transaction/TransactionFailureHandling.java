@@ -102,8 +102,14 @@ public final class TransactionFailureHandling {
                 if (recovered) ScenarioResults.write(result, "Handled", true);
             } catch (RuntimeException | Error secondary) {
                 // A loop in the disposition that refuses the request answers with its own code.
+                // Unless the disposition itself ended a transaction with an unknown or committed outcome: that evidence wins.
                 var refusedHere = ScenarioRequestRefusal.of(secondary);
-                if (refusedHere != null && !uncertain) throw refusedHere;
+                if (refusedHere != null && !uncertain) {
+                    var secondaryOutcome = TransactionOutcomes.outcome(secondary);
+                    if (secondaryOutcome == TransactionOutcomes.Outcome.UNKNOWN
+                            || secondaryOutcome == TransactionOutcomes.Outcome.COMMITTED) throw secondary;
+                    throw refusedHere;
+                }
                 if (secondary != failure) failure.addSuppressed(secondary);
                 if (facts != null) {
                     try {
