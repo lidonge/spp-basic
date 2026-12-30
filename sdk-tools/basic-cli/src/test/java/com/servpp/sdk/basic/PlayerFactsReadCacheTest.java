@@ -1,5 +1,6 @@
 package com.servpp.sdk.basic;
 
+import com.servpp.sdk.CompilationException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -9,6 +10,7 @@ import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -95,5 +97,26 @@ public class PlayerFactsReadCacheTest {
                 "--environment", "testing", "--out", output.toString()});
         var service = compact(output.resolve("src/service.ts"));
         assertTrue("missing played tag write-back", service.contains("$player.tag=lid.tag;"));
+    }
+
+    @Test public void aPlayedUpdateStoresTheInlineFactOnTypeScriptPostgres() throws Exception {
+        var source = Path.of("src/test/resources/player-facts-writeback-ts").toAbsolutePath();
+        var output = temporary.getRoot().toPath().resolve("ts-pg");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                "--tests", source.toString(), "--environment", "testing", "--out", output.toString()});
+        String url = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        // The suite reads the stored column back: tag_name == "X" after the played update.
+        if (url != null) FailRestoreTsTargetTest.run(output, url, "player-facts write-back", 1);
+    }
+
+    /** The table is keyed inside the inline tag; a play cannot map that key, so neither target may write tag back. */
+    @Test public void aPlayedUpdateOfAnInlineFactHoldingAKeyIsRefusedOnSpringAndTypeScript() throws Exception {
+        var source = Path.of("src/test/resources/player-facts-inline-key").toAbsolutePath();
+        for (String target : List.of("spring-mybatis", "ts-nest")) {
+            var output = temporary.getRoot().toPath().resolve("inline-key-" + target);
+            var error = assertThrows(CompilationException.class, () -> Main.run(new String[]{"build", "--target", target,
+                    "--source", source.toString(), "--environment", "testing", "--out", output.toString()}));
+            assertTrue(target + ": " + error.getMessage(), error.getMessage().contains("does not support") && error.getMessage().contains("key tag.code"));
+        }
     }
 }

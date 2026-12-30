@@ -1,0 +1,10 @@
+domain crate;
+Entity Tag { String code; String name; }
+Entity Box { String label; Tag tag; }
+Role Lid { String label; Tag tag; }
+Contract Plan { String note; }
+Contract Key { Tag tag; }
+take Key as Lid { Tag tag = tag; }
+Scenario plant(Box, Plan) { transaction { insertBox; } }
+atomic calculate scribble(Lid) { lid.label = "L2"; lid.tag.name = "X"; }
+Scenario mark(Key, Lid) { transaction { findLid by key; scribble; updateLid; } }

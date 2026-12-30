@@ -40,7 +40,7 @@ class PlayerFactsSnapshotSpringTest {
         var row = inTransaction(() -> boxes.findById("b1"));
         assertEquals("L2", row.getLabel());
         assertArrayEquals(new String[]{"a"}, row.getMarks());
-        // A-377b: update<Role> writes back all mapped facts. The patch takes a copy of the tag.
+        // update<Role> writes back all mapped facts. The patch takes a copy of the tag.
         assertEquals("X", row.getTag().getName());
         var lid = peek.peek(key, null).lid();
         assertEquals("L2", lid.getLabel());
