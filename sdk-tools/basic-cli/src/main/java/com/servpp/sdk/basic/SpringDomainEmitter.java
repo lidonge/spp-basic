@@ -3145,7 +3145,8 @@ final class SpringDomainEmitter {
         java.append(disposition.toString().indent(12));
         line(java, 5, "if ($rolledBack) " + result + ".setHandled(true);");
         line(java, 4, "} catch (RuntimeException | Error $dispositionFailure) {");
-        if (loops) line(java, 5, "if ($dispositionFailure " + refused + ") throw $refused;");
+        // The refusal replaces the failure only when the rollback is confirmed: an unknown or committed outcome is reported.
+        if (loops) line(java, 5, "if ($rolledBack && $dispositionFailure " + refused + ") throw $refused;");
         line(java, 5, "if ($dispositionFailure != $failed) $failed.addSuppressed($dispositionFailure);");
         line(java, 5, "if (" + result + ".getFailure() != null) " + result
                 + ".getFailure().setSuppressedCodes(BusinessException.failureOf($failed).suppressedCodes());");
