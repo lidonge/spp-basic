@@ -510,7 +510,10 @@ requests again where it used to stop at `500`; read the retry rules above.
   quantum service answers again, also after a restart, and a balance read in
   between can still show the transfer. A resend with the same caller and
   `X-SPP-Request-Serial` answers `503` again while the reversal is in progress,
-  and is a new execution once the earlier attempt is reversed.
+  and is a new execution once the earlier attempt is reversed. A reversal refused
+  by a bound (the credited position was spent meanwhile), or a transfer that
+  expired without a receipt, is not decided automatically: it is logged as an
+  error and keeps answering `503` until it is reconciled by hand.
 
 #### Upgrade note: missing participants and request Dates
 
