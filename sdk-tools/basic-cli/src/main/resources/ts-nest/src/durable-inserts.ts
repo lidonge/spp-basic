@@ -76,7 +76,7 @@ class Writer {
   }
 }
 
-// One ordered continuation per intercepted service and application instance (A-579, A-597).
+// One ordered continuation per intercepted service and application instance.
 export class DurableInserts {
   readonly writers = new Map<string, Writer>();
   constructor(private readonly db: Db, private readonly bindings: Binding[]) {}

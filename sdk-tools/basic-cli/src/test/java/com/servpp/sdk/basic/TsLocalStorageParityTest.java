@@ -339,6 +339,40 @@ public class TsLocalStorageParityTest {
         boundMembers("push group Reservations services place, release;");
     }
 
+    /** No environment, so no deployment and no transaction mode is declared: the group still runs in place. */
+    @Test public void unhostedGroupWithoutADeclaredTransactionModeRunsLocally() throws Exception {
+        Path fixture = Path.of("src/test/resources/ngr-gaps/members");
+        Path source = temporary.newFolder().toPath();
+        Files.copy(fixture.resolve("book.phy"), source.resolve("book.phy"));
+        String spp = Files.readString(fixture.resolve("book.spp"));
+        // The group's quantum updates are declared but called by no scenario: a bounded call needs a transaction block.
+        Files.writeString(source.resolve("book.spp"), spp.substring(0, spp.indexOf("Scenario openHold(")) + """
+                readonly Scenario inspectBook(Account, Schedule, Request) {
+                    findAccount by request; findSchedule by expiry.code = "Q";
+                }
+                """);
+        Files.writeString(source.resolve("book.app"), """
+                domain book;
+                application bookApp { deploy book; }
+                transactions { default at resource bookDb; }
+                quantumStore q { attribute Account.free account Account.code; attribute Hold.reserved; }
+                scope { local { number(Hold.eventNo, "EV") place; inspectBook; insertAccount; insertSchedule; } }
+                push group Reservations services place, release;
+                """);
+        Files.writeString(source.resolve("book.spptest"), """
+                domain book;
+                application bookApp;
+                test "An account is read back" scenario inspectBook {
+                    given Account "G" { code = "G"; free = 10 }
+                    given Schedule "Q" { code = "Q" }
+                    request { request = { code = "G" } }
+                    expect accepted;
+                    expect reply.account.holds.size == 0;
+                }
+                """);
+        runOnPostgres(emit(source, source, "testing"));
+    }
+
     @Test public void boundQueueKeepsTheSharedMemberOrderAndIdentity() throws Exception {
         boundMembers("bind Schedule.queue implementation \"spp.lib.LinkedOrderedQueue\" { };");
     }
