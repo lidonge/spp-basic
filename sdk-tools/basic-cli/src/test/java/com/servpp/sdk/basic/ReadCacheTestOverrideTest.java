@@ -114,6 +114,15 @@ public class ReadCacheTestOverrideTest {
         verify(output);
     }
 
+    /** The row a provider fake receives is a copy through the mapper (stored arrays included), never the possibly cached row. */
+    @Test public void aProviderFakeGetsAMapperCopyOfTheCachedRow() throws Exception {
+        var output = build("cache-testoverride-fake");
+        var variant = Files.readString(output.resolve("src/test/java/com/servpp/generated/b/PayerStoreWithProviderOverrides.java"))
+                .replaceAll("\\s+", "");
+        assertTrue(variant, variant.contains("varview=row==null?newPocket():mapperAPocketMapper.sppCopy(row);"));
+        assertFalse(variant, variant.contains("row.sppShallowCopy()"));
+    }
+
     /** 3: a read-cached table read through the role/CRUD find path: the variant never calls the single-argument sppRead. */
     @Test public void aStoreVariantNeverReadsACachedTableThroughTheUncachedMapperMethod() throws Exception {
         var output = build("cache-testoverride-single");

@@ -1125,6 +1125,17 @@ final class SpringDomainEmitter {
                 && (column.field().isStoredArray() || column.field().getType() instanceof SppClass);
     }
 
+    /**
+     * A stored array of plain values (String[], long[] ...): the row copy kept by a readCache needs only the array
+     * itself cloned (see {@code sppCopy} of the mapper), unlike participant-valued snapshots.
+     */
+    private static boolean scalarStoredArray(Column column) {
+        var field = column.field();
+        return snapshotColumn(column) && field.isStoredArray()
+                && !(field.getType() instanceof SppClass model && model.getType() != null)
+                && !field.isParticipantCollection() && field.getArrayDimension() == 1;
+    }
+
     private static String snapshotHandler(Column column) {
         var field = column.field();
         String shape = field.isParticipantCollection() ? "$List" : field.isStoredArray() ? "$Array" : "";
@@ -1390,15 +1401,30 @@ final class SpringDomainEmitter {
                 throw unsupported("readCache: " + table.getReadCache() + ("agreed".equals(table.getCacheConsistency())
                         ? " with consistency: agreed" : "") + " on " + table.getName()
                         + " (the Spring target serves readCache: caffeine only)");
-            // Participant-valued columns need more than a shallow copy; role links need more than the row.
-            if ((hasRevision || hasQuantum) && relationships == null && inline == null
-                    && keyColumns.stream().noneMatch(key -> key.property().contains("."))
-                    && columns.stream().noneMatch(column -> snapshotColumn(column) || column.field().isParticipantCollection())) {
+            // Participant-valued columns need more than a shallow copy; role links need more than the row. A stored array
+            // of plain values is cloned by the mapper copy, so it does not exclude the table.
+            String reason = null;
+            if (relationships != null) reason = "the table has role links";
+            else if (inline != null) reason = "the table uses inline storage";
+            else if (keyColumns.stream().anyMatch(key -> key.property().contains(".")))
+                reason = "dotted key " + keyColumns.stream().map(Column::property).filter(key -> key.contains(".")).findFirst().orElseThrow();
+            else {
+                var excluded = columns.stream().filter(column -> (snapshotColumn(column) && !scalarStoredArray(column))
+                        || column.field().isParticipantCollection()).findFirst();
+                if (excluded.isPresent()) reason = (snapshotColumn(excluded.get()) ? "participant snapshot column "
+                        : "participant collection column ") + excluded.get().property();
+            }
+            if (reason == null && invocation && !hasQuantum) reason = "invocation read cache needs a quantum column and the table has none";
+            if (reason == null) {
                 if (!invocation) readCache = ReadCache.SHARED;
-                else if (hasQuantum) {
+                else {
                     readCache = ReadCache.INVOCATION;
                     project.useInvocationReadCache();
                 }
+            } else {
+                // An APP key never makes the same S++ fail to compile, and is never dropped silently.
+                System.err.println("warning: " + domain.getName() + "." + table.getName() + ": APP readCache: "
+                        + table.getReadCache() + " is ignored on the Spring target: " + reason);
             }
         }
         var result = new Table(table.getEntity(), sqlIdentifier(table.getName()), columns, keyColumns, indexes,
@@ -2006,7 +2032,18 @@ final class SpringDomainEmitter {
             line(mapper, 1, "}");
         }
         line(mapper, 1, "default " + model + " sppCopy(" + model + " image) {");
-        line(mapper, 2, "return image.sppShallowCopy();");
+        var arrays = table.columns().stream().filter(SpringDomainEmitter::scalarStoredArray).toList();
+        if (arrays.isEmpty()) {
+            line(mapper, 2, "return image.sppShallowCopy();");
+        } else {
+            // the shallow copy shares stored arrays with the image; a cached or baseline copy must not
+            line(mapper, 2, "var copy = image.sppShallowCopy();");
+            for (var column : arrays) {
+                String property = upper(column.property());
+                line(mapper, 2, "if (copy.get" + property + "() != null) copy.set" + property + "(copy.get" + property + "().clone());");
+            }
+            line(mapper, 2, "return copy;");
+        }
         line(mapper, 1, "}");
         if (table.hasRevision()) {
             line(mapper, 1, "default Object sppWrittenBaseline(boolean defer, String revision, " + params + ") {");
@@ -2209,6 +2246,10 @@ final class SpringDomainEmitter {
         line(mapper, 1, "default " + model + " sppCopyOrdinary(" + model + " image) {");
         // The quantum properties keep the model's field defaults, as a new model has them.
         line(mapper, 2, "var copy = image.sppShallowCopy();");
+        for (var column : table.columns().stream().filter(SpringDomainEmitter::scalarStoredArray).toList()) {
+            String property = upper(column.property());
+            line(mapper, 2, "if (copy.get" + property + "() != null) copy.set" + property + "(copy.get" + property + "().clone());");
+        }
         if (!ledgerReads(table) && !quantum.isEmpty()) {
             line(mapper, 2, "var blank = new " + model + "();");
             for (var column : quantum)
@@ -2241,7 +2282,9 @@ final class SpringDomainEmitter {
         line(mapper, 2, "}");
         line(mapper, 2, "return refreshed;");
         line(mapper, 1, "}");
-        var selected = Stream.concat(table.keys().stream(), quantum.stream()).map(Column::name).toList();
+        var selected = Stream.concat(table.keys().stream(), quantum.stream()).map(Column::name).collect(Collectors.toCollection(ArrayList::new));
+        // With stored arrays the row mapping takes the revision as a constructor argument, so the select must carry it.
+        if (!table.storedArrays().isEmpty() && table.hasRevision()) selected.add(REVISION_COLUMN);
         var conditions = table.keys().stream().map(column -> column.name() + " = " + parameter(column, "row." + column.property())).toList();
         // The normal result mapping also runs the deployed ledger interceptor (for example QService).
         sql(xml, "select", "sppReadQuantum", " resultMap=\"row\"" + FRESH_SELECT,
@@ -4979,8 +5022,8 @@ final class SpringDomainEmitter {
                 line(java, 2, "boolean $overridden = false;");
                 line(java, 2, "var $override = $providerOverrides.getIfAvailable();");
                 line(java, 2, "if ($override != null) {");
-                // The fake gets its own copy: $row may be the shared cached object.
-                line(java, 3, "var $view = $row == null ? new " + player.type() + "() : $row.sppShallowCopy();");
+                // The fake gets its own copy (arrays included): $row may be the shared cached object.
+                line(java, 3, "var $view = $row == null ? new " + player.type() + "() : " + mapper + ".sppCopy($row);");
                 for (int i = 0; i < keys.size(); i++)
                     line(java, 3, "if ($row == null) $view.set" + upper(table.keys().get(i).property()) + "(" + keys.get(i) + ");");
                 line(java, 3, "if ($override.invoke(" + quote(domain.getName()) + ", " + quote(target)

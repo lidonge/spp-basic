@@ -291,6 +291,15 @@ query and bound values, including empty results. Queries with a join or a lock g
 cached for eligible tables with scalar columns and no stored performer links. A query whose predicates or ordering
 use quantum columns reads the database directly.
 
+On Spring, a table with a stored array of plain values (a one-dimensional `String[]`, `int[]` and the like, kept in a
+snapshot column) keeps its `readCache`: the cached copy owns its arrays, so what a caller or a scenario participant
+received never shares an array with the cache. A table the Spring target cannot cache is not cached, and the compiler
+says so instead of dropping the key silently: it prints `warning: <domain>.<table>: APP readCache: <mode> is ignored
+on the Spring target: <reason>` (an APP key never makes the same S++ fail to compile). The remaining reasons are a
+table with role links, a table with inline storage, a key path with a dot, a participant-valued snapshot column (a
+participant, a list or an array of participants or nested objects), a participant collection column, and `readCache:
+invocation` on a table that has no quantum column.
+
 Spring also caches a primary-key read that finds no row (absent reference data, for example no cover for a resource,
 is a normal case), under the same epoch and write-set invalidation as a row: a row this process inserts is seen as
 soon as the insert commits, a rolled-back insert leaves the absent entry in place. A row inserted by another process

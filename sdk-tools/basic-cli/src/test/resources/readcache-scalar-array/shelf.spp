@@ -1,0 +1,15 @@
+domain shelf;
+Entity Tag { String name; }
+Entity Plan { String code; String[] labels; int[] sizes; }
+Entity Bin { String code; String[] marks; quantum long qty; }
+Entity Parcel { String code; Tag[] tags; }
+Entity Slip { String code; String note; }
+Contract Request { String code; }
+atomic query readPlan(Plan);
+atomic query readBin(Bin);
+Scenario openPlan(Plan, Request) { transaction { insertPlan; } }
+Scenario openBin(Bin, Request) { transaction { insertBin; } }
+Scenario openParcel(Parcel, Request) { transaction { insertParcel; } }
+Scenario openSlip(Slip, Request) { transaction { insertSlip; } }
+Scenario showPlan(Plan, Request) { readPlan; }
+Scenario showBin(Bin, Request) { readBin; }
