@@ -2,11 +2,13 @@ package com.servpp.service.transaction;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.servpp.service.quantum.settlement.ProvisionCommand;
+import com.servpp.service.runtime.FailureClassification;
 import com.servpp.service.quantum.settlement.ProvisionResponse;
 import com.servpp.service.quantum.settlement.QuantumDefinition;
 import com.servpp.service.quantum.settlement.QuantumMutation;
@@ -39,6 +41,8 @@ public class SettlementQuantumAccessAdapterTest {
         final List<SettlementCommand> commands = new ArrayList<>();
         final List<Outcome> outcomes;
         Function<SettlementCommand, SettlementKey> echoKey = SettlementCommand::key;
+        /** When set, a NOT_RECEIVED answer carries this failure code (e.g. COORDINATOR_RETIRED). */
+        String notReceivedCode;
 
         FakeService(Outcome... outcomes) {
             this.outcomes = List.of(outcomes);
@@ -72,7 +76,9 @@ public class SettlementQuantumAccessAdapterTest {
             commands.add(command);
             Outcome outcome = outcomes.get(Math.min(commands.size(), outcomes.size()) - 1);
             return new SettlementResponse(echoKey.apply(command), command.originalRequestKey(), operation, outcome,
-                    Optional.of("receipt"), outcome == Outcome.BUSINESS_FAILED ? Optional.of(SettlementResponse.FailureReason.of("LOWER_BOUND", "bound")) : Optional.empty());
+                    Optional.of("receipt"), outcome == Outcome.BUSINESS_FAILED ? Optional.of(SettlementResponse.FailureReason.of("LOWER_BOUND", "bound"))
+                            : outcome == Outcome.NOT_RECEIVED && notReceivedCode != null
+                            ? Optional.of(SettlementResponse.FailureReason.of(notReceivedCode, "answered by the service")) : Optional.empty());
         }
     }
 
@@ -429,6 +435,122 @@ public class SettlementQuantumAccessAdapterTest {
                         record("Account.balance", "A", "-10"), record("Order.balance", "B", "10"))));
         assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.NOT_RECEIVED, notReceived.getOutcome());
         assertEquals(1, noRetry.commands.size());
+    }
+
+    private static FakeService retiredService() {
+        FakeService service = new FakeService(Outcome.NOT_RECEIVED);
+        service.notReceivedCode = "COORDINATOR_RETIRED";
+        return service;
+    }
+
+    private static TransactionContext contextWithoutSerial() {
+        return new TransactionContext(Map.of("globalQuantum", TransactionMode.QUANTUM));
+    }
+
+    private static QuantumEntanglementBoundary pair() {
+        return boundary(record("Account.balance", "A", "-10"), record("Order.balance", "B", "10"));
+    }
+
+    /**
+     * Without a business serial the settle key is the random id of the context: a fresh context would resend under a new
+     * key, so a retired coordinator's answer (which may follow an applied transfer) must end in doubt, never as a
+     * retryable NOT_RECEIVED.
+     */
+    @Test
+    public void retiredAnswerWithARandomContextKeyEndsAsUnknown() {
+        FakeService service = retiredService();
+        TransactionContext context = contextWithoutSerial();
+        QuantumEntanglementBoundary boundary = pair();
+        QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
+                () -> TransactionOutcomes.observe(() -> adapter(service, 1).commit(context, boundary)));
+        assertEquals(2, service.commands.size());
+        assertEquals("the in-call resend keeps the key", service.commands.get(0).key(), service.commands.get(1).key());
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN, failure.getOutcome());
+        assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertEquals(FailureClassification.Kind.OUTCOME_UNKNOWN, FailureClassification.classify(failure));
+        assertFalse(failure.getMessage(), failure.getMessage().startsWith("QUANTUM_SETTLEMENT_NOT_RECEIVED"));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("COORDINATOR_RETIRED"));
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN, boundary.getQuantumServiceOutcome());
+    }
+
+    /** With a business serial the key is stable: the retired answer stays a retryable NOT_RECEIVED and a fresh context resends it. */
+    @Test
+    public void retiredAnswerWithASerialStaysRetryableUnderTheSameKey() {
+        FakeService service = retiredService();
+        QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
+                () -> TransactionOutcomes.observe(() -> adapter(service, 1).commit(context(), pair())));
+        assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
+        assertNotEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertEquals(FailureClassification.Kind.INFRA_UNAVAILABLE, FailureClassification.classify(failure));
+        FakeService next = new FakeService(Outcome.SUCCESS);
+        adapter(next, 0).commit(context(), pair());
+        assertEquals(new SettlementKey("commerce", "TRACE-1"), service.commands.get(0).key());
+        assertEquals(service.commands.get(0).key(), next.commands.get(0).key());
+    }
+
+    /** A retired answer followed by a success on the in-call resend is a success under any key. */
+    @Test
+    public void retiredAnswerThenSuccessOnTheResendSucceedsWithoutASerial() {
+        FakeService service = new FakeService(Outcome.NOT_RECEIVED, Outcome.SUCCESS);
+        service.notReceivedCode = "COORDINATOR_RETIRED";
+        QuantumEntanglementBoundary boundary = pair();
+        adapter(service, 1).commit(contextWithoutSerial(), boundary);
+        assertEquals(QuantumEntanglementBoundary.Status.COMMITTED, boundary.getStatus());
+    }
+
+    /** The wording for a retired coordinator does not claim that nothing was applied, and a distinct WARNING is logged. */
+    @Test
+    public void retiredAnswerSaysRetrySameKeyAndLogsAWarningAfterTheRetries() {
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger(SettlementQuantumAccessAdapter.class.getName());
+        List<java.util.logging.LogRecord> records = new ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            public void publish(java.util.logging.LogRecord record) { records.add(record); }
+            public void flush() { }
+            public void close() { }
+        };
+        logger.addHandler(handler);
+        try {
+            FakeService service = retiredService();
+            QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
+                    () -> adapter(service, 2).commit(context(), pair()));
+            assertTrue(failure.getMessage(), failure.getMessage().contains("not completed here; retry with the same key"));
+            assertFalse(failure.getMessage(), failure.getMessage().contains("nothing was applied"));
+            List<String> warnings = records.stream().filter(r -> r.getLevel() == java.util.logging.Level.WARNING)
+                    .map(java.util.logging.LogRecord::getMessage)
+                    .filter(m -> m.contains("COORDINATOR_RETIRED")).toList();
+            assertEquals(String.valueOf(records), 1, warnings.size());
+            assertTrue(warnings.get(0), warnings.get(0).contains("TRACE-1"));
+            assertEquals("logged once, after the retries: " + service.commands.size(), 3, service.commands.size());
+        } finally {
+            logger.removeHandler(handler);
+        }
+    }
+
+    /** A REVERSE answered COORDINATOR_RETIRED resends its key (original + ":reversal") unchanged and ends as retryable infrastructure. */
+    @Test
+    public void reverseAnsweredRetiredResendsTheReversalKeyAndIsRetryableInfrastructure() {
+        FakeService service = retiredService();
+        QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
+                () -> TransactionOutcomes.observe(() -> adapter(service, 2).reverse(context(), pair())));
+        assertEquals(3, service.commands.size());
+        for (SettlementCommand command : service.commands) {
+            assertEquals(new SettlementKey("commerce", "TRACE-1" + TransactionContext.REVERSAL_SUFFIX), command.key());
+            assertEquals(Optional.of("TRACE-1"), command.originalRequestKey());
+        }
+        assertEquals(Outcome.NOT_RECEIVED, failure.getOutcome());
+        assertEquals(FailureClassification.Kind.INFRA_UNAVAILABLE, FailureClassification.classify(failure));
+        assertNotEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("not completed here; retry with the same key"));
+    }
+
+    @Test
+    public void reverseRetiredThenSuccessUsesTheSameReversalKey() {
+        FakeService service = new FakeService(Outcome.NOT_RECEIVED, Outcome.SUCCESS);
+        service.notReceivedCode = "COORDINATOR_RETIRED";
+        adapter(service, 1).reverse(context(), pair());
+        assertEquals(2, service.commands.size());
+        assertEquals(service.commands.get(0).key(), service.commands.get(1).key());
+        assertEquals("TRACE-1:reversal", service.commands.get(1).key().requestKey());
     }
 
     @Test

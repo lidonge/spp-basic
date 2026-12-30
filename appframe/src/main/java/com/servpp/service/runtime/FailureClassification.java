@@ -22,7 +22,10 @@ public final class FailureClassification {
     public static final String OUTCOME_UNKNOWN = "SPP_OUTCOME_UNKNOWN";
     public static final String INFRA_UNAVAILABLE = "SPP_INFRA_UNAVAILABLE";
 
-    /** Codes the runtime raises when a store, peer or coordinator cannot be reached; nothing was applied. */
+    /**
+     * Codes the runtime raises when a store, peer or coordinator cannot be reached or did not complete the call: retry
+     * the same request (COORDINATOR_RETIRED: not completed here, retry only with the same key).
+     */
     private static final String[] INFRA_CODES = {
             "DTM_UNREACHABLE", "DTM_STORE_UNAVAILABLE", "DTM_NEW_GID_FAILED", "DTM_SUBMIT_FAILED",
             "REMOTE_DOMAIN_NOT_READY", "REMOTE_DOMAIN_READINESS_UNAVAILABLE", "REMOTE_DOMAIN_CONTRACT_UNAVAILABLE",

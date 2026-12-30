@@ -30,7 +30,8 @@ import java.util.Optional;
  * on the boundary and raised as {@link QuantumServiceOutcomeException}; a service failure or an
  * identity mismatch is UNKNOWN. UNKNOWN is also reported to {@link TransactionOutcomes}, so the request answers
  * {@code 503 SPP_OUTCOME_UNKNOWN}. NOT_RECEIVED is first retried under the same key, up to
- * {@code notReceivedRetries} times (none by default). A service that settles on the caller's own
+ * {@code notReceivedRetries} times (none by default). A SETTLE answered COORDINATOR_RETIRED for a context without a
+ * business serial (its key is the random context id, which no fresh context repeats) ends as UNKNOWN instead. A service that settles on the caller's own
  * ledger ({@link LedgerQuantumSettlement}) hands over the boundary itself, and its bound
  * rejection ({@link QuantumBoundRejection}) propagates unchanged, keeping its precedence over
  * ordinary writes.
@@ -261,6 +262,25 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 }
             }
         }
+        boolean retired = response.outcome() == Outcome.NOT_RECEIVED && retired(response);
+        if (retired) {
+            // After the retries: a distinct line so that reconciliation can find the request by its key.
+            LOG.warning("Quantum settlement " + operation + " answered COORDINATOR_RETIRED for request "
+                    + command.key().requestKey() + " after " + (notReceivedRetries + 1) + " send(s): not completed here;"
+                    + " it may have been applied by a superseded coordinator, retry only with the same key");
+        }
+        if (retired && operation == Operation.SETTLE && !hasBusinessSerial(context)) {
+            // The key is the random id of this context (no business serial): a resend from a fresh context would take a
+            // new key and could apply the transfer twice, so the request is in doubt and must not be retried.
+            boundary.recordQuantumServiceOutcome(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN);
+            QuantumServiceOutcomeException unknown = new QuantumServiceOutcomeException(
+                    com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN,
+                    "Quantum settlement " + operation + " result is UNKNOWN for request " + command.key().requestKey()
+                            + ": COORDINATOR_RETIRED answered and the request has no business serial, so no resend can"
+                            + " reuse this key.");
+            TransactionOutcomes.record(unknown, TransactionOutcomes.Outcome.UNKNOWN);
+            throw unknown;
+        }
         com.servpp.service.quantum.settlement.SettlementResponse.Outcome outcome =
                 response.outcome();
         boundary.recordQuantumServiceOutcome(outcome);
@@ -288,14 +308,17 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
             if (bound != null) { TransactionOutcomes.recordDefinitiveRollback(bound); throw bound; }
         }
         boolean settleNotReceived = operation == Operation.SETTLE && outcome == Outcome.NOT_RECEIVED;
-        // The service itself answered NOT_RECEIVED to every send of this SETTLE: no execution fact was formed and a retry
-        // under the same key is allowed (SettlementResponse), so the code makes it a retryable infrastructure failure.
-        // Not for REVERSE: a reversal not received leaves the original transfer standing.
-        String code = settleNotReceived && !unansweredSend ? "QUANTUM_SETTLEMENT_NOT_RECEIVED: " : "";
+        // The service itself answered NOT_RECEIVED to every send of this SETTLE: it was not received, and a retry under
+        // the same key is allowed (SettlementResponse), so the code makes it a retryable infrastructure failure.
+        // Not for REVERSE: a reversal not received leaves the original transfer standing. A REVERSE answered
+        // COORDINATOR_RETIRED is the exception: it is not completed here and is retried with its own key.
+        String code = settleNotReceived && !unansweredSend ? "QUANTUM_SETTLEMENT_NOT_RECEIVED: "
+                : retired && operation != Operation.SETTLE ? "COORDINATOR_RETIRED: " : "";
         QuantumServiceOutcomeException refused = new QuantumServiceOutcomeException(outcome, code + "Quantum settlement "
                 + operation + " returned " + outcome + " for request " + command.key().requestKey()
-                + response.failureReason().map(reason -> ": " + reason.code()
-                        + (reason.message().isBlank() ? "" : " (" + reason.message() + ")")).orElse("") + ".");
+                + (retired ? ": COORDINATOR_RETIRED (" + RETIRED_DETAIL + ")"
+                        : response.failureReason().map(reason -> ": " + reason.code()
+                        + (reason.message().isBlank() ? "" : " (" + reason.message() + ")")).orElse("")) + ".");
         // The service answered a definitive business refusal to the atomic settle command: nothing of it was applied.
         if (operation == Operation.SETTLE && response.outcome() == Outcome.BUSINESS_FAILED)
             TransactionOutcomes.recordDefinitiveRollback(refused);
@@ -458,6 +481,20 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 // Forward: the time the key was minted, identical on every retry. A reversal's own first-issue time
                 // is not stored, and the original's would expire a late compensation: send none.
                 operation == Operation.SETTLE ? context.requestTimeMicros() : java.util.OptionalLong.empty()));
+    }
+
+    private static final java.util.logging.Logger LOG =
+            java.util.logging.Logger.getLogger(SettlementQuantumAccessAdapter.class.getName());
+    private static final String RETIRED_CODE = "COORDINATOR_RETIRED";
+    private static final String RETIRED_DETAIL = "not completed here; retry with the same key";
+
+    private static boolean retired(SettlementResponse response) {
+        return response.failureReason().map(reason -> RETIRED_CODE.equals(reason.code())).orElse(false);
+    }
+
+    private static boolean hasBusinessSerial(TransactionContext context) {
+        String serial = context.getGlobalSerialNumber();
+        return serial != null && !serial.isBlank();
     }
 
     /** The store's refusal code for an account handle of an earlier generation (restart, re-layout). */

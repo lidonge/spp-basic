@@ -16,7 +16,8 @@ public record SettlementResponse(SettlementKey key, Optional<String> originalReq
     /**
      * SUCCESS: applied now, or already applied under this key.
      * BUSINESS_FAILED: a bound check failed and nothing changed.
-     * NOT_RECEIVED: no execution fact was formed; a retry under the same key is allowed.
+     * NOT_RECEIVED: not completed here; a retry under the same key is allowed. Usually nothing was applied. With the
+     * reason COORDINATOR_RETIRED a superseded coordinator may already have applied it: retry only with the same key.
      * UNKNOWN: query or wait for recovery; never resend under a new key.
      */
     public enum Outcome { SUCCESS, BUSINESS_FAILED, NOT_RECEIVED, UNKNOWN }
