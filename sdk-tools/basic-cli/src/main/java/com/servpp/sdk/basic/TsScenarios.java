@@ -1061,8 +1061,7 @@ final class TsScenarios {
             ts.append(indent).append("  if (!await repository_").append(owner).append(".find").append(type)
                     .append("(trx, $player, true)) throw new Rejection('PERSISTENCE_MISSING_TARGET');\n");
             for (var entry : inverse.entrySet()) {
-                var fact = table.column(entry.getKey());
-                if (fact == null || fact.field().isQuantum() || table.keys().stream().anyMatch(key -> key == fact)) continue;
+                if (!table.writablePlayedFact(entry.getKey())) continue;
                 ts.append(indent).append("  $player.").append(entry.getKey()).append(" = ").append(parameter).append(".")
                         .append(entry.getValue()).append(";\n");
             }

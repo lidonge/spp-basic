@@ -2,10 +2,12 @@ package com.servpp.sdk.basic;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -58,6 +60,13 @@ public class PlayerFactsReadCacheTest {
                 build("player-facts", "player-facts-pg"), "shelf", "PlayerFactsSpringTest", url));
     }
 
+    @Test public void nativeWritesTheInlineColumnOfThePlayerRow() throws Throwable {
+        var source = Path.of("src/test/resources/player-facts-snapshot").toAbsolutePath();
+        // The native stored row uses column names. Keep this suite out of the Spring build.
+        var suite = source.resolveSibling("player-facts-native").resolve("crate.spptest");
+        assertEquals(1, TakeValueCopyTest.runNativeSuite(temporary, source, suite));
+    }
+
     @Test public void aPlayedRoleUpdateCopiesNestedFactsAndItsBaselineIsNotSharedWithTheRole() throws Exception {
         var output = build("player-facts-snapshot");
         var store = compact(output.resolve("src/main/java/com/servpp/generated/crate/LidStore.java"));
@@ -66,5 +75,25 @@ public class PlayerFactsReadCacheTest {
         assertTrue(store, store.contains("current0Patch.setMarks(SppParticipants.hydrateCopy(null,participant.getMarks()));"));
         assertFalse(store, store.contains("projectInto("));
         verify(output, "crate", "PlayerFactsSnapshotSpringTest");
+    }
+
+    @Test public void aPlayedUpdateCopiesInlineSnapshotAndListFactsIntoThePatch() throws Exception {
+        var output = build("player-facts-writeback");
+        var store = compact(output.resolve("src/main/java/com/servpp/generated/ward/TabStore.java"));
+        for (String fact : List.of("Note", "Items", "Tag")) {
+            String write = "current0Patch.set" + fact
+                    + "(SppParticipants.hydrateCopy(null,participant.get" + fact + "()));";
+            assertTrue(write, store.contains(write));
+        }
+        verify(output, "ward", "PlayerFactsWritebackSpringTest");
+    }
+
+    @Test public void aPlayedUpdateWritesTheInlineFactOnTypeScript() throws Exception {
+        var source = Path.of("src/test/resources/player-facts-writeback-ts").toAbsolutePath();
+        var output = temporary.getRoot().toPath().resolve("ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(),
+                "--environment", "testing", "--out", output.toString()});
+        var service = compact(output.resolve("src/service.ts"));
+        assertTrue("missing played tag write-back", service.contains("$player.tag=lid.tag;"));
     }
 }

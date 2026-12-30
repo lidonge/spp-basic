@@ -1195,6 +1195,14 @@ final class SpringDomainEmitter {
         Column column(String property) { return columns.stream().filter(c -> c.property().equals(property)).findFirst().orElse(null); }
         Column key() { return keys.getFirst(); }
         List<Column> ordinary() { return columns.stream().filter(c -> !c.field().isQuantum() && !keys.contains(c)).toList(); }
+        boolean writablePlayedFact(String property) {
+            var ordinary = ordinary();
+            if (ordinary.contains(column(property))) return true;
+            // An inline fact is written as a whole, so none of its members may be part of the key.
+            String prefix = property + ".";
+            return ordinary.stream().anyMatch(c -> c.property().startsWith(prefix))
+                    && keys.stream().noneMatch(c -> c.property().startsWith(prefix));
+        }
         boolean hasQuantum() { return columns.stream().anyMatch(c -> c.field().isQuantum()); }
         boolean hasRevision() { return !hasQuantum() || !ordinary().isEmpty(); }
         Set<SppField> storedArrays() {
@@ -5046,7 +5054,7 @@ final class SpringDomainEmitter {
             throw unsupported("played role write on " + service.getFuncName());
         var patch = new LinkedHashMap<String, String>();
         play.fields().forEach((role, fact) -> {
-            if (table.ordinary().contains(table.column(fact))) patch.put(fact, role);
+            if (table.writablePlayedFact(fact)) patch.put(fact, role);
         });
         if (patch.isEmpty()) throw unsupported("played role update without ordinary facts on " + play.role());
         String current = emitOptimisticCheck(java, table, argument, key, mapper, player.type(), keys);

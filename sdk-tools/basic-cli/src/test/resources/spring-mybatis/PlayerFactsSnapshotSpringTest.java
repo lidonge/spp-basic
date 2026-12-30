@@ -40,12 +40,11 @@ class PlayerFactsSnapshotSpringTest {
         var row = inTransaction(() -> boxes.findById("b1"));
         assertEquals("L2", row.getLabel());
         assertArrayEquals(new String[]{"a"}, row.getMarks());
-        // As on the native target: update<Role> writes the mapped ordinary columns back; the role's in-place change of
-        // the inline nested fact tag.name does not reach the row through a shared object.
-        assertEquals("n", row.getTag().getName(), "the role's in-place nested change leaked into the written row");
+        // A-377b: update<Role> writes back all mapped facts. The patch takes a copy of the tag.
+        assertEquals("X", row.getTag().getName());
         var lid = peek.peek(key, null).lid();
         assertEquals("L2", lid.getLabel());
         assertArrayEquals(new String[]{"a"}, lid.getMarks());
-        assertEquals("n", lid.getTag().getName());
+        assertEquals("X", lid.getTag().getName());
     }
 }

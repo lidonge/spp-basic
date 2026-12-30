@@ -1,0 +1,10 @@
+domain crate;
+application crateApp;
+
+test "a played update writes the inline column" scenario mark {
+    given Box "b1" { code = "b1"; label = "L"; tag = { name = "n" }; marks = ["a"] }
+    request { key = { code = "b1" } }
+    expect accepted;
+    expect Box "b1".label == "L2";
+    expect Box "b1".tag_name == "X";
+}

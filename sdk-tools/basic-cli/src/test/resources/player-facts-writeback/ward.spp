@@ -1,0 +1,18 @@
+domain ward;
+Enum Kind { PLAIN: "P", FRAGILE: "F" }
+Entity Tag { String name; }
+Entity Note { String text; }
+Role Item { String name; }
+Entity Box { String code; Tag tag; Note note; Item[] items; String kindText; }
+Role Tab { String code; Tag tag; Note note; Item[] items; Kind kind; }
+Contract Plan { String code; }
+Contract Key { String code; }
+take Key as Tab { mapsame; }
+Scenario plant(Box, Plan) { transaction { insertBox; } }
+atomic calculate scribble(Tab) {
+    tab.tag.name = "X";
+    tab.note.text = "Y";
+    for (Item item : tab.items) { item.name = "Z"; }
+}
+Scenario mark(Key, Tab) { transaction { findTab by key; scribble; updateTab; } }
+readonly Scenario peek(Key, Tab) { findTab by key; }
