@@ -181,6 +181,8 @@ public class HostedLanguageGapsTest {
         String java = hosted(source);
         assertTrue(java, java.contains("com.servpp.calc.CalcNumbers.storage(")
                 && java.contains("com.servpp.calc.CalcNumbers.binary(\"^\", HostedPushNumbers.zero("));
+        // the whole conditional is zeroed as one copy, not only the operand of the power
+        assertTrue(java, java.contains("CalcNumbers.storage(HostedPushNumbers.zero("));
     }
 
     @Test public void anEmptySelectionHasTheSameValueLocallyAndInThePushGroup() throws Exception {
