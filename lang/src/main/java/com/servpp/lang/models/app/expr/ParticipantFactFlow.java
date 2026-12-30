@@ -227,8 +227,10 @@ public final class ParticipantFactFlow {
             if (field.memberStorage() == null) continue;
             String member = projection.binding().fields().get(field.getName());
             if (member == null) continue;
-            String path = requestPath(resolve.apply(memberPath(role.getName(), member)));
-            if (fromRequest(path, initialized))
+            String raw = resolve.apply(memberPath(role.getName(), member));
+            // A loop element is hydrated by its own load or by the load of its collection: only a member that
+            // neither one loaded came with the request.
+            if (fromRequest(raw, initialized) && fromRequest(requestPath(raw), initialized))
                 projectedMemberError.accept(call, "to " + write.operation() + " request members through "
                         + role.getType().getName() + "." + member + ". Write the stored collection through "
                         + projection.player().getName() + "." + field.getName() + " instead.");

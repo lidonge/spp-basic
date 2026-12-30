@@ -64,6 +64,39 @@ public class MemberWriteBackUpsertProjectionTest {
         assertEquals(valid.output(), 0, valid.exit());
     }
 
+    // Each element is loaded, checked and stored in turn: the element's own load hydrates its members.
+    @Test public void aLoopThatLoadsEachElementBeforeStoringItIsAccepted() throws Exception {
+        Path source = loadedOnly(temporary, fixture());
+        Path spp = source.resolve("racks.spp");
+        Path app = source.resolve("racks.app");
+        Files.writeString(app, Files.readString(app).replace("bumpStored;", "saveSlots;")
+                .replace("persist slot", "optional repository slot where (code == slot.code) loadSlot;\n    persist slot"));
+        String model = Files.readString(spp).replace("take Line as Slot { String code = shelf; }", "")
+                .replaceAll("(?m)^Scenario bumpStored.*$", "") + """
+                atomic query loadSlot(Slot);
+                atomic check checkSlot(Slot) { require(slot.code != BLANK, Problem.EMPTY); }
+                atomic calculate countSlot(Slot, Batch) { batch.count = batch.count + 1; }
+                atomic check checkRoom(Batch) { require(batch.count < 3, Problem.EMPTY); }
+                Enum Problem { EMPTY }
+                Scenario saveSlots(Batch, Slot[]) {
+                    transaction {
+                        for (entry : slots, max 3) {
+                            loadSlot(entry);
+                            checkSlot(entry);
+                            countSlot(entry, batch);
+                            checkRoom(batch);
+                            storeSlot(entry);
+                        }
+                    }
+                }
+                """;
+        model = model.replace("Contract Batch { String id; }", "Contract Batch { String id; long count; }");
+        Files.writeString(spp, model);
+        var valid = GraphPathPayloadTest.cli(temporary.getRoot().toPath(), "check", "--source", source.toString(),
+                "--environment", "develop", "--format", "json");
+        assertEquals(valid.output(), 0, valid.exit());
+    }
+
     @Test public void projectedInsertRefusesRequestMembersOnEveryTarget() throws Exception {
         Path source = temporary.newFolder().toPath();
         for (String file : new String[]{"racks.spp", "racks.phy"}) Files.copy(fixture().resolve(file), source.resolve(file));
