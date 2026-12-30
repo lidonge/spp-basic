@@ -239,15 +239,10 @@ public class TsLocalStorageParityTest {
     @Test public void reassignMemberLocalAfterTransferOrRemoval() throws Exception {
         Path source = ledger(REASSIGNED, REASSIGNED_TESTS);
         runOnPostgres(emit(source, source, "testing"));
-        // Spring binds the row in lambdas that need a final variable: it refuses instead of emitting code javac rejects.
-        try {
-            Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
-                    "--tests", source.toString(), "--environment", "testing", "--out",
-                    temporary.getRoot().toPath().resolve("spring").toString()});
-            org.junit.Assert.fail("spring-mybatis accepted a reassigned member local");
-        } catch (Exception refused) {
-            assertTrue(String.valueOf(refused), String.valueOf(refused.getMessage()).contains("reassigned member local"));
-        }
+        Path spring = temporary.getRoot().toPath().resolve("spring");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--tests", source.toString(), "--environment", "testing", "--out", spring.toString()});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(spring);
     }
 
     @Test public void nativeReassignMemberLocalAfterTransferOrRemoval() throws Throwable {
@@ -336,7 +331,12 @@ public class TsLocalStorageParityTest {
     }
 
     @Test public void unhostedGroupRunsTheSameLocalTransfers() throws Exception {
-        boundMembers("push group Reservations services place, release;");
+        Path source = boundMembers("push group Reservations services place, release;");
+        Path fixture = Path.of("src/test/resources/ngr-gaps/members");
+        Path spring = temporary.getRoot().toPath().resolve("spring");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--tests", fixture.toString(), "--environment", "testing", "--out", spring.toString()});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(spring);
     }
 
     /** No environment, so no deployment and no transaction mode is declared: the group still runs in place. */
@@ -377,7 +377,7 @@ public class TsLocalStorageParityTest {
         boundMembers("bind Schedule.queue implementation \"spp.lib.LinkedOrderedQueue\" { };");
     }
 
-    private void boundMembers(String declaration) throws Exception {
+    private Path boundMembers(String declaration) throws Exception {
         Path fixture = Path.of("src/test/resources/ngr-gaps/members");
         Path source = temporary.newFolder().toPath();
         for (String name : List.of("book.spp", "book.phy"))
@@ -385,6 +385,7 @@ public class TsLocalStorageParityTest {
         Files.writeString(source.resolve("book.app"), Files.readString(fixture.resolve("book.app"))
                 + "\n" + declaration + "\n");
         runOnPostgres(emit(source, fixture, "testing"));
+        return source;
     }
 
     private Path emit(Path source, Path tests, String environment) throws Exception {

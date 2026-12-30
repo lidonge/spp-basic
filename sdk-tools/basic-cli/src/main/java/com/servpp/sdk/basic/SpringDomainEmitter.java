@@ -22,6 +22,7 @@ import com.servpp.sdk.CompilationException;
 import javax.lang.model.SourceVersion;
 import java.io.IOException;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -548,9 +549,11 @@ final class SpringDomainEmitter {
                     "APP role provider play " + play.role() + " by " + play.providerDomain() + "." + play.providerType());
         }
         reportIf(!project.distributedClaimed() && !rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
+        // A push group is only an optimisation. Without a hosted backend a LOCAL group runs its checked bodies in place.
         reportIf(rules.getSchedules().stream().anyMatch(s -> s.triggers().isEmpty()
                         || s.triggers().stream().anyMatch(t -> !(domain.getSppClass(upper(t)) instanceof SppService trigger)
-                        || !trigger.isDeclaredQuantumService())) || (!rules.getPushGroups().isEmpty() && project.hostedSettlementEntry(domain) == null),
+                        || !trigger.isDeclaredQuantumService())) || (!rules.getPushGroups().isEmpty() && project.hostedSettlementEntry(domain) == null
+                        && (project.distributedClaimed() || !"LOCAL".equals(rules.getDeploymentTransactionMode()))),
                 "APP schedules or push groups");
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
                 .map(environments -> environments.get(rules.getDeploymentEnvironment()))
@@ -6238,6 +6241,8 @@ final class SpringDomainEmitter {
     }
 
     /** {@code body}: the loop body, where a member registered before it is appended finds the array it goes to. */
+    private int memberBindings;
+
     private record MemberStages(SpringExpressions scenario, Map<String, QuantumCallBound> bounds, Set<String> used,
                                 List<? extends IJavaStatement> body) { }
 
@@ -6250,6 +6255,7 @@ final class SpringDomainEmitter {
         var formals = atomic.getServiceBody().getSppLocalVarList();
         var positions = new LinkedHashMap<>(outer);
         var members = new LinkedHashMap<>(picks);
+        var bindings = new HashMap<String, String>();
         line(java, depth, "{");
         for (var ref : List.of(transfer.source(), transfer.destination())) {
             var prior = positions.get(ref.getValue());
@@ -6262,7 +6268,14 @@ final class SpringDomainEmitter {
                 var owner = atomic.getLocalVar(path.substring(0, path.indexOf('.')));
                 var argument = call.getSppParameterList().get(formals.indexOf(owner));
                 String name = local.root.getName();
-                members.put(name, settlementMember(atomic, local.root, argument, "$local_" + plainName(name)));
+                // The legs run later in lambdas, which need a variable that never changes: bind the row as it is now.
+                var bound = bindings.get(name);
+                if (bound == null) {
+                    bound = "$member" + (memberBindings++);
+                    bindings.put(name, bound);
+                    line(java, depth + 1, "final var " + bound + " = $local_" + plainName(name) + ";");
+                }
+                members.put(name, settlementMember(atomic, local.root, argument, bound));
             }
             var position = scalarPosition(call, ref, positions, members);
             var endpoint = position.endpoint();
@@ -6406,17 +6419,25 @@ final class SpringDomainEmitter {
             } else if (statement instanceof AssignExpression assignment
                     && (loop != null || !MemberStorage.mutations(call.getCallee(), false).isEmpty())) {
                 // The legs and removals of the loop capture the member row in lambdas, which need a variable that never changes.
-                if (loop != null && assignment.getLeft() instanceof CalculationReference target && target.local
-                        && !target.getValue().contains(".") && target.field != null
-                        && target.field.getType() instanceof SppClass row && tables.containsKey(row.getName()))
-                    throw unsupported("reassigned member local " + target.getValue() + " in a collection quantum update "
-                            + call.getCallee().getFuncName() + " (declare a new local for the next row)");
                 String change = expressions.assignment(assignment);
                 // The zero-balance check of -= must see the group's final balances.
                 boolean remove = loop != null && assignment.getOperation() instanceof IAssignOperation op
                         && "-".equals(op.getAssocOperation()) && assignment.getLeft() instanceof CalculationReference ref
                         && ref.field instanceof SppField field && field.memberStorage() != null;
-                line(java, depth, remove ? "$removals.add(() -> { " + change + " });" : change);
+                if (remove) {
+                    // The removal runs after the settlement: it keeps the rows the locals held at this statement.
+                    var captured = new LinkedHashMap<String, String>();
+                    var matcher = Pattern.compile("\\$local_[A-Za-z0-9_]+(?![A-Za-z0-9_$])").matcher(change);
+                    while (matcher.find()) captured.putIfAbsent(matcher.group(), "$kept" + (memberBindings++));
+                    line(java, depth, "{");
+                    for (var entry : captured.entrySet()) {
+                        line(java, depth + 1, "final var " + entry.getValue() + " = " + entry.getKey() + ";");
+                        change = change.replaceAll(Pattern.quote(entry.getKey()) + "(?![A-Za-z0-9_$])",
+                                Matcher.quoteReplacement(entry.getValue()));
+                    }
+                    line(java, depth + 1, "$removals.add(() -> { " + change + " });");
+                    line(java, depth, "}");
+                } else line(java, depth, change);
             } else if (statement instanceof CalculationControl control
                     && control.kind == CalculationControl.Kind.BLOCK) {
                 emitScalarStages(java, depth, call, control.body, expressions, positions, picks, loop);
@@ -6469,7 +6490,7 @@ final class SpringDomainEmitter {
     /** True when a guard may read a quantum fact, which holds its value only after the rows are locked. */
     static boolean readsQuantum(SppService atomic, IExpression condition) {
         // The rendered expression reads facts as accessors (gate.getLevel()) or as plain paths (gate.level).
-        var matcher = java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\s*\\.\\s*(?:get)?([A-Za-z_][A-Za-z0-9_]*)")
+        var matcher = Pattern.compile("([A-Za-z_][A-Za-z0-9_]*)\\s*\\.\\s*(?:get)?([A-Za-z_][A-Za-z0-9_]*)")
                 .matcher(String.valueOf(condition.getExpr()));
         while (matcher.find()) {
             for (var formal : atomic.getServiceBody().getSppLocalVarList()) {
