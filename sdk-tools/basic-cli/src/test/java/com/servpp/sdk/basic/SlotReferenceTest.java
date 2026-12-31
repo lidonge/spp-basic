@@ -222,6 +222,41 @@ public class SlotReferenceTest {
         }
     }
 
+    @Test public void nativeCoordinatedReplyCutsMemberBackReference() throws Exception {
+        NativeHttpApp.run(temporary, fixture("slot-reference-cycle-replay"), "books.spptest",
+                "com.servpp.generated.BooksAppApplication", (client, port, generated) -> {
+            var json = new com.fasterxml.jackson.databind.ObjectMapper();
+            String book = "{\"code\":\"b\",\"lines\":[{\"code\":\"l\"}]}";
+            for (String name : List.of("markLinked", "markAfterLink")) {
+                String body = "{\"mark\":{\"code\":\"" + name + "\"},\"book\":" + book + "}";
+                var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + "/api/books." + name))
+                        .header("Content-Type", "application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString(body)).build();
+                var reply = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+                assertEquals(reply.body(), 200, reply.statusCode());
+                assertEquals(json.readTree(book), json.readTree(reply.body()).at("/participants/book"));
+            }
+        });
+    }
+
+    @Test public void springCoordinatedReplyCutsMemberBackReference() throws Exception {
+        var output = build("slot-reference-cycle-replay", "spring-mybatis");
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            var test = output.resolve("src/test/java/com/servpp/generated/books/BookReplaySpringTest.java");
+            Files.createDirectories(test.getParent());
+            Files.copy(fixture("slot-reference-cycle-replay").resolve("BookReplaySpringTest.java.txt"), test);
+            SpringTargetTest.verify(output);
+        }
+    }
+
+    @Test public void tsCoordinatedReplyCutsMemberBackReference() throws Exception {
+        var output = build("slot-reference-cycle-replay", "ts-nest");
+        Files.copy(fixture("slot-reference-cycle-replay").resolve("book-replay.test.ts.txt"),
+                output.resolve("test/book-replay.test.ts"));
+        TakeValueCopyTest.runTs(output);
+        if (System.getenv("SPP_TS_TEST_DATABASE_URL") != null)
+            System.out.println("Coordinated reply and replay verified on PostgreSQL");
+    }
+
     /**
      * On ts-nest: cut in the reply after commit with the committed row kept; the stored cycle is refused
      * with PARTICIPANT_REFERENCE_CYCLE and not stored.

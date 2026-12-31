@@ -1,0 +1,8 @@
+domain books;
+application booksApp;
+
+test "A member pointing to its owner keeps its other facts" scenario markLinked {
+    request { mark = { code = "s" }; book = { code = "b"; lines = [{ code = "l" }] } }
+    expect accepted;
+    expect reply.book.lines[0].code == "l";
+}

@@ -1,0 +1,39 @@
+package com.servpp.generated.books;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generated.Application;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+
+@SpringBootTest(classes = Application.class,
+        properties = {"spp.web-startup.enabled=false", "spp.web.envelope-enabled=true"})
+@AutoConfigureMockMvc
+class BookReplaySpringTest {
+    @Autowired MockMvc http;
+    @Autowired JdbcTemplate jdbc;
+
+    @Test void memberBackReferenceIsOmittedOnBothAttempts() throws Exception {
+        var json = new ObjectMapper();
+        for (String scenario : new String[]{"markLinked", "markAfterLink"}) {
+            String book = "{\"code\":\"b\",\"lines\":[{\"code\":\"l\"}]}";
+            String body = "{\"mark\":{\"code\":\"" + scenario + "\"},\"book\":" + book + "}";
+            for (boolean replayed : new boolean[]{false, true}) {
+                var response = http.perform(MockMvcRequestBuilders.post("/api/books." + scenario)
+                        .principal(() -> "service").header("X-SPP-Request-Serial", scenario)
+                        .contentType("application/json").content(body)).andReturn().getResponse();
+                assertEquals(200, response.getStatus(), response.getContentAsString());
+                var reply = json.readTree(response.getContentAsString());
+                assertEquals(json.readTree(book), reply.at("/participants/book"));
+                assertEquals(replayed, reply.path("replayed").booleanValue());
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM \"MARK\" WHERE \"CODE\" = ?", Integer.class, scenario));
+            }
+        }
+    }
+}

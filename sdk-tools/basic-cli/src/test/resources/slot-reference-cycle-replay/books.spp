@@ -1,0 +1,13 @@
+domain books;
+Contract Mark { String code; }
+Entity Book { String code; Line[] lines; }
+Role Line { String code; Book book; }
+
+atomic calculate link(Book) {
+    for (Line line : book.lines) {
+        line.book = book;
+    }
+}
+
+Scenario markLinked(Mark, Book) { transaction { link; insertMark; } }
+Scenario markAfterLink(Mark, Book) { link; transaction { insertMark; } }

@@ -7,6 +7,55 @@ import { observeCommits } from "./infrastructure";
 import type { Database } from "./repository";
 import { inputAt } from "./wire";
 
+// @coordinated
+import { InternalServerErrorException } from "@nestjs/common";
+import { outcomeUnknown } from "./infrastructure";
+
+const PENDING = '{"error":"REQUEST_IN_PROGRESS"}';
+const UNWRITABLE = '{"error":"REQUEST_REPLY_UNWRITABLE"}';
+
+function unwritable(cause?: unknown) {
+  return outcomeUnknown(new InternalServerErrorException({ error: "REQUEST_REPLY_UNWRITABLE" }, { cause }));
+}
+
+// Keep the failure as the outcome of the work. Report it only once the transaction commits.
+type Outcome = { response: string; failure?: InternalServerErrorException };
+
+function encodeReply(value: unknown): Outcome {
+  try {
+    const response = replyJson(value);
+    if (response !== undefined) return { response };
+  } catch (cause) {
+    return { response: UNWRITABLE, failure: unwritable(cause) };
+  }
+  return { response: UNWRITABLE, failure: unwritable() };
+}
+
+// @cycles
+// Model readers default absent references to null. A cut field must stay absent
+// on replay, while a null in the stored reply must remain an explicit null.
+function decodeReply<T>(text: string, decode: (value: unknown) => T): T {
+  const stored = JSON.parse(text);
+  const reply = decode(stored);
+  function restore(value: unknown, input: unknown) {
+    if (!value || typeof value !== "object" || !input || typeof input !== "object") return;
+    for (const [key, fact] of Object.entries(value)) {
+      if (fact === null && !Object.hasOwn(input, key)) Reflect.deleteProperty(value, key);
+      else restore(fact, Reflect.get(input, key));
+    }
+  }
+  restore(reply, stored);
+  return reply;
+}
+
+// @endcycles
+export function unwrapReply<T>(result: T | InternalServerErrorException): T {
+  if (result instanceof InternalServerErrorException) throw result;
+  return result;
+}
+
+// @context
+// @end
 export interface RequestContext {
   readonly caller: string;
   readonly serial: string;
@@ -141,7 +190,14 @@ async function findOutcome(db: Kysely<Database>, claim: Claim) {
   const stored = outcome.rows[0];
   if (stored && stored.fingerprint !== claim.fingerprint)
     throw new Rejection("REQUEST_ID_REUSED");
+// @coordinated
+  // Older deployments used an empty string for an interrupted request.
+  if (stored?.response === "" || stored?.response === PENDING)
+    throw new Rejection("REQUEST_IN_PROGRESS");
+  if (stored?.response === UNWRITABLE) throw unwritable();
+// @context
   if (stored?.response === "") throw new Rejection("REQUEST_IN_PROGRESS");
+// @end
   return stored?.response;
 }
 
@@ -153,7 +209,11 @@ async function saveOutcome(
   await sql`
     INSERT INTO "SPP_REQUEST_OUTCOMES" (request_key, fingerprint, response, expires_at)
     VALUES (${claim.key}, ${claim.fingerprint}, ${response},
+// @coordinated
+            CASE WHEN ${response === PENDING} THEN 'infinity'::timestamptz
+// @context
             CASE WHEN ${response} = '' THEN 'infinity'::timestamptz
+// @end
               ELSE statement_timestamp() + ${claim.ttl} * INTERVAL '1 millisecond' END)
     ON CONFLICT (request_key) DO UPDATE SET fingerprint = EXCLUDED.fingerprint,
       response = EXCLUDED.response, expires_at = EXCLUDED.expires_at`.execute(
@@ -168,7 +228,11 @@ export async function coordinate<T>(
   participants: unknown,
   decode: (value: unknown) => T,
   dispatch: () => Promise<T>,
+// @coordinated
+): Promise<T | InternalServerErrorException> {
+// @context
 ): Promise<T> {
+// @end
   if (!configured(context, policy)) return dispatch();
 
   let replay: string | undefined;
@@ -189,10 +253,17 @@ export async function coordinate<T>(
 
   const result =
     replay === undefined ? await dispatch() : decode(JSON.parse(replay));
+// @coordinated
+  const outcome: Outcome = replay === undefined ? encodeReply(result) : { response: replay };
+  for (const claim of pending) await saveOutcome(trx, claim, outcome.response);
+  context.replayed = replay !== undefined;
+  return outcome.failure ?? result;
+// @context
   for (const claim of pending)
     await saveOutcome(trx, claim, replay ?? JSON.stringify(result));
   context.replayed = replay !== undefined;
   return result;
+// @end
 }
 
 type Confirm<T> = (
@@ -232,6 +303,29 @@ export async function coordinateLocal<T>(
         }
       }
 
+// @coordinated
+      let failure: InternalServerErrorException | undefined;
+      let pendingReceipt = false;
+      const confirm: Confirm<T> = async (trx, receipt) => {
+        // Keep earlier commits from being repeated after an interruption.
+        const outcome: Outcome = receipt === null ? { response: PENDING } : encodeReply(receipt);
+        for (const claim of claims) await saveOutcome(trx, claim, outcome.response);
+        failure = outcome.failure;
+        pendingReceipt = receipt === null;
+      };
+      const result = await dispatch(connection, confirm);
+      if (pendingReceipt) {
+        const save = () => connection.transaction().execute((trx) => confirm(trx, result));
+        try {
+          await save();
+        } catch (failure) {
+          // The session still owns all locks. Only retry the receipt, never the dispatch.
+          await save();
+          throw failure;
+        }
+      }
+      if (failure) throw failure;
+// @context
       let pendingReceipt = false;
       const result = await dispatch(connection, async (trx, receipt) => {
         // Keep earlier commits from being repeated after an interruption.
@@ -252,6 +346,7 @@ export async function coordinateLocal<T>(
           throw failure;
         }
       }
+// @end
       context.replayed = false;
       return result;
     } finally {

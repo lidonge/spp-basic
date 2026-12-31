@@ -310,8 +310,7 @@ final class TsNestEmitter {
         if (namespaced())
             for (String name : List.of("decimal", "problem", "infrastructure", "wire", "dates", "text", "collections"))
                 write("src/" + name + ".ts", "export * from '../../" + name + "';\n");
-        if (TsRequests.needed(domain) && domain.usesDateTime()) requestsWithInstants();
-        else if (TsRequests.needed(domain)) copy("src/requests.ts");
+        if (TsRequests.needed(domain)) requests(domain, scenarios.all().stream().anyMatch(TsRequests::coordinated));
         if (namespaced() && service.contains("await appendInsert("))
             write("src/durable-inserts.ts", "export * from '../../durable-inserts';\n");
         if (TsTrace.enabled(domain)) copy("src/trace.ts");
@@ -671,21 +670,30 @@ final class TsNestEmitter {
         Files.writeString(path, header(file) + body);
     }
 
-    /**
-     * requests.ts of a domain with a DateTime: a stored result (replayed for the same request) keeps every instant as its
-     * canonical text, as stored facts do, so the strict reader of the replay accepts it.
-     */
-    private void requestsWithInstants() throws IOException {
+    /** Header-only domains also emit requests.ts. Keep their output unchanged. */
+    private void requests(SppDomain domain, boolean coordinated) throws IOException {
         try (var contents = TsNestEmitter.class.getResourceAsStream("/ts-nest/src/requests.ts")) {
             if (contents == null) throw new IOException("Missing ts-nest template src/requests.ts");
-            String body = new String(contents.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            String body = new String(contents.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+                    .replaceAll("(?s)// @coordinated\\n(.*?)// @context\\n(.*?)// @end\\n", coordinated ? "$1" : "$2");
+            boolean cycles = coordinated && referenceCycles(domain);
+            String imports = cycles ? "import { cutCycles } from \"./cycles\";\n" : "";
+            String writer = "JSON.stringify";
+            if (domain.usesDateTime()) {
+                // The strict reader of a replay expects canonical instant text, just like a stored fact.
+                imports += "import { writeInstantJson } from \"./datetimes\";\n";
+                writer = "writeInstantJson";
+            }
             String anchor = "import { inputAt } from \"./wire\";\n";
-            int stored = body.split("JSON\\.stringify\\((result|receipt)\\)", -1).length - 1;
-            if (!body.contains(anchor) || stored != 3)
-                throw new IllegalStateException("requests.ts no longer has the stored results this emitter rewrites");
-            write("src/requests.ts", body.replace(anchor, anchor + "import { writeInstantJson } from \"./datetimes\";\n")
-                    .replace("JSON.stringify(result)", "writeInstantJson(result)")
-                    .replace("JSON.stringify(receipt)", "writeInstantJson(receipt)"));
+            if (!body.contains(anchor) || body.contains("// @coordinated") || coordinated != body.contains("replyJson(value)"))
+                throw new IllegalStateException("Unexpected requests.ts template");
+            body = body.replaceAll("(?s)// @cycles\\n(.*?)// @endcycles\\n", cycles ? "$1" : "")
+                    .replace("replyJson(value)", writer + (cycles ? "(cutCycles(value))" : "(value)"))
+                    .replace("JSON.stringify(result)", writer + "(result)")
+                    .replace("JSON.stringify(receipt)", writer + "(receipt)");
+            if (cycles) body = body.replace("canonical(value)", "canonical(cutCycles(value))")
+                    .replace("decode(JSON.parse(replay))", "decodeReply(replay, decode)");
+            write("src/requests.ts", body.replace(anchor, anchor + imports));
         }
     }
 

@@ -1,0 +1,131 @@
+import { expect, test, vi } from "vitest";
+import { sql } from "kysely";
+import { databaseCase, type TestCase } from "./database-case";
+import { coordinateLocal } from "../src/requests";
+import { classifyFailure } from "../src/infrastructure";
+import { readBook } from "../src/model";
+import * as rules from "../src/rules";
+
+const policy = { service: "books.mark", retentionMs: 30000, windowMs: null, keys: [], facts: [] };
+const book = { code: "b", lines: [{ code: "l" }] };
+
+async function stored(t: TestCase) {
+  const rows = await sql<{ response: string }>`SELECT response FROM "SPP_REQUEST_OUTCOMES"`.execute(t.db);
+  return rows.rows.map(row => row.response);
+}
+
+async function marks(t: TestCase) {
+  return (await sql`SELECT * FROM "MARK"`.execute(t.db)).rows.length;
+}
+
+async function post(t: TestCase, scenario: string) {
+  const response = await fetch(t.address + "/api/books." + scenario, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      cookie: "spp-client=6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+      "X-SPP-Request-Serial": "r1",
+    },
+    body: JSON.stringify({ mark: { code: "m" }, book }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+for (const scenario of ["markLinked", "markAfterLink"]) {
+  test(scenario + " stores and replays the reply without the back reference", async () => {
+    await databaseCase(async t => {
+      for (const replayed of [false, true]) {
+        const reply = await post(t, scenario);
+        expect(reply.status, JSON.stringify(reply)).toBe(200);
+        expect(reply.body.replayed).toBe(replayed);
+        expect(reply.body.participants.book).toStrictEqual(book);
+        expect(await marks(t)).toBe(1);
+        const responses = await stored(t);
+        expect(responses).toHaveLength(2);
+        for (const response of responses) expect(JSON.parse(response).book).toStrictEqual(book);
+      }
+    }, false, "books");
+  });
+}
+
+test.each([false, true])("completing a pending receipt after commit (unwritable: %s)", async unwritable => {
+  await databaseCase(async t => {
+    const context = { caller: "service", serial: "r1", origin: "SERVICE" as const, replayed: false };
+    const run = () => coordinateLocal(t.db, context, policy, book, value => value, async (db, confirm) => {
+      await db.transaction().execute(async trx => {
+        await sql`INSERT INTO "MARK" ("CODE") VALUES ('m')`.execute(trx);
+        await confirm(trx, null);
+      });
+      if (unwritable) return { value: 1n };
+      const result = readBook(book);
+      rules.link(result);
+      return result;
+    });
+    if (unwritable) {
+      for (let i = 0; i < 2; i++) {
+        const failure = await run().then(() => undefined, error => classifyFailure(error));
+        expect(failure?.code).toBe("SPP_OUTCOME_UNKNOWN");
+      }
+      expect((await stored(t)).map(s => JSON.parse(s))).toEqual([{ error: "REQUEST_REPLY_UNWRITABLE" }]);
+    } else {
+      await run();
+      expect(await run()).toStrictEqual(book);
+      expect(context.replayed).toBe(true);
+      expect((await stored(t)).map(s => JSON.parse(s))).toEqual([book]);
+    }
+    expect(await marks(t)).toBe(1);
+  }, false, "books");
+});
+
+test("a cyclic input is fingerprinted like the same input with the back reference omitted", async () => {
+  await databaseCase(async t => {
+    const input = readBook(book);
+    rules.link(input);
+    const context = { caller: "service", serial: "r1", origin: "SERVICE" as const, replayed: false };
+    const run = (facts: unknown) => coordinateLocal(t.db, context, policy, facts, value => value,
+      async (db, confirm) => {
+        await db.transaction().execute(trx => confirm(trx, book));
+        return book;
+      });
+    await run(input);
+    expect(input.lines[0].book).toBe(input);
+    await run(book);
+    expect(context.replayed).toBe(true);
+    await expect(run({ ...book, code: "other" })).rejects.toThrow("REQUEST_ID_REUSED");
+  }, false, "books");
+});
+
+test.each(["markLinked", "markAfterLink"])("%s retains an unwritable reply without retry", async scenario => {
+  await databaseCase(async t => {
+    const failure = vi.spyOn(rules, "link").mockImplementation(target => {
+      Object.assign(target, { toJSON() { throw new Error("unwritable"); } });
+    });
+    try {
+      for (let i = 0; i < 2; i++) {
+        const reply = await post(t, scenario);
+        expect(reply.status).toBe(503);
+        expect(reply.body).toMatchObject({ error: "SPP_OUTCOME_UNKNOWN", retry: "same-request-key" });
+        expect(await marks(t)).toBe(1);
+      }
+      expect(failure).toHaveBeenCalledTimes(1);
+      const responses = await stored(t);
+      expect(responses).toHaveLength(2);
+      for (const response of responses) expect(JSON.parse(response)).toEqual({ error: "REQUEST_REPLY_UNWRITABLE" });
+    } finally {
+      failure.mockRestore();
+    }
+  }, false, "books");
+});
+
+test("an interruption after an earlier commit still prevents another dispatch", async () => {
+  await databaseCase(async t => {
+    const context = { caller: "service", serial: "r1", origin: "SERVICE" as const, replayed: false };
+    const run = () => coordinateLocal(t.db, context, policy, book, value => value, async (db, confirm) => {
+      await db.transaction().execute(trx => confirm(trx, null));
+      throw new Error("interrupted");
+    });
+    await expect(run()).rejects.toThrow("interrupted");
+    expect(await stored(t)).not.toContain("");
+    await expect(run()).rejects.toThrow("REQUEST_IN_PROGRESS");
+  }, false, "books");
+});

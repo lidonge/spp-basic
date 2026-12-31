@@ -94,7 +94,7 @@ final class TsScenarios {
         ts.insert(0, "import { randomUUID } from 'node:crypto';\n");
         if (repository.hasQuantum()) ts.insert(0, "import { Settlement, identified, type Leg } from './settlement';\n");
         if (scenarios.stream().anyMatch(TsRequests::coordinated))
-            ts.insert(0, "import { coordinate, coordinateLocal, type RequestContext } from './requests';\nimport { inputAt, readStoredFact } from './wire';\n");
+            ts.insert(0, "import { coordinate, coordinateLocal, unwrapReply, type RequestContext } from './requests';\nimport { inputAt, readStoredFact } from './wire';\n");
         if (scenarios.stream().anyMatch(TsOrderKeys::bound))
             ts.insert(0, "import { withOrderKey } from './order-keys';\n");
         if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult))
@@ -204,7 +204,7 @@ final class TsScenarios {
         if (coordinated) ts.append("        },\n      );\n");
         if (order != null) ts.append("      }, () => ").append(order.applied() == null
                 ? "true" : TsOrderKeys.read(order.applied()) + " === true").append(");\n");
-        if (transactional) ts.append("    });\n");
+        if (transactional) ts.append(coordinated ? "    }).then(unwrapReply);\n" : "    });\n");
         if (traced) ts.append("    });\n");
         ts.append("  }\n");
     }
