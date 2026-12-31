@@ -20,6 +20,7 @@ public class ConcurrentSettleTsTargetTest {
         String service = Files.readString(output.resolve("src/service.ts"));
         assertTrue(service, service.contains("await optimisticStep(this.db, 3,"));
         assertTrue(service, service.contains("checkpointParticipants([counter, tick, event])"));
+        requirePostgres();
         runPostgres(output, "concurrent-settle.test.ts", false);
     }
 
@@ -27,7 +28,15 @@ public class ConcurrentSettleTsTargetTest {
         Path output = build(true);
         String service = Files.readString(output.resolve("src/service.ts"));
         assertFalse(service, service.contains("optimisticStep"));
+        requirePostgres();
         runPostgres(output, "concurrent-settle.test.ts", true);
+    }
+
+    /** The emitted-code checks above always run; the suite needs PostgreSQL, so without it the test is reported as skipped. */
+    private static void requirePostgres() {
+        String database = System.getenv("SPP_TS_TEST_DATABASE_URL");
+        org.junit.Assume.assumeTrue("SPP_TS_TEST_DATABASE_URL not set: the concurrent-settle suite needs PostgreSQL",
+                database != null && !database.isBlank());
     }
 
     private Path build(boolean zeroBudget) throws Exception {

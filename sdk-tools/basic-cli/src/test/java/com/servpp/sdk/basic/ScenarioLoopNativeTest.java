@@ -36,6 +36,37 @@ public class ScenarioLoopNativeTest {
         assertEquals(3, runNativeSuite(fixture(), fixture().resolve("serial.spptest")));
     }
 
+    /** The declared {@code @rejectionStatus} of the fixture (422) is the HTTP status of a loop refusal on the native route. */
+    @Test public void declaredStatusAppliesToLoopRefusal() throws Exception {
+        Path source = temporary.newFolder("http-source").toPath();
+        try (var files = Files.list(fixture())) {
+            for (Path file : files.filter(Files::isRegularFile).toList())
+                Files.copy(file, source.resolve(file.getFileName().toString()));
+        }
+        Path app = source.resolve("shelves.app");
+        String model = Files.readString(app);
+        assertTrue(model, model.contains("@rejectionStatus(SCENARIO_LOOP_BOUND_EXCEEDED=\"422\") { }"));
+        // the generated native application is built for the environment NativeHttpApp asks for
+        Files.writeString(app, model.replace("environment develop", "environment testing"));
+        NativeHttpApp.run(temporary, source, "shelves.spptest", "com.servpp.generated.ShelvesAppApplication",
+                (client, port, loader) -> {
+                    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                    String line = "{\"account\":\"A1\",\"amount\":1},";
+                    var refused = post(client, port, "{\"lines\":[" + line.repeat(20) + "{\"account\":\"A1\",\"amount\":1}]}");
+                    assertEquals(refused.body(), 422, refused.statusCode());
+                    var problem = mapper.readTree(refused.body());
+                    assertEquals(refused.body(), "SCENARIO_LOOP_BOUND_EXCEEDED", problem.path("code").asText());
+                    assertEquals(refused.body(), 422, problem.path("status").asInt());
+                });
+    }
+
+    private static java.net.http.HttpResponse<String> post(java.net.http.HttpClient client, int port, String body) throws Exception {
+        return client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + "/shelves/positive"))
+                .timeout(java.time.Duration.ofSeconds(180)).header("Content-Type", "application/json")
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body)).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
     @Test public void generatedShape() throws Exception {
         var output = temporary.getRoot().toPath().resolve("shape");
         Main.run(new String[]{"generate", "--source", fixture().toString(), "--output", output.toString(), "--environment", "develop"});
