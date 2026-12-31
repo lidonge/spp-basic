@@ -369,8 +369,8 @@ public final class QuantumEmit {
         return switch (javaType) {
             case "java.math.BigDecimal", "BigDecimal", "decimal" -> "BigDecimal";
             case "long", "Long", "java.lang.Long" -> "Long";
-            case "int", "Integer", "java.lang.Integer" -> "Integer";
-            case "short", "Short", "java.lang.Short" -> "Short";
+            // a narrow physical type (short) is an Integer in the generated model: its setter takes an Integer
+            case "int", "Integer", "java.lang.Integer", "short", "Short", "java.lang.Short" -> "Integer";
             case "double", "Double", "java.lang.Double" -> "Double";
             case "float", "Float", "java.lang.Float" -> "Float";
             case "java.math.BigInteger", "BigInteger" -> "BigInteger";
@@ -425,7 +425,6 @@ public final class QuantumEmit {
         return switch (type) {
             case "Long" -> value + ".longValueExact()";
             case "Integer" -> value + ".intValueExact()";
-            case "Short" -> value + ".shortValueExact()";
             case "Double" -> value + ".doubleValue()";
             case "Float" -> value + ".floatValue()";
             case "BigInteger" -> value + ".toBigIntegerExact()";
