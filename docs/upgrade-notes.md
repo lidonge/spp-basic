@@ -31,6 +31,14 @@ Plain decimal fields use the non-nullable layout and default to zero.
 Optional decimals remain nullable. Only projections with incorrect
 nullability flags change.
 
+## Hosted push: absent optional numbers in arithmetic
+
+A hosted push unit now reads an absent optional number (`decimal?`, `long?`, `int?`) as 0 wherever the same S++
+reads it as 0 when it runs locally: as an operand of `+ - * / % ^`, after a unary sign, as an argument of a numeric
+function or `.abs`, and on either side of a compound assignment (`p += input.extra`). Before, such a unit failed
+with a `NullPointerException`. A plain copy of the optional value keeps its own rules (a copy into a field or local
+that is not optional stores 0). `HostedLocalParityTest` runs the same `.spp` locally and hosted and compares the results.
+
 ## Hosted push units: SPI version 2
 
 - The generator emits hosted SPI version 2: quantum values live in the QService space and every quantum move is one transfer by ordinal. A QService host refuses units generated for version 1: regenerate them.

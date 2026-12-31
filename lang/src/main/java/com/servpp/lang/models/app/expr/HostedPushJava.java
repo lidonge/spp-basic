@@ -540,6 +540,7 @@ public final class HostedPushJava {
         var statements = service.getDeclaredJavaStatements();
         assignedLocals = new java.util.HashSet<>();
         collectLocalAssignments(statements, assignedLocals);
+        markOperands(statements);
         statements(out, statements, scope);
         if (service.isDeclaredQuantumService()) {
             boolean retires = parameters.stream().anyMatch(parameter -> parameter.getValue().getArrayDimension() == 0
@@ -1168,6 +1169,78 @@ public final class HostedPushJava {
         return null;
     }
 
+    /**
+     * The optional numeric fields an arithmetic expression reads: an absent one counts as zero there, as it does when
+     * the same S++ runs locally, in a compound assignment, an operator, a unary sign or a numeric function. A plain
+     * copy of the field is not among them (it keeps its own rules).
+     */
+    private final Set<IExpression> zeroOperands = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private boolean zeroOperand(IExpression expression) {
+        return !zeroOperands.isEmpty() && zeroOperands.contains(expression);
+    }
+
+    private void markOperands(List<IJavaStatement> statements) {
+        for (var statement : statements) {
+            switch (statement) {
+                case CalculationRule rule -> {
+                    markOperands(rule.getCondition(), false);
+                    markOperands(rule.getWhenTrue());
+                    markOperands(rule.getWhenFalse());
+                }
+                case CalculationControl control -> {
+                    markOperands(control.condition, false);
+                    markOperands(control.children());
+                    for (var key : control.pickKeys) markOperands(key.value(), false);
+                }
+                case QuantumTransferStatement transfer -> markOperands(transfer.amount(), false);
+                case RequireStatement require -> markOperands(require.getCondition(), false);
+                case CalculationServiceCall call -> call.resolvedArguments.forEach(argument -> markOperands(argument, false));
+                case IOperationExpression operation -> markOperands(operation, false);
+                default -> { }
+            }
+        }
+    }
+
+    private void markOperands(IExpression expression, boolean operand) {
+        switch (expression) {
+            case null -> { }
+            case CalculationReference reference -> {
+                if (operand && reference.collectionMember == null && reference.field instanceof SppField field
+                        && field.isNullableNumeric() && field.getArrayDimension() == 0) zeroOperands.add(reference);
+            }
+            case CalculationFunction call -> {
+                if (call.useQualifiedReference) markOperands(call.substitute(), operand);
+                else {
+                    String name = hostedName(call);
+                    boolean numeric = com.servpp.amount.DecimalMath.arity(name) >= 0 || List.of("abs", "min", "max",
+                            "roundDown", "roundUp", "roundHalfUp", "roundHalfEven", "floor", "ceil").contains(name);
+                    call.getArguments().forEach(argument -> markOperands(argument, numeric));
+                }
+            }
+            case ConditionalExpression choice -> {
+                markOperands(choice.getCondition(), false);
+                markOperands(choice.getWhenTrue(), operand);
+                markOperands(choice.getWhenFalse(), operand);
+            }
+            case IOperationExpression operation -> {
+                String operator = operation.getOperation().getOperator();
+                if (operation.getOperation() instanceof IAssignOperation assignment) {
+                    boolean compound = assignment.getAssocOperation() != null && !assignment.getAssocOperation().isBlank();
+                    markOperands(operation.getLeft(), compound);
+                    markOperands(operation.getRight(), compound);
+                } else if ("(".equals(operator)) {
+                    markOperands(operation.getRight(), operand);
+                } else {
+                    boolean arithmetic = List.of("+", "-", "*", "/", "%", "^").contains(operator);
+                    markOperands(operation.getLeft(), arithmetic);
+                    markOperands(operation.getRight(), arithmetic);
+                }
+            }
+            default -> { }
+        }
+    }
+
     private static IExpression unwrap(IExpression expr) {
         return switch (expr) {
             case CalculationFunction call when call.useQualifiedReference -> unwrap(call.substitute());
@@ -1290,6 +1363,9 @@ public final class HostedPushJava {
         try {
             String value = renderExpression(expression, scope);
             var optional = CollectionChain.nullableNumericRead(expression);
+            if (optional == null && zeroOperand(expression) && expression instanceof CalculationReference read
+                    && read.field instanceof SppField field)
+                optional = field;
             return optional == null ? value : "HostedPushNumbers.zero(" + value + ", " + declaredScale(optional) + ")";
         } finally {
             rendering.pop();
@@ -2491,7 +2567,7 @@ public final class HostedPushJava {
             } else {
                 var field = address.field;
                 // A required destination also reads a missing optional source as zero on a plain copy.
-                boolean zero = zeroCopy || defaultsToZero(field);
+                boolean zero = zeroCopy || defaultsToZero(field) || zeroOperand(expr);
                 if (wide(field)) return new Fixed(fixedCall(zero ? "quantum" : "words",
                         wideArguments(address.owner, field)), scale(field),
                         Node.of(zero ? "quantum" : "words", address.owner + "." + member(field) + "_hi",
@@ -2761,6 +2837,7 @@ public final class HostedPushJava {
         var statements = service.getDeclaredJavaStatements();
         assignedLocals = new java.util.HashSet<>();
         collectLocalAssignments(statements, assignedLocals);
+        markOperands(statements);
         var raw = new ArrayList<Piece>();
         flatten(statements, scope, raw);
         var bookLocals = new java.util.HashSet<String>();
@@ -3101,7 +3178,7 @@ public final class HostedPushJava {
         var field = address.field;
         if (field.getArrayDimension() != 0 || !decimal(field.getType()) || !compact(field)) return null;
         String value = address.owner + "." + member(field);
-        return new WordOperand(defaultsToZero(field) ? "HostedPushNumbers.zeroWord(" + value + ")"
+        return new WordOperand(defaultsToZero(field) || zeroOperand(expr) ? "HostedPushNumbers.zeroWord(" + value + ")"
                 : "HostedPushNumbers.requiredWord(" + value + ")", scale(field));
     }
 
@@ -3309,7 +3386,7 @@ public final class HostedPushJava {
             int digits = precision(field) + extra;
             if (digits > 18) return null;
             String value = address.field == null ? address.owner : address.owner + "." + member(address.field);
-            if (field.isQuantum() || address.field != null && defaultsToZero(address.field))
+            if (field.isQuantum() || address.field != null && (defaultsToZero(address.field) || zeroOperand(expr)))
                 value = "HostedPushNumbers.zeroWord(" + value + ")";
             else if (!nullable) value = "HostedPushNumbers.requiredWord(" + value + ")";
             if (extra != 0)

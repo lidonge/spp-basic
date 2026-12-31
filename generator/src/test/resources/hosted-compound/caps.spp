@@ -1,0 +1,46 @@
+domain caps;
+Entity Account { String id; quantum decimal(15,2) free; quantum decimal(15,2) used; decimal(15,2) bonus; long due; }
+Contract Input { String id; decimal(15,2)? extra; long? count; }
+quantum update accrue(Account, Input) {
+    decimal(15,2) p = 100.00;
+    p += input.extra;
+    account.free -> account.used : p;
+}
+quantum update reduce(Account, Input) {
+    decimal(15,2) p = 100.00;
+    p -= input.extra;
+    account.free -> account.used : p;
+}
+quantum update count(Account, Input) {
+    long n = 7;
+    n += input.count;
+    n -= input.count;
+    n += input.count;
+    account.free -> account.used : n;
+}
+quantum update plain(Account, Input) {
+    decimal(15,2) p = 100.00;
+    p = p + input.extra;
+    p = input.extra + p;
+    decimal(15,2) r = input.extra * 2;
+    long n = 7;
+    n = n + input.count;
+    account.free -> account.used : p + r + n;
+}
+quantum update shape(Account, Input) {
+    account.bonus = 8.00;
+    account.due = 8;
+    decimal(15,2) a = input.extra.abs;
+    decimal(15,2) b = -input.extra;
+    decimal(15,2) c = input.extra / 2;
+    account.bonus += input.extra;
+    account.bonus -= input.extra * 2;
+    account.due += input.count;
+    long m = input.count * 3;
+    account.free -> account.used : a + c + account.bonus + account.due + m + 50.00 + b;
+}
+Scenario plainly(Account, Input) { transaction { plain bounds { account.free: [0, null]; }; } }
+Scenario accrual(Account, Input) { transaction { accrue bounds { account.free: [0, null]; }; } }
+Scenario reduction(Account, Input) { transaction { reduce bounds { account.free: [0, null]; }; } }
+Scenario counting(Account, Input) { transaction { count bounds { account.free: [0, null]; }; } }
+Scenario shaping(Account, Input) { transaction { shape bounds { account.free: [0, null]; }; } }
