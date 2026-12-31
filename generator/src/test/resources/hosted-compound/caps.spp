@@ -18,6 +18,15 @@ quantum update count(Account, Input) {
     n += input.count;
     account.free -> account.used : n;
 }
+quantum update keep(Account, Input) {
+    account.bonus = 8.00;
+    account.due = 8;
+    decimal(15,2) q = input.extra;
+    long n = input.count;
+    account.bonus = q;
+    account.due = n;
+    account.free -> account.used : account.bonus + account.due + 1.00;
+}
 quantum update plain(Account, Input) {
     decimal(15,2) p = 100.00;
     p = p + input.extra;
@@ -43,4 +52,5 @@ Scenario plainly(Account, Input) { transaction { plain bounds { account.free: [0
 Scenario accrual(Account, Input) { transaction { accrue bounds { account.free: [0, null]; }; } }
 Scenario reduction(Account, Input) { transaction { reduce bounds { account.free: [0, null]; }; } }
 Scenario counting(Account, Input) { transaction { count bounds { account.free: [0, null]; }; } }
+Scenario keeping(Account, Input) { transaction { keep bounds { account.free: [0, null]; }; } }
 Scenario shaping(Account, Input) { transaction { shape bounds { account.free: [0, null]; }; } }

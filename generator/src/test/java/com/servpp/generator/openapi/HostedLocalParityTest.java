@@ -40,7 +40,8 @@ import org.junit.rules.TemporaryFolder;
  * same S++. The same {@code hosted-compound/caps.spp} runs locally (generated native code on H2) and as the compiled
  * hosted unit (driven through a stand-in for the host's command), and the results of every call are compared.
  *
- * <p>An absent nullable number reads as 0 in an arithmetic expression and in a compound assignment.
+ * <p>An absent nullable number reads as 0 in an arithmetic expression, in a compound assignment and when it is copied
+ * through a local variable into a field that is not nullable.
  *
  * <p>The hosted unit is compiled against the QService hosted SPI (version 2), which is not a dependency of this
  * build. The tests look for its jar in the Maven repository ({@code maven.repo.local}, else {@code ~/.m2}) or at the
@@ -51,13 +52,14 @@ public class HostedLocalParityTest {
     private static final String MODEL = "generated.caps.model.";
     private static final String JDBC = "jdbc:h2:mem:compound;DB_CLOSE_DELAY=-1";
     private static final Map<String, String> SCENARIOS = Map.of("accrue", "accrual", "reduce", "reduction",
-            "count", "counting", "plain", "plainly", "shape", "shaping");
+            "count", "counting", "keep", "keeping", "plain", "plainly", "shape", "shaping");
     /** service, extra, count (an empty value is an absent input). */
     private static final List<String> CALLS = List.of(
             "plain,,", "plain,1.50,2", "accrue,,", "accrue,2.50,", "accrue,0.00,", "accrue,-1.25,",
             "reduce,,", "reduce,2.50,", "reduce,0.00,",
             "count,,", "count,,3", "count,,0",
-            "shape,,", "shape,1.50,2", "shape,2.50,", "shape,,4");
+            "shape,,", "shape,1.50,2", "shape,2.50,", "shape,,4",
+            "keep,,", "keep,3.25,4", "keep,,", "keep,0.00,0", "keep,6.50,", "keep,,5");
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     private Path source(String storage) throws Exception {
