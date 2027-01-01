@@ -1,5 +1,13 @@
 # Upgrade notes
 
+## TypeScript coordinated requests: in-flight marker
+
+For coordinated domains, a TypeScript (ts-nest) app now stores the in-flight
+request marker as `{"error":"REQUEST_IN_PROGRESS"}` instead of an empty value.
+New apps read both forms. An app built with 26.12 reads the new marker as a
+stored reply, so do not run 26.12 and 27.01 ts-nest instances against the same
+request table, and drain in-flight requests before rolling back to 26.12.
+
 ## Short field declarations
 
 The compiler now reports `SPP_LEGACY_SYNTAX` for `short` field types before
