@@ -437,6 +437,26 @@ public class TsLocalStorageParityTest {
         runOnPostgres(emit(source, source, "testing"));
     }
 
+    /** Guard: a declared distributed environment mode is never replaced by the local fallback, whatever the group says. */
+    @Test public void explicitDistributedModeStillRefusesAnUnhostedGroupOnSpring() throws Exception {
+        Path fixture = Path.of("src/test/resources/ngr-gaps/members");
+        for (String mode : List.of("AT")) {
+            Path source = temporary.newFolder().toPath();
+            Files.copy(fixture.resolve("book.spp"), source.resolve("book.spp"));
+            Files.writeString(source.resolve("book.phy"), Files.readString(fixture.resolve("book.phy"))
+                    .replace("repository records; quantumStore q;", "repository records; quantum q;"));
+            Files.writeString(source.resolve("book.app"), Files.readString(fixture.resolve("book.app"))
+                    .replace("mode: LOCAL;", "mode: " + mode + ";") + "\npush group Reservations services place, release;\n");
+            Path spring = temporary.getRoot().toPath().resolve("spring-" + mode);
+            var failure = org.junit.Assert.assertThrows(com.servpp.sdk.CompilationException.class, () -> Main.run(new String[]{
+                    "build", "--target", "spring-mybatis", "--source", source.toString(),
+                    "--tests", fixture.toString(), "--environment", "testing", "--out", spring.toString()}));
+            assertEquals(mode, "SPRING_TARGET_UNSUPPORTED", failure.code());
+            org.junit.Assert.assertTrue(failure.getMessage(), failure.getMessage().contains("push groups"));
+            org.junit.Assert.assertFalse(mode, Files.exists(spring));
+        }
+    }
+
     @Test public void boundQueueKeepsTheSharedMemberOrderAndIdentity() throws Exception {
         boundMembers("bind Schedule.queue implementation \"spp.lib.LinkedOrderedQueue\" { };");
     }

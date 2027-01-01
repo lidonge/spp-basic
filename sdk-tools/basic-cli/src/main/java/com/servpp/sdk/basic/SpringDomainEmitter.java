@@ -549,22 +549,16 @@ final class SpringDomainEmitter {
                     "APP role provider play " + play.role() + " by " + play.providerDomain() + "." + play.providerType());
         }
         reportIf(!project.distributedClaimed() && !rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
-        boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
-                .map(environments -> environments.get(rules.getDeploymentEnvironment()))
-                .filter(Objects::nonNull).map(e -> e.getTransactionMode())
-                .anyMatch(mode -> mode != null && !"LOCAL".equals(mode));
-        String deployment = rules.getDeploymentTransactionMode();
-        // Match the local fallback used by TypeScript: inferred SAGA is local without APP tables.
-        boolean localFallback = !project.distributedClaimed() && !explicitDistributed
-                && (deployment == null || "LOCAL".equals(deployment)
-                || "SAGA".equals(deployment) && rules.getAllTables().isEmpty());
-        boolean unsupportedUnhostedPush = !localFallback;
         // A push group is only an optimisation. Without a hosted backend, eligible groups run in place.
         reportIf(rules.getSchedules().stream().anyMatch(s -> s.triggers().isEmpty()
                         || s.triggers().stream().anyMatch(t -> !(domain.getSppClass(upper(t)) instanceof SppService trigger)
                         || !trigger.isDeclaredQuantumService())) || (!rules.getPushGroups().isEmpty()
-                        && project.hostedSettlementEntry(domain) == null && unsupportedUnhostedPush),
+                        && project.hostedSettlementEntry(domain) == null && !localTransactionFallback()),
                 "APP schedules or push groups");
+        boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
+                .map(environments -> environments.get(rules.getDeploymentEnvironment()))
+                .filter(Objects::nonNull).map(e -> Objects.toString(e.getTransactionMode(), ""))
+                .anyMatch(Set.of("AT", "XA", "TCC", "SAGA")::contains);
         reportIf(!project.distributedClaimed() && explicitDistributed || !project.distributedClaimed() && (!rules.getAllTables().isEmpty()
                         && Set.of("AT", "XA", "TCC", "SAGA").contains(Objects.toString(rules.getDeploymentTransactionMode(), ""))),
                 "distributed APP transaction mode " + rules.getDeploymentTransactionMode());
@@ -590,6 +584,8 @@ final class SpringDomainEmitter {
                 .anyMatch(binding -> !INVOCATION_TRACE_TYPE.equals(binding.implementation().className()));
     }
 
+    /** The local fallback TypeScript uses: any declared non-LOCAL environment mode (including SEATA_AT) is distributed;
+     * an inferred SAGA is local without APP tables. Only the unhosted push-group and AT checks use it. */
     private boolean localTransactionFallback() {
         var rules = domain.getRuleBlock();
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
@@ -6259,10 +6255,10 @@ final class SpringDomainEmitter {
     }
 
     /** {@code body}: the loop body, where a member registered before it is appended finds the array it goes to. */
+    private int memberBindings;
+
     private record MemberStages(SpringExpressions scenario, Map<String, QuantumCallBound> bounds, Set<String> used,
                                 List<? extends IJavaStatement> body) { }
-
-    private int memberBindings;
 
     /** Register positions after lookup or insertion in the branch that uses them. Collect
      * the legs in source order, sharing the scalar prefix's ordered lock and net apply. */
