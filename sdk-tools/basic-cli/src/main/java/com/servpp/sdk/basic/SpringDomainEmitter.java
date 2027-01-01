@@ -549,16 +549,22 @@ final class SpringDomainEmitter {
                     "APP role provider play " + play.role() + " by " + play.providerDomain() + "." + play.providerType());
         }
         reportIf(!project.distributedClaimed() && !rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
-        // A push group is only an optimisation. Without a hosted backend a LOCAL group runs its checked bodies in place.
-        reportIf(rules.getSchedules().stream().anyMatch(s -> s.triggers().isEmpty()
-                        || s.triggers().stream().anyMatch(t -> !(domain.getSppClass(upper(t)) instanceof SppService trigger)
-                        || !trigger.isDeclaredQuantumService())) || (!rules.getPushGroups().isEmpty() && project.hostedSettlementEntry(domain) == null
-                        && (project.distributedClaimed() || !"LOCAL".equals(rules.getDeploymentTransactionMode()))),
-                "APP schedules or push groups");
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
                 .map(environments -> environments.get(rules.getDeploymentEnvironment()))
-                .filter(Objects::nonNull).map(e -> Objects.toString(e.getTransactionMode(), ""))
-                .anyMatch(Set.of("AT", "XA", "TCC", "SAGA")::contains);
+                .filter(Objects::nonNull).map(e -> e.getTransactionMode())
+                .anyMatch(mode -> mode != null && !"LOCAL".equals(mode));
+        String deployment = rules.getDeploymentTransactionMode();
+        // Match the local fallback used by TypeScript: inferred SAGA is local without APP tables.
+        boolean localFallback = !project.distributedClaimed() && !explicitDistributed
+                && (deployment == null || "LOCAL".equals(deployment)
+                || "SAGA".equals(deployment) && rules.getAllTables().isEmpty());
+        boolean unsupportedUnhostedPush = !localFallback;
+        // A push group is only an optimisation. Without a hosted backend, eligible groups run in place.
+        reportIf(rules.getSchedules().stream().anyMatch(s -> s.triggers().isEmpty()
+                        || s.triggers().stream().anyMatch(t -> !(domain.getSppClass(upper(t)) instanceof SppService trigger)
+                        || !trigger.isDeclaredQuantumService())) || (!rules.getPushGroups().isEmpty()
+                        && project.hostedSettlementEntry(domain) == null && unsupportedUnhostedPush),
+                "APP schedules or push groups");
         reportIf(!project.distributedClaimed() && explicitDistributed || !project.distributedClaimed() && (!rules.getAllTables().isEmpty()
                         && Set.of("AT", "XA", "TCC", "SAGA").contains(Objects.toString(rules.getDeploymentTransactionMode(), ""))),
                 "distributed APP transaction mode " + rules.getDeploymentTransactionMode());
@@ -582,6 +588,18 @@ final class SpringDomainEmitter {
     private static boolean scenarioHooks(SppService service) {
         return service instanceof SppScenario && service.getTechnicalBindings().stream()
                 .anyMatch(binding -> !INVOCATION_TRACE_TYPE.equals(binding.implementation().className()));
+    }
+
+    private boolean localTransactionFallback() {
+        var rules = domain.getRuleBlock();
+        boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
+                .map(environments -> environments.get(rules.getDeploymentEnvironment()))
+                .filter(Objects::nonNull).map(e -> e.getTransactionMode())
+                .anyMatch(mode -> mode != null && !"LOCAL".equals(mode));
+        String deployment = rules.getDeploymentTransactionMode();
+        return !project.distributedClaimed() && !explicitDistributed
+                && (deployment == null || "LOCAL".equals(deployment)
+                || "SAGA".equals(deployment) && rules.getAllTables().isEmpty());
     }
 
     private void validateBinding(SppService service) throws CompilationException {
@@ -646,8 +664,7 @@ final class SpringDomainEmitter {
             // Quantum syntax can be bound to the native local JDBC store. The target
             // represents the same balances as columns on the owning table.
             if (!(service.isDeclaredQuantumService() && mode == com.servpp.lang.general.IConstance.TransactionType.quantum)
-                    && !(mode == com.servpp.lang.general.IConstance.TransactionType.at
-                    && "LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())))
+                    && !(mode == com.servpp.lang.general.IConstance.TransactionType.at && localTransactionFallback()))
                 throw unsupported("APP " + mode + " transaction on " + service.getFuncName());
         }
     }
@@ -6242,10 +6259,10 @@ final class SpringDomainEmitter {
     }
 
     /** {@code body}: the loop body, where a member registered before it is appended finds the array it goes to. */
-    private int memberBindings;
-
     private record MemberStages(SpringExpressions scenario, Map<String, QuantumCallBound> bounds, Set<String> used,
                                 List<? extends IJavaStatement> body) { }
+
+    private int memberBindings;
 
     /** Register positions after lookup or insertion in the branch that uses them. Collect
      * the legs in source order, sharing the scalar prefix's ordered lock and net apply. */

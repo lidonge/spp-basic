@@ -430,6 +430,10 @@ public class TsLocalStorageParityTest {
                     expect reply.account.holds.size == 0;
                 }
                 """);
+        Path spring = temporary.getRoot().toPath().resolve("spring-no-mode");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--tests", source.toString(), "--environment", "testing", "--out", spring.toString()});
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verify(spring);
         runOnPostgres(emit(source, source, "testing"));
     }
 
